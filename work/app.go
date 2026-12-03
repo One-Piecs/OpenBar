@@ -783,9 +783,15 @@ func (a *application) priceHits(q string, hits []market.Ticker) {
 			a.spawn(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
-				got, _ := a.yahoo.Quotes(ctx, ids) // each takes its own
-				more, _ := a.east.Quotes(ctx, ids)
-				got = append(got, more...)
+				var got []market.Ticker
+				for _, group := range byFeed(ids) {
+					if feed, ok := a.feedOf(group[0]).(interface {
+						Quotes(context.Context, []string) ([]market.Ticker, error)
+					}); ok {
+						quotes, _ := feed.Quotes(ctx, group)
+						got = append(got, quotes...)
+					}
+				}
 				a.post(func() {
 					for _, t := range got {
 						if _, ok := a.quotes[t.Symbol]; !ok { // the watchlist's own are fresher
@@ -851,10 +857,12 @@ var localMarkets = slices.Concat(market.Futures, market.Forex, market.Indices)
 // its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
 	switch {
+	case strings.HasPrefix(sym, "US:"):
+		return market.NewLongbridge(a.yahoo)
+	case market.IsEastmoney(sym):
+		return market.NewLongbridge(a.east)
 	case market.IsYahoo(sym):
 		return a.yahoo
-	case market.IsEastmoney(sym):
-		return a.east
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
@@ -864,7 +872,7 @@ func (a *application) feedOf(sym string) market.Feed {
 // future's in the regular trading hours only when the settings say. It reads
 // the settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
-	if market.IsYahoo(sym) {
+	if market.IsYahoo(sym) && !strings.HasPrefix(sym, "US:") {
 		y := a.yahoo
 		y.RTH = a.set.FuturesRTH
 		return y
@@ -884,6 +892,8 @@ func (a *application) rth() bool {
 func byFeed(names []string) (groups [][]string) {
 	source := func(n string) string {
 		switch {
+		case strings.HasPrefix(n, "US:"):
+			return "hub-us"
 		case market.IsYahoo(n):
 			return "yahoo"
 		case market.IsEastmoney(n):
@@ -903,7 +913,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "east") {
+	for _, s := range append(order, "yahoo", "hub-us", "east") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}

@@ -150,7 +150,7 @@ func TestSessionLines(t *testing.T) {
 // rest from Yahoo, each asked for once.
 func TestByFeed(t *testing.T) {
 	got := byFeed([]string{"CME:NQ", "BTCUSDT", "US:AAPL", "ETHUSDT"})
-	if len(got) != 2 || !slices.Equal(got[0], []string{"BTCUSDT", "ETHUSDT"}) || !slices.Equal(got[1], []string{"CME:NQ", "US:AAPL"}) {
+	if len(got) != 3 || !slices.Equal(got[0], []string{"BTCUSDT", "ETHUSDT"}) || !slices.Equal(got[1], []string{"CME:NQ"}) || !slices.Equal(got[2], []string{"US:AAPL"}) {
 		t.Fatalf("%v", got)
 	}
 	a := testApp()

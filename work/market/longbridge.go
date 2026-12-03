@@ -1,0 +1,526 @@
+package market
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	json "encoding/json/v2"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+// Longbridge routes listed equities through the local hub, retaining the
+// existing feed for errors and unsupported symbols or intervals.
+type Longbridge struct {
+	Base     string
+	Token    string
+	HTTP     *http.Client
+	Fallback Feed
+}
+
+// NewLongbridge reads the local hub configuration without exposing its token.
+func NewLongbridge(fallback Feed) Longbridge {
+	base := os.Getenv("OPENBAR_LONGBRIDGE_HUB_URL")
+	token, tokenSet := os.LookupEnv("OPENBAR_LONGBRIDGE_HUB_TOKEN")
+	if base == "" {
+		base = "http://127.0.0.1:44130"
+	}
+	if !tokenSet {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir := filepath.Join(home, ".config", "longbridge-hub")
+			for _, name := range []string{"hub.local.env", "hub.env"} {
+				data, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil {
+					continue
+				}
+				for line := range strings.SplitSeq(string(data), "\n") {
+					key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+					if ok && strings.TrimSpace(key) == "LB_HUB_API_TOKEN" {
+						token = strings.Trim(strings.TrimSpace(value), "\"'")
+						break
+					}
+				}
+				break
+			}
+		}
+	}
+	return Longbridge{Base: strings.TrimRight(base, "/"), Token: token, HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback}
+}
+
+func hubSymbol(id string) (string, bool) {
+	in, ok := InstrumentOf(id)
+	if !ok {
+		return "", false
+	}
+	ex, code, _ := strings.Cut(id, ":")
+	switch ex {
+	case "US":
+		return strings.ReplaceAll(code, "-", ".") + ".US", true
+	case "SSE":
+		return code + ".SH", true
+	case "SZSE":
+		return code + ".SZ", true
+	case "HKEX":
+		if !in.Index {
+			code = strings.TrimLeft(code, "0")
+		}
+		if code != "" {
+			return code + ".HK", true
+		}
+	}
+	return "", false
+}
+
+func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Base+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	if h.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+h.Token)
+	}
+	client := h.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 8 * time.Second}
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("longbridge hub: HTTP %d", res.StatusCode)
+	}
+	return json.UnmarshalRead(io.LimitReader(res.Body, 8<<20), out)
+}
+
+type hubCandle struct {
+	Time   int64   `json:"time"`
+	Open   float64 `json:"open"`
+	High   float64 `json:"high"`
+	Low    float64 `json:"low"`
+	Close  float64 `json:"close"`
+	Volume float64 `json:"volume"`
+}
+
+func (c hubCandle) bar(in Instrument, interval string) Bar {
+	t := time.Unix(c.Time, 0).In(in.clock())
+	if iv, ok := ParseInterval(interval); ok && !iv.Intraday() {
+		t = periodStart(t, map[byte]int{'w': 102, 'M': 103}[iv.Unit]).Add(in.Opens)
+		if in.Loc == nil {
+			t = t.Add(9*time.Hour + 30*time.Minute)
+		}
+	}
+	volume := c.Volume
+	if strings.HasPrefix(in.ID, "SSE:") || strings.HasPrefix(in.ID, "SZSE:") {
+		volume *= 100
+	}
+	return Bar{T: t.UnixMilli(), O: c.Open, H: c.High, L: c.Low, C: c.Close, V: volume}
+}
+
+var hubPeriods = []string{"1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h", "1d", "1w", "1M"}
+
+func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	hs, ok := hubSymbol(symbol)
+	if !ok {
+		return nil, fmt.Errorf("unsupported market")
+	}
+	in, _ := InstrumentOf(symbol)
+	if limit <= 0 {
+		return []Bar{}, nil
+	}
+	if g, ok := calendarGrouping(interval, in.clock()); ok {
+		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
+	}
+	if !slices.Contains(hubPeriods, interval) {
+		g, grouped, err := groupingOf(interval, hubPeriods, in.clock())
+		if err != nil || !grouped {
+			return nil, fmt.Errorf("unsupported interval")
+		}
+		if g.iv.Intraday() {
+			// Build custom intraday intervals from minute bars so boundaries
+			// follow the exchange session, including its midday break.
+			var source []Bar
+			want := (limit + 1) * int(g.iv.Ms()/60_000)
+			for len(source) < want {
+				count := min(1000, want-len(source))
+				page, err := h.hubKlines(ctx, symbol, "1m", end, count)
+				if err != nil {
+					return nil, err
+				}
+				source = append(page, source...)
+				if len(page) < count {
+					break
+				}
+				end = page[0].T - 1
+			}
+			if len(source) == 0 {
+				return nil, nil
+			}
+			var bars []Bar
+			if in.Loc == shanghai || in.Loc == hongKong {
+				bars = in.group(source, in.starts(time.Duration(g.iv.Ms())*time.Millisecond, 1))
+			} else {
+				sessionStart := func(t int64) int64 {
+					start := in.SessionStart(t)
+					if t < start {
+						start -= ((start - t + g.iv.Ms() - 1) / g.iv.Ms()) * g.iv.Ms()
+					}
+					return start
+				}
+				bars = groupBars(source, int(g.iv.Ms()/60_000), 60_000, sessionStart, source[0].T)
+			}
+			return bars[max(0, len(bars)-limit):], nil
+		}
+		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
+	}
+	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(min(limit, 1000))}, "adjust": {"forward"}}
+	path := "/v1/kline"
+	if end > 0 {
+		path = "/v1/kline/history"
+		q.Set("mode", "offset")
+		q.Set("forward", "false")
+		// Hub's offset API takes exchange-local minute precision. Include the
+		// containing minute and filter against the precise requested boundary.
+		q.Set("datetime", time.UnixMilli(end).In(in.clock()).Format("2006-01-02T15:04:05"))
+		q.Set("count", strconv.Itoa(min(limit+1, 1000)))
+	}
+	var response struct {
+		Candles []hubCandle `json:"candles"`
+	}
+	if err := h.get(ctx, path, q, &response); err != nil {
+		return nil, err
+	}
+	bars := make([]Bar, 0, len(response.Candles))
+	for _, c := range response.Candles {
+		b := c.bar(in, interval)
+		if c.Time <= 0 || b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 {
+			return nil, fmt.Errorf("invalid longbridge candle")
+		}
+		if end == 0 || b.T <= end {
+			bars = append(bars, b)
+		}
+	}
+	if len(bars) == 0 && end == 0 {
+		return nil, fmt.Errorf("empty longbridge candles")
+	}
+	slices.SortFunc(bars, func(a, b Bar) int {
+		if a.T < b.T {
+			return -1
+		}
+		if a.T > b.T {
+			return 1
+		}
+		return 0
+	})
+	// A full history page can include the candle just beyond end. Fetch
+	// the missing oldest bar so callers do not mistake 999 for the start.
+	if end > 0 && len(response.Candles) == 1000 && len(bars) < limit && len(bars) > 0 {
+		older, err := h.hubKlines(ctx, symbol, interval, bars[0].T-1, limit-len(bars))
+		if err != nil {
+			return nil, err
+		}
+		bars = append(older, bars...)
+	}
+	return bars[max(0, len(bars)-limit):], nil
+}
+
+type hubOnly struct{ Longbridge }
+
+func (h hubOnly) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	return h.hubKlines(ctx, symbol, interval, end, limit)
+}
+func (h Longbridge) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	bars, err := h.hubKlines(ctx, symbol, interval, end, limit)
+	if err == nil {
+		return bars, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return h.Fallback.Klines(ctx, symbol, interval, end, limit)
+}
+
+type hubQuote struct {
+	Symbol    string    `json:"symbol"`
+	Last      *float64  `json:"lastDone"`
+	Prev      *float64  `json:"prevClose"`
+	Time      int64     `json:"time"`
+	Turnover  *float64  `json:"turnover"`
+	Pre       *hubQuote `json:"preMarketQuote"`
+	Post      *hubQuote `json:"postMarketQuote"`
+	Overnight *hubQuote `json:"overnightQuote"`
+}
+
+func (q hubQuote) ticker(id string) (Ticker, bool) {
+	latest := q
+	for _, extra := range []*hubQuote{q.Pre, q.Post, q.Overnight} {
+		if extra != nil && extra.Last != nil && extra.Time > latest.Time {
+			latest = *extra
+		}
+	}
+	if latest.Last == nil || *latest.Last <= 0 {
+		return Ticker{}, false
+	}
+	t := Ticker{Symbol: id, Last: *latest.Last, Open: *latest.Last}
+	if q.Prev != nil && *q.Prev > 0 {
+		t.Open = *q.Prev
+	}
+	if latest.Turnover != nil {
+		t.QuoteVolume = *latest.Turnover
+	}
+	return t, true
+}
+func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
+	var names []string
+	bySymbol := map[string]string{}
+	var missing []string
+	for _, id := range ids {
+		if s, ok := hubSymbol(id); ok {
+			names = append(names, s)
+			bySymbol[s] = id
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	var out []Ticker
+	if len(names) > 0 {
+		var r struct {
+			Quotes []hubQuote `json:"quotes"`
+		}
+		err := h.get(ctx, "/v1/quote", url.Values{"symbols": {strings.Join(names, ",")}}, &r)
+		if err == nil {
+			for _, q := range r.Quotes {
+				if id, ok := bySymbol[q.Symbol]; ok {
+					if t, ok := q.ticker(id); ok {
+						out = append(out, t)
+						delete(bySymbol, q.Symbol)
+					}
+				}
+			}
+		}
+		for _, s := range names {
+			if id, ok := bySymbol[s]; ok {
+				missing = append(missing, id)
+				delete(bySymbol, s)
+			}
+		}
+	}
+	if len(missing) > 0 && ctx.Err() == nil {
+		type quoter interface {
+			Quotes(context.Context, []string) ([]Ticker, error)
+		}
+		if f, ok := h.Fallback.(quoter); ok {
+			got, err := f.Quotes(ctx, missing)
+			out = append(out, got...)
+			if err != nil && len(out) == 0 {
+				return nil, err
+			}
+		}
+	}
+	if len(out) == 0 && len(ids) > 0 {
+		return nil, fmt.Errorf("no quotes")
+	}
+	return out, nil
+}
+func (h Longbridge) Symbols(ctx context.Context, names ...string) ([]Symbol, error) {
+	// The hub's static endpoint has no price tick. The existing feeds provide
+	// exchange-specific precision, especially for Hong Kong's price bands.
+	return h.Fallback.Symbols(ctx, names...)
+}
+
+// stream opens a dedicated subscription. The deadline applies only until the
+// server supplies the first snapshot, since quiet markets need no updates.
+func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte) error) error {
+	u, err := url.Parse(h.Base)
+	if err != nil {
+		return err
+	}
+	if u.Scheme == "https" {
+		u.Scheme = "wss"
+	} else {
+		u.Scheme = "ws"
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
+	hdr := http.Header{}
+	if h.Token != "" {
+		hdr.Set("Authorization", "Bearer "+h.Token)
+	}
+	dialctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	conn, _, err := websocket.Dial(dialctx, u.String(), &websocket.DialOptions{HTTPHeader: hdr, HTTPClient: h.HTTP})
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(4 << 20)
+	if err = wsjson.Write(ctx, conn, request); err != nil {
+		return err
+	}
+	readctx, stop := context.WithCancel(ctx)
+	defer stop()
+	timer := time.AfterFunc(12*time.Second, stop)
+	defer timer.Stop()
+	for {
+		_, msg, err := conn.Read(readctx)
+		if err != nil {
+			return err
+		}
+		var envelope struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		}
+		if err = json.Unmarshal(msg, &envelope); err != nil {
+			return err
+		}
+		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" {
+			timer.Stop()
+		}
+		if envelope.Type == "error" {
+			return fmt.Errorf("longbridge hub: %s", envelope.Message)
+		}
+		if err = receive(msg); err != nil {
+			return err
+		}
+	}
+}
+func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
+	hs, ok := hubSymbol(symbol)
+	if !ok {
+		return fmt.Errorf("unsupported stream")
+	}
+	if !slices.Contains(hubPeriods, interval) {
+		for {
+			bars, err := h.hubKlines(ctx, symbol, interval, 0, 2)
+			if err != nil {
+				return err
+			}
+			for _, bar := range bars {
+				fn(bar, false, time.Now().UnixMilli())
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
+	in, _ := InstrumentOf(symbol)
+	req := map[string]any{"action": "subscribe_candlesticks", "symbol": hs, "period": interval}
+	return h.stream(ctx, req, func(msg []byte) error {
+		var v struct {
+			Type      string      `json:"type"`
+			Candle    hubCandle   `json:"candlestick"`
+			Candles   []hubCandle `json:"candlesticks"`
+			Confirmed bool        `json:"isConfirmed"`
+		}
+		if err := json.Unmarshal(msg, &v); err != nil {
+			return err
+		}
+		if v.Type == "candlestick" && v.Candle.Time > 0 {
+			fn(v.Candle.bar(in, interval), v.Confirmed, time.Now().UnixMilli())
+		}
+		if v.Type == "candlesticks_snapshot" {
+			for _, c := range v.Candles[max(0, len(v.Candles)-2):] {
+				if c.Time > 0 {
+					fn(c.bar(in, interval), false, time.Now().UnixMilli())
+				}
+			}
+		}
+		return nil
+	})
+}
+func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
+	for ctx.Err() == nil {
+		if err := h.hubStream(ctx, symbol, interval, fn); err == nil || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_ = h.Fallback.Stream(fallback, symbol, interval, fn)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return ctx.Err()
+}
+func (h Longbridge) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {
+	// Isolating subscriptions lets one unsupported security fall back without
+	// moving the other securities away from the hub.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errch := make(chan error, len(symbols))
+	for _, id := range symbols {
+		go func() { errch <- h.watchOne(ctx, id, fn) }()
+	}
+	if len(symbols) == 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-errch:
+		return err
+	}
+}
+func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) error {
+	hs, ok := hubSymbol(id)
+	if !ok {
+		return h.Fallback.Watch(ctx, []string{id}, fn)
+	}
+	for ctx.Err() == nil {
+		var prev float64
+		req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
+		err := h.stream(ctx, req, func(msg []byte) error {
+			var v struct {
+				Type string   `json:"type"`
+				Data hubQuote `json:"data"`
+			}
+			if err := json.Unmarshal(msg, &v); err != nil {
+				return err
+			}
+			if v.Type != "quote" && v.Type != "quote_snapshot" {
+				return nil
+			}
+			if v.Data.Prev != nil && *v.Data.Prev > 0 {
+				prev = *v.Data.Prev
+			}
+			if v.Data.Prev == nil && prev > 0 {
+				v.Data.Prev = &prev
+			}
+			if t, ok := v.Data.ticker(id); ok {
+				fn(t)
+			}
+			return nil
+		})
+		if err == nil || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_ = h.Fallback.Watch(fallback, []string{id}, fn)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return ctx.Err()
+}

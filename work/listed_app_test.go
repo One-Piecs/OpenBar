@@ -22,15 +22,15 @@ import (
 func TestListedMarkets(t *testing.T) {
 	a := testApp()
 	for sym, want := range map[string]string{
-		"SSE:600795": "market.Eastmoney", "HKEX:HSI": "market.Eastmoney", "SZSE:399006": "market.Eastmoney",
+		"SSE:600795": "market.Longbridge", "HKEX:HSI": "market.Longbridge", "SZSE:399006": "market.Longbridge",
 		"KRX:000660": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "CME:NQ": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
 	} {
 		if got := fmt.Sprintf("%T", a.feedOf(sym)); got != want {
 			t.Errorf("%s from %s, want %s", sym, got, want)
 		}
 	}
-	if g := byFeed([]string{"SSE:600795", "BTCUSDT", "KRX:000660", "HKEX:HSI", "US:AAPL"}); len(g) != 3 ||
-		!slices.Equal(g[0], []string{"BTCUSDT"}) || !slices.Equal(g[1], []string{"KRX:000660", "US:AAPL"}) || !slices.Equal(g[2], []string{"SSE:600795", "HKEX:HSI"}) {
+	if g := byFeed([]string{"SSE:600795", "BTCUSDT", "KRX:000660", "HKEX:HSI", "US:AAPL"}); len(g) != 4 ||
+		!slices.Equal(g[0], []string{"BTCUSDT"}) || !slices.Equal(g[1], []string{"KRX:000660"}) || !slices.Equal(g[2], []string{"US:AAPL"}) || !slices.Equal(g[3], []string{"SSE:600795", "HKEX:HSI"}) {
 		t.Fatalf("by feed: %v", g)
 	}
 	for _, c := range []struct{ sym, section, venue, unit, after string }{
@@ -215,6 +215,7 @@ func TestForexOnTheChart(t *testing.T) {
 // finds shows under A股 with its name, and its price comes from Eastmoney,
 // not Yahoo.
 func TestSearchAsksEastmoneyForCodes(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
 	var mu sync.Mutex
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -59,9 +59,9 @@ OpenBar combines **8 global asset classes** in one instant symbol search (<kbd>â
 | **USDT Perpetuals** | `BTCUSDT.P`, `BYBIT:BTCUSDT.P`, `MEXC:ETHUSDT.P` | Binance (`fapi.binance.com`), Bybit, MEXC | Real-time stream with mark price, funding rate, and settlement countdown |
 | **CME Futures** | `CME:NQ`, `CME:MNQ`, `CME:ES`, `CME:MES`, `CME:MGC`, `CME:MCL`, `CME:SI` | Yahoo Finance public feed | Real exchange prints (10-min delayed) with **ETH / RTH** session switching |
 | **Forex (18 pairs)** | `FX:EURUSD`, `FX:USDJPY`, `FX:USDCNH` | Yahoo Finance (majors, crosses, CNH/CNY/HKD) | London midnight day boundary, daily bars built from hourly feed (730 days), no volume bars |
-| **US Stocks & ETFs** | `US:NVDA`, `US:AAPL`, `US:QQQ` | Local Nasdaq symbol list + Yahoo Finance | Intraday market quotes, instant local search, public company icons |
-| **China A-Shares & Indices** | `SSE:600795`, `SSE:000001`, `SZSE:399006` | **Eastmoney primary + automatic Tencent failover** | Forward-adjusted prices, per-host cooldown gates, seamless backup when throttled |
-| **Hong Kong Equities** | `HKEX:00700`, `HKEX:HSI`, `HKEX:HSTECH` | **Eastmoney primary + automatic Tencent failover** | Forward-adjusted prices aligned to HKEX trading sessions |
+| **US Stocks & ETFs** | `US:NVDA`, `US:AAPL`, `US:QQQ` | Local Nasdaq symbol list + local Longbridge Hub, Yahoo fallback | Intraday market quotes, instant local search, public company icons |
+| **China A-Shares & Indices** | `SSE:600795`, `SSE:000001`, `SZSE:399006` | **Local Longbridge Hub, Eastmoney / Tencent fallback** | Forward-adjusted prices, per-host cooldown gates, seamless backup when throttled |
+| **Hong Kong Equities** | `HKEX:00700`, `HKEX:HSI`, `HKEX:HSTECH` | **Local Longbridge Hub, Eastmoney / Tencent fallback** | Forward-adjusted prices aligned to HKEX trading sessions |
 | **Korea KOSPI & VIX** | `KRX:000660`, `CBOE:VIX` | Yahoo Finance | KOSPI 20-min delayed, Cboe VIX 15-min delayed |
 
 <details>
@@ -69,7 +69,8 @@ OpenBar combines **8 global asset classes** in one instant symbol search (<kbd>â
 
 - **System proxy support**: OpenBar automatically picks up OS system proxy settings (Windows Network Proxy / macOS System Settings â€º Proxy) and `HTTPS_PROXY` / `HTTP_PROXY` environment variables without restarting.
 - **US stocks & logos**: Full Nasdaq ticker list refreshes weekly from `www.nasdaqtrader.com` into local cache; company icons load once from Financial Modeling Prep public logos; crypto icons cache locally from Binance public assets.
-- **China & HK dual-source failover**: Eastmoney `push2` (quotes) and `push2his` (K-lines) use independent host-level cooldown gates. Whenever Eastmoney rejects connections or enters cooldown, OpenBar transparently switches to Tencent (`web.ifzq.gtimg.cn` / `ifzq.gtimg.cn` / `qt.gtimg.cn`) for K-lines, live polling, quotes, and symbol metadata, and switches back once Eastmoney recovers.
+- **Longbridge Hub**: US, mainland China and Hong Kong quotes and candles use the local hub at `127.0.0.1:44130` first. On failure, OpenBar uses the existing feeds and periodically retries the hub. The token is read from `~/.config/longbridge-hub/hub.local.env` or `hub.env`. Set `OPENBAR_LONGBRIDGE_HUB_URL` and `OPENBAR_LONGBRIDGE_HUB_TOKEN` to override the address and token. Entitlements and delays depend on the Longbridge account. Search and price precision use the existing sources.
+- **China & HK fallback**: Eastmoney `push2` (quotes) and `push2his` (K-lines) use independent host-level cooldown gates. Whenever Eastmoney rejects connections or enters cooldown, OpenBar transparently switches to Tencent (`web.ifzq.gtimg.cn` / `ifzq.gtimg.cn` / `qt.gtimg.cn`) for K-lines, live polling, quotes, and symbol metadata, and switches back once Eastmoney recovers.
 - **Local storage paths**:
   - Settings, watchlists, drawings, alerts, layouts: Windows `%APPDATA%\OpenBar\settings.json`, macOS `~/Library/Application Support/OpenBar/settings.json`.
   - Icon & symbol cache: Windows `%LOCALAPPDATA%\OpenBar`, macOS `~/Library/Caches/OpenBar`.
