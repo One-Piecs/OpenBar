@@ -229,3 +229,18 @@ func TestLongbridgeCustomIntraday(t *testing.T) {
 		t.Fatalf("bars=%+v fallback=%d err=%v", bars, fallback.calls.Load(), err)
 	}
 }
+
+func TestLongbridgeCandleSessions(t *testing.T) {
+	for _, session := range []string{"Pre", "Intraday", "Post", "Overnight"} {
+		c := hubCandle{Time: 1796282940, Open: 10, High: 12, Low: 9, Close: 11, Volume: 5, Session: session}
+		in, _ := InstrumentOf("US:AAPL")
+		if got := c.bar(in, "1m").Session; got != session {
+			t.Errorf("session %s became %s", session, got)
+		}
+	}
+	same := joinBar(Bar{Session: "Pre"}, Bar{Session: "Pre"})
+	mixed := joinBar(Bar{Session: "Pre"}, Bar{Session: "Intraday"})
+	if same.Session != "Pre" || mixed.Session != "" {
+		t.Fatalf("grouped session same=%q mixed=%q", same.Session, mixed.Session)
+	}
+}

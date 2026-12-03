@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -188,7 +189,14 @@ func (a *application) seriesFor(ind *indicator) *series {
 		a.series[ind.ID] = s
 	}
 	env, key := a.pineEnv()
-	s.update(k, ind.Params, ind.Source, a.bars, a.gen, env, key)
+	bars := a.bars
+	if k.key == "chan" && len(bars) > 0 {
+		iv, ok := intervalOf(a.interval)
+		if ok && barClose(bars[len(bars)-1].T, iv) > time.Now().UnixMilli()+a.clock {
+			bars = bars[:len(bars)-1]
+		}
+	}
+	s.update(k, ind.Params, ind.Source, bars, a.gen, env, key)
 	return s
 }
 
@@ -320,6 +328,10 @@ func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, to
 func (a *application) drawOverlays(cv canvas) {
 	p, x, y, from, to := cv.p, cv.x, cv.y, cv.from, cv.to
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
+		if k.key == "chan" {
+			drawChan(cv, &s.structure, ind.Params, func(v float64) string { return formatPrice(v, a.chartDecimals(v)) })
+			return
+		}
 		if k.script != nil {
 			a.drawScript(cv, ind, k, s)
 			return

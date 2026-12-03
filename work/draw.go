@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -364,6 +365,9 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	from, to := v.span(plot.W, n)
 	if to < from {
 		return
+	}
+	if strings.HasPrefix(a.symbol, "US:") && a.intervalMs() < 86_400_000 {
+		drawSessionBands(p, plot, a.bars, from, to, v, n, st.Background.or(k.bg))
 	}
 	bandTop, bandBottom := st.band()
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}

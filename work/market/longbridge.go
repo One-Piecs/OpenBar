@@ -104,12 +104,13 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 }
 
 type hubCandle struct {
-	Time   int64   `json:"time"`
-	Open   float64 `json:"open"`
-	High   float64 `json:"high"`
-	Low    float64 `json:"low"`
-	Close  float64 `json:"close"`
-	Volume float64 `json:"volume"`
+	Time    int64   `json:"time"`
+	Open    float64 `json:"open"`
+	High    float64 `json:"high"`
+	Low     float64 `json:"low"`
+	Close   float64 `json:"close"`
+	Volume  float64 `json:"volume"`
+	Session string  `json:"session"`
 }
 
 func (c hubCandle) bar(in Instrument, interval string) Bar {
@@ -124,7 +125,7 @@ func (c hubCandle) bar(in Instrument, interval string) Bar {
 	if strings.HasPrefix(in.ID, "SSE:") || strings.HasPrefix(in.ID, "SZSE:") {
 		volume *= 100
 	}
-	return Bar{T: t.UnixMilli(), O: c.Open, H: c.High, L: c.Low, C: c.Close, V: volume}
+	return Bar{T: t.UnixMilli(), O: c.Open, H: c.High, L: c.Low, C: c.Close, V: volume, Session: c.Session}
 }
 
 var hubPeriods = []string{"1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h", "1d", "1w", "1M"}

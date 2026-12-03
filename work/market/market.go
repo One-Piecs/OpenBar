@@ -14,6 +14,7 @@ type Bar struct {
 	T          int64
 	O, H, L, C float64
 	V          float64
+	Session    string // Longbridge trading session, when supplied
 }
 
 // A Feed is where a market's bars and quotes come from: Binance for its spot

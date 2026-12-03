@@ -146,6 +146,7 @@ var indKinds = []indKind{
 	{key: "vol", short: "VOL", name: "成交量", alias: "Volume", pane: true, decimals: -2, category: "成交量",
 		params: []paramDef{pnum("均线周期", 20, 0, 500, 1)},
 		plots:  []plotDef{{name: "成交量", color: barUp, down: barDown, style: plotVolume}, line("均线|线", "#2962ff")}, calc: calcVOL},
+	chanIndicator,
 }
 
 // lineColors take turns among the instances of a one-line kind.
@@ -349,6 +350,7 @@ func newIndicator(k *indKind, id int64, list []indicator) indicator {
 // bars before the newest one it had stay the same, only that one and the
 // ones after it are worked out again.
 type series struct {
+	structure  chanChart
 	kind, src  string
 	params     []float64
 	script     *pine.Script // the script it was worked out by, for a script's kind
@@ -371,6 +373,11 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 			return
 		}
 		from = s.n - 1
+	}
+	if k.key == "chan" {
+		s.structure = analyzeChan(bars, params[0] != 0)
+		s.remember(k, params, src, bars, gen, from)
+		return
 	}
 	if k.script != nil || k.broken != "" {
 		s.out = nil

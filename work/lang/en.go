@@ -2,6 +2,10 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"缠论结构": "Chan structures", "笔规则": "Stroke rules", "新笔": "New strokes", "老笔": "Old strokes",
+	"显示分型": "Show fractals", "显示笔": "Show strokes", "显示线段": "Show segments", "显示笔中枢": "Show stroke centers", "显示线段中枢": "Show segment centers",
+	"显示类三买卖": "Show third buy/sell candidates", "类三买候选": "Third buy candidate", "类三卖候选": "Third sell candidate",
+	"笔": "B", "段": "S", "上沿 ZG": "Upper ZG", "下沿 ZD": "Lower ZD",
 	// The menu bar.
 	"关于 OpenBar": "About OpenBar",
 	"检查更新…":      "Check for Updates…",

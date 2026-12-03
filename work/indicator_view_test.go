@@ -87,8 +87,8 @@ func TestAddIndicatorsFromTheList(t *testing.T) {
 
 // The search finds kinds by their Chinese names too.
 func TestSearchKinds(t *testing.T) {
-	all := "MA EMA BOLL MACD RSI KDJ VOL WMA HMA VWMA VWAP KC DC Ichimoku SAR SuperTrend DMI Aroon Pivots HL StochRSI CCI WR ROC TRIX BIAS ATR OBV MFI CMF"
-	for q, want := range map[string]string{"": all, "布林": "BOLL", "枢轴": "Pivots HL", "均线": "MA EMA MACD WMA HMA VWMA", "rsi": "RSI StochRSI",
+	all := "MA EMA BOLL MACD RSI KDJ VOL Chan WMA HMA VWMA VWAP KC DC Ichimoku SAR SuperTrend DMI Aroon Pivots HL StochRSI CCI WR ROC TRIX BIAS ATR OBV MFI CMF"
+	for q, want := range map[string]string{"": all, "缠论": "Chan", "中枢": "Chan", "布林": "BOLL", "枢轴": "Pivots HL", "均线": "MA EMA MACD WMA HMA VWMA", "rsi": "RSI StochRSI",
 		"抛物线": "SAR", "超级": "SuperTrend", "ichimoku": "Ichimoku", "成交量": "VOL VWMA VWAP OBV MFI CMF", "zz": ""} {
 		var got []string
 		for _, k := range searchKinds(q) {

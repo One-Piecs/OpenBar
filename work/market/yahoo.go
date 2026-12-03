@@ -370,7 +370,7 @@ func groupBars(bars []Bar, n int, ms int64, sessionStart func(int64) int64, from
 		}
 		if k := len(out) - 1; k >= 0 && out[k].T == key {
 			o := &out[k]
-			o.H, o.L, o.C, o.V = max(o.H, b.H), min(o.L, b.L), b.C, o.V+b.V
+			*o = joinBar(*o, b)
 			continue
 		}
 		b.T = key
