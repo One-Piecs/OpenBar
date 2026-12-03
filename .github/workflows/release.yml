@@ -1,0 +1,414 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*.*"
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: Upstream ref used to read base version (for example main)
+        required: true
+        default: main
+        type: string
+      version:
+        description: Optional explicit version override (defaults to <base>.<YYYYMMDDHHMM>)
+        required: false
+        default: ""
+        type: string
+      publish:
+        description: Publish release as Latest after uploads succeed
+        required: true
+        default: true
+        type: boolean
+      skip_tests:
+        description: Skip go test ./... before building
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign, and release
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: work/go.mod
+          cache: true
+          cache-dependency-path: work/go.sum
+
+      - name: Verify update signing secret
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "::error::MYGO_UPDATER_PRIVATE_KEY secret is not configured."
+            exit 1
+          fi
+
+      - name: Resolve version and release notes
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          BASE_REF: ${{ inputs.base_ref }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_SKIP_TESTS: ${{ inputs.skip_tests }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            BASE_REF="${BASE_REF:-main}"
+            if ! git rev-parse --verify "origin/${BASE_REF}" >/dev/null 2>&1; then
+              git fetch origin "${BASE_REF}"
+            fi
+            BASE_VERSION="$(
+              git show "origin/${BASE_REF}:work/mygo.json" | python3 -c '
+          import json, sys
+          v = str(json.load(sys.stdin).get("version", "")).strip()
+          if not v:
+              raise SystemExit("empty version in base ref work/mygo.json")
+          print(v)
+          '
+            )"
+            TIMESTAMP="$(TZ=Asia/Shanghai date '+%Y%m%d%H%M')"
+            VERSION="${INPUT_VERSION:-${BASE_VERSION}.${TIMESTAMP}}"
+            TAG="v${VERSION}"
+            if [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+              echo "::error::Tag ${TAG} already exists on origin."
+              exit 1
+            fi
+
+            python3 - work/mygo.json "$VERSION" <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          version = sys.argv[2]
+          data = json.loads(path.read_text(encoding="utf-8"))
+          data["version"] = version
+          path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          PY
+
+            python3 - CHANGELOG.fork.md "$VERSION" "$BASE_VERSION" "$NOTES_FILE" <<'PY'
+          import pathlib, sys
+          changelog_path = pathlib.Path(sys.argv[1])
+          version = sys.argv[2]
+          base_version = sys.argv[3]
+          notes_path = pathlib.Path(sys.argv[4])
+
+          lines = changelog_path.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
+
+          def heading_token(rest: str) -> str:
+              fields = rest.split()
+              if not fields:
+                  return ""
+              tok = fields[0]
+              if tok.startswith("[") and "]" in tok:
+                  tok = tok[1:tok.index("]")]
+              return tok.removeprefix("v")
+
+          target_idx = None
+          unreleased_idx = None
+          for i, line in enumerate(lines):
+              if not line.startswith("## "):
+                  continue
+              rest = line[3:].strip()
+              if heading_token(rest) == version:
+                  target_idx = i
+                  break
+              if unreleased_idx is None and rest.startswith("未发布"):
+                  unreleased_idx = i
+
+          if target_idx is None:
+              if unreleased_idx is None:
+                  raise SystemExit(f"CHANGELOG.fork.md has neither '## {version}' nor '## 未发布' section.")
+              lines[unreleased_idx] = f"## {version} (基于上游 v{base_version})"
+              target_idx = unreleased_idx
+              changelog_path.write_text("\n".join(lines), encoding="utf-8")
+
+          notes_lines = []
+          for line in lines[target_idx + 1:]:
+              if line.startswith("## "):
+                  break
+              notes_lines.append(line)
+
+          notes = "\n".join(notes_lines).strip()
+          if not notes:
+              raise SystemExit(f"Release notes for {version} in CHANGELOG.fork.md are empty.")
+          notes_path.write_text(notes + "\n", encoding="utf-8")
+          PY
+
+            NEEDS_COMMIT="true"
+            PUBLISH_FLAG="${INPUT_PUBLISH:-true}"
+            SKIP_TESTS_FLAG="${INPUT_SKIP_TESTS:-false}"
+          else
+            TAG="${REF_NAME}"
+            VERSION="${TAG#v}"
+            CFG_VERSION="$(
+              python3 - work/mygo.json <<'PY'
+          import json, pathlib, sys
+          print(str(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")).get("version", "")).strip())
+          PY
+            )"
+            if [ "$CFG_VERSION" != "$VERSION" ]; then
+              echo "::error::Tag ${TAG} expects work/mygo.json version=${VERSION}, got ${CFG_VERSION}."
+              exit 1
+            fi
+
+            python3 - CHANGELOG.fork.md "$VERSION" "$NOTES_FILE" <<'PY'
+          import pathlib, sys
+          changelog_path = pathlib.Path(sys.argv[1])
+          version = sys.argv[2]
+          notes_path = pathlib.Path(sys.argv[3])
+
+          lines = changelog_path.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
+
+          def heading_token(rest: str) -> str:
+              fields = rest.split()
+              if not fields:
+                  return ""
+              tok = fields[0]
+              if tok.startswith("[") and "]" in tok:
+                  tok = tok[1:tok.index("]")]
+              return tok.removeprefix("v")
+
+          target_idx = None
+          for i, line in enumerate(lines):
+              if not line.startswith("## "):
+                  continue
+              if heading_token(line[3:].strip()) == version:
+                  target_idx = i
+                  break
+
+          if target_idx is None:
+              raise SystemExit(f"CHANGELOG.fork.md is missing '## {version}' section.")
+
+          notes_lines = []
+          for line in lines[target_idx + 1:]:
+              if line.startswith("## "):
+                  break
+              notes_lines.append(line)
+
+          notes = "\n".join(notes_lines).strip()
+          if not notes:
+              raise SystemExit(f"Release notes for {version} in CHANGELOG.fork.md are empty.")
+          notes_path.write_text(notes + "\n", encoding="utf-8")
+          PY
+
+            NEEDS_COMMIT="false"
+            PUBLISH_FLAG="true"
+            SKIP_TESTS_FLAG="false"
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "publish=${PUBLISH_FLAG}"
+            echo "skip_tests=${SKIP_TESTS_FLAG}"
+            echo "needs_commit=${NEEDS_COMMIT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Go tests
+        if: steps.meta.outputs.skip_tests != 'true'
+        run: cd work && go test ./...
+
+      - name: Build signed macOS (darwin/arm64) and Windows (windows/amd64) bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cleanup() {
+            rm -f work/resources/windows-amd64/Candle.exe
+            rmdir work/resources/windows-amd64 2>/dev/null || true
+            rmdir work/resources 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            go run github.com/egoist/mygo/cmd/mygo@v0.9.0 build -skip-installer -platform darwin/arm64,windows/amd64
+          )
+
+      - name: Package release assets and validate update manifests
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          DARWIN_DIR="outputs/darwin-arm64"
+          WIN_DIR="outputs/windows-amd64"
+          RELEASE_DIR="outputs/release"
+          rm -rf "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR"
+
+          DMG_SRC="${DARWIN_DIR}/openbar-${VERSION}-arm64.dmg"
+          DMG_OUT="${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.dmg"
+          if [ ! -f "$DMG_SRC" ]; then
+            echo "::error::Expected DMG not found: ${DMG_SRC}"
+            exit 1
+          fi
+          cp "$DMG_SRC" "$DMG_OUT"
+
+          WIN_EXE="${WIN_DIR}/OpenBar.exe"
+          if [ ! -f "$WIN_EXE" ]; then
+            echo "::error::Expected Windows executable not found: ${WIN_EXE}"
+            exit 1
+          fi
+
+          ZIP_STAGE="${RUNNER_TEMP}/winzip"
+          rm -rf "$ZIP_STAGE"
+          mkdir -p "${ZIP_STAGE}/OpenBar"
+          cp "$WIN_EXE" "${ZIP_STAGE}/OpenBar/OpenBar.exe"
+          cp LICENSE "${ZIP_STAGE}/OpenBar/LICENSE"
+          cp -R licenses "${ZIP_STAGE}/OpenBar/licenses"
+          WIN_ZIP="${PWD}/${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
+          (cd "$ZIP_STAGE" && zip -qr "$WIN_ZIP" OpenBar)
+
+          DARWIN_TAR="${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
+          WIN_TAR="${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
+          DARWIN_MANIFEST="${DARWIN_DIR}/update-darwin-arm64.json"
+          WIN_MANIFEST="${WIN_DIR}/update-windows-amd64.json"
+
+          for req in "$DARWIN_TAR" "$WIN_TAR" "$DARWIN_MANIFEST" "$WIN_MANIFEST"; do
+            if [ ! -f "$req" ]; then
+              echo "::error::Expected build artifact not found: ${req}"
+              exit 1
+            fi
+          done
+
+          python3 - "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$DARWIN_MANIFEST" "$WIN_MANIFEST" <<'PY'
+          import json, pathlib, sys
+          version, repo, tag = sys.argv[1], sys.argv[2], sys.argv[3]
+          expected_prefix = f"https://github.com/{repo}/releases/download/{tag}/"
+          for mpath in sys.argv[4:]:
+              data = json.loads(pathlib.Path(mpath).read_text(encoding="utf-8"))
+              if data.get("version") != version:
+                  raise SystemExit(f"{mpath}: version={data.get('version')!r}, want {version!r}")
+              if not str(data.get("notes", "")).strip():
+                  raise SystemExit(f"{mpath}: empty release notes")
+              if not str(data.get("signature", "")).strip():
+                  raise SystemExit(f"{mpath}: missing signature")
+              if int(data.get("size", 0)) <= 0:
+                  raise SystemExit(f"{mpath}: invalid size {data.get('size')!r}")
+              if not str(data.get("url", "")).startswith(expected_prefix):
+                  raise SystemExit(f"{mpath}: url={data.get('url')!r} does not start with {expected_prefix!r}")
+          PY
+
+          ASSET_FILES=(
+            "$DMG_OUT"
+            "$DARWIN_TAR"
+            "$WIN_ZIP"
+            "$WIN_EXE"
+            "$WIN_TAR"
+          )
+          if [ -f "${DARWIN_DIR}/install.sh" ]; then
+            ASSET_FILES+=("${DARWIN_DIR}/install.sh")
+          fi
+          for d in "${DARWIN_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+            if [ -f "$d" ]; then
+              ASSET_FILES+=("$d")
+            fi
+          done
+
+          SHA_FILE="${RELEASE_DIR}/SHA256SUMS"
+          python3 - "$SHA_FILE" "${ASSET_FILES[@]}" <<'PY'
+          import hashlib, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          rows = []
+          for p_str in sys.argv[2:]:
+              p = pathlib.Path(p_str)
+              h = hashlib.sha256(p.read_bytes()).hexdigest()
+              rows.append((p.name, f"{h}  {p.name}\n"))
+          rows.sort(key=lambda item: item[0])
+          out.write_text("".join(line for _, line in rows), encoding="utf-8")
+          PY
+
+      - name: Commit and push version bump for workflow_dispatch
+        if: steps.meta.outputs.needs_commit == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add work/mygo.json CHANGELOG.fork.md
+          git commit -m "Release ${TAG}"
+          git tag -a "${TAG}" -m "OpenBar ${TAG}"
+          git push origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
+
+      - name: Create and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PUBLISH: ${{ steps.meta.outputs.publish }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          DARWIN_DIR="outputs/darwin-arm64"
+          WIN_DIR="outputs/windows-amd64"
+          RELEASE_DIR="outputs/release"
+
+          ASSET_FILES=(
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.dmg"
+            "${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
+            "${WIN_DIR}/OpenBar.exe"
+            "${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
+            "${RELEASE_DIR}/SHA256SUMS"
+          )
+          if [ -f "${DARWIN_DIR}/install.sh" ]; then
+            ASSET_FILES+=("${DARWIN_DIR}/install.sh")
+          fi
+          for d in "${DARWIN_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+            if [ -f "$d" ]; then
+              ASSET_FILES+=("$d")
+            fi
+          done
+          MANIFEST_FILES=(
+            "${DARWIN_DIR}/update-darwin-arm64.json"
+            "${WIN_DIR}/update-windows-amd64.json"
+          )
+
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --draft --verify-tag --title "OpenBar ${TAG}" --notes-file "${NOTES_FILE}"
+          fi
+
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber "${ASSET_FILES[@]}"
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber "${MANIFEST_FILES[@]}"
+
+          if [ "$PUBLISH" = "true" ]; then
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+          fi
+
+          URL="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json url --jq .url)"
+          {
+            echo "## OpenBar ${TAG}"
+            echo ""
+            echo "- Release: ${URL}"
+            echo "- Published: ${PUBLISH}"
+            echo ""
+            echo "### Assets"
+            for f in "${ASSET_FILES[@]}" "${MANIFEST_FILES[@]}"; do
+              echo "- \`$(basename "$f")\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,10 @@
 
 本文件专门记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立功能改动；上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致，便于后续同步合并。
 
+## 未发布（基于上游 v0.12.0）
+
+- **GitHub Actions 云端发布流水线**：新增 [.github/workflows/release.yml](.github/workflows/release.yml)，推送 `v*.*.*.*` 标签后自动在云端运行 `go test ./...`、构建并签名 macOS（`darwin/arm64`）与 Windows（`windows/amd64`）双平台产物及更新清单并发布 GitHub Release；本地 [tools/release.sh](tools/release.sh) 改为仅计算时间戳版本号、更新记录并打标签推送，不再本地编包
+
 ## 0.12.0.202612032013 (基于上游 v0.12.0)
 
 - **本地 Longbridge Hub 行情源**：美股、A 股与港股的报价、K 线和实时订阅优先使用本机 `127.0.0.1:44130` 的 Longbridge Hub，失败自动回落现有数据源（美股回落 Yahoo Finance，A 股与港股回落东方财富 / 腾讯）并定期重试；默认从 `~/.config/longbridge-hub/hub.local.env` 或 `hub.env` 读取认证令牌，支持通过 `OPENBAR_LONGBRIDGE_HUB_URL` 与 `OPENBAR_LONGBRIDGE_HUB_TOKEN` 覆盖，盘口/搜索与价格精度继续复用现有源
