@@ -218,11 +218,11 @@ if [ "$WATCH" = true ]; then
   RUN_ID=""
   for _ in $(seq 1 20); do
     RUN_ID="$(
-      gh run list --workflow release.yml --repo "${REPO}" --limit 10 --json databaseId,headSha,headBranch,event | python3 -c '
+      gh run list --repo "${REPO}" --commit "${HEAD_SHA}" --limit 10 --json databaseId,headSha,headBranch,workflowName | python3 -c '
 import json, sys
 sha, tag = sys.argv[1], sys.argv[2]
 for item in json.load(sys.stdin):
-    if item.get("headSha") == sha and item.get("headBranch") == tag:
+    if item.get("headSha") == sha and item.get("headBranch") == tag and item.get("workflowName") == "Release":
         print(item["databaseId"])
         break
 ' "$HEAD_SHA" "$TAG"
