@@ -291,3 +291,28 @@ func TestWatchDetail(t *testing.T) {
 		t.Fatal("not opened again")
 	}
 }
+
+func TestWatchDetailDragsPast320(t *testing.T) {
+	a := mixedApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, false)
+	grip, ok := tt.Find("拖动调整商品详情的高度")
+	if !ok {
+		t.Fatal("detail grip missing")
+	}
+	gy := grip.Y + grip.H/2
+	// Hover first so the grip's accent highlight renders before pressing.
+	tt.Move(grip.X+40, gy)
+	tt.Frame()
+	tt.Press(grip.X+40, gy)
+	tt.Move(grip.X+40, gy-120)
+	tt.Frame()
+	tt.Move(grip.X+40, gy-240)
+	tt.Frame()
+	tt.Release(grip.X+40, gy-240)
+	tt.Frame()
+	tt.Frame()
+	if a.set.Chart.WatchDetailH != 176+240 || loadSettings(a.file).Chart.WatchDetailH != 176+240 {
+		t.Fatalf("dragged 240 up past 320: %v high, saved %v", a.set.Chart.WatchDetailH, loadSettings(a.file).Chart.WatchDetailH)
+	}
+}

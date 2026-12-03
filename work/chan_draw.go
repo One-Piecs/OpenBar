@@ -16,7 +16,12 @@ var chanIndicator = indKind{
 		{name: "显示笔中枢", kind: paramBool, def: 1},
 		{name: "显示线段中枢", kind: paramBool, def: 1},
 		{name: "显示类三买卖", kind: paramBool, def: 1},
+		{name: "显示预判价位", kind: paramBool, def: 1},
 	},
+}
+
+func chanShowCallouts(params []float64) bool {
+	return len(params) <= 7 || params[7] != 0
 }
 
 func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64) string) {

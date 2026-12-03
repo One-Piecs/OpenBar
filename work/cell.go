@@ -79,11 +79,15 @@ type cell struct {
 	gotoAt     int64
 
 	// The indicators, each chart its own, and their values and panes.
-	indicators   []indicator
-	series       map[int64]*series
-	paneViews    map[int64]*paneView // the indicators' panes' prices
-	indCollapsed bool                // the rows of those over the candles folded away
-	legendBox    ui.Rect             // the legend over the candles in the chart, as the last frame had it
+	indicators       []indicator
+	series           map[int64]*series
+	paneViews        map[int64]*paneView // the indicators' panes' prices
+	chanShort        bool
+	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
+	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short
+	chanForecastGen  int     // chart gen when chanForecastPick was chosen
+	indCollapsed     bool    // the rows of those over the candles folded away
+	legendBox        ui.Rect // the legend over the candles in the chart, as the last frame had it
 }
 
 func newCell(cs chartSettings, st style) *cell {

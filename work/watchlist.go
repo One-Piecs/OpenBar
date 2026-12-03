@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -884,45 +885,286 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 		if !st.WatchDetail {
 			return
 		}
-		ui.Text(c, a.describe(a.symbol)).FontSize(12).TextColor(t.TextMuted).SingleLine().FillWidth().Padding(0, 14)
-		last, from, _, ok, moved := a.lastPrice()
-		ui.Row(c).FillWidth().Padding(6, 14, 0, 14).Gap(6).AlignItems(ui.End).Children(func() {
-			if !ok {
-				ui.Text(c, "—").FontSize(26).FontWeight(700).TextColor(t.TextMuted)
-				return
-			}
-			ui.Text(c, a.commaPrice(a.symbol, last)).FontSize(26).FontWeight(700).FontFeatures("tnum").TextColor(k.text).SingleLine().Shrink(0)
-			if quote != "" {
-				ui.Text(c, quote).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, 5, 0)
-			}
-			if moved && from > 0 { // counted from the price shown, the bar's or the quote's
-				chg := last/from - 1
-				ui.Text(c, a.signedPrice(a.symbol, last-from)+"  "+fmt.Sprintf("%+.2f%%", chg*100)).FontSize(13.5).FontWeight(600).
-					FontFeatures("tnum").TextColor(k.move(chg)).SingleLine().Shrink(0).Margin(0, 0, 4, 4)
-			}
-		})
-		text, col := a.streamState(t, k)
-		ui.Row(c).Padding(4, 14, 0, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(7, 7).Radius(3.5).Background(col)
-			ui.Text(c, text).FontSize(12).TextColor(col).SingleLine()
-		})
-		if stats := a.detailStats(from, moved); len(stats) > 0 {
-			ui.Grid(c).Columns(2).GapX(16).GapY(8).FillWidth().Padding(12, 14, 12, 14).Children(func() {
-				for _, s := range stats {
-					ui.Column(c).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, s[0]).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
-						ui.Text(c, s[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").TextColor(k.text).SingleLine()
-					})
+		ui.Scroll(c.Key("detail-content")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			ui.Text(c, a.describe(a.symbol)).FontSize(12).TextColor(t.TextMuted).SingleLine().FillWidth().Padding(0, 14)
+			last, from, _, ok, moved := a.lastPrice()
+			ui.Row(c).FillWidth().Padding(6, 14, 0, 14).Gap(6).AlignItems(ui.End).Children(func() {
+				if !ok {
+					ui.Text(c, "—").FontSize(26).FontWeight(700).TextColor(t.TextMuted)
+					return
+				}
+				ui.Text(c, a.commaPrice(a.symbol, last)).FontSize(26).FontWeight(700).FontFeatures("tnum").TextColor(k.text).SingleLine().Shrink(0)
+				if quote != "" {
+					ui.Text(c, quote).FontSize(12).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, 5, 0)
+				}
+				if moved && from > 0 { // counted from the price shown, the bar's or the quote's
+					chg := last/from - 1
+					ui.Text(c, a.signedPrice(a.symbol, last-from)+"  "+fmt.Sprintf("%+.2f%%", chg*100)).FontSize(13.5).FontWeight(600).
+						FontFeatures("tnum").TextColor(k.move(chg)).SingleLine().Shrink(0).Margin(0, 0, 4, 4)
 				}
 			})
-		}
+			text, col := a.streamState(t, k)
+			ui.Row(c).Padding(4, 14, 0, 14).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(3.5).Background(col)
+				ui.Text(c, text).FontSize(12).TextColor(col).SingleLine()
+			})
+			for i := range a.indicators {
+				ind := &a.indicators[i]
+				if ind.Kind != "chan" || ind.Hidden {
+					continue
+				}
+				series := a.seriesFor(ind)
+				bias := series.bias
+				fresh := a.chanDataFresh()
+				forecast := series.forecast
+				ui.Column(c).FillWidth().Padding(8, 14, 8, 14).Gap(4).Children(func() {
+					ui.Row(c).FillWidth().Gap(6).Children(func() {
+						for _, mode := range []struct {
+							plan  bool
+							key   string
+							label string
+						}{{false, "chan-detail-forecast", "预判"}, {true, "chan-detail-plan", "计划"}} {
+							selected := a.chanShowPlan == mode.plan
+							btn := ui.ButtonBase(c.Key(mode.key)).Padding(4, 10).Radius(4).Cursor(ui.CursorPointer).Label(lang.T(mode.label))
+							color := k.text
+							if selected {
+								btn.Background(k.accent)
+								color = ui.Hex("#ffffff")
+							} else {
+								btn.Background(k.field)
+							}
+							if btn.Children(func() { ui.Text(c, lang.T(mode.label)).FontSize(11.5).TextColor(color) }).Clicked() {
+								a.chanShowPlan = mode.plan
+							}
+						}
+					})
+					if !a.chanShowPlan {
+						ui.Text(c, lang.T("后续走势预判")).FontSize(12).FontWeight(600).TextColor(k.text)
+						selectedTitle, higherTitle := chanForecastTitleParts(forecast, fresh)
+						if higherTitle == "" {
+							titleColor := k.text
+							if fresh && forecast.Status == "ready" {
+								if forecast.Direction == "long" {
+									titleColor = ui.Hex("#087c67")
+								} else if forecast.Direction == "short" {
+									titleColor = ui.Hex("#c33549")
+								}
+							}
+							ui.Text(c, selectedTitle).FontSize(13).FontWeight(600).TextColor(titleColor)
+						} else {
+							higherColor := t.TextMuted
+							if forecast.Timeframe.HigherDirection == "long" {
+								higherColor = ui.Hex("#087c67")
+							} else if forecast.Timeframe.HigherDirection == "short" {
+								higherColor = ui.Hex("#c33549")
+							}
+							ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, selectedTitle).FontSize(13).FontWeight(600).TextColor(k.text)
+								ui.Text(c, "·").FontSize(13).TextColor(t.TextMuted)
+								ui.Text(c, higherTitle).FontSize(13).FontWeight(600).TextColor(higherColor)
+							})
+						}
+						ui.Text(c, chanForecastSummary(forecast, fresh)).FontSize(11).TextColor(t.TextMuted)
+						formatBarTime := func(ts int64) string {
+							if ts <= 0 {
+								return "—"
+							}
+							return time.UnixMilli(ts).In(a.set.Chart.loc()).Format("01-02 15:04")
+						}
+						refPrice := "—"
+						if forecast.HasReference {
+							refPrice = a.priceText(a.symbol, forecast.ReferencePrice)
+						}
+						ui.Text(c, lang.F("基准价格 %s · 基准K线 %s · 结构时间 %s", refPrice, formatBarTime(forecast.ReferenceTime), formatBarTime(forecast.StructureAsOf))).FontSize(11).TextColor(t.TextMuted)
+						if forecast.Regime.Status == "ready" {
+							ui.Text(c, lang.F("市场状态 · %s · ADX %.1f · ATR%% %.2f%%", chanForecastRegimeText(forecast.Regime), forecast.Regime.ADX, forecast.Regime.ATRPct)).FontSize(11).TextColor(t.TextMuted)
+						} else {
+							ui.Text(c, lang.F("市场状态 · %s", chanForecastRegimeText(forecast.Regime))).FontSize(11).TextColor(t.TextMuted)
+						}
+						if fresh && forecast.Status == "ready" && forecast.Direction != "neutral" {
+							if activeSide, ok := a.activeChanForecastSide(forecast); ok {
+								ui.Row(c).FillWidth().Gap(8).Children(func() {
+									if ui.Button(c.Key("chan-long"), lang.T("做多")).Clicked() {
+										a.chanShort = false
+										a.chanForecastPick = 1
+										a.chanForecastGen = a.gen
+									}
+									if ui.Button(c.Key("chan-short"), lang.T("做空")).Clicked() {
+										a.chanShort = true
+										a.chanForecastPick = -1
+										a.chanForecastGen = a.gen
+									}
+								})
+								sideName := lang.T("做多方案")
+								if activeSide.Side == "short" {
+									sideName = lang.T("做空方案")
+								}
+								kindText := chanForecastKindText(activeSide)
+								if activeSide.Side != forecast.Direction {
+									kindText += " · " + lang.T("备选")
+								}
+								ui.Text(c, fmt.Sprintf("%s · %s", sideName, kindText)).FontSize(11).FontWeight(600).TextColor(k.text)
+								ui.Text(c, lang.F("入场 %s – %s", a.priceText(a.symbol, activeSide.ZoneLow), a.priceText(a.symbol, activeSide.ZoneHigh))).FontSize(11).TextColor(k.text)
+								ui.Text(c, lang.F("止损 %s", a.priceText(a.symbol, activeSide.InvalidationPrice))).FontSize(11).TextColor(k.text)
+								ui.Text(c, fmt.Sprintf("%s %s · %s %s", chanForecastTargetLabel(0, activeSide.Targets[0].Estimated), a.priceText(a.symbol, activeSide.Targets[0].Price), chanForecastTargetLabel(1, activeSide.Targets[1].Estimated), a.priceText(a.symbol, activeSide.Targets[1].Price))).FontSize(11).TextColor(k.text)
+								ui.Text(c, chanForecastConditionText(activeSide, func(v float64) string { return a.priceText(a.symbol, v) })).FontSize(11).TextColor(t.TextMuted)
+							}
+						} else if fresh && forecast.Status == "ready" {
+							supLabel, supVal := lang.T("参考支撑"), "—"
+							if forecast.Support != nil {
+								if forecast.Support.Estimated {
+									supLabel = lang.T("参考支撑（估算）")
+								}
+								supVal = a.priceText(a.symbol, forecast.Support.Price)
+							}
+							resLabel, resVal := lang.T("参考阻力"), "—"
+							if forecast.Resistance != nil {
+								if forecast.Resistance.Estimated {
+									resLabel = lang.T("参考阻力（估算）")
+								}
+								resVal = a.priceText(a.symbol, forecast.Resistance.Price)
+							}
+							ui.Text(c, fmt.Sprintf("%s %s · %s %s", supLabel, supVal, resLabel, resVal)).FontSize(11).TextColor(k.text)
+						}
+						if fresh && forecast.Status == "ready" {
+							ui.Text(c, lang.T("以上为参考价位；止盈不保证到达，工具不会自动下单。")).FontSize(10.5).TextColor(t.TextMuted)
+							if forecast.Context.Market == "cn" {
+								ui.Text(c, lang.T("A股做空方案用于看空或减仓参考。")).FontSize(10.5).TextColor(t.TextMuted)
+							}
+						}
+					} else {
+						ui.Row(c).FillWidth().Gap(8).Children(func() {
+							if ui.Button(c.Key("chan-long"), lang.T("做多")).Clicked() {
+								a.chanShort = false
+							}
+							if ui.Button(c.Key("chan-short"), lang.T("做空")).Clicked() {
+								a.chanShort = true
+							}
+						})
+						if series.planReady {
+							side := 0
+							if a.chanShort {
+								side = 1
+							}
+							plan := series.plans[side]
+							direction := lang.T("做多")
+							if a.chanShort {
+								direction = lang.T("做空")
+							}
+							ui.Text(c, lang.F("当前方向 %s", direction)).FontSize(11).FontWeight(600).TextColor(k.text)
+							status := map[string]string{"waiting": "未触发", "triggered": "已触发", "invalidated": "已失效", "target": "目标已到"}[plan.status]
+							ui.Text(c, lang.T(status)).FontSize(11).TextColor(t.TextMuted)
+							ui.Text(c, lang.F("入场 %s – %s", a.priceText(a.symbol, plan.entryLow), a.priceText(a.symbol, plan.entryHigh))).FontSize(11).TextColor(k.text)
+							ui.Text(c, lang.F("止损 %s · 目标 %s / %s", a.priceText(a.symbol, plan.stop), a.priceText(a.symbol, plan.target1), a.priceText(a.symbol, plan.target2))).FontSize(11).TextColor(k.text)
+						} else {
+							ui.Text(c, lang.T("正在计算计划")).FontSize(11).TextColor(t.TextMuted)
+						}
+					}
+					ui.Text(c, lang.T("综合判断 · 辅助参考")).FontSize(12).FontWeight(600).TextColor(k.text)
+					evidence := series.evidence
+					if evidence.MACDReady {
+						direction := lang.T("中性")
+						if evidence.MACDDirection > 0 {
+							direction = lang.T("偏多")
+						} else if evidence.MACDDirection < 0 {
+							direction = lang.T("偏空")
+						}
+						momentum := lang.T("动能平稳")
+						if evidence.MACDMomentum > 0 {
+							momentum = lang.T("动能增强")
+						} else if evidence.MACDMomentum < 0 {
+							momentum = lang.T("动能减弱")
+						}
+						ui.Text(c, lang.F("MACD %s · %s", direction, momentum)).FontSize(11).TextColor(t.TextMuted)
+					} else {
+						ui.Text(c, lang.T("MACD 样本不足")).FontSize(11).TextColor(t.TextMuted)
+					}
+					if evidence.VolumeReady {
+						ui.Text(c, lang.F("成交量 %.2f×", evidence.VolumeRatio)).FontSize(11).TextColor(t.TextMuted)
+					} else {
+						ui.Text(c, lang.T("成交量样本不足")).FontSize(11).TextColor(t.TextMuted)
+					}
+					if series.higher.Status == "ready" {
+						direction := lang.T("中性")
+						if series.higher.Direction > 0 {
+							direction = lang.T("偏多")
+						} else if series.higher.Direction < 0 {
+							direction = lang.T("偏空")
+						}
+						ui.Text(c, lang.F("更大周期 %s · %s", series.higher.Interval, direction)).FontSize(11).TextColor(t.TextMuted)
+					} else {
+						ui.Text(c, lang.T("更大周期暂不可用")).FontSize(11).TextColor(t.TextMuted)
+					}
+					if series.breakout.Found {
+						layer := lang.T("笔中枢")
+						if series.breakout.Segment {
+							layer = lang.T("线段中枢")
+						}
+						direction := lang.T("跌破下沿")
+						if series.breakout.Up {
+							direction = lang.T("突破上沿")
+						}
+						ui.Text(c, lang.F("%s%s · %s", layer, direction, a.priceText(a.symbol, series.breakout.Boundary))).FontSize(11).TextColor(t.TextMuted)
+						if series.flowReady {
+							buy := series.flow.Buy / series.flow.Total * 100
+							ui.Text(c, lang.F("主动买 %.1f%% · 主动卖 %.1f%%", buy, 100-buy)).FontSize(11).TextColor(t.TextMuted)
+						} else {
+							ui.Text(c, lang.T("中枢突破成交数据暂不可用")).FontSize(11).TextColor(t.TextMuted)
+						}
+					} else if market.IsListed(a.symbol) || market.IsPerp(a.symbol) || !series.planReady {
+						ui.Text(c, lang.T("中枢突破成交数据暂不可用")).FontSize(11).TextColor(t.TextMuted)
+					} else {
+						ui.Text(c, lang.T("近期未发现可核实的中枢突破")).FontSize(11).TextColor(t.TextMuted)
+					}
+					ui.Text(c, lang.T("多空结构倾向")).FontSize(12).FontWeight(600).TextColor(k.text)
+					if bias.Samples < 35 {
+						ui.Text(c, lang.T("样本不足")).FontSize(12).TextColor(t.TextMuted)
+						return
+					}
+					ui.Text(c, lang.F("多方 %d%% · 空方 %d%%", bias.Long, 100-bias.Long)).FontSize(14).FontWeight(600).TextColor(k.text)
+					ui.Text(c, lang.T("结构倾向 · 非胜率")).FontSize(11).TextColor(t.TextMuted)
+					for j, name := range []string{"中枢位置", "线段方向", "最近笔", "MACD动量"} {
+						ui.Text(c, lang.F("%s %+d", lang.T(name), bias.Factors[j])).FontSize(11).TextColor(t.TextMuted)
+					}
+					chart := series.structure
+					ui.Text(c, lang.T("最近线段中枢")).FontSize(12).FontWeight(600).TextColor(k.text)
+					ui.Text(c, lang.F("有效笔 %d · 线段 %d · 中枢 %d", len(chart.pens), len(chart.segments), len(chart.segmentZones))).FontSize(11).TextColor(t.TextMuted)
+					if len(chart.segmentZones) > 0 {
+						zone := chart.segmentZones[len(chart.segmentZones)-1]
+						ui.Text(c, lang.F("上沿 ZG %s · 下沿 ZD %s", a.priceText(a.symbol, zone.high), a.priceText(a.symbol, zone.low))).FontSize(11).TextColor(k.text)
+					}
+					if series.planReady {
+						samples := series.calibration
+						ui.Text(c, lang.F("相似样本结果 · n = %d", samples.Samples)).FontSize(12).FontWeight(600).TextColor(k.text)
+						if samples.Samples > 0 {
+							ui.Text(c, lang.F("上涨 %.1f%% · 横盘 %.1f%% · 下跌 %.1f%%", 100*float64(samples.Up)/float64(samples.Samples), 100*float64(samples.Flat)/float64(samples.Samples), 100*float64(samples.Down)/float64(samples.Samples))).FontSize(11).TextColor(t.TextMuted)
+						}
+						if samples.Samples < 20 {
+							ui.Text(c, lang.T("样本不足20，仅供观察")).FontSize(11).TextColor(t.TextMuted)
+						}
+					}
+				})
+				break
+			}
+			if stats := a.detailStats(from, moved); len(stats) > 0 {
+				ui.Grid(c).Columns(2).GapX(16).GapY(8).FillWidth().Padding(12, 14, 12, 14).Children(func() {
+					for _, s := range stats {
+						ui.Column(c).MinWidth(0).Gap(2).Children(func() {
+							ui.Text(c, s[0]).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+							ui.Text(c, s[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").TextColor(k.text).SingleLine()
+						})
+					}
+				})
+			}
+		})
 		// Last, over what it covers: the top edge, dragged.
-		grip := ui.Box(c.Key("detail-grip")).Absolute().Left(0).Right(0).Top(0).Height(5).Cursor(ui.CursorResizeRow).
+		grip := ui.Box(c.Key("detail-grip")).Absolute().Left(0).Right(0).Top(0).Height(6).Cursor(ui.CursorResizeRow).
 			Label(lang.T("拖动调整商品详情的高度"))
-		if grip.Hovered() || grip.Dragging() {
-			grip.Children(func() { ui.Box(c).FillWidth().Height(3).Background(k.accent.Alpha(0.6)) })
+		_, dy, dragging := grip.Dragged()
+		if grip.Hovered() || dragging {
+			grip.Children(func() { ui.Box(c).FillWidth().Height(3).Background(k.accent.Alpha(0.6)).PassThrough() })
 		}
-		if _, dy, ok := grip.Dragged(); ok && dy != 0 {
+		if dragging && dy != 0 {
 			st.WatchDetailH = float64(min(max(h-dy, detailMinH), min(detailMaxH, room)))
 			c.Invalidate()
 		}
