@@ -54,6 +54,13 @@ var en = map[string]string{
 	"历史不足，暂未分类": "Insufficient history to classify", "上行趋势": "Upward trend", "下行趋势": "Downward trend",
 	"趋势行情": "Trending market", "区间震荡": "Range-bound", "高波动": "High volatility", "趋势过渡": "Transition",
 	"未提供更大周期": "No higher timeframe supplied", "暂无可用的同一时点数据": "No eligible data at this snapshot", "方向尚不明确": "No clear direction",
+	"多空交易计划": "Trade plans", "基准价格": "Reference", "基准K线": "Ref bar", "结构时间": "Structure",
+	"综合判断": "Confluence", "辅助参考": "Context", "更大周期": "Higher TF", "中枢突破": "Breakout",
+	"暂不可用": "Unavailable", "近期无突破": "No breakout",
+	"多方 %d%%": "Long %d%%", "空方 %d%%": "Short %d%%",
+	"有效笔": "Strokes", "线段": "Segments", "中枢": "Centers",
+	"相似样本结果": "Similar samples", "横盘": "Flat",
+	"主动买 %.1f%%": "Buy %.1f%%", "主动卖 %.1f%%": "Sell %.1f%%",
 	// The menu bar.
 	"关于 OpenBar": "About OpenBar",
 	"检查更新…":      "Check for Updates…",
