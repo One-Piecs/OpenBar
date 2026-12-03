@@ -72,7 +72,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **Binance 现货**：`data-api.binance.vision` 与 `data-stream.binance.vision`，无需 API Key，币种图标来自 `www.binance.com` / `bin.bnbstatic.com` 并本地缓存。
 - **币安永续、Bybit、MEXC、Yahoo（期货/外汇/美股/韩股/日股/VIX）**：在中国大陆访问需开启系统代理（Windows「设置 › 网络和 Internet › 代理」、macOS「系统设置 › 网络 › 代理」或 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量）。OpenBar 会自动重读系统代理，无需重启。
 - **美股与中文名**：美股代码清单每周从 `www.nasdaqtrader.com` 缓存到本机；其他美股、A 股与港股中文名按需查询 `searchapi.eastmoney.com`（国内直连）；美股图标来自 Financial Modeling Prep 公开 logo 并缓存一次。
-- **Longbridge Hub 行情**：美股、A 股和港股报价及 K 线优先使用本机 `127.0.0.1:44130` 的 Longbridge Hub（可在「设置 › 数据源」查看说明并手动开关、填写服务地址与访问令牌以及测试连接），失败或关闭时自动使用现有行情源并定期重试 Hub。面板手动填写项优先于环境变量 `OPENBAR_LONGBRIDGE_HUB_URL` / `OPENBAR_LONGBRIDGE_HUB_TOKEN` 及 `~/.config/longbridge-hub/hub.local.env` / `hub.env` 中的 `LB_HUB_API_TOKEN`。行情权限及延迟取决于长桥账号。搜索和价格精度信息继续使用原有数据源。
+- **Longbridge Hub 行情**：美股、A 股和港股报价及 K 线优先使用本机 `127.0.0.1:44130` 的 Longbridge Hub（可在「设置 › 数据源」查看说明并手动开关、填写服务地址与访问令牌、测试连接并查询当前支持市场与行情包权限），失败或关闭时自动使用现有行情源并定期重试 Hub。面板手动填写项优先于环境变量 `OPENBAR_LONGBRIDGE_HUB_URL` / `OPENBAR_LONGBRIDGE_HUB_TOKEN` 及 `~/.config/longbridge-hub/hub.local.env` / `hub.env` 中的 `LB_HUB_API_TOKEN`。行情权限及延迟取决于长桥账号。搜索和价格精度信息继续使用原有数据源。
 - **A 股与港股回落机制**：Hub 失败后使用东方财富（`push2his.eastmoney.com` K 线与 `push2.eastmoney.com` 报价），两台服务器独立限流冷却；当东财拒连、报错或进入冷却期时，OpenBar 自动无缝切换到腾讯行情（`web.ifzq.gtimg.cn` / `ifzq.gtimg.cn` / `qt.gtimg.cn`），保证 K 线、实时轮询、报价和品种信息不断档。东财恢复后自动回切。
 - **国内期货**：OpenBar 像天勤 TqSdk 一样，用你自己的免费[快期账号](https://www.shinnytech.com/register-intro/)登录信易科技的行情（「设置 › 数据源」）。`SHFE:au` 跟着主力合约换月（`KQ.m@SHFE.au`），`SHFE:au2606` 是具体合约；郑商所合约写 `SR605` 或 `SR2605` 都行。账号和密码原样存在 `settings.json` 里。
 - **配置与缓存位置**：

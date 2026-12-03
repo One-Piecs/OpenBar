@@ -258,8 +258,10 @@ func TestLongbridgeConfigPrecedenceAndCheck(t *testing.T) {
 		t.Fatalf("env fallback config=%+v", fallback)
 	}
 
+	var ready atomic.Bool
+	ready.Store(true)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/quote" || r.URL.Query().Get("symbols") != "AAPL.US" {
+		if r.URL.Path != "/v1/meta" || r.URL.RawQuery != "" {
 			http.Error(w, "bad path", http.StatusNotFound)
 			return
 		}
@@ -267,14 +269,50 @@ func TestLongbridgeConfigPrecedenceAndCheck(t *testing.T) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		fmt.Fprint(w, `{"quotes":[]}`)
+		if !ready.Load() {
+			fmt.Fprint(w, `{"ready":false,"status":"auth_required","reason":"oauth required","packages":[]}`)
+			return
+		}
+		fmt.Fprint(w, `{"ready":true,"status":"connected","authMode":"oauth","quoteLevel":"USZC:OpenAPI|USZC|Global|LV0;USAA:OpenAPI|USAA|Global|NBBO;USON:OpenAPI|USON|Global|LV1;HKAA:OpenAPI|HKAA|Mainland|LV2;SHAA:OpenAPI|SHAA|Mainland|LV1;SGBK:OpenAPI|SGBK|Global|Delay","packages":[{"key":"US_QBBO_OpenAPI","name":"LV1 实时行情","description":"纳斯达克实时行情","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"},{"key":"HK_L2_Mainland_all_platforms","name":"LV2 高级行情","description":"港股十档行情","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"},{"key":"CN_L1_ChinaMainland_EL","name":"LV1 实时行情","description":"A 股五档行情","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"}]}`)
 	}))
 	defer srv.Close()
 
-	if err := NewLongbridgeWithConfig(nil, srv.URL, "manual-token").Check(t.Context()); err != nil {
+	cfg := NewLongbridgeWithConfig(nil, srv.URL, "manual-token")
+	if err := cfg.Check(t.Context()); err != nil {
 		t.Fatalf("expected Check success, got %v", err)
 	}
+	meta, err := cfg.Meta(t.Context())
+	if err != nil || !meta.Ready || len(meta.Packages) != 3 {
+		t.Fatalf("meta=%+v err=%v", meta, err)
+	}
+	levels := meta.MarketLevels()
+	want := []LongbridgeMarketSupport{
+		{Market: "US", Level: "NBBO", Realtime: true, Supported: true},
+		{Market: "US_OVERNIGHT", Level: "LV1", Realtime: true, Supported: true},
+		{Market: "HK", Level: "LV2", Realtime: true, Supported: true},
+		{Market: "CN", Level: "LV1", Realtime: true, Supported: true},
+		{Market: "SG", Level: "Delay", Realtime: false, Supported: true},
+	}
+	if len(levels) != len(want) {
+		t.Fatalf("levels=%+v, want %+v", levels, want)
+	}
+	for i := range want {
+		if levels[i] != want[i] {
+			t.Fatalf("level[%d]=%+v, want %+v", i, levels[i], want[i])
+		}
+	}
+	if LongbridgePackageMarket("US_QBBO_OpenAPI") != "US" ||
+		LongbridgePackageMarket("HK_L2_Mainland_all_platforms") != "HK" ||
+		LongbridgePackageMarket("CN_L1_ChinaMainland_EL") != "CN" ||
+		LongbridgePackageMarket("OTHER") != "" {
+		t.Fatal("unexpected package market mapping")
+	}
+
 	if err := NewLongbridgeWithConfig(nil, srv.URL, "wrong").Check(t.Context()); err == nil {
 		t.Fatal("expected Check failure on unauthorized token")
+	}
+	ready.Store(false)
+	if err := cfg.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "oauth required") {
+		t.Fatalf("expected not-ready Check error, got %v", err)
 	}
 }

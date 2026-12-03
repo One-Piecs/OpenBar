@@ -1,6 +1,7 @@
 package market
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -99,7 +100,11 @@ func hubSymbol(id string) (string, bool) {
 }
 
 func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Base+path+"?"+q.Encode(), nil)
+	rawURL := h.Base + path
+	if len(q) > 0 {
+		rawURL += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
@@ -121,12 +126,164 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 	return json.UnmarshalRead(io.LimitReader(res.Body, 8<<20), out)
 }
 
-// Check verifies that the configured Longbridge Hub responds and accepts the token.
-func (h Longbridge) Check(ctx context.Context) error {
-	var r struct {
-		Quotes []hubQuote `json:"quotes"`
+// LongbridgePackage describes an active quote package returned by /v1/meta.
+type LongbridgePackage struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	StartAt     string `json:"startAt"`
+	EndAt       string `json:"endAt"`
+}
+
+// LongbridgeMeta describes Longbridge Hub upstream status and market entitlements.
+type LongbridgeMeta struct {
+	Ready      bool                `json:"ready"`
+	Status     string              `json:"status"`
+	AuthMode   string              `json:"authMode"`
+	Reason     string              `json:"reason"`
+	MemberID   *int64              `json:"memberId"`
+	QuoteLevel string              `json:"quoteLevel"`
+	Packages   []LongbridgePackage `json:"packages"`
+}
+
+// LongbridgeMarketSupport summarizes one market's quote tier in Longbridge Hub.
+type LongbridgeMarketSupport struct {
+	Market    string
+	Level     string
+	Realtime  bool
+	Supported bool
+}
+
+// LongbridgePackageMarket infers the market bucket from a Longbridge package key.
+func LongbridgePackageMarket(key string) string {
+	switch {
+	case strings.HasPrefix(key, "US_"):
+		return "US"
+	case strings.HasPrefix(key, "HK_"):
+		return "HK"
+	case strings.HasPrefix(key, "CN_"), strings.HasPrefix(key, "SH_"), strings.HasPrefix(key, "SZ_"):
+		return "CN"
+	case strings.HasPrefix(key, "SG_"):
+		return "SG"
+	default:
+		return ""
 	}
-	return h.get(ctx, "/v1/quote", url.Values{"symbols": {"AAPL.US"}}, &r)
+}
+
+func quoteLevelRank(level string) int {
+	switch level {
+	case "NBBO":
+		return 5
+	case "LV2":
+		return 4
+	case "LV1":
+		return 3
+	case "Delay":
+		return 2
+	case "LV0":
+		return 1
+	default:
+		return 0
+	}
+}
+
+// MarketLevels parses quoteLevel and packages into per-market entitlement summaries.
+func (m LongbridgeMeta) MarketLevels() []LongbridgeMarketSupport {
+	levels := map[string]string{}
+	setBest := func(market, level string) {
+		if market == "" || level == "" {
+			return
+		}
+		if quoteLevelRank(level) > quoteLevelRank(levels[market]) {
+			levels[market] = level
+		}
+	}
+
+	for item := range strings.SplitSeq(m.QuoteLevel, ";") {
+		code, rest, ok := strings.Cut(strings.TrimSpace(item), ":")
+		if !ok {
+			continue
+		}
+		code = strings.TrimSpace(code)
+		parts := strings.Split(rest, "|")
+		level := strings.TrimSpace(parts[len(parts)-1])
+		var market string
+		switch {
+		case code == "USON":
+			market = "US_OVERNIGHT"
+		case strings.HasPrefix(code, "US"):
+			market = "US"
+		case strings.HasPrefix(code, "HK"):
+			market = "HK"
+		case strings.HasPrefix(code, "SH"), strings.HasPrefix(code, "SZ"), strings.HasPrefix(code, "CN"):
+			market = "CN"
+		case strings.HasPrefix(code, "SG"):
+			market = "SG"
+		}
+		setBest(market, level)
+	}
+
+	for _, pkg := range m.Packages {
+		mkt := LongbridgePackageMarket(pkg.Key)
+		if mkt == "" || levels[mkt] != "" {
+			continue
+		}
+		level := "LV1"
+		for _, tok := range []string{"NBBO", "LV2", "LV1", "Delay"} {
+			if strings.Contains(pkg.Name, tok) {
+				level = tok
+				break
+			}
+		}
+		setBest(mkt, level)
+	}
+
+	if len(levels) == 0 {
+		return nil
+	}
+
+	out := make([]LongbridgeMarketSupport, 0, 5)
+	for _, market := range []string{"US", "US_OVERNIGHT", "HK", "CN"} {
+		lvl := levels[market]
+		supported := lvl != "" && lvl != "LV0"
+		if lvl == "" {
+			lvl = "LV0"
+		}
+		out = append(out, LongbridgeMarketSupport{
+			Market:    market,
+			Level:     lvl,
+			Realtime:  quoteLevelRank(lvl) >= 3,
+			Supported: supported,
+		})
+	}
+	if lvl := levels["SG"]; lvl != "" && lvl != "LV0" {
+		out = append(out, LongbridgeMarketSupport{
+			Market:    "SG",
+			Level:     lvl,
+			Realtime:  quoteLevelRank(lvl) >= 3,
+			Supported: true,
+		})
+	}
+	return out
+}
+
+// Meta queries Longbridge Hub's authenticated /v1/meta endpoint.
+func (h Longbridge) Meta(ctx context.Context) (LongbridgeMeta, error) {
+	var meta LongbridgeMeta
+	err := h.get(ctx, "/v1/meta", nil, &meta)
+	return meta, err
+}
+
+// Check verifies that Longbridge Hub responds, accepts the token, and has a ready upstream.
+func (h Longbridge) Check(ctx context.Context) error {
+	meta, err := h.Meta(ctx)
+	if err != nil {
+		return err
+	}
+	if !meta.Ready {
+		return fmt.Errorf("longbridge hub: %s", cmp.Or(meta.Reason, meta.Status, "not ready"))
+	}
+	return nil
 }
 
 type hubCandle struct {

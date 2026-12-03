@@ -180,10 +180,11 @@ type application struct {
 	beforeTq        [2]string
 	beforeHub       hubConfig
 	hubTesting      bool
-	hubTestOK       bool
+	hubMeta         *market.LongbridgeMeta
 	hubTestErr      string
 	hubTestGen      int
 	hubTestedFor    [2]string
+	hubAutoQueried  bool
 	langBefore      string
 	lang            language
 	page            int

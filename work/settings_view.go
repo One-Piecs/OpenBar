@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
 	a.beforeHub = hubConfig{off: a.set.HubOff, url: a.set.HubURL, token: a.set.HubToken}
-	a.hubTesting, a.hubTestOK, a.hubTestErr = false, false, ""
+	a.hubTesting, a.hubMeta, a.hubTestErr, a.hubAutoQueried = false, nil, "", false
 	a.hubTestGen++
 	a.langBefore = a.lang.chosen()
 }
@@ -115,9 +116,9 @@ func (a *application) closeSettings(keep bool) {
 	}
 }
 
-func (a *application) testHubConnection() {
+func (a *application) queryHubMeta() {
 	a.hubTesting = true
-	a.hubTestOK = false
+	a.hubMeta = nil
 	a.hubTestErr = ""
 	a.hubTestGen++
 	gen := a.hubTestGen
@@ -126,20 +127,105 @@ func (a *application) testHubConnection() {
 	a.spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		err := market.NewLongbridgeWithConfig(nil, base, token).Check(ctx)
+		meta, err := market.NewLongbridgeWithConfig(nil, base, token).Meta(ctx)
 		a.post(func() {
 			if a.hubTestGen != gen {
 				return
 			}
 			a.hubTesting = false
 			if err != nil {
-				a.hubTestOK = false
+				a.hubMeta = nil
 				a.hubTestErr = err.Error()
 				return
 			}
-			a.hubTestOK = true
+			a.hubMeta = &meta
 			a.hubTestErr = ""
 		})
+	})
+}
+
+func hubMarketLabel(market string) string {
+	switch market {
+	case "US":
+		return lang.T("美股")
+	case "US_OVERNIGHT":
+		return lang.T("美股夜盘")
+	case "HK":
+		return lang.T("港股")
+	case "CN":
+		return lang.T("A股")
+	case "SG":
+		return lang.T("新加坡")
+	default:
+		return market
+	}
+}
+
+func hubLevelLabel(level string) string {
+	switch level {
+	case "Delay":
+		return lang.T("延时")
+	case "", "LV0":
+		return lang.T("未开通")
+	default:
+		return level
+	}
+}
+
+func formatHubDate(iso string) string {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, strings.TrimSpace(iso)); err == nil {
+			return t.Local().Format("2006-01-02")
+		}
+	}
+	return ""
+}
+
+func (a *application) hubMetaCard(c *ui.Context, t *ui.Theme, k palette, meta *market.LongbridgeMeta) {
+	ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
+		levels := meta.MarketLevels()
+		ui.Text(c, lang.T("支持市场")).FontSize(11.5).FontWeight(600).TextColor(k.text)
+		if len(levels) > 0 {
+			ui.Grid(c).Columns(2).GapX(6).GapY(6).FillWidth().Children(func() {
+				for _, m := range levels {
+					fg, bg := t.TextMuted, k.field
+					if m.Realtime {
+						fg, bg = k.upInk, k.up.Alpha(0.14)
+					} else if m.Supported {
+						fg, bg = k.amber, k.amber.Alpha(0.16)
+					}
+					ui.Row(c).MinWidth(0).Padding(4, 8).Radius(4).Background(bg).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, fmt.Sprintf("%s · %s", hubMarketLabel(m.Market), hubLevelLabel(m.Level))).
+							FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
+					})
+				}
+			})
+		} else if meta.QuoteLevel != "" {
+			ui.Text(c, meta.QuoteLevel).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(410)
+		}
+
+		ui.Text(c, lang.T("已开通行情包")).FontSize(11.5).FontWeight(600).TextColor(k.text).Padding(4, 0, 0, 0)
+		if len(meta.Packages) == 0 {
+			ui.Text(c, lang.T("未返回已开通的行情包（当前可能仅含基础或延时行情）")).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(410)
+			return
+		}
+		for _, pkg := range meta.Packages {
+			ui.Column(c).FillWidth().Padding(6, 8).Gap(2).Radius(4).Background(k.field).Children(func() {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					if mkt := market.LongbridgePackageMarket(pkg.Key); mkt != "" {
+						chanBadge(c, hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
+					}
+					ui.Text(c, pkg.Name).FontSize(12).FontWeight(600).TextColor(k.text)
+					ui.Box(c).Grow(1)
+					if end := formatHubDate(pkg.EndAt); end != "" {
+						ui.Text(c, lang.F("有效期至 %s", end)).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					}
+				})
+				if pkg.Description != "" {
+					ui.Text(c, pkg.Description).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(400)
+				}
+			})
+		}
 	})
 }
 
@@ -457,8 +543,12 @@ func (a *application) canvasPage(c *ui.Context, t *ui.Theme, k palette) {
 // dataPage configures Longbridge Hub (US, A-share and HK) and the 快期
 // account China's futures come with from Shinnytech's market data (天勤).
 func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
+	if !a.set.HubOff && !a.hubAutoQueried {
+		a.hubAutoQueried = true
+		a.queryHubMeta()
+	}
 	if !a.hubTesting && [2]string{a.set.HubURL, a.set.HubToken} != a.hubTestedFor {
-		a.hubTestOK = false
+		a.hubMeta = nil
 		a.hubTestErr = ""
 	}
 	section(c, t, "Longbridge Hub")
@@ -477,19 +567,28 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		ui.TextInput(c.Key("hub-token"), &a.set.HubToken).Password().Width(260).Height(28).FontSize(13).
 			Background(k.field).Placeholder(lang.T("留空自动读取本地配置")).Label(lang.T("Longbridge Hub 令牌"))
 	})
-	row(c, "连接测试", func() {
-		if ui.Button(c.Key("hub-test"), lang.T("测试连接")).Clicked() && !a.hubTesting {
-			a.testHubConnection()
+	row(c, "行情权限", func() {
+		if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() {
+			a.queryHubMeta()
 		}
 		switch {
 		case a.hubTesting:
-			ui.Text(c, lang.T("正在测试…")).FontSize(12).TextColor(t.TextMuted)
-		case a.hubTestOK:
-			ui.Text(c, lang.T("连接正常")).FontSize(12).TextColor(k.upInk)
+			ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
 		case a.hubTestErr != "":
-			ui.Text(c, lang.F("连接失败：%s", shorten(a.hubTestErr, 60))).FontSize(12).TextColor(k.downInk).MaxWidth(230)
+			ui.Text(c, lang.F("查询失败：%s", shorten(a.hubTestErr, 60))).FontSize(12).TextColor(k.downInk).MaxWidth(210)
+		case a.hubMeta != nil && !a.hubMeta.Ready:
+			ui.Text(c, lang.F("未就绪：%s", shorten(cmp.Or(a.hubMeta.Reason, a.hubMeta.Status, "unavailable"), 50))).FontSize(12).TextColor(k.amber).MaxWidth(210)
+		case a.hubMeta != nil:
+			status := lang.T("已连接")
+			if a.hubMeta.AuthMode != "" {
+				status = lang.F("已连接（%s）", a.hubMeta.AuthMode)
+			}
+			ui.Text(c, status).FontSize(12).TextColor(k.upInk)
 		}
 	})
+	if a.hubMeta != nil {
+		a.hubMetaCard(c, t, k, a.hubMeta)
+	}
 	ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；手动填写后优先于环境变量和本地 env 文件。关闭开关后将直接走 Yahoo / 东方财富。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
 

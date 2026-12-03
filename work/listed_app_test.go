@@ -270,11 +270,11 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 func TestLongbridgeHubSettingsUI(t *testing.T) {
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/quote" || r.Header.Get("Authorization") != "Bearer my-token" {
+		if r.URL.Path != "/v1/meta" || r.Header.Get("Authorization") != "Bearer my-token" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		fmt.Fprint(w, `{"quotes":[]}`)
+		fmt.Fprint(w, `{"ready":true,"status":"connected","authMode":"oauth","quoteLevel":"USAA:OpenAPI|USAA|Global|NBBO;USON:OpenAPI|USON|Global|LV1;HKAA:OpenAPI|HKAA|Mainland|LV2;SHAA:OpenAPI|SHAA|Mainland|LV1","packages":[{"key":"US_QBBO_OpenAPI","name":"纳斯达克 LV1","description":"美股实时一档含夜盘","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"},{"key":"HK_L2_Mainland_all_platforms","name":"港股 LV2","description":"港股实时十档","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"}]}`)
 	}))
 	defer srv.Close()
 
@@ -292,20 +292,33 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	a.set.HubURL = srv.URL
 	a.set.HubToken = "bad-token"
 	a.spawn = func(f func()) { f() }
-	click(t, tt, "测试连接")
+	click(t, tt, "测试并查询行情")
 	a.spawn = func(func()) {}
 	tt.Frame()
-	if !tt.HasText("连接失败") {
-		t.Fatal("expected failed Hub connection status")
+	if !tt.HasText("查询失败") {
+		t.Fatal("expected failed Hub metadata query status")
 	}
 
 	a.set.HubToken = "my-token"
 	a.spawn = func(f func()) { f() }
-	click(t, tt, "测试连接")
+	click(t, tt, "测试并查询行情")
 	a.spawn = func(func()) {}
 	tt.Frame()
-	if !tt.HasText("连接正常") {
-		t.Fatal("expected connected Hub status")
+	for _, want := range []string{
+		"已连接（oauth）",
+		"支持市场",
+		"美股 · NBBO",
+		"美股夜盘 · LV1",
+		"港股 · LV2",
+		"A股 · LV1",
+		"已开通行情包",
+		"纳斯达克 LV1",
+		"美股实时一档含夜盘",
+		"有效期至 2027-06-15",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing queried Hub metadata text %q", want)
+		}
 	}
 
 	click(t, tt, "确认")
