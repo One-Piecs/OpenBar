@@ -100,7 +100,7 @@ OpenBar combines **10 global asset classes** in one instant symbol search (<kbd>
 - **Hot-reloading Pine Script v5/v6**: Paste scripts via "Import from clipboard", write in the built-in syntax-highlighted editor, or drop `.pine` files into your local `indicators/` folder for automatic 1.5-second hot reload.
 
 ### 4. Full Drawing Suite, Risk/Reward Sizer, Measure Ruler & Object Tree
-- **Persisted drawing tools**: Trendline, ray, horizontal/vertical lines, parallel channel, 8-grip rectangle, customizable Fibonacci retracement, price range, text, Arrow Up, Arrow Down, Callout bubble, freehand Brush, and **Long/Short risk-reward position tools** (computing quantity and target/stop PnL from account equity and risk percent). Anchored by timestamp across intervals, with hover endpoint dragging, magnet mode, favorites toolbar, and Save as Default.
+- **Persisted drawing tools**: Trendline, ray, horizontal/vertical lines, parallel channel, 8-grip rectangle, customizable Fibonacci retracement, price range, text, Arrow Up, Arrow Down, Callout bubble, freehand Brush, and **Long/Short risk-reward position tools** (computing quantity and target/stop PnL from account equity and risk percent). Anchored by timestamp across intervals, with hover endpoint dragging, magnet mode, favorites toolbar, and Save as Default. Hold Command on macOS or Ctrl on Windows to temporarily invert the magnet while placing a point or dragging a handle.
 - **Measure ruler & Object Tree**: Click the left-rail ruler or hold <kbd>Shift</kbd>+click/drag in cursor mode to measure price delta, bar count, duration, and cumulative volume transiently. Left rail adds Stay in Drawing Mode, Lock All Drawings, and **Object Tree** (<kbd>Alt+O</kbd> or context menu) to manage indicators, drawings, and alerts in one dialog.
 
 ### 5. Background Desktop Price Alerts & 41 Multi-Chart Layouts
@@ -115,7 +115,7 @@ OpenBar combines **10 global asset classes** in one instant symbol search (<kbd>
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.12.0) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.12.11) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login, no API key, no ads | Account required; paid plans unlock core charting limits |
@@ -144,10 +144,10 @@ OpenBar combines **10 global asset classes** in one instant symbol search (<kbd>
 
 ## Download & Quick Start
 
-Download `v0.12.0` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.12.11` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.12.0-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.12.0-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.12.11-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.12.11-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
 - **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Canvas › Language**). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### Build from Source
@@ -215,8 +215,8 @@ The remaining 21 built-in indicators are written in Pine Script (`work/indicator
 
 Place `.pine` files in `%APPDATA%\OpenBar\indicators` (Windows) or `~/Library/Application Support/OpenBar/indicators` (macOS). OpenBar watches the directory every 1.5s, writes parse/runtime diagnostics into `_status.json`, and ships an agent-friendly `README.md` inside the folder.
 
-- **Supported**: `indicator`/`study`, `input.*`, `var`, `:=`, `if`/`for`/`while`/`switch`, user functions, `x[n]`, `ta.*`, `math.*`, `color.*`, `plot`, `hline`, `fill`, `bgcolor`, `plotshape`, `plotchar`, `plotarrow`, `array.*`, `label`, `line`, `box` (`new`, `delete`, `copy`, `get_*`, `set_*`, styles, extend, arrows, `max_*_count`), and `chart.point`.
-- **Not yet supported**: `request.security`, strategy backtesting, `map`/`matrix`, string arrays, user-defined types; `table`, `polyline`, and `linefill` are skipped with a notice.
+- **Supported**: `indicator`/`study`, `input.*`, `var`, `:=`, `if`/`for`/`while`/`switch`, user functions, user-defined types (`type`) and methods (`method`), `x[n]`, `ta.*`, `math.*`, `color.*`, `plot`, `hline`, `fill`, `bgcolor`, `plotshape`, `plotchar`, `plotarrow`, `array.*`, `label`, `line`, `box` (`new`, `delete`, `copy`, `get_*`, `set_*`, styles, extend, arrows, `max_*_count`), `linefill`, and `chart.point`.
+- **Not yet supported**: `request.security`, strategy backtesting, `map`/`matrix`, string arrays, `enum`; `table` and `polyline` are skipped with a notice.
 
 ---
 

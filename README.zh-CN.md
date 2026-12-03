@@ -106,7 +106,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **自带 Pine Script 引擎与编辑器**：直接从 TradingView 复制指标代码「从剪贴板导入」，或在自带高亮编辑器里编写，或让 AI Agent 将 `.pine` 文件写入本机 `indicators/` 文件夹实现每 1.5 秒热重载。
 
 ### 4. 全套画线、多空盈亏比、测量尺与对象树
-- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤（每档可开关/改色/反转）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。
+- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤（每档可开关/改色/反转）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
 - **测量尺与对象树**：左栏尺子图标或光标模式下 <kbd>Shift</kbd>+点击/拖拽即刻测量涨跌幅、K 线数、时长与累计成交量；左栏新增「保持绘图模式」「锁定全部画线」与**对象树**（<kbd>Alt+O</kbd> 或右键打开，在一个弹窗里集中控制当前图表的指标、画线顺序/显隐/锁定与警报）。
 
 ### 5. 后台桌面价格警报与 41 种多图布局
@@ -121,7 +121,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.12.0） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.12.11） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -150,10 +150,10 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.12.0`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.12.11`）：
 
-- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.12.0-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.12.0-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.12.11-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.12.11-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
 - **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 版面 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### 从源码编译
@@ -229,8 +229,8 @@ VWAP、`timeframe.change("D")` 等按交易日计算的规则：加密货币按 
 指标文件夹位于设置旁（Windows `%APPDATA%\OpenBar\indicators`，macOS `~/Library/Application Support/OpenBar/indicators`），一个 `.pine` 文件即一个独立指标：
 
 - **热加载与 AI 友好**：OpenBar 每 1.5 秒监听一次指标文件夹，新增或修改 `.pine` 自动生效并带语法检查；目录内附带 `README.md` 与 `_status.json`，方便让 Coding Agent 直接生成并校验自定义指标。
-- **已支持语法**：`indicator` / `study`、`input.*`、`var`、`:=`、`if` / `for` / `while` / `switch`、自定义函数、`x[n]`、`ta.*`、`math.*`、`color.*`、`plot`、`hline`、`fill`、`bgcolor`、`plotshape`、`plotchar`、`plotarrow`、数组（`array.*`）、`label`、`line`、`box`（`new`、`delete`、`copy`、`get_*`、`set_*`、延伸、箭头、对齐、`max_*_count`）与 `chart.point`。
-- **暂不支持**：`request.security`（跨品种/跨周期数据）、策略回测、`map` / `matrix`、字符串数组、自定义类型；`table`、`polyline`、`linefill` 会跳过并提示。
+- **已支持语法**：`indicator` / `study`、`input.*`、`var`、`:=`、`if` / `for` / `while` / `switch`、自定义函数、自定义类型（`type`）与方法（`method`）、`x[n]`、`ta.*`、`math.*`、`color.*`、`plot`、`hline`、`fill`、`bgcolor`、`plotshape`、`plotchar`、`plotarrow`、数组（`array.*`）、`label`、`line`、`box`（`new`、`delete`、`copy`、`get_*`、`set_*`、延伸、箭头、对齐、`max_*_count`）、`linefill` 与 `chart.point`。
+- **暂不支持**：`request.security`（跨品种/跨周期数据）、策略回测、`map` / `matrix`、字符串数组、`enum`；`table`、`polyline` 会跳过并提示。
 
 ---
 
@@ -328,9 +328,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.12.0 --file-version 0.12.0 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.12.11 --file-version 0.12.11 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.12.0 --file-version 0.12.0 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.12.11 --file-version 0.12.11 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：

@@ -7,23 +7,25 @@ import (
 	"sort"
 )
 
-// The objects a script makes: labels, lines and boxes, which it draws, and
-// chart points, which place them. A variable holding one holds its id, na
+// The objects a script draws (labels, lines, boxes and line fills) and the
+// chart points that place them. A variable holding one holds its id, na
 // once deleted. The ids of all of them come from one count, so an id tells
 // what it is: l.delete() on a variable whose kind OpenBar did not follow,
 // as one taken from an array<line>, finds its object all the same.
 //
 // A script keeps max_labels_count labels, max_lines_count lines and
 // max_boxes_count boxes, 50 unless it says (500 at most), the oldest going
-// as more come. Points live while a var, or an array, holds them. Like
-// arrays, all are put back as the newest bar began when it runs again.
+// as more come. Points, like arrays and objects of the script's own types
+// (udt.go), live while a var reaches them (see sweep). Like arrays, all
+// are put back as the newest bar began when it runs again.
 
 // The kinds of objects, as Pine names their types.
 const (
-	objLabel = "label"
-	objLine  = "line"
-	objBox   = "box"
-	objPoint = "chart.point"
+	objLabel    = "label"
+	objLine     = "line"
+	objBox      = "box"
+	objLineFill = "linefill"
+	objPoint    = "chart.point"
 )
 
 // Label styles past the shapes, which a label takes too.
@@ -71,6 +73,21 @@ type Segment struct {
 	Style  int
 	Width  float64
 	time   bool
+}
+
+func (l Segment) HasEndpoints() bool {
+	return l.X1 != noBar && l.X2 != noBar && !math.IsNaN(l.Y1) && !math.IsNaN(l.Y2) && !math.IsInf(l.Y1, 0) && !math.IsInf(l.Y2, 0)
+}
+
+// LineFill is a color and the current geometry of its two lines.
+type LineFill struct {
+	First, Second Segment
+	Color         float64
+}
+
+type lineFillRef struct {
+	first, second int
+	color         float64
 }
 
 // Where a box's text goes in it.
@@ -167,11 +184,19 @@ type objects struct {
 	labels kept[Label]
 	lines  kept[Segment]
 	boxes  kept[Box]
+	fills  kept[lineFillRef]
 	points kept[point]
+	udts   kept[inst]
 }
 
 func (o objects) clone() objects {
-	return objects{next: o.next, labels: o.labels.clone(), lines: o.lines.clone(), boxes: o.boxes.clone(), points: o.points.clone()}
+	udts := o.udts.clone()
+	for id, v := range udts.byID { // their fields change in place
+		v.nums, v.strs = slices.Clone(v.nums), slices.Clone(v.strs)
+		udts.byID[id] = v
+	}
+	return objects{next: o.next, labels: o.labels.clone(), lines: o.lines.clone(), boxes: o.boxes.clone(), fills: o.fills.clone(),
+		points: o.points.clone(), udts: udts}
 }
 
 func (m *Machine) newID() int {
@@ -192,6 +217,10 @@ func (m *Machine) kindOf(id float64) string {
 		return objLine
 	case has(m.obj.boxes, i):
 		return objBox
+	case has(m.obj.fills, i):
+		if _, ok := m.obj.liveFill(i); ok {
+			return objLineFill
+		}
 	case has(m.obj.points, i):
 		return objPoint
 	}
@@ -208,27 +237,93 @@ func (m *Machine) Labels() []Label  { return m.obj.labels.list() }
 func (m *Machine) Lines() []Segment { return m.obj.lines.list() }
 func (m *Machine) Boxes() []Box     { return m.obj.boxes.list() }
 
-// sweepPoints drops, as a bar ends, the points no var and no array holds.
-func (m *Machine) sweepPoints(slots []int) {
-	if len(m.obj.points.byID) == 0 {
-		return
-	}
-	keep := map[int]bool{}
-	for _, s := range slots {
-		if v := m.buf[s][m.i]; !math.IsNaN(v) {
-			keep[int(v)] = true
+func (o *objects) liveFill(id int) (lineFillRef, bool) {
+	f, ok := o.fills.byID[id]
+	return f, ok && has(o.lines, f.first) && has(o.lines, f.second)
+}
+
+func (m *Machine) LineFills() []LineFill {
+	o := &m.obj
+	var fills []LineFill
+	for _, id := range o.fills.order {
+		if f, ok := o.liveFill(id); ok {
+			fills = append(fills, LineFill{o.lines.byID[f.first], o.lines.byID[f.second], f.color})
 		}
 	}
-	for _, a := range m.arrs.byID {
-		for _, v := range a {
-			if !math.IsNaN(v) {
-				keep[int(v)] = true
-			}
+	return fills
+}
+
+// sweep drops, as a bar ends, the arrays, the points and the objects of
+// the script's own types that no var reaches: that it holds, or that what
+// it reaches holds, in an array or a field.
+func (m *Machine) sweep() {
+	if len(m.arrs.byID) == 0 && len(m.obj.points.byID) == 0 && len(m.obj.udts.byID) == 0 {
+		return
+	}
+	r := reach{m: m, arrs: make(map[int]bool, len(m.arrs.byID)), objs: map[int]bool{}}
+	for _, s := range m.s.arrSlots {
+		r.arr(m.buf[s][m.i])
+	}
+	for _, s := range m.s.objSlots {
+		r.obj(m.buf[s][m.i])
+	}
+	for id := range m.arrs.byID {
+		if !r.arrs[id] {
+			delete(m.arrs.byID, id)
+			delete(m.arrs.refs, id)
 		}
 	}
 	for id := range m.obj.points.byID {
-		if !keep[id] {
+		if !r.objs[id] {
 			delete(m.obj.points.byID, id)
+		}
+	}
+	for id := range m.obj.udts.byID {
+		if !r.objs[id] {
+			delete(m.obj.udts.byID, id)
+		}
+	}
+}
+
+// reach marks, by id, the arrays and the objects a sweep has reached.
+type reach struct {
+	m          *Machine
+	arrs, objs map[int]bool
+}
+
+// arr marks the array v and what it holds. One reached twice is gone
+// through twice: an array holds no arrays, and objs ends a loop.
+func (r *reach) arr(v float64) {
+	if math.IsNaN(v) {
+		return
+	}
+	id := int(v)
+	if a, ok := r.m.arrs.byID[id]; ok {
+		r.arrs[id] = true
+		if r.m.arrs.refs[id] {
+			for _, e := range a {
+				r.obj(e)
+			}
+		}
+	}
+}
+
+// obj marks the object v and, of one of the script's own types, what its
+// fields hold.
+func (r *reach) obj(v float64) {
+	if math.IsNaN(v) || r.objs[int(v)] {
+		return
+	}
+	r.objs[int(v)] = true
+	o, ok := r.m.obj.udts.byID[int(v)]
+	if !ok {
+		return
+	}
+	for _, f := range o.t.fields {
+		if f.arr {
+			r.arr(o.nums[f.at])
+		} else if f.obj != "" {
+			r.obj(o.nums[f.at])
 		}
 	}
 }
@@ -424,6 +519,8 @@ type objMethod struct {
 
 var objMethods = map[string]map[string]objMethod{}
 
+var drawingKinds = []string{objLabel, objLine, objBox, objLineFill}
+
 // objIgnored are the functions that change nothing OpenBar draws.
 var objIgnored = map[string]bool{
 	"label.set_tooltip": true, "label.set_textalign": true, "label.set_text_font_family": true, "label.set_text_formatting": true,
@@ -437,7 +534,7 @@ func (c *compiler) objCall(kind, name string, recv *cx, raw []argv, t token) (cx
 	kinds := []string{kind}
 	if kind == "" {
 		kinds = nil
-		for _, k := range []string{objLabel, objLine, objBox} {
+		for _, k := range drawingKinds {
 			if _, ok := objMethods[k][name]; ok {
 				kinds = append(kinds, k)
 			}
@@ -625,7 +722,7 @@ func pointSetter(p string, set func(m *Machine, id float64, bar int, price float
 }
 
 func init() {
-	for _, k := range []string{objLabel, objLine, objBox} {
+	for _, k := range drawingKinds {
 		objMethods[k] = map[string]objMethod{}
 	}
 	labels := func(m *Machine) *kept[Label] { return &m.obj.labels }
@@ -741,6 +838,55 @@ func init() {
 		m.obj.lines.set(id, func(l *Segment) { l.X2, l.Y2 = bar, price })
 	})
 
+	// Line fills.
+	fills := func(m *Machine) *kept[lineFillRef] { return &m.obj.fills }
+	objMethods[objLineFill]["new"] = objMethod{
+		params: []string{"line1", "line2", "color"},
+		build: func(_ *compiler, o objArgs, _ bool) cx {
+			line1, line2, color := o.num("line1", nan), o.num("line2", nan), o.num("color", nan)
+			return objX(objLineFill, func(m *Machine) float64 {
+				a, b, col := line1(m), line2(m), color(m)
+				if a == b || !has(m.obj.lines, int(a)) || !has(m.obj.lines, int(b)) {
+					return nan
+				}
+				first, second := int(a), int(b)
+				k := fills(m)
+				k.order = slices.DeleteFunc(k.order, func(id int) bool {
+					f, live := m.obj.liveFill(id)
+					samePair := f.first == first && f.second == second || f.first == second && f.second == first
+					if !live || samePair {
+						delete(k.byID, id)
+						return true
+					}
+					return false
+				})
+				id := m.newID()
+				k.add(id, lineFillRef{first, second, col}, len(k.order)+1)
+				return float64(id)
+			})
+		}}
+	objMethods[objLineFill]["delete"] = objMethod{params: []string{"id"}, build: func(_ *compiler, o objArgs, _ bool) cx {
+		id := o.num("id", nan)
+		return voidX(func(m *Machine) { m.obj.fills.del(id(m)) })
+	}}
+	for name, get := range map[string]func(lineFillRef) int{
+		"get_line1": func(f lineFillRef) int { return f.first },
+		"get_line2": func(f lineFillRef) int { return f.second },
+	} {
+		objMethods[objLineFill][name] = objMethod{params: []string{"id"}, build: func(_ *compiler, o objArgs, _ bool) cx {
+			id := o.num("id", nan)
+			return objX(objLine, func(m *Machine) float64 {
+				if f, ok := m.obj.liveFill(int(id(m))); ok {
+					return float64(get(f))
+				}
+				return nan
+			})
+		}}
+	}
+	setters(objLineFill, fills, map[string]setter[lineFillRef]{
+		"set_color": {[]string{"color"}, func(_ *Machine, f *lineFillRef, v []float64, _ string) { f.color = v[0] }},
+	})
+
 	// Boxes.
 	rest := []string{"border_color", "border_width", "border_style", "extend", "xloc", "bgcolor", "text", "text_size", "text_color",
 		"text_halign", "text_valign", "text_wrap", "text_font_family", "force_overlay", "text_formatting"}
@@ -814,12 +960,12 @@ func init() {
 		builtinVars[k] = func(*compiler) cx { return konstX(v) }
 	}
 	// label.all and the others: an array of the ids, the oldest first.
-	for name, k := range map[string]func(m *Machine) []int{
-		"label.all": func(m *Machine) []int { return m.obj.labels.order },
-		"line.all":  func(m *Machine) []int { return m.obj.lines.order },
-		"box.all":   func(m *Machine) []int { return m.obj.boxes.order },
+	for kind, k := range map[string]func(m *Machine) []int{
+		objLabel: func(m *Machine) []int { return m.obj.labels.order },
+		objLine:  func(m *Machine) []int { return m.obj.lines.order },
+		objBox:   func(m *Machine) []int { return m.obj.boxes.order },
 	} {
-		builtinVars[name] = func(c *compiler) cx {
+		builtinVars[kind+".all"] = func(c *compiler) cx {
 			c.s.arrays = true
 			out := numX(func(m *Machine) float64 {
 				ids := k(m)
@@ -827,9 +973,9 @@ func init() {
 				for i, id := range ids {
 					v[i] = float64(id)
 				}
-				return m.newArray(v)
+				return m.newArray(v, false)
 			})
-			out.arr = true
+			out.ref = ref{arr: true, elem: kind}
 			return out
 		}
 	}
