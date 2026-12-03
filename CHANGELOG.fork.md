@@ -2,6 +2,10 @@
 
 本文件专门记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立功能改动；上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致，便于后续同步合并。
 
+## 未发布（基于上游 v0.12.11）
+
+- **加速云端发布构建**：复用一次编译的 MyGo 命令，并在隔离目录中并行构建 macOS 和 Windows，保留各平台完整更新包及历史版本增量包；Linux Runner 仅在依赖缺失时安装缺失软件包。
+
 ## 0.12.11.202612040016 (基于上游 v0.12.11)
 
 - **同步上游 main 至 v0.12.11**：合并 Pine 自定义类型与方法、`linefill` 通道填充、Command / Ctrl 临时切换磁吸，以及 Windows 更新附带文件自动隐藏；保留本 Fork 的 Longbridge Hub 三层行情路由、内嵌 OAuth、缠论结构与计划持久化、触控板缩放和独立发布配置。下次发布按 `0.12.11.<YYYYMMDDHHMM>` 生成版本号。

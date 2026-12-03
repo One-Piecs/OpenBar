@@ -227,17 +227,29 @@ jobs:
       - name: Install Linux test and packaging dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          set -euo pipefail
+          packages=(
             libpangocairo-1.0-0 libcairo2 libfontconfig1 libpangoft2-1.0-0 libharfbuzz0b \
             fonts-dejavu-core fonts-noto-cjk zip
-          fc-cache -f
+          )
+          missing=()
+          for package in "${packages[@]}"; do
+            if [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" != "install ok installed" ]; then
+              missing+=("$package")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${missing[@]}"
+          else
+            echo "Linux test and packaging dependencies are already installed"
+          fi
 
       - name: Run Go tests
         if: steps.meta.outputs.skip_tests != 'true'
         run: cd work && go test ./...
 
-      - name: Build signed macOS (darwin/arm64) and Windows (windows/amd64) bundles
+      - name: Build signed macOS and Windows bundles in parallel
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -254,8 +266,9 @@ jobs:
           (
             cd work
             GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
-            go run github.com/egoist/mygo/cmd/mygo@v0.9.0 build -skip-installer -platform darwin/arm64,windows/amd64
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.9.0
           )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
 
       - name: Package release assets and validate update manifests
         env:
