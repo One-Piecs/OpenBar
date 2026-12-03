@@ -60,9 +60,9 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **CME 期货** | `CME:NQ`、`CME:MNQ`、`CME:ES`、`CME:MES`、`CME:MGC`、`CME:MCL`、`CME:SI` | Yahoo Finance 公开接口 | 交易所真实成交价，晚 10 分钟，支持 **ETH 全时段 / RTH 常规时段**切换 |
 | **国内期货** | `SHFE:au`、`DCE:i`、`CZCE:SA`、`CFFEX:IF`、`INE:sc`、`GFEX:si`；具体合约如 `SHFE:au2606` | 信易科技天勤行情（DIFF 协议） | 实时，六家交易所 77 个品种，按品种区分夜盘；需要一个免费的快期账号，在「设置 › 数据源」里填写 |
 | **外汇（18 对）** | `FX:EURUSD`、`FX:USDJPY`、`FX:USDCNH` | Yahoo Finance（主要/交叉/人民币货币对） | 按伦敦 0 点切日，小时线拼日线（730 天），无成交量柱 |
-| **美股与 ETF** | `US:NVDA`、`US:AAPL`、`US:QQQ` | Nasdaq 本机全量清单 + 本机 Longbridge Hub，失败回落 Yahoo | 盘中价格，本机秒出结果，内置 90+ 常用中文名与公开公司图标 |
-| **沪深 A 股与指数** | `SSE:600795`、`SSE:000001`、`SZSE:399006` | **本机 Longbridge Hub 优先，失败回落东方财富 / 腾讯** | 前复权，报价与 K 线分域限流冷却，东财拒连自动切换腾讯 |
-| **港股与指数** | `HKEX:00700`、`HKEX:HSI`、`HKEX:HSTECH` | **本机 Longbridge Hub 优先，失败回落东方财富 / 腾讯** | 前复权，小时线按港交所开盘时段对齐 |
+| **美股与 ETF** | `US:NVDA`、`US:AAPL`、`US:QQQ` | Nasdaq 本机全量清单 + Longbridge Hub（本地 > 手工 > OAuth 内嵌），失败回落 Yahoo | 盘中价格，本机秒出结果，内置 90+ 常用中文名与公开公司图标 |
+| **沪深 A 股与指数** | `SSE:600795`、`SSE:000001`、`SZSE:399006` | **Longbridge Hub（本地 > 手工 > OAuth 内嵌）优先，失败回落东方财富 / 腾讯** | 前复权，报价与 K 线分域限流冷却，东财拒连自动切换腾讯 |
+| **港股与指数** | `HKEX:00700`、`HKEX:HSI`、`HKEX:HSTECH` | **Longbridge Hub（本地 > 手工 > OAuth 内嵌）优先，失败回落东方财富 / 腾讯** | 前复权，小时线按港交所开盘时段对齐 |
 | **韩股与 VIX** | `KRX:000660`、`CBOE:VIX` | Yahoo Finance | KOSPI 主板晚 20 分钟，Cboe VIX 晚 15 分钟 |
 | **日股与日经 225** | `TSE:7203`、`TSE:130A`、`TVC:NI225` | Yahoo Finance + 东方财富搜索 | 东京证券交易所晚 20 分钟，日经 225 晚 30 分钟；可用中文名（`丰田`）或代码（`7203`）搜索 |
 
@@ -72,7 +72,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **Binance 现货**：`data-api.binance.vision` 与 `data-stream.binance.vision`，无需 API Key，币种图标来自 `www.binance.com` / `bin.bnbstatic.com` 并本地缓存。
 - **币安永续、Bybit、MEXC、Yahoo（期货/外汇/美股/韩股/日股/VIX）**：在中国大陆访问需开启系统代理（Windows「设置 › 网络和 Internet › 代理」、macOS「系统设置 › 网络 › 代理」或 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量）。OpenBar 会自动重读系统代理，无需重启。
 - **美股与中文名**：美股代码清单每周从 `www.nasdaqtrader.com` 缓存到本机；其他美股、A 股与港股中文名按需查询 `searchapi.eastmoney.com`（国内直连）；美股图标来自 Financial Modeling Prep 公开 logo 并缓存一次。
-- **Longbridge Hub 行情**：美股、A 股和港股报价及 K 线优先使用本机 `127.0.0.1:44130` 的 Longbridge Hub（可在「设置 › 数据源」查看说明并手动开关、填写服务地址与访问令牌、测试连接并查询当前支持市场与行情包权限），失败或关闭时自动使用现有行情源并定期重试 Hub。面板手动填写项优先于环境变量 `OPENBAR_LONGBRIDGE_HUB_URL` / `OPENBAR_LONGBRIDGE_HUB_TOKEN` 及 `~/.config/longbridge-hub/hub.local.env` / `hub.env` 中的 `LB_HUB_API_TOKEN`。行情权限及延迟取决于长桥账号。搜索和价格精度信息继续使用原有数据源。
+- **Longbridge Hub 行情（支持内置 OAuth 与外部网关）**：美股、A 股和港股的报价、K 线与实时订阅优先使用 Longbridge Hub，按严格三层优先级路由：**本地服务**（`OPENBAR_LONGBRIDGE_HUB_URL` / `http://127.0.0.1:44130` 与 `OPENBAR_LONGBRIDGE_HUB_TOKEN` 或 `~/.config/longbridge-hub/hub.local.env`）> **手工配置服务地址和令牌** > **OAuth 登录内嵌服务**（直接内嵌 `github.com/One-Piecs/longbridge-hub/v2`，无需单独运行外部 `longbridge-hub` 服务）。可在「设置 › 数据源」开关总控与内嵌服务、选择内嵌节点（国际 / 中国大陆）、一键完成 OAuth 登录/退出并查询当前支持市场级别与行情包权限。均不可用或关闭总开关时自动回落现有数据源并定期重试；当高优先级（本地/手工）服务生效时自动停止内嵌服务实例，避免重复占用长桥连接。行情权限及延迟取决于长桥账号；搜索和价格精度信息继续使用原有数据源。
 - **A 股与港股回落机制**：Hub 失败后使用东方财富（`push2his.eastmoney.com` K 线与 `push2.eastmoney.com` 报价），两台服务器独立限流冷却；当东财拒连、报错或进入冷却期时，OpenBar 自动无缝切换到腾讯行情（`web.ifzq.gtimg.cn` / `ifzq.gtimg.cn` / `qt.gtimg.cn`），保证 K 线、实时轮询、报价和品种信息不断档。东财恢复后自动回切。
 - **国内期货**：OpenBar 像天勤 TqSdk 一样，用你自己的免费[快期账号](https://www.shinnytech.com/register-intro/)登录信易科技的行情（「设置 › 数据源」）。`SHFE:au` 跟着主力合约换月（`KQ.m@SHFE.au`），`SHFE:au2606` 是具体合约；郑商所合约写 `SR605` 或 `SR2605` 都行。账号和密码原样存在 `settings.json` 里。
 - **配置与缓存位置**：

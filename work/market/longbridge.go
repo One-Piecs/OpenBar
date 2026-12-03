@@ -19,13 +19,54 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-// Longbridge routes listed equities through the local hub, retaining the
-// existing feed for errors and unsupported symbols or intervals.
+// Longbridge routes listed equities through the local hub, manual config, or
+// embedded hub, retaining the existing feed for errors and unsupported symbols or intervals.
 type Longbridge struct {
 	Base     string
 	Token    string
 	HTTP     *http.Client
 	Fallback Feed
+	Resolver *LongbridgeResolver
+}
+
+func normalizeHubBase(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	return strings.TrimRight(s, "/")
+}
+
+func resolveLocalHubConfig() (base, token string) {
+	base = normalizeHubBase(os.Getenv("OPENBAR_LONGBRIDGE_HUB_URL"))
+	if base == "" {
+		base = "http://127.0.0.1:44130"
+	}
+	envToken, tokenSet := os.LookupEnv("OPENBAR_LONGBRIDGE_HUB_TOKEN")
+	token = strings.TrimSpace(envToken)
+	if !tokenSet {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir := filepath.Join(home, ".config", "longbridge-hub")
+			for _, name := range []string{"hub.local.env", "hub.env"} {
+				data, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil {
+					continue
+				}
+				for line := range strings.SplitSeq(string(data), "\n") {
+					key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+					if ok && strings.TrimSpace(key) == "LB_HUB_API_TOKEN" {
+						token = strings.Trim(strings.TrimSpace(value), "\"'")
+						break
+					}
+				}
+				break
+			}
+		}
+	}
+	return base, token
 }
 
 // NewLongbridge reads the local hub configuration without exposing its token.
@@ -33,44 +74,22 @@ func NewLongbridge(fallback Feed) Longbridge {
 	return NewLongbridgeWithConfig(fallback, "", "")
 }
 
+// NewLongbridgeWithResolver routes through a priority resolver (local > manual > embedded).
+func NewLongbridgeWithResolver(fallback Feed, resolver *LongbridgeResolver) Longbridge {
+	return Longbridge{HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback, Resolver: resolver}
+}
+
 // NewLongbridgeWithConfig configures a Longbridge Hub feed, preferring
 // non-empty base and token over environment variables and local env files.
 func NewLongbridgeWithConfig(fallback Feed, base, token string) Longbridge {
-	base = strings.TrimSpace(base)
+	localBase, localToken := resolveLocalHubConfig()
+	base = normalizeHubBase(base)
 	if base == "" {
-		base = strings.TrimSpace(os.Getenv("OPENBAR_LONGBRIDGE_HUB_URL"))
+		base = localBase
 	}
-	if base == "" {
-		base = "http://127.0.0.1:44130"
-	}
-	if !strings.Contains(base, "://") {
-		base = "http://" + base
-	}
-	base = strings.TrimRight(base, "/")
-
 	token = strings.TrimSpace(token)
 	if token == "" {
-		envToken, tokenSet := os.LookupEnv("OPENBAR_LONGBRIDGE_HUB_TOKEN")
-		token = strings.TrimSpace(envToken)
-		if !tokenSet {
-			if home, err := os.UserHomeDir(); err == nil {
-				dir := filepath.Join(home, ".config", "longbridge-hub")
-				for _, name := range []string{"hub.local.env", "hub.env"} {
-					data, err := os.ReadFile(filepath.Join(dir, name))
-					if err != nil {
-						continue
-					}
-					for line := range strings.SplitSeq(string(data), "\n") {
-						key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-						if ok && strings.TrimSpace(key) == "LB_HUB_API_TOKEN" {
-							token = strings.Trim(strings.TrimSpace(value), "\"'")
-							break
-						}
-					}
-					break
-				}
-			}
-		}
+		token = localToken
 	}
 	return Longbridge{Base: base, Token: token, HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback}
 }
@@ -100,7 +119,27 @@ func hubSymbol(id string) (string, bool) {
 }
 
 func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any) error {
-	rawURL := h.Base + path
+	if h.Resolver == nil {
+		return h.getOnce(ctx, h.Base, h.Token, path, q, out)
+	}
+	ep, err := h.Resolver.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	err = h.getOnce(ctx, ep.Base, ep.Token, path, q, out)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	h.Resolver.ReportFailure(ep)
+	ep2, err2 := h.Resolver.ResolveFresh(ctx, ep.Source)
+	if err2 != nil {
+		return err
+	}
+	return h.getOnce(ctx, ep2.Base, ep2.Token, path, q, out)
+}
+
+func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url.Values, out any) error {
+	rawURL := base + path
 	if len(q) > 0 {
 		rawURL += "?" + q.Encode()
 	}
@@ -108,8 +147,8 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 	if err != nil {
 		return err
 	}
-	if h.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+h.Token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := h.HTTP
 	if client == nil {
@@ -267,8 +306,23 @@ func (m LongbridgeMeta) MarketLevels() []LongbridgeMarketSupport {
 	return out
 }
 
+// ResolveMeta queries /v1/meta using the configured resolver or static base/token,
+// returning both the resolved tier metadata and LongbridgeMeta.
+func (h Longbridge) ResolveMeta(ctx context.Context) (LongbridgeEndpoint, error) {
+	if h.Resolver != nil {
+		return h.Resolver.ResolveFresh(ctx, LongbridgeSourceNone)
+	}
+	var meta LongbridgeMeta
+	err := h.getOnce(ctx, h.Base, h.Token, "/v1/meta", nil, &meta)
+	return LongbridgeEndpoint{Base: h.Base, Token: h.Token, Meta: meta}, err
+}
+
 // Meta queries Longbridge Hub's authenticated /v1/meta endpoint.
 func (h Longbridge) Meta(ctx context.Context) (LongbridgeMeta, error) {
+	if h.Resolver != nil {
+		ep, err := h.Resolver.ResolveFresh(ctx, LongbridgeSourceNone)
+		return ep.Meta, err
+	}
 	var meta LongbridgeMeta
 	err := h.get(ctx, "/v1/meta", nil, &meta)
 	return meta, err
@@ -525,7 +579,25 @@ func (h Longbridge) Symbols(ctx context.Context, names ...string) ([]Symbol, err
 // stream opens a dedicated subscription. The deadline applies only until the
 // server supplies the first snapshot, since quiet markets need no updates.
 func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte) error) error {
-	u, err := url.Parse(h.Base)
+	base, token := h.Base, h.Token
+	var ep LongbridgeEndpoint
+	if h.Resolver != nil {
+		var err error
+		ep, err = h.Resolver.Resolve(ctx)
+		if err != nil {
+			return err
+		}
+		base, token = ep.Base, ep.Token
+	}
+	err := h.streamOnce(ctx, base, token, request, receive)
+	if err != nil && h.Resolver != nil && ctx.Err() == nil {
+		h.Resolver.ReportFailure(ep)
+	}
+	return err
+}
+
+func (h Longbridge) streamOnce(ctx context.Context, base, token string, request any, receive func([]byte) error) error {
+	u, err := url.Parse(base)
 	if err != nil {
 		return err
 	}
@@ -536,8 +608,8 @@ func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
 	hdr := http.Header{}
-	if h.Token != "" {
-		hdr.Set("Authorization", "Bearer "+h.Token)
+	if token != "" {
+		hdr.Set("Authorization", "Bearer "+token)
 	}
 	dialctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	conn, _, err := websocket.Dial(dialctx, u.String(), &websocket.DialOptions{HTTPHeader: hdr, HTTPClient: h.HTTP})

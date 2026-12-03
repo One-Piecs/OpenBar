@@ -33,10 +33,13 @@ type settings struct {
 	// kept as they are typed, as the rest of the file.
 	TqUser, TqPass string `json:",omitempty"`
 	// HubOff disables Longbridge Hub routing for US, A-share and HK markets.
-	// HubURL and HubToken override environment variables and local env files
-	// when non-empty, kept as typed in settings.json.
+	// HubURL and HubToken override local config when non-empty, kept as typed in
+	// settings.json. HubEmbeddedOff disables the built-in OAuth Longbridge Hub
+	// fallback, and HubRegion selects its upstream endpoint region ("" or "cn").
 	HubOff           bool   `json:",omitempty"`
 	HubURL, HubToken string `json:",omitempty"`
+	HubEmbeddedOff   bool   `json:",omitempty"`
+	HubRegion        string `json:",omitempty"`
 	// Sections are the watchlist's sections in the order they show, by key
 	// (crypto, futures, us); Folded those folded away.
 	Sections []string `json:",omitempty"`

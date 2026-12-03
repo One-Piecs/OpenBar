@@ -329,7 +329,16 @@ func TestYahooStream(t *testing.T) {
 			cancel()
 		}
 	})
-	if len(got) != 4 || got[1].T != got[3].T || got[0].T != got[2].T || got[1].T-got[0].T < 3_600_000 || got[2].V == 0 {
+	if len(got) != 4 {
+		t.Fatalf("streamed %+v", got)
+	}
+	wantPrev := got[0].T
+	if got[1].T-got[0].T > 3_600_000 {
+		// During the first hourly bar of a US session (10:00-10:59 NY),
+		// last-1h falls before market open so follow-up polls only yield the newest bar.
+		wantPrev = got[1].T
+	}
+	if got[1].T != got[3].T || got[2].T != wantPrev || got[1].T-got[0].T < 3_600_000 || got[2].V == 0 {
 		t.Fatalf("streamed %+v", got)
 	}
 	var p1 [2]int64

@@ -40,22 +40,26 @@ const (
 )
 
 type hubConfig struct {
-	off        bool
-	url, token string
+	off         bool
+	url, token  string
+	embeddedOff bool
+	region      string
 }
 
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
-	bin       market.Binance
-	yahoo     market.Yahoo     // CME futures and US stocks
-	east      market.Eastmoney // the search by Chinese names
-	tq        *market.TqSdk    // China's futures, with a 快期 account
-	post      func(func())     // runs fn on the main thread
-	spawn     func(func())     // starts background work; the tests drop it
-	file      string
-	set       settings
-	planStore chanPlanStore
+	bin         market.Binance
+	yahoo       market.Yahoo                  // CME futures and US stocks
+	east        market.Eastmoney              // the search by Chinese names
+	tq          *market.TqSdk                 // China's futures, with a 快期 account
+	embeddedHub *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
+	hubResolver *market.LongbridgeResolver    // local > manual > embedded priority router
+	post        func(func())                  // runs fn on the main thread
+	spawn       func(func())                  // starts background work; the tests drop it
+	file        string
+	set         settings
+	planStore   chanPlanStore
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
@@ -175,21 +179,27 @@ type application struct {
 
 	// The settings dialog: open, and the style and the language as they
 	// were, for 取消, the 快期 account's and Longbridge Hub's too.
-	dialog, editing bool
-	before          style
-	beforeTq        [2]string
-	beforeHub       hubConfig
-	hubTesting      bool
-	hubMeta         *market.LongbridgeMeta
-	hubTestErr      string
-	hubTestGen      int
-	hubTestedFor    [2]string
-	hubAutoQueried  bool
-	langBefore      string
-	lang            language
-	page            int
-	picks           map[string]*choice[string]
-	colors          map[string]*choice[ui.Color]
+	dialog, editing   bool
+	before            style
+	beforeTq          [2]string
+	beforeHub         hubConfig
+	hubTesting        bool
+	hubSource         market.LongbridgeSource
+	hubMeta           *market.LongbridgeMeta
+	hubTestErr        string
+	hubTestGen        int
+	hubTestedFor      hubConfig
+	hubAutoQueried    bool
+	hubAuthChanged    bool
+	hubOAuthLoggingIn bool
+	hubOAuthURL       string
+	hubOAuthErr       string
+	hubOAuthCancel    context.CancelFunc
+	langBefore        string
+	lang              language
+	page              int
+	picks             map[string]*choice[string]
+	colors            map[string]*choice[ui.Color]
 
 	upd updates
 
@@ -222,14 +232,20 @@ type application struct {
 	notifyDesktop func(title, body string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)
+	openExternal  func(url string) error
 }
 
 func newApplication(set settings, file string, bin market.Binance, post func(func())) *application {
 	tq := &market.TqSdk{HTTP: bin.HTTP}
 	tq.SetLogin(set.TqUser, set.TqPass)
+	oauthPath := ""
+	if file != "" {
+		oauthPath = filepath.Join(filepath.Dir(file), "longbridge-oauth.json")
+	}
+	embeddedHub := market.NewEmbeddedLongbridgeHub(oauthPath, set.HubRegion, "zh-CN")
 	a := &application{
 		bin: bin, yahoo: market.Yahoo{HTTP: bin.HTTP}, east: market.Eastmoney{HTTP: bin.HTTP},
-		tq: tq, post: post, file: file, set: set,
+		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{},
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
 		usFetch:       func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
@@ -246,16 +262,49 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		notifyDesktop: func(string, string) {},
 		copyImage:     func([]byte) error { return errors.New("no clipboard") },
 		saveImage:     func(string, []byte) (string, error) { return "", nil },
+		openExternal:  func(string) error { return nil },
 		icons:         newIcons("", bin.Icons, bin.Icon),
 		lang:          ownLanguage(),
 		menuPrice:     math.NaN(),
 	}
+	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
 	for _, cs := range set.Charts {
 		a.cells = append(a.cells, newCell(cs, set.Chart))
 	}
 	a.active, a.maxed = set.Active, -1
 	a.cell = a.activeCell()
 	return a
+}
+
+func (a *application) hubOAuthPath() string {
+	if a.file == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(a.file), "longbridge-oauth.json")
+}
+
+func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
+	return market.LongbridgeResolverConfig{
+		ManualURL:       a.set.HubURL,
+		ManualToken:     a.set.HubToken,
+		EmbeddedEnabled: !a.set.HubOff && !a.set.HubEmbeddedOff,
+	}
+}
+
+func (a *application) syncHubConfig() {
+	if a.embeddedHub != nil {
+		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
+	}
+	if a.hubResolver != nil {
+		a.hubResolver.Configure(a.hubResolverConfig())
+	}
+}
+
+func (a *application) close() {
+	a.cancelHubOAuth()
+	if a.embeddedHub != nil {
+		_ = a.embeddedHub.Close()
+	}
 }
 
 func maxDrawingID(all map[string][]drawing) (id int64) {
@@ -889,12 +938,12 @@ func (a *application) feedOf(sym string) market.Feed {
 		if a.set.HubOff {
 			return a.yahoo
 		}
-		return market.NewLongbridgeWithConfig(a.yahoo, a.set.HubURL, a.set.HubToken)
+		return market.NewLongbridgeWithResolver(a.yahoo, a.hubResolver)
 	case market.IsEastmoney(sym):
 		if a.set.HubOff {
 			return a.east
 		}
-		return market.NewLongbridgeWithConfig(a.east, a.set.HubURL, a.set.HubToken)
+		return market.NewLongbridgeWithResolver(a.east, a.hubResolver)
 	case market.IsYahoo(sym):
 		return a.yahoo
 	case market.IsCnFuture(sym):

@@ -52,6 +52,8 @@ func main() {
 		}
 		return path, os.WriteFile(path, png, 0o644)
 	}
+	a.openExternal = mygo.Shell.OpenExternal
+	mygo.App.OnQuit(func() { a.close() })
 	// English for those who read no Chinese; Traditional Chinese readers
 	// get OpenBar's Simplified, and MyGo's own controls in Traditional.
 	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")

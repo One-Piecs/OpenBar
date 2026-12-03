@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -57,12 +58,42 @@ func (ch *choice[T]) bind(current T) (p *T, picked T, changed bool) {
 	return &ch.v, current, false
 }
 
+var hubRegions = []option{
+	{"", "国际（默认）"},
+	{"cn", "中国大陆（CN）"},
+}
+
+func (a *application) currentHubConfig() hubConfig {
+	return hubConfig{
+		off:         a.set.HubOff,
+		url:         a.set.HubURL,
+		token:       a.set.HubToken,
+		embeddedOff: a.set.HubEmbeddedOff,
+		region:      a.set.HubRegion,
+	}
+}
+
+func hubSourceLabel(src market.LongbridgeSource) string {
+	switch src {
+	case market.LongbridgeSourceLocal:
+		return lang.T("本地服务")
+	case market.LongbridgeSourceManual:
+		return lang.T("手工配置")
+	case market.LongbridgeSourceEmbedded:
+		return lang.T("内嵌服务")
+	default:
+		return ""
+	}
+}
+
 func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
-	a.beforeHub = hubConfig{off: a.set.HubOff, url: a.set.HubURL, token: a.set.HubToken}
-	a.hubTesting, a.hubMeta, a.hubTestErr, a.hubAutoQueried = false, nil, "", false
+	a.beforeHub = a.currentHubConfig()
+	a.hubTesting, a.hubSource, a.hubMeta, a.hubTestErr, a.hubAutoQueried = false, market.LongbridgeSourceNone, nil, "", false
 	a.hubTestGen++
+	a.hubAuthChanged = false
+	a.hubOAuthErr = ""
 	a.langBefore = a.lang.chosen()
 }
 
@@ -83,9 +114,11 @@ func (a *application) closeSettings(keep bool) {
 	a.editing, a.dialog = false, false
 	a.hubTesting = false
 	a.hubTestGen++
+	a.cancelHubOAuth()
 	if keep {
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
 		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
+		a.syncHubConfig()
 		a.save()
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
 			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
@@ -95,7 +128,7 @@ func (a *application) closeSettings(keep bool) {
 				}
 			}
 		}
-		if (hubConfig{off: a.set.HubOff, url: a.set.HubURL, token: a.set.HubToken}) != a.beforeHub {
+		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
@@ -110,6 +143,16 @@ func (a *application) closeSettings(keep bool) {
 		a.set.Chart = a.before
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
 		a.set.HubOff, a.set.HubURL, a.set.HubToken = a.beforeHub.off, a.beforeHub.url, a.beforeHub.token
+		a.set.HubEmbeddedOff, a.set.HubRegion = a.beforeHub.embeddedOff, a.beforeHub.region
+		a.syncHubConfig()
+		if a.hubAuthChanged {
+			for _, cl := range a.cells {
+				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
+					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
+				}
+			}
+			a.watchQuotes()
+		}
 		if a.lang.chosen() != a.langBefore {
 			a.lang.choose(a.langBefore)
 		}
@@ -118,28 +161,127 @@ func (a *application) closeSettings(keep bool) {
 
 func (a *application) queryHubMeta() {
 	a.hubTesting = true
+	a.hubSource = market.LongbridgeSourceNone
 	a.hubMeta = nil
 	a.hubTestErr = ""
 	a.hubTestGen++
 	gen := a.hubTestGen
-	base, token := a.set.HubURL, a.set.HubToken
-	a.hubTestedFor = [2]string{base, token}
+	cur := a.currentHubConfig()
+	a.hubTestedFor = cur
+	if a.embeddedHub != nil {
+		a.embeddedHub.Configure(a.hubOAuthPath(), cur.region, "zh-CN")
+	}
+	cfg := market.LongbridgeResolverConfig{
+		ManualURL:       cur.url,
+		ManualToken:     cur.token,
+		EmbeddedEnabled: !cur.off && !cur.embeddedOff,
+	}
+	emb := a.embeddedHub
 	a.spawn(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		meta, err := market.NewLongbridgeWithConfig(nil, base, token).Meta(ctx)
+		ep, err := market.ResolveLongbridgeMeta(ctx, cfg, emb)
 		a.post(func() {
 			if a.hubTestGen != gen {
 				return
 			}
 			a.hubTesting = false
 			if err != nil {
+				a.hubSource = market.LongbridgeSourceNone
 				a.hubMeta = nil
 				a.hubTestErr = err.Error()
 				return
 			}
+			a.hubSource = ep.Source
+			meta := ep.Meta
 			a.hubMeta = &meta
 			a.hubTestErr = ""
+		})
+	})
+}
+
+func (a *application) cancelHubOAuth() {
+	if a.hubOAuthCancel != nil {
+		a.hubOAuthCancel()
+		a.hubOAuthCancel = nil
+	}
+	a.hubOAuthLoggingIn = false
+	a.hubOAuthURL = ""
+}
+
+func (a *application) startHubOAuth() {
+	if a.embeddedHub == nil || a.hubOAuthLoggingIn {
+		return
+	}
+	a.cancelHubOAuth()
+	a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
+	ctx, cancel := context.WithCancel(context.Background())
+	a.hubOAuthCancel = cancel
+	a.hubOAuthLoggingIn = true
+	a.hubOAuthErr = ""
+	a.hubOAuthURL = ""
+	emb := a.embeddedHub
+	a.spawn(func() {
+		_, err := emb.LoginOAuth(ctx, func(authURL string) {
+			a.post(func() {
+				if a.hubOAuthCancel == nil {
+					return
+				}
+				a.hubOAuthURL = authURL
+			})
+			if a.openExternal != nil {
+				_ = a.openExternal(authURL)
+			}
+		})
+		a.post(func() {
+			if a.hubOAuthCancel == nil && errors.Is(err, context.Canceled) {
+				return
+			}
+			a.hubOAuthCancel = nil
+			a.hubOAuthLoggingIn = false
+			a.hubOAuthURL = ""
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					a.hubOAuthErr = err.Error()
+				}
+				return
+			}
+			a.hubOAuthErr = ""
+			a.hubAuthChanged = true
+			if a.hubResolver != nil {
+				a.hubResolver.Invalidate()
+			}
+			a.queryHubMeta()
+		})
+	})
+}
+
+func (a *application) logoutHubOAuth() {
+	if a.embeddedHub == nil {
+		return
+	}
+	a.cancelHubOAuth()
+	a.hubOAuthErr = ""
+	emb := a.embeddedHub
+	a.spawn(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := emb.LogoutOAuth(ctx)
+		cancel()
+		a.post(func() {
+			if err != nil {
+				a.hubOAuthErr = err.Error()
+				return
+			}
+			a.hubAuthChanged = true
+			if a.hubResolver != nil {
+				a.hubResolver.Invalidate()
+			}
+			if !a.set.HubOff {
+				a.queryHubMeta()
+			} else {
+				a.hubMeta = nil
+				a.hubSource = market.LongbridgeSourceNone
+			}
 		})
 	})
 }
@@ -540,19 +682,20 @@ func (a *application) canvasPage(c *ui.Context, t *ui.Theme, k palette) {
 	margin("右侧", &st.RightBars, 200, "根K线")
 }
 
-// dataPage configures Longbridge Hub (US, A-share and HK) and the 快期
-// account China's futures come with from Shinnytech's market data (天勤).
+// dataPage configures Longbridge Hub (local > manual > embedded OAuth) for
+// US, A-share and HK, plus the 快期 account China's futures come with.
 func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	if !a.set.HubOff && !a.hubAutoQueried {
 		a.hubAutoQueried = true
 		a.queryHubMeta()
 	}
-	if !a.hubTesting && [2]string{a.set.HubURL, a.set.HubToken} != a.hubTestedFor {
+	if !a.hubTesting && a.currentHubConfig() != a.hubTestedFor {
+		a.hubSource = market.LongbridgeSourceNone
 		a.hubMeta = nil
 		a.hubTestErr = ""
 	}
 	section(c, t, "Longbridge Hub")
-	ui.Text(c, lang.T("美股、A 股和港股的报价、K 线与实时推送优先走 Longbridge Hub，失败自动回落 Yahoo、东方财富或腾讯。支持本机或远程地址；留空时自动读取环境变量与 ~/.config/longbridge-hub/hub.local.env。")).
+	ui.Text(c, lang.T("美股、A 股和港股的报价、K 线与实时推送优先走 Longbridge Hub，失败自动回落 Yahoo、东方财富或腾讯。优先级：本地服务 > 手工配置服务地址和令牌 > OAuth 登录内嵌服务。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
 	row(c, "启用", func() {
 		hubOn := !a.set.HubOff
@@ -567,6 +710,43 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		ui.TextInput(c.Key("hub-token"), &a.set.HubToken).Password().Width(260).Height(28).FontSize(13).
 			Background(k.field).Placeholder(lang.T("留空自动读取本地配置")).Label(lang.T("Longbridge Hub 令牌"))
 	})
+	row(c, "内嵌服务", func() {
+		embOn := !a.set.HubEmbeddedOff
+		ui.Checkbox(c.Key("hub-embedded-on"), &embOn, lang.T("启用 OAuth 内嵌服务（无需外部 longbridge-hub）"))
+		a.set.HubEmbeddedOff = !embOn
+	})
+	row(c, "内嵌节点", func() {
+		a.dropdown(c, "内嵌节点", hubRegions, a.set.HubRegion, func(v string) { a.set.HubRegion = v }).Width(200)
+	})
+	row(c, "OAuth 登录", func() {
+		hasAuth := a.embeddedHub != nil && a.embeddedHub.HasSavedAuth()
+		switch {
+		case a.hubOAuthLoggingIn:
+			if ui.Button(c.Key("hub-oauth-cancel"), lang.T("取消登录")).Clicked() {
+				a.cancelHubOAuth()
+			}
+			if a.hubOAuthURL != "" && ui.Button(c.Key("hub-oauth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
+				_ = a.openExternal(a.hubOAuthURL)
+			}
+			ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
+		case hasAuth:
+			if ui.Button(c.Key("hub-oauth-login"), lang.T("重新登录")).Clicked() {
+				a.startHubOAuth()
+			}
+			if ui.Button(c.Key("hub-oauth-logout"), lang.T("退出登录")).Clicked() {
+				a.logoutHubOAuth()
+			}
+			ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
+		default:
+			if ui.Button(c.Key("hub-oauth-login"), lang.T("登录 Longbridge OAuth")).Clicked() {
+				a.startHubOAuth()
+			}
+			ui.Text(c, lang.T("未登录（仅在本地/手工服务不可用时使用）")).FontSize(12).TextColor(t.TextMuted).MaxWidth(240)
+		}
+	})
+	if a.hubOAuthErr != "" {
+		ui.Text(c, lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).FontSize(12).TextColor(k.downInk).MaxWidth(440)
+	}
 	row(c, "行情权限", func() {
 		if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() {
 			a.queryHubMeta()
@@ -579,8 +759,14 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		case a.hubMeta != nil && !a.hubMeta.Ready:
 			ui.Text(c, lang.F("未就绪：%s", shorten(cmp.Or(a.hubMeta.Reason, a.hubMeta.Status, "unavailable"), 50))).FontSize(12).TextColor(k.amber).MaxWidth(210)
 		case a.hubMeta != nil:
+			srcLabel := hubSourceLabel(a.hubSource)
 			status := lang.T("已连接")
-			if a.hubMeta.AuthMode != "" {
+			switch {
+			case srcLabel != "" && a.hubMeta.AuthMode != "":
+				status = lang.F("已连接 · %s（%s）", srcLabel, a.hubMeta.AuthMode)
+			case srcLabel != "":
+				status = lang.F("已连接 · %s", srcLabel)
+			case a.hubMeta.AuthMode != "":
 				status = lang.F("已连接（%s）", a.hubMeta.AuthMode)
 			}
 			ui.Text(c, status).FontSize(12).TextColor(k.upInk)
@@ -589,7 +775,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	if a.hubMeta != nil {
 		a.hubMetaCard(c, t, k, a.hubMeta)
 	}
-	ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；手动填写后优先于环境变量和本地 env 文件。关闭开关后将直接走 Yahoo / 东方财富。")).
+	ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；连接顺序为本地服务（环境变量 / hub.local.env）> 手工配置地址和令牌 > OAuth 登录内嵌服务。关闭总开关后将直接走 Yahoo / 东方财富。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
 
 	section(c, t, "国内期货")

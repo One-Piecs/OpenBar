@@ -86,6 +86,11 @@ func main() {
 			check(err)
 			n += copyLicenses(m.dir, d, filepath.Join(filepath.FromSlash(m.path), rel))
 		}
+		if n == 0 && strings.HasPrefix(m.path, "github.com/longbridge/") {
+			if parent := mods["github.com/longbridge/openapi-go"]; parent != nil {
+				n += copyLicenses(parent.dir, parent.dir, filepath.FromSlash(m.path))
+			}
+		}
 		if n == 0 {
 			check(fmt.Errorf("no license in %s %s", m.path, m.version))
 		}

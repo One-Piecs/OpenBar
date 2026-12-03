@@ -7,12 +7,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	lbhub "github.com/One-Piecs/longbridge-hub/v2/hub"
 )
 
 type hubFallback struct{ calls atomic.Int32 }
@@ -314,5 +317,280 @@ func TestLongbridgeConfigPrecedenceAndCheck(t *testing.T) {
 	ready.Store(false)
 	if err := cfg.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "oauth required") {
 		t.Fatalf("expected not-ready Check error, got %v", err)
+	}
+}
+
+type fakeHubUpstream struct {
+	mu        sync.Mutex
+	listeners lbhub.UpstreamListeners
+	closed    atomic.Int32
+}
+
+func (f *fakeHubUpstream) Meta(context.Context) (lbhub.UpstreamMeta, error) {
+	return lbhub.UpstreamMeta{
+		Ready:      true,
+		Status:     "connected",
+		AuthMode:   "oauth",
+		QuoteLevel: "USAA:OpenAPI|USAA|Global|NBBO;USON:OpenAPI|USON|Global|LV1;HKAA:OpenAPI|HKAA|Mainland|LV2;SHAA:OpenAPI|SHAA|Mainland|LV1",
+		Packages: []lbhub.UpstreamPackageInfo{
+			{
+				Key:         "US_QBBO_OpenAPI",
+				Name:        "纳斯达克 LV1",
+				Description: "美股实时行情",
+				StartAt:     "2026-12-01T00:00:00Z",
+				EndAt:       "2027-06-15T12:00:00Z",
+			},
+		},
+	}, nil
+}
+
+func (f *fakeHubUpstream) Quote(_ context.Context, symbols []string) ([]lbhub.NormalizedQuote, error) {
+	out := make([]lbhub.NormalizedQuote, 0, len(symbols))
+	for _, s := range symbols {
+		last, prev := 205.5, 200.0
+		out = append(out, lbhub.NormalizedQuote{
+			Symbol:    s,
+			Market:    lbhub.MarketUS,
+			LastDone:  &last,
+			PrevClose: &prev,
+			Timestamp: "2026-12-03T15:00:00Z",
+			Time:      1796282940,
+		})
+	}
+	return out, nil
+}
+
+func (f *fakeHubUpstream) StaticInfo(context.Context, []string) ([]lbhub.NormalizedStaticInfo, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) Candlesticks(context.Context, string, lbhub.PeriodKey, int, lbhub.AdjustMode, lbhub.SessionMode) ([]lbhub.NormalizedCandlestick, error) {
+	return []lbhub.NormalizedCandlestick{
+		{Time: 1796282940, Open: 200, High: 206, Low: 199, Close: 205, Volume: 1200, Session: lbhub.TradeSessionIntraday},
+	}, nil
+}
+
+func (f *fakeHubUpstream) HistoryCandlesticksByDate(context.Context, string, lbhub.PeriodKey, lbhub.AdjustMode, string, string, lbhub.SessionMode) ([]lbhub.NormalizedCandlestick, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) HistoryCandlesticksByOffset(context.Context, string, lbhub.PeriodKey, lbhub.AdjustMode, bool, string, int, lbhub.SessionMode) ([]lbhub.NormalizedCandlestick, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) Depth(context.Context, string) (lbhub.NormalizedDepth, error) {
+	return lbhub.NormalizedDepth{}, nil
+}
+
+func (f *fakeHubUpstream) Trades(context.Context, string, int) ([]lbhub.NormalizedTrade, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) Intraday(context.Context, string, lbhub.SessionMode) ([]lbhub.NormalizedIntradayLine, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) CalcIndexes(context.Context, []string, []lbhub.CalcIndexKey) ([]lbhub.NormalizedCalcIndex, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) TradingSession(context.Context) ([]lbhub.NormalizedTradingSession, error) {
+	return nil, nil
+}
+
+func (f *fakeHubUpstream) TradingDays(context.Context, lbhub.MarketCode, string, string) (lbhub.NormalizedTradingDays, error) {
+	return lbhub.NormalizedTradingDays{}, nil
+}
+
+func (f *fakeHubUpstream) Subscribe(context.Context, []string, []lbhub.SubscribeChannel) error {
+	return nil
+}
+
+func (f *fakeHubUpstream) Unsubscribe(context.Context, []string, []lbhub.SubscribeChannel) error {
+	return nil
+}
+
+func (f *fakeHubUpstream) SubscribeCandlesticks(_ context.Context, symbol string, period lbhub.PeriodKey, _ lbhub.SessionMode) ([]lbhub.NormalizedCandlestick, error) {
+	return []lbhub.NormalizedCandlestick{
+		{Time: 1796282940, Open: 200, High: 206, Low: 199, Close: 205, Volume: 1200, Session: lbhub.TradeSessionIntraday},
+	}, nil
+}
+
+func (f *fakeHubUpstream) UnsubscribeCandlesticks(context.Context, string, lbhub.PeriodKey) error {
+	return nil
+}
+
+func (f *fakeHubUpstream) SetListeners(listeners lbhub.UpstreamListeners) {
+	f.mu.Lock()
+	f.listeners = listeners
+	f.mu.Unlock()
+}
+
+func (f *fakeHubUpstream) Close() error {
+	f.closed.Add(1)
+	return nil
+}
+
+func TestEmbeddedLongbridgeHubEndToEnd(t *testing.T) {
+	fake := &fakeHubUpstream{}
+	emb := NewEmbeddedLongbridgeHub("", "", "zh-CN")
+	emb.upstreamFactory = func(lbhub.HubConfig) lbhub.UpstreamQuoteClient { return fake }
+	defer emb.Close()
+
+	resolver := NewLongbridgeResolver(LongbridgeResolverConfig{
+		LocalURL:        "http://127.0.0.1:1",
+		LocalTokenSet:   true,
+		EmbeddedEnabled: true,
+	}, emb)
+	lb := NewLongbridgeWithResolver(&hubFallback{}, resolver)
+
+	ep, err := lb.ResolveMeta(t.Context())
+	if err != nil {
+		t.Fatalf("ResolveMeta failed: %v", err)
+	}
+	if ep.Source != LongbridgeSourceEmbedded || !ep.Meta.Ready || len(ep.Meta.MarketLevels()) < 3 {
+		t.Fatalf("unexpected embedded endpoint: %+v", ep)
+	}
+	if !emb.IsRunning() {
+		t.Fatal("expected embedded hub running after ResolveMeta")
+	}
+
+	bars, err := lb.Klines(t.Context(), "US:AAPL", "1m", 0, 10)
+	if err != nil || len(bars) != 1 || bars[0].C != 205 || bars[0].Session != "Intraday" {
+		t.Fatalf("embedded Klines=%+v err=%v", bars, err)
+	}
+	ticks, err := lb.Quotes(t.Context(), []string{"US:AAPL"})
+	if err != nil || len(ticks) != 1 || ticks[0].Last != 205.5 || ticks[0].Open != 200 {
+		t.Fatalf("embedded Quotes=%+v err=%v", ticks, err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	gotBar := make(chan Bar, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- lb.Stream(ctx, "US:AAPL", "1m", func(b Bar, _ bool, _ int64) {
+			select {
+			case gotBar <- b:
+				cancel()
+			default:
+			}
+		})
+	}()
+	select {
+	case b := <-gotBar:
+		if b.C != 205 {
+			t.Fatalf("unexpected streamed bar: %+v", b)
+		}
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for embedded stream snapshot")
+	}
+	<-done
+
+	if err := emb.Close(); err != nil {
+		t.Fatalf("Close error: %v", err)
+	}
+	if emb.IsRunning() || fake.closed.Load() == 0 {
+		t.Fatalf("expected embedded hub stopped and upstream closed: running=%v closed=%d", emb.IsRunning(), fake.closed.Load())
+	}
+}
+
+func TestLongbridgeThreeTierPriority(t *testing.T) {
+	newMetaServer := func(expectedToken string, memberID int64) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/meta" {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			if r.Header.Get("Authorization") != "Bearer "+expectedToken {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprintf(w, `{"ready":true,"status":"connected","authMode":"oauth","memberId":%d,"quoteLevel":"USAA:OpenAPI|USAA|Global|NBBO","packages":[]}`, memberID)
+		}))
+	}
+
+	localSrv := newMetaServer("local-tok", 1)
+	defer localSrv.Close()
+	manualSrv := newMetaServer("manual-tok", 2)
+	defer manualSrv.Close()
+
+	fake := &fakeHubUpstream{}
+	emb := NewEmbeddedLongbridgeHub("", "", "zh-CN")
+	emb.upstreamFactory = func(lbhub.HubConfig) lbhub.UpstreamQuoteClient { return fake }
+	defer emb.Close()
+
+	resolver := NewLongbridgeResolver(LongbridgeResolverConfig{
+		LocalURL:        localSrv.URL,
+		LocalToken:      "local-tok",
+		LocalTokenSet:   true,
+		ManualURL:       manualSrv.URL,
+		ManualToken:     "manual-tok",
+		EmbeddedEnabled: true,
+	}, emb)
+
+	// Priority 1: Local wins over Manual and Embedded.
+	ep, err := resolver.Resolve(t.Context())
+	if err != nil || ep.Source != LongbridgeSourceLocal || ep.Base != localSrv.URL {
+		t.Fatalf("step A: got ep=%+v err=%v", ep, err)
+	}
+	if emb.IsRunning() {
+		t.Fatal("embedded hub should stay stopped when local is active")
+	}
+
+	// Priority 2: When Local fails, Manual wins over Embedded.
+	localSrv.Close()
+	resolver.ReportFailure(ep)
+	ep, err = resolver.Resolve(t.Context())
+	if err != nil || ep.Source != LongbridgeSourceManual || ep.Base != manualSrv.URL {
+		t.Fatalf("step B: got ep=%+v err=%v", ep, err)
+	}
+	if emb.IsRunning() {
+		t.Fatal("embedded hub should stay stopped when manual is active")
+	}
+
+	// Priority 3: When Manual also fails, Embedded starts and serves.
+	manualSrv.Close()
+	resolver.ReportFailure(ep)
+	ep, err = resolver.Resolve(t.Context())
+	if err != nil || ep.Source != LongbridgeSourceEmbedded || !emb.IsRunning() {
+		t.Fatalf("step C: got ep=%+v err=%v running=%v", ep, err, emb.IsRunning())
+	}
+
+	// When Embedded is disabled and higher tiers fail, Resolve fails without starting Embedded.
+	resolver.Configure(LongbridgeResolverConfig{
+		LocalURL:        "http://127.0.0.1:1",
+		LocalTokenSet:   true,
+		ManualURL:       "http://127.0.0.1:1",
+		ManualToken:     "manual-tok",
+		EmbeddedEnabled: false,
+	})
+	if _, err := resolver.Resolve(t.Context()); err == nil {
+		t.Fatal("step D: expected Resolve error when all tiers unavailable/disabled")
+	}
+
+	// Start Embedded again, then bring Local back up: Local must win and stop Embedded.
+	resolver.Configure(LongbridgeResolverConfig{
+		LocalURL:        "http://127.0.0.1:1",
+		LocalTokenSet:   true,
+		EmbeddedEnabled: true,
+	})
+	ep, err = resolver.Resolve(t.Context())
+	if err != nil || ep.Source != LongbridgeSourceEmbedded || !emb.IsRunning() {
+		t.Fatalf("step E1: got ep=%+v err=%v running=%v", ep, err, emb.IsRunning())
+	}
+	localSrv2 := newMetaServer("local-tok", 10)
+	defer localSrv2.Close()
+	resolver.Configure(LongbridgeResolverConfig{
+		LocalURL:        localSrv2.URL,
+		LocalToken:      "local-tok",
+		LocalTokenSet:   true,
+		EmbeddedEnabled: true,
+	})
+	ep, err = resolver.Resolve(t.Context())
+	if err != nil || ep.Source != LongbridgeSourceLocal || ep.Base != localSrv2.URL {
+		t.Fatalf("step E2: got ep=%+v err=%v", ep, err)
+	}
+	if emb.IsRunning() {
+		t.Fatal("expected embedded hub stopped once higher-priority local service succeeded")
 	}
 }

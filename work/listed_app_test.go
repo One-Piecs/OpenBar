@@ -269,6 +269,7 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 
 func TestLongbridgeHubSettingsUI(t *testing.T) {
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/meta" || r.Header.Get("Authorization") != "Bearer my-token" {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -285,8 +286,17 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	a.loading = false
 
 	openSettings(t, tt, "数据源")
-	if !tt.HasText("Longbridge Hub") || !tt.HasText("优先使用 Longbridge Hub") {
-		t.Fatal("Longbridge Hub section or toggle missing in Data source page")
+	for _, want := range []string{
+		"Longbridge Hub",
+		"优先使用 Longbridge Hub",
+		"启用 OAuth 内嵌服务（无需外部 longbridge-hub）",
+		"内嵌节点",
+		"OAuth 登录",
+		"登录 Longbridge OAuth",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing Data source Hub UI text %q", want)
+		}
 	}
 
 	a.set.HubURL = srv.URL
@@ -305,7 +315,7 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	a.spawn = func(func()) {}
 	tt.Frame()
 	for _, want := range []string{
-		"已连接（oauth）",
+		"已连接 · 手工配置（oauth）",
 		"支持市场",
 		"美股 · NBBO",
 		"美股夜盘 · LV1",
@@ -321,14 +331,20 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 		}
 	}
 
+	a.set.HubEmbeddedOff = true
+	a.set.HubRegion = "cn"
 	click(t, tt, "确认")
 	s := loadSettings(a.file)
-	if s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" {
+	if s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" || !s.HubEmbeddedOff || s.HubRegion != "cn" {
 		t.Fatalf("saved Hub settings mismatch: %+v", s)
 	}
 	lb, ok := a.feedOf("US:AAPL").(market.Longbridge)
-	if !ok || lb.Base != srv.URL || lb.Token != "my-token" {
+	if !ok || lb.Resolver == nil {
 		t.Fatalf("unexpected feedOf after save: ok=%v feed=%+v", ok, a.feedOf("US:AAPL"))
+	}
+	ep, err := lb.ResolveMeta(t.Context())
+	if err != nil || ep.Source != market.LongbridgeSourceManual || ep.Base != srv.URL || ep.Token != "my-token" {
+		t.Fatalf("unexpected resolved endpoint after save: ep=%+v err=%v", ep, err)
 	}
 	if !a.loading {
 		t.Fatal("open US chart did not reload after saving Hub config")
@@ -350,8 +366,10 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	openSettings(t, tt, "数据源")
 	a.set.HubURL = "http://127.0.0.1:9999"
 	a.set.HubOff = false
+	a.set.HubEmbeddedOff = false
+	a.set.HubRegion = ""
 	click(t, tt, "取消")
-	if a.set.HubURL != srv.URL || !a.set.HubOff {
-		t.Fatalf("取消 left Hub settings dirty: off=%v url=%q", a.set.HubOff, a.set.HubURL)
+	if a.set.HubURL != srv.URL || !a.set.HubOff || !a.set.HubEmbeddedOff || a.set.HubRegion != "cn" {
+		t.Fatalf("取消 left Hub settings dirty: %+v", a.set)
 	}
 }
