@@ -14,6 +14,8 @@ import (
 func TestIntervalLabelsStayWhole(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
+	k := paletteFor(true)
+	bg := color.RGBA{k.bg.R, k.bg.G, k.bg.B, 255}
 	for _, iv := range intervals {
 		a.openSynced(a.symbol, iv.key)
 		tt.Frame()
@@ -22,7 +24,7 @@ func TestIntervalLabelsStayWhole(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s chosen: not on the top bar", iv.label)
 		}
-		if box := inkBox(tt.Image(), r); box[1] < 8 || box[1] > 16 {
+		if box := inkBoxOn(tt.Image(), r, bg); box[1] < 8 || box[1] > 16 {
 			t.Errorf("%s chosen: it takes %dx%d pixels", iv.label, box[0], box[1])
 		}
 	}
