@@ -2,7 +2,7 @@
 
 本文件专门记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立功能改动；上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致，便于后续同步合并。
 
-## 未发布（基于上游 v0.12.0）
+## 0.12.0.202612032055 (基于上游 v0.12.0)
 
 - **GitHub Actions 云端发布流水线**：新增 [.github/workflows/release.yml](.github/workflows/release.yml)，推送 `v*.*.*.*` 标签后自动在云端运行 `go test ./...`、构建并签名 macOS（`darwin/arm64`）与 Windows（`windows/amd64`）双平台产物及更新清单并发布 GitHub Release；本地 [tools/release.sh](tools/release.sh) 改为仅计算时间戳版本号、更新记录并打标签推送，不再本地编包
 
