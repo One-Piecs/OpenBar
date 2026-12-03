@@ -37,6 +37,7 @@ concurrency:
 jobs:
   release:
     name: Build, sign, and release
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[local-release]')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

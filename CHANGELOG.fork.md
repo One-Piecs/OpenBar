@@ -5,7 +5,7 @@
 ## 未发布（基于上游 v0.12.0）
 
 - **图表支持触控板双指缩放**：在 K 线主图区域（围绕指针位置缩放时间轴与 K 线间距，并同步时间轴联动）、主图与附图价格坐标轴（围绕指针垂直缩放价格区间）以及分时图弹窗（双指张合增减展示天数）接入触控板捏合缩放手势（`ui.InputZoom`）
-- **GitHub Actions 发布流水线切换至 Linux Runner（`ubuntu-latest`）**：避免 `macos-latest` arm64 runner 资源紧张导致的长时间排队；利用 MyGo 纯 Go（`CGO_ENABLED=0`）在 Linux 上直接交叉构建 `darwin/arm64` 与 `windows/amd64` 双平台产物及 Ed25519 更新清单与增量包，macOS 压缩发布包调整为 `OpenBar-v<版本>-macos-arm64.zip`（保留 `openbar-<版本>-darwin-arm64.tar.gz`、`install.sh` 与应用内自动更新）
+- **GitHub Actions 发布流水线切换至 Linux Runner（`ubuntu-latest`）并保留本地构建发布**：避免 `macos-latest` arm64 runner 资源紧张导致的长时间排队，云端在 `ubuntu-latest` 上直接交叉构建 `darwin/arm64` 与 `windows/amd64` 双平台产物及 Ed25519 更新清单与增量包（macOS 压缩发布包调整为 `OpenBar-v<版本>-macos-arm64.zip`，保留 `.tar.gz`、`install.sh` 与应用内自动更新）；同时新增纯本地打包脚本 [tools/build-local.sh](tools/build-local.sh)，并在 [tools/release.sh](tools/release.sh) 中保留 `--local` / `--build-only` / `--publish` 本地构建与发版方式（macOS 本机运行可生成原生 `.dmg`）
 
 ## 0.12.0.202612032142 (基于上游 v0.12.0)
 
