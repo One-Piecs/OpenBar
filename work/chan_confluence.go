@@ -59,7 +59,7 @@ func chanEvidence(bars []market.Bar, symbol, interval string) chanConfluence {
 		result.MACDReady = true
 	}
 	iv, ok := market.ParseInterval(interval)
-	stock := strings.HasPrefix(symbol, "US:") || strings.HasPrefix(symbol, "SSE:") || strings.HasPrefix(symbol, "SZSE:") || strings.HasPrefix(symbol, "HKEX:") || strings.HasPrefix(symbol, "KRX:")
+	stock := strings.HasPrefix(symbol, "US:") || strings.HasPrefix(symbol, "SSE:") || strings.HasPrefix(symbol, "SZSE:") || strings.HasPrefix(symbol, "HKEX:") || strings.HasPrefix(symbol, "KRX:") || strings.HasPrefix(symbol, "TSE:")
 	slot := stock && ok && iv.Intraday()
 	loc := time.UTC
 	if slot {

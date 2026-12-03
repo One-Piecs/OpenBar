@@ -65,6 +65,10 @@ type Instrument struct {
 	// for the day lines and the 4-hour bars; nil, New York's at 9:30.
 	Loc   *time.Location
 	Opens time.Duration
+	// Night is when a future in China closes at night, from 21:00 the
+	// evening before its day, past midnight counted on (25:00 for 1:00); 0,
+	// a day session only.
+	Night time.Duration
 	Venue string // where it trades, for the legend: "上交所", "Cboe"; "", the CME's or New York's
 }
 
@@ -91,9 +95,10 @@ func future(code, name, pinyin string, tick float64) Instrument {
 }
 
 // IsYahoo is whether OpenBar's name for a market is one of Yahoo's: a CME
-// future, a US stock, a Korean one, the VIX or a currency pair.
+// future, a US stock, a Korean or a Japanese one, the VIX, the Nikkei 225 or
+// a currency pair.
 func IsYahoo(id string) bool {
-	for _, p := range []string{"CME:", "US:", "KRX:", "CBOE:", "FX:"} {
+	for _, p := range []string{"CME:", "US:", "KRX:", "TSE:", "CBOE:", "TVC:", "FX:"} {
 		if strings.HasPrefix(id, p) {
 			return true
 		}
@@ -109,6 +114,9 @@ func InstrumentOf(id string) (Instrument, bool) {
 	}
 	if i := slices.IndexFunc(Futures, func(f Instrument) bool { return f.ID == id }); i >= 0 {
 		return Futures[i], true
+	}
+	if in, ok := cnFutureOf(id); ok {
+		return in, true
 	}
 	if i := slices.IndexFunc(Forex, func(f Instrument) bool { return f.ID == id }); i >= 0 {
 		return Forex[i], true
@@ -259,11 +267,15 @@ func (in Instrument) clock() *time.Location {
 }
 
 // SessionStart is when the session holding t (Unix ms) began: a stock's at
-// 9:30 New York time that day, a future's at 18:00 the evening before, and
-// another market's when it opens on its own clock that day (Shanghai's at
+// 9:30 New York time that day, a future's at 18:00 the evening before (one
+// in China's, t its trading day, at its night or its open: cnSessionStart),
+// and another market's when it opens on its own clock that day (Shanghai's at
 // 9:30, Seoul's at 9:00, the VIX's at 3:00 in New York, a currency pair's at
 // midnight in London).
 func (in Instrument) SessionStart(t int64) int64 {
+	if IsCnFuture(in.ID) {
+		return in.cnSessionStart(t)
+	}
 	if !in.Future {
 		loc, opens := newYork, hm(9, 30)
 		if in.Loc != nil {
@@ -484,7 +496,7 @@ func (y Yahoo) Symbols(ctx context.Context, names ...string) ([]Symbol, error) {
 			}
 			s.Desc = cmp.Or(in.Name, m.Long, m.Short) // the VIX keeps its Chinese name
 			s.Tick = math.Pow(10, -float64(cmp.Or(m.PriceHint, 2)))
-			if in.Tick >= 1 { // won, which Yahoo gives two decimals
+			if (in.Loc == seoul || in.Loc == tokyo) && !in.Index { // won and yen, which Yahoo gives two decimals
 				s.Tick = in.Tick
 			}
 		}

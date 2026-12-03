@@ -30,6 +30,7 @@ var (
 	_ Feed = Binance{}
 	_ Feed = Yahoo{}
 	_ Feed = Perp{}
+	_ Feed = (*TqSdk)(nil)
 )
 
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
