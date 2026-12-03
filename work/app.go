@@ -39,6 +39,11 @@ const (
 	dragMeasure  // the measure being stretched
 )
 
+type hubConfig struct {
+	off        bool
+	url, token string
+}
+
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
@@ -169,10 +174,16 @@ type application struct {
 	ed      *scriptEditor
 
 	// The settings dialog: open, and the style and the language as they
-	// were, for 取消, the 快期 account's too.
+	// were, for 取消, the 快期 account's and Longbridge Hub's too.
 	dialog, editing bool
 	before          style
 	beforeTq        [2]string
+	beforeHub       hubConfig
+	hubTesting      bool
+	hubTestOK       bool
+	hubTestErr      string
+	hubTestGen      int
+	hubTestedFor    [2]string
 	langBefore      string
 	lang            language
 	page            int
@@ -874,9 +885,15 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 func (a *application) feedOf(sym string) market.Feed {
 	switch {
 	case strings.HasPrefix(sym, "US:"):
-		return market.NewLongbridge(a.yahoo)
+		if a.set.HubOff {
+			return a.yahoo
+		}
+		return market.NewLongbridgeWithConfig(a.yahoo, a.set.HubURL, a.set.HubToken)
 	case market.IsEastmoney(sym):
-		return market.NewLongbridge(a.east)
+		if a.set.HubOff {
+			return a.east
+		}
+		return market.NewLongbridgeWithConfig(a.east, a.set.HubURL, a.set.HubToken)
 	case market.IsYahoo(sym):
 		return a.yahoo
 	case market.IsCnFuture(sym):

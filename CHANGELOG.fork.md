@@ -2,6 +2,10 @@
 
 本文件专门记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立功能改动；上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致，便于后续同步合并。
 
+## 未发布（基于上游 v0.12.0）
+
+- **数据源面板支持 Longbridge Hub 说明与配置**：在「设置 › 数据源」新增 Longbridge Hub 说明，支持手动开关「优先使用 Longbridge Hub」、配置服务地址与访问令牌、并一键测试连接；配置持久化在 `settings.json` 中并优先于环境变量和本地 env 文件，确认修改后自动重连受影响的美股/A 股/港股图表与自选行情
+
 ## 0.12.0.202612032055 (基于上游 v0.12.0)
 
 - **GitHub Actions 云端发布流水线**：新增 [.github/workflows/release.yml](.github/workflows/release.yml)，推送 `v*.*.*.*` 标签后自动在云端运行 `go test ./...`、构建并签名 macOS（`darwin/arm64`）与 Windows（`windows/amd64`）双平台产物及更新清单并发布 GitHub Release；本地 [tools/release.sh](tools/release.sh) 改为仅计算时间戳版本号、更新记录并打标签推送，不再本地编包

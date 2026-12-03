@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -263,5 +264,81 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 	defer mu.Unlock()
 	if slices.ContainsFunc(asked, func(p string) bool { return strings.Contains(p, "spark") }) {
 		t.Fatalf("asked Yahoo for an A share's price: %v", asked)
+	}
+}
+
+func TestLongbridgeHubSettingsUI(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/quote" || r.Header.Get("Authorization") != "Bearer my-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"quotes":[]}`)
+	}))
+	defer srv.Close()
+
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	a.open("US:AAPL", "1h")
+	a.loading = false
+
+	openSettings(t, tt, "数据源")
+	if !tt.HasText("Longbridge Hub") || !tt.HasText("优先使用 Longbridge Hub") {
+		t.Fatal("Longbridge Hub section or toggle missing in Data source page")
+	}
+
+	a.set.HubURL = srv.URL
+	a.set.HubToken = "bad-token"
+	a.spawn = func(f func()) { f() }
+	click(t, tt, "测试连接")
+	a.spawn = func(func()) {}
+	tt.Frame()
+	if !tt.HasText("连接失败") {
+		t.Fatal("expected failed Hub connection status")
+	}
+
+	a.set.HubToken = "my-token"
+	a.spawn = func(f func()) { f() }
+	click(t, tt, "测试连接")
+	a.spawn = func(func()) {}
+	tt.Frame()
+	if !tt.HasText("连接正常") {
+		t.Fatal("expected connected Hub status")
+	}
+
+	click(t, tt, "确认")
+	s := loadSettings(a.file)
+	if s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" {
+		t.Fatalf("saved Hub settings mismatch: %+v", s)
+	}
+	lb, ok := a.feedOf("US:AAPL").(market.Longbridge)
+	if !ok || lb.Base != srv.URL || lb.Token != "my-token" {
+		t.Fatalf("unexpected feedOf after save: ok=%v feed=%+v", ok, a.feedOf("US:AAPL"))
+	}
+	if !a.loading {
+		t.Fatal("open US chart did not reload after saving Hub config")
+	}
+
+	openSettings(t, tt, "数据源")
+	a.set.HubOff = true
+	click(t, tt, "确认")
+	if !loadSettings(a.file).HubOff {
+		t.Fatal("expected HubOff persisted")
+	}
+	if got := fmt.Sprintf("%T", a.feedOf("US:AAPL")); got != "market.Yahoo" {
+		t.Fatalf("US feed with HubOff=%v, want market.Yahoo", got)
+	}
+	if got := fmt.Sprintf("%T", a.feedOf("SSE:600795")); got != "market.Eastmoney" {
+		t.Fatalf("CN feed with HubOff=%v, want market.Eastmoney", got)
+	}
+
+	openSettings(t, tt, "数据源")
+	a.set.HubURL = "http://127.0.0.1:9999"
+	a.set.HubOff = false
+	click(t, tt, "取消")
+	if a.set.HubURL != srv.URL || !a.set.HubOff {
+		t.Fatalf("取消 left Hub settings dirty: off=%v url=%q", a.set.HubOff, a.set.HubURL)
 	}
 }

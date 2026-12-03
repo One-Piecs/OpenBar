@@ -2,7 +2,9 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -57,11 +59,14 @@ func (ch *choice[T]) bind(current T) (p *T, picked T, changed bool) {
 func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
+	a.beforeHub = hubConfig{off: a.set.HubOff, url: a.set.HubURL, token: a.set.HubToken}
+	a.hubTesting, a.hubTestOK, a.hubTestErr = false, false, ""
+	a.hubTestGen++
 	a.langBefore = a.lang.chosen()
 }
 
 // openDataSettings opens the settings on the 数据源 page, for the 快期
-// account.
+// account and Longbridge Hub settings.
 func (a *application) openDataSettings() {
 	a.openSettings()
 	for i, pg := range settingsPages {
@@ -75,7 +80,11 @@ func (a *application) openDataSettings() {
 // closeSettings keeps the settings, or puts back what they were.
 func (a *application) closeSettings(keep bool) {
 	a.editing, a.dialog = false, false
+	a.hubTesting = false
+	a.hubTestGen++
 	if keep {
+		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
+		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
 		a.save()
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
 			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
@@ -85,16 +94,53 @@ func (a *application) closeSettings(keep bool) {
 				}
 			}
 		}
+		if (hubConfig{off: a.set.HubOff, url: a.set.HubURL, token: a.set.HubToken}) != a.beforeHub {
+			for _, cl := range a.cells {
+				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
+					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
+				}
+			}
+			a.watchQuotes()
+		}
 	} else {
 		if a.set.Chart.Theme != a.before.Theme {
 			applyTheme(a.before.Theme)
 		}
 		a.set.Chart = a.before
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
+		a.set.HubOff, a.set.HubURL, a.set.HubToken = a.beforeHub.off, a.beforeHub.url, a.beforeHub.token
 		if a.lang.chosen() != a.langBefore {
 			a.lang.choose(a.langBefore)
 		}
 	}
+}
+
+func (a *application) testHubConnection() {
+	a.hubTesting = true
+	a.hubTestOK = false
+	a.hubTestErr = ""
+	a.hubTestGen++
+	gen := a.hubTestGen
+	base, token := a.set.HubURL, a.set.HubToken
+	a.hubTestedFor = [2]string{base, token}
+	a.spawn(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := market.NewLongbridgeWithConfig(nil, base, token).Check(ctx)
+		a.post(func() {
+			if a.hubTestGen != gen {
+				return
+			}
+			a.hubTesting = false
+			if err != nil {
+				a.hubTestOK = false
+				a.hubTestErr = err.Error()
+				return
+			}
+			a.hubTestOK = true
+			a.hubTestErr = ""
+		})
+	})
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
@@ -408,9 +454,45 @@ func (a *application) canvasPage(c *ui.Context, t *ui.Theme, k palette) {
 	margin("右侧", &st.RightBars, 200, "根K线")
 }
 
-// dataPage is the 快期 account China's futures come with, from
-// Shinnytech's market data (天勤).
+// dataPage configures Longbridge Hub (US, A-share and HK) and the 快期
+// account China's futures come with from Shinnytech's market data (天勤).
 func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
+	if !a.hubTesting && [2]string{a.set.HubURL, a.set.HubToken} != a.hubTestedFor {
+		a.hubTestOK = false
+		a.hubTestErr = ""
+	}
+	section(c, t, "Longbridge Hub")
+	ui.Text(c, lang.T("美股、A 股和港股的报价、K 线与实时推送优先走 Longbridge Hub，失败自动回落 Yahoo、东方财富或腾讯。支持本机或远程地址；留空时自动读取环境变量与 ~/.config/longbridge-hub/hub.local.env。")).
+		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
+	row(c, "启用", func() {
+		hubOn := !a.set.HubOff
+		ui.Checkbox(c.Key("hub-on"), &hubOn, lang.T("优先使用 Longbridge Hub"))
+		a.set.HubOff = !hubOn
+	})
+	row(c, "服务地址", func() {
+		ui.TextInput(c.Key("hub-url"), &a.set.HubURL).Width(260).Height(28).FontSize(13).
+			Background(k.field).Placeholder("http://127.0.0.1:44130").Label(lang.T("Longbridge Hub 地址"))
+	})
+	row(c, "访问令牌", func() {
+		ui.TextInput(c.Key("hub-token"), &a.set.HubToken).Password().Width(260).Height(28).FontSize(13).
+			Background(k.field).Placeholder(lang.T("留空自动读取本地配置")).Label(lang.T("Longbridge Hub 令牌"))
+	})
+	row(c, "连接测试", func() {
+		if ui.Button(c.Key("hub-test"), lang.T("测试连接")).Clicked() && !a.hubTesting {
+			a.testHubConnection()
+		}
+		switch {
+		case a.hubTesting:
+			ui.Text(c, lang.T("正在测试…")).FontSize(12).TextColor(t.TextMuted)
+		case a.hubTestOK:
+			ui.Text(c, lang.T("连接正常")).FontSize(12).TextColor(k.upInk)
+		case a.hubTestErr != "":
+			ui.Text(c, lang.F("连接失败：%s", shorten(a.hubTestErr, 60))).FontSize(12).TextColor(k.downInk).MaxWidth(230)
+		}
+	})
+	ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；手动填写后优先于环境变量和本地 env 文件。关闭开关后将直接走 Yahoo / 东方财富。")).
+		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
+
 	section(c, t, "国内期货")
 	ui.Text(c, lang.T("上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)

@@ -29,31 +29,49 @@ type Longbridge struct {
 
 // NewLongbridge reads the local hub configuration without exposing its token.
 func NewLongbridge(fallback Feed) Longbridge {
-	base := os.Getenv("OPENBAR_LONGBRIDGE_HUB_URL")
-	token, tokenSet := os.LookupEnv("OPENBAR_LONGBRIDGE_HUB_TOKEN")
+	return NewLongbridgeWithConfig(fallback, "", "")
+}
+
+// NewLongbridgeWithConfig configures a Longbridge Hub feed, preferring
+// non-empty base and token over environment variables and local env files.
+func NewLongbridgeWithConfig(fallback Feed, base, token string) Longbridge {
+	base = strings.TrimSpace(base)
+	if base == "" {
+		base = strings.TrimSpace(os.Getenv("OPENBAR_LONGBRIDGE_HUB_URL"))
+	}
 	if base == "" {
 		base = "http://127.0.0.1:44130"
 	}
-	if !tokenSet {
-		if home, err := os.UserHomeDir(); err == nil {
-			dir := filepath.Join(home, ".config", "longbridge-hub")
-			for _, name := range []string{"hub.local.env", "hub.env"} {
-				data, err := os.ReadFile(filepath.Join(dir, name))
-				if err != nil {
-					continue
-				}
-				for line := range strings.SplitSeq(string(data), "\n") {
-					key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-					if ok && strings.TrimSpace(key) == "LB_HUB_API_TOKEN" {
-						token = strings.Trim(strings.TrimSpace(value), "\"'")
-						break
+	if !strings.Contains(base, "://") {
+		base = "http://" + base
+	}
+	base = strings.TrimRight(base, "/")
+
+	token = strings.TrimSpace(token)
+	if token == "" {
+		envToken, tokenSet := os.LookupEnv("OPENBAR_LONGBRIDGE_HUB_TOKEN")
+		token = strings.TrimSpace(envToken)
+		if !tokenSet {
+			if home, err := os.UserHomeDir(); err == nil {
+				dir := filepath.Join(home, ".config", "longbridge-hub")
+				for _, name := range []string{"hub.local.env", "hub.env"} {
+					data, err := os.ReadFile(filepath.Join(dir, name))
+					if err != nil {
+						continue
 					}
+					for line := range strings.SplitSeq(string(data), "\n") {
+						key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+						if ok && strings.TrimSpace(key) == "LB_HUB_API_TOKEN" {
+							token = strings.Trim(strings.TrimSpace(value), "\"'")
+							break
+						}
+					}
+					break
 				}
-				break
 			}
 		}
 	}
-	return Longbridge{Base: strings.TrimRight(base, "/"), Token: token, HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback}
+	return Longbridge{Base: base, Token: token, HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback}
 }
 
 func hubSymbol(id string) (string, bool) {
@@ -101,6 +119,14 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 		return fmt.Errorf("longbridge hub: HTTP %d", res.StatusCode)
 	}
 	return json.UnmarshalRead(io.LimitReader(res.Body, 8<<20), out)
+}
+
+// Check verifies that the configured Longbridge Hub responds and accepts the token.
+func (h Longbridge) Check(ctx context.Context) error {
+	var r struct {
+		Quotes []hubQuote `json:"quotes"`
+	}
+	return h.get(ctx, "/v1/quote", url.Values{"symbols": {"AAPL.US"}}, &r)
 }
 
 type hubCandle struct {

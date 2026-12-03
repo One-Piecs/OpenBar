@@ -32,6 +32,11 @@ type settings struct {
 	// TqUser and TqPass are the 快期 account China's futures come with,
 	// kept as they are typed, as the rest of the file.
 	TqUser, TqPass string `json:",omitempty"`
+	// HubOff disables Longbridge Hub routing for US, A-share and HK markets.
+	// HubURL and HubToken override environment variables and local env files
+	// when non-empty, kept as typed in settings.json.
+	HubOff           bool   `json:",omitempty"`
+	HubURL, HubToken string `json:",omitempty"`
 	// Sections are the watchlist's sections in the order they show, by key
 	// (crypto, futures, us); Folded those folded away.
 	Sections []string `json:",omitempty"`

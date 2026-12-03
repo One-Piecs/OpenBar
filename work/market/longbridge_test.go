@@ -244,3 +244,37 @@ func TestLongbridgeCandleSessions(t *testing.T) {
 		t.Fatalf("grouped session same=%q mixed=%q", same.Session, mixed.Session)
 	}
 }
+
+func TestLongbridgeConfigPrecedenceAndCheck(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:9999")
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "env-token")
+
+	manual := NewLongbridgeWithConfig(nil, " 127.0.0.1:44130/ ", " manual-token ")
+	if manual.Base != "http://127.0.0.1:44130" || manual.Token != "manual-token" {
+		t.Fatalf("manual config=%+v", manual)
+	}
+	fallback := NewLongbridgeWithConfig(nil, "", "")
+	if fallback.Base != "http://127.0.0.1:9999" || fallback.Token != "env-token" {
+		t.Fatalf("env fallback config=%+v", fallback)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/quote" || r.URL.Query().Get("symbols") != "AAPL.US" {
+			http.Error(w, "bad path", http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer manual-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"quotes":[]}`)
+	}))
+	defer srv.Close()
+
+	if err := NewLongbridgeWithConfig(nil, srv.URL, "manual-token").Check(t.Context()); err != nil {
+		t.Fatalf("expected Check success, got %v", err)
+	}
+	if err := NewLongbridgeWithConfig(nil, srv.URL, "wrong").Check(t.Context()); err == nil {
+		t.Fatal("expected Check failure on unauthorized token")
+	}
+}
