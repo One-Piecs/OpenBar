@@ -335,6 +335,38 @@ func TestIntradayDays(t *testing.T) {
 	}
 }
 
+func TestIntradayPinch(t *testing.T) {
+	a, tt := dailyApp(t)
+	n := len(a.bars)
+	tt.ClickAt(at(a, n-3, a.bars[n-3].C))
+	tt.ClickAt(at(a, n-3, a.bars[n-3].C))
+	d := a.intra
+	fillMinutes(tt, d)
+
+	x, y := float32(660), float32(420)
+	tt.Move(x, y)
+	tt.Pinch(x, y, 0.95)
+	tt.Frame()
+	if d.span != 1 {
+		t.Fatalf("small pinch 0.95 changed span to %d, want 1", d.span)
+	}
+	tt.Pinch(x, y, 0.88)
+	tt.Frame()
+	if d.span != 2 {
+		t.Fatalf("accumulated pinch out changed span to %d, want 2", d.span)
+	}
+	tt.Pinch(x, y, 0.8)
+	tt.Frame()
+	if d.span != 3 {
+		t.Fatalf("pinch 0.8 changed span to %d, want 3", d.span)
+	}
+	tt.Pinch(x, y, 1.25)
+	tt.Frame()
+	if d.span != 2 {
+		t.Fatalf("pinch 1.25 changed span to %d, want 2", d.span)
+	}
+}
+
 // The crosshair snaps to a minute, and reads out its price, move and time
 // on the axes and in a box; the shots are for a person to look at.
 func TestIntradayCrosshairShots(t *testing.T) {

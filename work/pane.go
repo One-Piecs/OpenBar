@@ -121,12 +121,16 @@ func (a *application) moveSep(i int, y float32) {
 }
 
 // paneInput drags the lines between panes, and scales a pane's prices on
-// its price axis as the candles' axis does theirs: the wheel, and a drag up
-// or down, until a double click there. It reports whether it took the event.
+// its price axis as the candles' axis does theirs: the wheel, a touchpad
+// pinch, and a drag up or down, until a double click there. It reports
+// whether it took the event.
 func (a *application) paneInput(ev ui.InputEvent) bool {
 	switch ev.Kind {
-	case ui.InputPointerDown, ui.InputScroll:
+	case ui.InputPointerDown, ui.InputScroll, ui.InputZoom:
 		if ev.Kind == ui.InputPointerDown && ev.Button != 0 {
+			return false
+		}
+		if ev.Kind == ui.InputZoom && !validZoomScale(ev.Scale) {
 			return false
 		}
 		if i := a.sepAt(ev.Y); i >= 0 && ev.Kind == ui.InputPointerDown {
@@ -144,6 +148,10 @@ func (a *application) paneInput(ev ui.InputEvent) bool {
 		case ev.Kind == ui.InputScroll:
 			if holdPrices(&pv.scale, pv.shown) {
 				pv.scale.zoom(math.Pow(zoomPerNotch, float64(ev.DY/notch)), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
+			}
+		case ev.Kind == ui.InputZoom:
+			if holdPrices(&pv.scale, pv.shown) {
+				pv.scale.zoom(1/float64(ev.Scale), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
 			}
 		case ev.Clicks >= 2:
 			pv.scale = prices{}

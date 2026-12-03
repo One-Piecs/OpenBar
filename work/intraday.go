@@ -29,6 +29,7 @@ type intraday struct {
 	ctx       context.Context
 	stop      context.CancelFunc
 	wheel     float32   // a touchpad's scrolling not yet a day
+	pinch     float64   // a touchpad's log pinch not yet a day
 	keep      time.Time // till then a click beside the dialog is the second of a double click, not one closing it
 }
 
@@ -50,7 +51,10 @@ type shownDay struct {
 	m    *dayMinutes
 }
 
-const maxIntraDays = 10
+const (
+	maxIntraDays      = 10
+	intradayPinchStep = 0.15
+)
 
 // openIntraday opens the minutes of the day whose candle's column x is in,
 // on a chart of days, reporting whether one is: a double click right of the
@@ -123,10 +127,30 @@ func (a *application) spanIntraday(by int) {
 }
 
 // intradayWheel shows a day more for a notch of the wheel up, a day fewer
-// for one down; a touchpad's scrolling, every half notch.
+// for one down; a touchpad's scrolling, every half notch; and handles
+// touchpad pinch gestures (pinching in adds a day, pinching out removes one).
 func (a *application) intradayWheel(ev ui.InputEvent) bool {
 	d := a.intra
-	if d == nil || ev.Kind != ui.InputScroll {
+	if d == nil {
+		return false
+	}
+	if ev.Kind == ui.InputZoom {
+		if !validZoomScale(ev.Scale) {
+			return false
+		}
+		d.pinch += math.Log(float64(ev.Scale))
+		if math.Abs(d.pinch) < intradayPinchStep {
+			return true
+		}
+		if d.pinch < 0 {
+			a.spanIntraday(1)
+		} else {
+			a.spanIntraday(-1)
+		}
+		d.pinch = 0
+		return true
+	}
+	if ev.Kind != ui.InputScroll {
 		return false
 	}
 	dy := ev.DY

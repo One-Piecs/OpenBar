@@ -783,13 +783,17 @@ func (a *application) resetView() {
 	a.syncTime()
 }
 
-// chartInput pans on a drag and zooms on the wheel, around the pointer; a
-// sideways swipe on a touchpad pans. Over the price axis the wheel, and a drag
-// up or down, scale the prices, which then stay put, the chart dragging them
-// up and down too, until a double click: on the axis that only fits them to
-// the bars again, on the chart it goes back to the newest bar as well. On a
-// chart of days a double click in a day's column opens its minutes, and so
-// does a click when the settings say so. An
+func validZoomScale(scale float32) bool {
+	return scale > 0 && !math.IsNaN(float64(scale)) && !math.IsInf(float64(scale), 0)
+}
+
+// chartInput pans on a drag and zooms on the wheel or touchpad pinch, around
+// the pointer; a sideways swipe on a touchpad pans. Over the price axis the
+// wheel, touchpad pinch, and a drag up or down scale the prices, which then stay
+// put, the chart dragging them up and down too, until a double click: on the
+// axis that only fits them to the bars again, on the chart it goes back to
+// the newest bar as well. On a chart of days a double click in a day's column
+// opens its minutes, and so does a click when the settings say so. An
 // indicator's pane is the same (paneInput), its prices scaled on their own;
 // the time is the same for all panes.
 func (a *application) chartInput(ev ui.InputEvent) bool {
@@ -884,6 +888,18 @@ func (a *application) chartInput(ev ui.InputEvent) bool {
 		} else {
 			a.view.zoom(float32(math.Pow(zoomPerNotch, float64(-ev.DY/notch))), ev.X, a.plotW, n)
 		}
+	case ui.InputZoom:
+		if corner || paneAxis || !validZoomScale(ev.Scale) {
+			return false
+		}
+		if onAxis {
+			if !a.manualScale() {
+				return false
+			}
+			a.scale.zoom(1/float64(ev.Scale), a.scale.at(ev.Y, a.axis), a.axis)
+			return true
+		}
+		a.view.zoom(ev.Scale, ev.X, a.plotW, n)
 	default:
 		return false
 	}

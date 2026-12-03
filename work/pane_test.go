@@ -229,6 +229,44 @@ func TestPaneAxisScalesItsPane(t *testing.T) {
 	}
 }
 
+func TestPanePinchZoom(t *testing.T) {
+	a := withIndicators("macd", "rsi")
+	tt := newTester(a, true)
+	rel := func(got, want float64) bool { return math.Abs(got-want) <= math.Abs(want)*1e-6 }
+	_, panes := a.layout(a.boxH - timeH)
+	macd, rsi := a.indicators[0].ID, a.indicators[1].ID
+	ax, y := chartLeft(a)+a.plotW+30, chartTop(a)+panes[0].y+panes[0].h/2
+	shown, spacing := a.paneViews[macd].shown, a.view.spacing
+	at := shown.at(y-chartTop(a)-panes[0].y, a.paneViews[macd].ax)
+	tt.Pinch(ax, y, 1.5)
+	tt.Frame()
+	pv := a.paneViews[macd]
+	if !pv.scale.manual || !rel(pv.scale.hi-pv.scale.lo, (shown.hi-shown.lo)/1.5) {
+		t.Fatalf("pinch 1.5 on MACD's axis: %+v, from %+v", pv.scale, shown)
+	}
+	if got := pv.scale.at(y-chartTop(a)-panes[0].y, pv.ax); !rel(got, at) {
+		t.Fatalf("the value under the pointer moved from %v to %v", at, got)
+	}
+	if a.scale.manual || a.view.spacing != spacing || a.paneViews[rsi].scale.manual {
+		t.Fatal("pinch on MACD's axis scaled more than MACD")
+	}
+
+	n := len(a.bars)
+	barAt := a.view.index(400, a.plotW, n)
+	span := pv.scale.hi - pv.scale.lo
+	tt.Pinch(chartLeft(a)+400, y, 1.25)
+	tt.Frame()
+	if want := spacing * 1.25; !near(a.view.spacing, want) {
+		t.Fatalf("spacing %v after pinch 1.25 over MACD plot, want %v", a.view.spacing, want)
+	}
+	if got := a.view.index(400, a.plotW, n); !near(got, barAt) {
+		t.Fatalf("the bar under the pointer moved from %v to %v", barAt, got)
+	}
+	if got := pv.scale.hi - pv.scale.lo; !rel(got, span) {
+		t.Fatalf("pinch over MACD plot changed MACD scale: %v, want %v", got, span)
+	}
+}
+
 // The newest value of every indicator is labelled on its axis in its color,
 // unless the settings say not to.
 func TestValueTags(t *testing.T) {

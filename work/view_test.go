@@ -142,6 +142,60 @@ func TestWheelZoomsAroundThePointer(t *testing.T) {
 	}
 }
 
+func TestPinchZoomsAroundThePointer(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	n := len(a.bars)
+	left, top := chartLeft(a), chartTop(a)
+	at := a.view.index(400, a.plotW, n)
+	tt.Pinch(left+400, 300, 1.5)
+	tt.Frame()
+	if want := defaultView().spacing * 1.5; !near(a.view.spacing, want) {
+		t.Fatalf("spacing %v after pinch 1.5, want %v", a.view.spacing, want)
+	}
+	if got := a.view.index(400, a.plotW, n); !near(got, at) {
+		t.Fatalf("the bar under the pointer moved from %v to %v after pinch in", at, got)
+	}
+	tt.Pinch(left+400, 300, 0.5)
+	tt.Frame()
+	if want := defaultView().spacing * 1.5 * 0.5; !near(a.view.spacing, want) {
+		t.Fatalf("spacing %v after pinch 0.5, want %v", a.view.spacing, want)
+	}
+	if got := a.view.index(400, a.plotW, n); !near(got, at) {
+		t.Fatalf("the bar under the pointer moved from %v to %v after pinch out", at, got)
+	}
+
+	spacing := a.view.spacing
+	shown := a.shown
+	ax, y := left+a.plotW+30, float32(300)
+	priceAt := shown.at(y-top, a.axis)
+	tt.Pinch(ax, y, 1.5)
+	tt.Frame()
+	if a.view.spacing != spacing {
+		t.Fatal("a pinch over the price axis zoomed the time axis")
+	}
+	rel := func(got, want float64) bool { return math.Abs(got-want) <= math.Abs(want)*1e-6 }
+	if !a.scale.manual || !rel(a.scale.hi-a.scale.lo, (shown.hi-shown.lo)/1.5) {
+		t.Fatalf("after pinch 1.5 on the axis: %+v, from %+v", a.scale, shown)
+	}
+	if got := a.scale.at(y-top, a.axis); !rel(got, priceAt) {
+		t.Fatalf("the price under the pointer moved from %v to %v", priceAt, got)
+	}
+	span := a.scale.hi - a.scale.lo
+	tt.Pinch(ax, y, 0.5)
+	tt.Frame()
+	if got := a.scale.hi - a.scale.lo; !rel(got, span*2) {
+		t.Fatalf("after pinch 0.5 on the axis: span %v, want %v", got, span*2)
+	}
+
+	beforeSpacing, beforeScale := a.view.spacing, a.scale
+	tt.Pinch(ax, chartBottom(a)-5, 1.5)
+	tt.Frame()
+	if a.view.spacing != beforeSpacing || a.scale != beforeScale {
+		t.Fatalf("pinch over corner changed chart: spacing %v (was %v), scale %+v (was %+v)", a.view.spacing, beforeSpacing, a.scale, beforeScale)
+	}
+}
+
 func TestLatestButton(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
