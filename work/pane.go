@@ -237,7 +237,11 @@ func (a *application) seriesFor(ind *indicator) *series {
 			previous, previousLast := s.plans, s.planLast
 			previousBars := s.planBars
 			canResume := s.planReady && s.planGen == a.gen && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
+			cell := a.cell
 			generation, replaying := a.gen, a.replay.active
+			rth := a.rth()
+			planPath := a.chanPlansPath()
+			store := &a.planStore
 			s.planBusy = true
 			s.planReady = false
 			snapshot := slices.Clone(bars)
@@ -263,8 +267,16 @@ func (a *application) seriesFor(ind *indicator) *series {
 				if canResume {
 					plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
 				}
+				if !resumed && !replaying {
+					if saved, ok := store.get(planPath, symbol, interval, old, rth); ok {
+						plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
+					}
+				}
 				if !resumed {
 					plans = rebuildChanPlans(snapshot, old)
+				}
+				if !replaying {
+					_ = store.put(planPath, symbol, interval, old, rth, plans, snapshot)
 				}
 				calibration := calibrateChan(snapshot, old, assessChan(snapshot, analyzeChan(snapshot, old)))
 				higher := chanHigher{Interval: higherInterval, Status: "unavailable"}
@@ -318,7 +330,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 					}
 				}
 				a.post(func() {
-					if a.gen != generation {
+					if cell.gen != generation {
 						s.planBusy = false
 						return
 					}
