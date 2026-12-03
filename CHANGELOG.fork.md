@@ -2,7 +2,7 @@
 
 本文件专门记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立功能改动；上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致，便于后续同步合并。
 
-## 未发布（基于上游 v0.12.0）
+## 0.12.0.202612032013 (基于上游 v0.12.0)
 
 - **本地 Longbridge Hub 行情源**：美股、A 股与港股的报价、K 线和实时订阅优先使用本机 `127.0.0.1:44130` 的 Longbridge Hub，失败自动回落现有数据源（美股回落 Yahoo Finance，A 股与港股回落东方财富 / 腾讯）并定期重试；默认从 `~/.config/longbridge-hub/hub.local.env` 或 `hub.env` 读取认证令牌，支持通过 `OPENBAR_LONGBRIDGE_HUB_URL` 与 `OPENBAR_LONGBRIDGE_HUB_TOKEN` 覆盖，盘口/搜索与价格精度继续复用现有源
 - **缠论结构指标与美股分时段背景**：新增「缠论结构」主图指标（支持新笔 / 老笔切换），绘制分型、笔、线段、笔中枢、线段中枢与类三买卖候选，中枢标注编号及上沿 ZG / 下沿 ZD（空间不足时仅显示编号），虚线表示仍在发展中的结构；美股日内图依据 Longbridge Hub 时段标记自动渲染盘前淡蓝、盘中图表底色、盘后淡金、夜盘淡紫背景（适配亮色与暗色主题）
