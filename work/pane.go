@@ -554,7 +554,7 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 			}
 		}
 		if k.script != nil {
-			l, h := scriptRange(k, s, from, to, math.Inf(1), math.Inf(-1))
+			l, h := scriptRangeFor(ind, k, s, from, to, math.Inf(1), math.Inf(-1))
 			if l <= h && (!log || l > 0) {
 				lo, hi = min(lo, l), max(hi, h)
 			}
@@ -562,6 +562,9 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 		}
 		off := ind.shift()
 		for j := range k.plots {
+			if ind.plotHidden(k, j) {
+				continue
+			}
 			vals := s.out[j]
 			for i := max(from-off, 0); i <= min(to-off, len(vals)-1); i++ {
 				if v := vals[i]; !math.IsNaN(v) && (!log || v > 0) {
@@ -630,11 +633,13 @@ func (a *application) drawOverlays(cv canvas) {
 			return
 		}
 		off := ind.shift()
-		if len(k.fill) == 2 {
+		if len(k.fill) == 2 && !ind.plotHidden(k, k.fill[0]) && !ind.plotHidden(k, k.fill[1]) {
 			fillBetween(p, x, y, s.out[k.fill[0]], s.out[k.fill[1]], from, to, off, ind.color(k, k.fill[0]).Alpha(0.07))
 		}
 		for j := range k.plots {
-			strokeSeries(p, x, y, s.out[j], from, to, off, ind.width(j), ind.color(k, j))
+			if !ind.plotHidden(k, j) {
+				strokeSeries(p, x, y, s.out[j], from, to, off, ind.width(j), ind.color(k, j))
+			}
 		}
 	})
 }
@@ -687,10 +692,10 @@ func (a *application) newestTags(ind *indicator, k *indKind, s *series) []newest
 	bars, _ := a.displayBars()
 	last := len(bars) - 1
 	for j, pl := range k.plots {
+		if ind.plotHidden(k, j) {
+			continue
+		}
 		if k.script != nil {
-			if pl.hidden {
-				continue
-			}
 			i := last - plotShift(s, j)
 			c, ok := plotColor(ind, k, s, j, i)
 			if v := s.at(j, i); !math.IsNaN(v) && ok {
@@ -830,11 +835,14 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	lo, hi := math.Inf(1), math.Inf(-1)
 	if !ind.Hidden && kind.script != nil {
 		s = a.seriesFor(ind)
-		lo, hi = scriptRange(kind, s, from, to, lo, hi)
+		lo, hi = scriptRangeFor(ind, kind, s, from, to, lo, hi)
 	} else if !ind.Hidden && kind.broken == "" {
 		s = a.seriesFor(ind)
-		for j, pl := range kind.plots {
-			vals := s.out[j]
+		for plIdx, pl := range kind.plots {
+			if ind.plotHidden(kind, plIdx) {
+				continue
+			}
+			vals := s.out[plIdx]
 			i0, i1 := max(from, 0), min(to, len(vals)-1)
 			for i := i0; i <= i1; i++ {
 				if v := vals[i]; !math.IsNaN(v) {
@@ -848,7 +856,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 				lo, ax.bottom = 0, 1
 			}
 		}
-		for _, l := range kind.levels {
+		for _, l := range ind.levels(kind) {
 			lo, hi = min(lo, l), max(hi, l)
 		}
 	}
@@ -908,40 +916,62 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		drawTags(p, r.X+r.W, tags, size+0.5)
 		return paneScale{kind, sc, ax}
 	}
+	levels := ind.levels(kind)
 	p.Clip(r, 0, func() {
-		if kind.band && len(kind.levels) == 2 {
-			y0, y1 := y(kind.levels[0]), y(kind.levels[1])
+		if kind.band && len(levels) == 2 {
+			y0, y1 := y(levels[0]), y(levels[1])
 			p.Fill(ui.Rect{X: r.X, Y: min(y0, y1), W: r.W, H: float32(math.Abs(float64(y1 - y0)))}, ind.color(kind, 0).Alpha(0.08), 0)
 		}
-		for _, l := range kind.levels {
+		for _, l := range levels {
 			dash(p, r.X, mid(y(l)), r.X+r.W, mid(y(l)), px, k.muted.Alpha(0.6), "")
 		}
 		// The bars first, behind the lines, which they would cut.
-		for j, pl := range kind.plots {
-			vals := s.out[j]
+		for plIdx, pl := range kind.plots {
+			if ind.plotHidden(kind, plIdx) {
+				continue
+			}
+			vals := s.out[plIdx]
 			i0, i1 := max(from, 0), min(to, len(vals)-1)
 			switch pl.style {
 			case plotVolume:
-				for i := i0; i <= i1; i++ {
-					top := y(vals[i])
+				for i := i0; i <= i1; {
 					xc := mid(x(i))
-					p.Fill(ui.Rect{X: xc - bw/2, Y: top, W: bw, H: max(r.Y+r.H-top, px)}, a.plotBarColor(ind, kind, j, vals, i).Alpha(0.5), 0)
+					v, j := vals[i], i
+					if a.view.spacing < px {
+						for j+1 <= i1 && mid(x(j+1)) == xc {
+							j++
+							if vals[j] > v {
+								v = vals[j]
+							}
+						}
+					}
+					top := y(v)
+					p.Fill(ui.Rect{X: xc - bw/2, Y: top, W: bw, H: max(r.Y+r.H-top, px)}, a.plotBarColor(ind, kind, plIdx, vals, j).Alpha(0.5), 0)
+					i = j + 1
 				}
 			case plotHist:
 				zero := y(0)
-				for i := i0; i <= i1; i++ {
-					v := vals[i]
-					if math.IsNaN(v) {
-						continue
-					}
-					top, h := min(zero, y(v)), max(float32(math.Abs(float64(y(v)-zero))), px)
+				for i := i0; i <= i1; {
 					xc := mid(x(i))
-					p.Fill(ui.Rect{X: xc - bw/2, Y: top, W: bw, H: h}, a.plotBarColor(ind, kind, j, vals, i), 0)
+					v, j := vals[i], i
+					if a.view.spacing < px {
+						for j+1 <= i1 && mid(x(j+1)) == xc {
+							j++
+							if math.IsNaN(v) || !math.IsNaN(vals[j]) && math.Abs(vals[j]) >= math.Abs(v) {
+								v = vals[j]
+							}
+						}
+					}
+					if !math.IsNaN(v) {
+						top, h := min(zero, y(v)), max(float32(math.Abs(float64(y(v)-zero))), px)
+						p.Fill(ui.Rect{X: xc - bw/2, Y: top, W: bw, H: h}, a.plotBarColor(ind, kind, plIdx, vals, j), 0)
+					}
+					i = j + 1
 				}
 			}
 		}
 		for j, pl := range kind.plots {
-			if pl.style == plotLine {
+			if pl.style == plotLine && !ind.plotHidden(kind, j) {
 				strokeSeries(p, x, y, s.out[j], from, to, 0, ind.width(j), ind.color(kind, j))
 			}
 		}

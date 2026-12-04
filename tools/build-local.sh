@@ -137,7 +137,7 @@ echo "==> Running mygo ${MYGO_ARGS[*]}..."
 (
   cd "$ROOT_DIR/work"
   MYGO_UPDATER_PRIVATE_KEY="$SIGNING_KEY" \
-    go run github.com/egoist/mygo/cmd/mygo@v0.9.0 "${MYGO_ARGS[@]}"
+    go run github.com/egoist/mygo/cmd/mygo@v0.11.1 "${MYGO_ARGS[@]}"
 )
 
 RELEASE_DIR="$ROOT_DIR/outputs/release"

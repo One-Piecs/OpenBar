@@ -92,6 +92,9 @@ func TestUSListIsKept(t *testing.T) {
 // Yahoo's search is not asked while Nasdaq's list is in.
 func TestSearchShowsAtOnce(t *testing.T) {
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	prevUS, prevPrice := searchUSDelay, priceHitsDelay
+	searchUSDelay, priceHitsDelay = 20*time.Millisecond, 15*time.Millisecond
+	t.Cleanup(func() { searchUSDelay, priceHitsDelay = prevUS, prevPrice })
 	var searches, sparks atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/search") {
@@ -132,7 +135,7 @@ func TestSearchShowsAtOnce(t *testing.T) {
 		}
 	}
 	// Long enough for a search of Yahoo's, a moment after the typing, to come.
-	for end := time.After(500 * time.Millisecond); ; {
+	for end := time.After(60 * time.Millisecond); ; {
 		select {
 		case f := <-queue:
 			f()

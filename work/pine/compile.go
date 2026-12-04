@@ -37,9 +37,11 @@ type cx struct {
 	kv     float64
 	ks     string
 	lit    string // "bool" or "color": what a constant was written as, for input()
-	simple bool   // the same on every bar: built of constants and inputs
-	source string // which bar value a series is, for input.source
-	id     int    // a plot's or level's index
+	simple      bool   // the same on every bar: built of constants and inputs
+	source      string // which bar value a series is, for input.source
+	hasInputSrc bool
+	inputSrc    int // input slot of an input.source
+	id          int // a plot's or level's index
 	ref           // what a kFloat refers to
 }
 
@@ -61,7 +63,7 @@ func (r ref) or(o ref) ref {
 // elemRef is what an element of the array r refers to.
 func (r ref) elemRef() ref {
 	switch r.elem {
-	case "", "int", "float", "bool", "color", "table", "polyline":
+	case "", "int", "float", "bool", "color", "table":
 		return ref{}
 	}
 	return ref{obj: r.elem}
@@ -88,7 +90,10 @@ type variable struct {
 	// konst is the constant a global holds that is never assigned again, as
 	// GREEN = #089981: where it is used it is that constant, so that it can
 	// be an input's default or one of its options.
-	konst *cx
+	konst       *cx
+	hasInputSrc bool
+	inputSrc    int
+	init        expr // immutable top-level expression, for request.security
 }
 
 type scope struct {
@@ -122,7 +127,9 @@ type compiler struct {
 	assigned map[string]bool
 	// outer is the scope around request.security, for its expression's
 	// compiler: see outerName.
-	outer *scope
+	outer   *scope
+	preRun  []func(*Machine)
+	inOuter map[string]bool
 }
 
 var versionRE = regexp.MustCompile(`//\s*@version\s*=\s*(\d+)`)
@@ -133,7 +140,7 @@ func Compile(src string) (*Script, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Script{Precision: -1, Format: "inherit", MaxLabels: defaultObjects, MaxLines: defaultObjects, MaxBoxes: defaultObjects, src: src}
+	s := &Script{Precision: -1, Format: "inherit", MaxLabels: defaultObjects, MaxLines: defaultObjects, MaxBoxes: defaultObjects, MaxPolylines: defaultObjects, src: src}
 	if v := versionRE.FindStringSubmatch(src); v != nil {
 		s.Version, _ = strconv.Atoi(v[1])
 	}
@@ -421,9 +428,13 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 		}
 	}
 	var konst *cx
-	if st.mode == "" && sc == c.global && v.konst && (v.k == kFloat || v.k == kStr) && !c.reassigned(st.name) {
-		k := v
-		konst = &k
+	var initExpr expr
+	if st.mode == "" && sc == c.global && !c.reassigned(st.name) {
+		initExpr = st.x
+		if v.konst && (v.k == kFloat || v.k == kStr) {
+			k := v
+			konst = &k
+		}
 	}
 	switch v.k {
 	case kTuple:
@@ -435,7 +446,7 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 		return func(m *Machine) { v.f(m) }, nil
 	case kStr:
 		slot := c.newStr()
-		sc.vars[st.name] = &variable{k: kStr, slot: slot, simple: v.simple && st.mode == "", tok: st.t, konst: konst}
+		sc.vars[st.name] = &variable{k: kStr, slot: slot, simple: v.simple && st.mode == "", tok: st.t, konst: konst, init: initExpr}
 		if st.mode != "" {
 			init := c.newBuf(true)
 			return func(m *Machine) {
@@ -448,7 +459,8 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 		return func(m *Machine) { m.str[slot] = v.s(m) }, nil
 	}
 	slot := c.newBuf(st.mode != "")
-	vr := &variable{k: kFloat, slot: slot, simple: v.simple && st.mode == "", ref: v.ref, tok: st.t, konst: konst}
+	vr := &variable{k: kFloat, slot: slot, simple: v.simple && st.mode == "", ref: v.ref, tok: st.t, konst: konst,
+		hasInputSrc: v.hasInputSrc && st.mode == "", inputSrc: v.inputSrc, init: initExpr}
 	sc.vars[st.name] = vr
 	if st.mode != "" {
 		c.held = append(c.held, vr)
@@ -1172,11 +1184,18 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		}
 		return c.method(recv, name, x, sc)
 	}
+	if dotted {
+		for i := strings.LastIndexByte(x.fn, '.'); i > len(ns); i = strings.LastIndexByte(x.fn[:i], '.') {
+			if b := builtinVars[x.fn[:i]]; b != nil {
+				return c.method(b(c), x.fn[i+1:], x, sc)
+			}
+		}
+	}
 	if u := c.types[ns]; u != nil && dotted { // pivot.new(…)
 		return c.udtCall(u, name, nil, x, sc)
 	}
 	switch ns {
-	case objLabel, objLine, objBox, objLineFill:
+	case objLabel, objLine, objBox, objLineFill, objPolyline:
 		raw, err := c.rawArgs(x, sc)
 		if err != nil {
 			return cx{}, err
@@ -1191,9 +1210,16 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 			return c.pointCall(pn, raw, x.t)
 		}
 		fallthrough
-	case "table", "polyline":
+	case "table":
 		c.warn(x.t, "OpenBar 还不画 %s，会被跳过", x.fn)
 		return naX, nil
+	case "fill":
+		if !dotted {
+			if c.local > 0 || c.depth > 0 {
+				return cx{}, errAt(x.t, "%s 只能写在最外层，不能放在 if、for 或函数里", x.fn)
+			}
+			return c.compileFill(x, sc)
+		}
 	case "request":
 		return cx{}, errAt(x.t, "OpenBar 还不支持 %s", x.fn)
 	case "array":
@@ -1218,7 +1244,7 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		switch x.fn {
 		case "library":
 			return cx{}, errAt(x.t, "这是%s脚本，OpenBar 只跑指标和策略", lang.T("库"))
-		case "barcolor", "alertcondition", "alert", "max_bars_back", "plotcandle", "plotbar":
+		case "barcolor", "max_bars_back", "plotcandle", "plotbar":
 			if x.fn == "plotcandle" || x.fn == "plotbar" {
 				c.warn(x.t, "OpenBar 还不画 %s，会被跳过", x.fn)
 			}

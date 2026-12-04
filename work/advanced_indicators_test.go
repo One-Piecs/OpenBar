@@ -18,6 +18,313 @@ import (
 	"candle/pine"
 )
 
+func renderPineTest(t *testing.T, sc *pine.Script, vm *pine.Machine, n int) *image.RGBA {
+	t.Helper()
+	if vm.Err != nil {
+		t.Fatal(vm.Err)
+	}
+	s := &series{vm: vm, out: vm.Plots}
+	kind := scriptKind("test", sc, "", "")
+	tt := ui.NewTester(func(cx *ui.Context) {
+		ui.Box(cx).Size(240, 120).Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(r, ui.Hex("#000000"), 0)
+			cv := canvas{p: p, r: r, from: 0, to: n - 1, px: 1, sp: 200 / float32(n-1),
+				x: func(i int) float32 { return r.X + 20 + float32(i)*200/float32(n-1) },
+				y: func(v float64) float32 { return r.Y + 110 - float32(v) }, mid: func(v float32) float32 { return v }}
+			(&application{}).drawScript(cv, &indicator{}, &kind, s)
+		})
+	}, 240, 120)
+	tt.Frame()
+	return tt.Image()
+}
+
+func TestPineHlineInputColor(t *testing.T) {
+	sc, err := pine.Compile(`indicator("Level")
+col = input.color(color.red)
+hline(50, color = color.new(col, 50), linestyle = hline.style_solid, linewidth = 3)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sc.Warnings) != 0 {
+		t.Fatalf("hline warnings: %v", sc.Warnings)
+	}
+	bars := []market.Bar{makeBar(0, 1, 1, 1, 1), makeBar(1, 1, 1, 1, 1)}
+	for _, color := range []string{"#ff0000", "#0000ff"} {
+		c := ui.Hex(color)
+		vm := sc.Run(nil, bars, []float64{float64(pine.Pack(c.R, c.G, c.B, 255))}, 0, pine.Env{})
+		img := renderPineTest(t, sc, vm, len(bars))
+		c.R, c.B = c.R/2, c.B/2
+		if got := img.RGBAAt(120, 60); !near8(got, c, 4) {
+			t.Fatalf("input %s: hline pixel %v, want %v", color, got, c)
+		}
+	}
+}
+
+func TestPinePolylineRendering(t *testing.T) {
+	sc, err := pine.Compile(`indicator("Triangle")
+if barstate.islast
+    points = array.from(chart.point.from_time(time[2], 20), chart.point.from_time(time[1], 80), chart.point.from_time(time, 20))
+    polyline.new(points, curved = true, closed = true, xloc = xloc.bar_time, line_color = #ff0000, fill_color = #0000ff, line_width = 3)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sc.Warnings) != 0 {
+		t.Fatalf("polyline warnings: %v", sc.Warnings)
+	}
+	bars := []market.Bar{makeBar(0, 1, 1, 1, 1), makeBar(1, 1, 1, 1, 1), makeBar(2, 1, 1, 1, 1)}
+	vm := sc.Run(nil, bars, nil, 0, pine.Env{})
+	k := &indKind{script: sc, pane: true}
+	if lo, hi := scriptRange(k, &series{vm: vm}, 0, 2, math.Inf(1), math.Inf(-1)); lo != 20 || hi != 80 {
+		t.Fatalf("polyline pane range: %v..%v", lo, hi)
+	}
+	img := renderPineTest(t, sc, vm, len(bars))
+	if fill, stroke := img.RGBAAt(120, 55), img.RGBAAt(120, 30); fill.B < 240 || stroke.R < 200 {
+		t.Fatalf("polyline fill %v, stroke %v", fill, stroke)
+	}
+}
+
+// Pine v6 RSI source as reproduced at https://forexr.com/pine-scripts/relative-strength-index-deepentropy.
+const tradingViewRSI = `//@version=6
+indicator(title="Relative Strength Index", shorttitle="RSI", format=format.price, precision=2, timeframe="", timeframe_gaps=true)
+
+rsiLengthInput = input.int(14, minval=1, title="RSI Length", group="RSI Settings")
+rsiSourceInput = input.source(close, "Source", group="RSI Settings")
+calculateDivergence = input.bool(false, title="Calculate Divergence", group="RSI Settings", display = display.data_window, tooltip = "Calculating divergences is needed in order for divergence alerts to fire.")
+
+change = ta.change(rsiSourceInput)
+up = ta.rma(math.max(change, 0), rsiLengthInput)
+down = ta.rma(-math.min(change, 0), rsiLengthInput)
+rsi = down == 0 ? 100 : up == 0 ? 0 : 100 - (100 / (1 + up / down))
+
+rsiPlot = plot(rsi, "RSI", color=#7E57C2)
+rsiUpperBand = hline(70, "RSI Upper Band", color=#787B86)
+midline = hline(50, "RSI Middle Band", color=color.new(#787B86, 50))
+rsiLowerBand = hline(30, "RSI Lower Band", color=#787B86)
+fill(rsiUpperBand, rsiLowerBand, color=color.rgb(126, 87, 194, 90), title="RSI Background Fill")
+midLinePlot = plot(50, color = na, editable = false, display = display.none)
+fill(rsiPlot, midLinePlot, 100, 70, top_color = color.new(color.green, 0), bottom_color = color.new(color.green, 100),  title = "Overbought Gradient Fill")
+fill(rsiPlot, midLinePlot, 30,  0,  top_color = color.new(color.red, 100), bottom_color = color.new(color.red, 0),      title = "Oversold Gradient Fill")
+
+// Smoothing MA inputs
+GRP = "Smoothing"
+TT_BB = "Only applies when 'SMA + Bollinger Bands' is selected. Determines the distance between the SMA and the bands."
+maTypeInput = input.string("SMA", "Type", options = ["None", "SMA", "SMA + Bollinger Bands", "EMA", "SMMA (RMA)", "WMA", "VWMA"], group = GRP, display = display.data_window)
+var isBB = maTypeInput == "SMA + Bollinger Bands"
+maLengthInput = input.int(14, "Length", group = GRP, display = display.data_window, active = maTypeInput != "None")
+bbMultInput = input.float(2.0, "BB StdDev", minval = 0.001, maxval = 50, step = 0.5, tooltip = TT_BB, group = GRP, display = display.data_window, active = isBB)
+var enableMA = maTypeInput != "None"
+
+// Smoothing MA Calculation
+ma(source, length, MAtype) =>
+    switch MAtype
+        "SMA"                   => ta.sma(source, length)
+        "SMA + Bollinger Bands" => ta.sma(source, length)
+        "EMA"                   => ta.ema(source, length)
+        "SMMA (RMA)"            => ta.rma(source, length)
+        "WMA"                   => ta.wma(source, length)
+        "VWMA"                  => ta.vwma(source, length)
+
+// Smoothing MA plots
+smoothingMA = enableMA ? ma(rsi, maLengthInput, maTypeInput) : na
+smoothingStDev = isBB ? ta.stdev(rsi, maLengthInput) * bbMultInput : na
+plot(smoothingMA, "RSI-based MA", color=color.yellow, display = enableMA ? display.all : display.none, editable = enableMA)
+bbUpperBand = plot(smoothingMA + smoothingStDev, title = "Upper Bollinger Band", color=color.green, display = isBB ? display.all : display.none, editable = isBB)
+bbLowerBand = plot(smoothingMA - smoothingStDev, title = "Lower Bollinger Band", color=color.green, display = isBB ? display.all : display.none, editable = isBB)
+fill(bbUpperBand, bbLowerBand, color= isBB ? color.new(color.green, 90) : na, title="Bollinger Bands Background Fill", display = isBB ? display.all : display.none, editable = isBB)
+
+// Divergence
+lookbackRight = 5
+lookbackLeft = 5
+rangeUpper = 60
+rangeLower = 5
+bearColor = color.red
+bullColor = color.green
+textColor = color.white
+noneColor = color.new(color.white, 100)
+
+_inRange(bool cond) =>
+    bars = ta.barssince(cond)
+    rangeLower <= bars and bars <= rangeUpper
+
+plFound = false
+phFound = false
+bullCond = false
+bearCond = false
+rsiLBR = rsi[lookbackRight]
+
+if calculateDivergence
+    //------------------------------------------------------------------------------
+    // Regular Bullish
+    // rsi: Higher Low
+    plFound := not na(ta.pivotlow(rsi, lookbackLeft, lookbackRight))
+    rsiHL = rsiLBR > ta.valuewhen(plFound, rsiLBR, 1) and _inRange(plFound[1])
+    // Price: Lower Low
+    lowLBR = low[lookbackRight]
+    priceLL = lowLBR < ta.valuewhen(plFound, lowLBR, 1)
+    bullCond := priceLL and rsiHL and plFound
+
+    //------------------------------------------------------------------------------
+    // Regular Bearish
+    // rsi: Lower High
+    phFound := not na(ta.pivothigh(rsi, lookbackLeft, lookbackRight))
+    rsiLH = rsiLBR < ta.valuewhen(phFound, rsiLBR, 1) and _inRange(phFound[1])
+    // Price: Higher High
+    highLBR = high[lookbackRight]
+    priceHH = highLBR > ta.valuewhen(phFound, highLBR, 1)
+    bearCond := priceHH and rsiLH and phFound
+
+plot(
+     plFound   ? rsiLBR : na,
+     offset    = -lookbackRight,
+     title     = "Regular Bullish",
+     linewidth = 2,
+     color     = (bullCond ? bullColor : noneColor),
+     display   = display.pane,
+     editable  = calculateDivergence)
+
+plotshape(
+     bullCond  ? rsiLBR : na,
+     offset    = -lookbackRight,
+     title     = "Regular Bullish Label",
+     text      = " Bull ",
+     style     = shape.labelup,
+     location  = location.absolute,
+     color     = bullColor,
+     textcolor = textColor,
+     display   = display.pane,
+     editable  = calculateDivergence)
+
+plot(
+     phFound   ? rsiLBR : na,
+     offset    = -lookbackRight,
+     title     = "Regular Bearish",
+     linewidth = 2,
+     color     = (bearCond ? bearColor : noneColor),
+     display   = display.pane,
+     editable  = calculateDivergence)
+
+plotshape(
+     bearCond  ? rsiLBR : na,
+     offset    = -lookbackRight,
+     title     = "Regular Bearish Label",
+     text      = " Bear ",
+     style     = shape.labeldown,
+     location  = location.absolute,
+     color     = bearColor,
+     textcolor = textColor,
+     display   = display.pane,
+     editable  = calculateDivergence)
+
+alertcondition(bullCond, title='Regular Bullish Divergence', message="Found a new Regular Bullish Divergence, ` + "`Pivot Lookback Right`" + ` number of bars to the left of the current bar.")
+alertcondition(bearCond, title='Regular Bearish Divergence', message='Found a new Regular Bearish Divergence, ` + "`Pivot Lookback Right`" + ` number of bars to the left of the current bar.')`
+
+func TestPineTradingViewRSIFill(t *testing.T) {
+	sc, err := pine.Compile(tradingViewRSI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sc.Warnings) != 0 {
+		t.Fatal(sc.Warnings)
+	}
+	without := strings.Split(tradingViewRSI, "\n")
+	without = slices.DeleteFunc(without, func(line string) bool { return strings.HasPrefix(line, "fill(rsiPlot,") })
+	base, err := pine.Compile(strings.Join(without, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"neutral", "overbought", "oversold"} {
+		t.Run(state, func(t *testing.T) {
+			bars := make([]market.Bar, 42)
+			for i := range bars {
+				close := float64(100 + i%2)
+				if state == "overbought" {
+					close = float64(100 + i)
+				} else if state == "oversold" {
+					close = float64(100 - i)
+				}
+				bars[i] = makeBar(i, close, close, close, close)
+			}
+			img := renderPineTest(t, sc, sc.Run(nil, bars, nil, 0, pine.Env{}), len(bars))
+			bare := renderPineTest(t, base, base.Run(nil, bars, nil, 0, pine.Env{}), len(bars))
+			if diff := pixelDiffCount(bare, img, ui.Rect{X: 95, Y: 42, W: 120, H: 36}); diff != 0 {
+				t.Errorf("RSI gradient colored %d pixels between 30 and 70", diff)
+			}
+			switch state {
+			case "neutral":
+				if diff := pixelDiffCount(bare, img, ui.Rect{X: 95, Y: 0, W: 120, H: 120}); diff != 0 {
+					t.Errorf("neutral RSI changed %d pixels", diff)
+				}
+			case "overbought":
+				if strong, weak := img.RGBAAt(170, 15), img.RGBAAt(170, 36); strong.G < 100 || weak.G == 0 || strong.G <= 3*weak.G {
+					t.Errorf("overbought gradient: strong %v, weak %v", strong, weak)
+				}
+			case "oversold":
+				if strong, weak := img.RGBAAt(170, 104), img.RGBAAt(170, 83); strong.R < 100 || weak.R == 0 || strong.R <= 3*weak.R {
+					t.Errorf("oversold gradient: strong %v, weak %v", strong, weak)
+				}
+			}
+		})
+	}
+}
+
+func TestPineFillSignaturesAndClipping(t *testing.T) {
+	for _, tc := range []struct {
+		name, plots, fill string
+		on, off           [][2]int
+	}{
+		{"clipped crossing plots", "a = plot(open, display=display.none)\nb = plot(close, display=display.none)",
+			"fill(a, b, 90, 70, #ff0000, #ff0000)", [][2]int{{35, 35}, {200, 35}}, [][2]int{{90, 35}, {120, 35}, {35, 50}, {35, 15}}},
+		{"implicit bounds", "a = plot(open, display=display.none)\nb = plot(close, display=display.none)",
+			"fill(plot1=a, plot2=b, top_color=#ff0000, bottom_color=#ff0000)", [][2]int{{35, 35}, {200, 35}}, [][2]int{{120, 45}}},
+		{"bounded levels", "a = hline(80, color=na)\nb = hline(20, color=na)",
+			"fill(hline1=a, hline2=b, top_value=90, bottom_value=60, top_color=#ff0000, bottom_color=#ff000000)", [][2]int{{120, 33}, {120, 45}}, [][2]int{{120, 55}, {120, 23}}},
+		{"hidden gradient", "a = hline(80, color=na)\nb = hline(20, color=na)",
+			"fill(a, b, 90, 60, #ff0000, #ff0000, 'Band', display.none)", nil, [][2]int{{120, 35}}},
+		{"hidden solid", "a = hline(80, color=na)\nb = hline(20, color=na)",
+			"fill(a, b, #ff0000, 'Band', true, 10, false, display.none)", nil, [][2]int{{120, 60}}},
+		{"hidden named solid", "a = hline(80, color=na)\nb = hline(20, color=na)",
+			"fill(a, b, #ff0000, display=display.none)", nil, [][2]int{{120, 60}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, err := pine.Compile("//@version=6\nindicator('Fill')\n" + tc.plots + "\n" + tc.fill)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bars := []market.Bar{makeBar(0, 100, 100, 20, 20), makeBar(1, 20, 100, 20, 100)}
+			img := renderPineTest(t, sc, sc.Run(nil, bars, nil, 0, pine.Env{}), len(bars))
+			for _, p := range tc.on {
+				if c := img.RGBAAt(p[0], p[1]); c.R < 20 || c.G != 0 || c.B != 0 {
+					t.Errorf("pixel %v = %v, want red fill", p, c)
+				}
+			}
+			for _, p := range tc.off {
+				if c := img.RGBAAt(p[0], p[1]); c.R != 0 || c.G != 0 || c.B != 0 {
+					t.Errorf("pixel %v = %v, want no fill", p, c)
+				}
+			}
+		})
+	}
+}
+
+func TestPineGradientLatestBar(t *testing.T) {
+	sc, err := pine.Compile(`indicator("Live band")
+a = hline(80, color=na)
+b = hline(20, color=na)
+fill(a, b, close + 20, close, #ff0000, #ff000000)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars := []market.Bar{makeBar(0, 20, 20, 20, 20), makeBar(1, 60, 60, 60, 60)}
+	vm := sc.Run(nil, bars, nil, 0, pine.Env{})
+	before := renderPineTest(t, sc, vm, len(bars))
+	bars[1].C = 25
+	vm = sc.Run(vm, bars, nil, 1, pine.Env{})
+	after := renderPineTest(t, sc, vm, len(bars))
+	if before.RGBAAt(120, 35).R < 100 || after.RGBAAt(120, 35).R != 0 || after.RGBAAt(120, 70).R < 100 {
+		t.Fatalf("live band did not move: old %v, new %v, new interior %v", before.RGBAAt(120, 35), after.RGBAAt(120, 35), after.RGBAAt(120, 70))
+	}
+}
+
 func runShippedScript(t *testing.T, key string, bars []market.Bar, inputs []float64) (*pine.Script, *pine.Machine) {
 	t.Helper()
 	k, ok := kindOf(key)

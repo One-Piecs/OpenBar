@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -67,7 +68,13 @@ const (
 	paramColor     // a color packed as pine.Pack does
 	paramFixed     // a script's text input without choices: not set
 	paramNumChoice // a number, one of opts, keyed by its text
+	paramLevel     // a pane's dashed level; set in the dialog, not listed in the legend
 )
+
+// plevel is a horizontal level across a pane, editable like a number.
+func plevel(name string, def, lo, hi, step float64) paramDef {
+	return paramDef{name: name, def: def, lo: lo, hi: hi, step: step, kind: paramLevel}
+}
 
 // indKind is a kind of indicator.
 type indKind struct {
@@ -136,11 +143,14 @@ var indKinds = []indKind{
 		plots:  []plotDef{line("DIF", "#2962ff"), line("DEA", "#ff6d00"), {name: "柱", color: barUp, down: barDown, style: plotHist}},
 		state:  2, levels: []float64{0}, calc: calcMACD},
 	{key: "rsi", short: "RSI", name: "相对强弱指数", pane: true, decimals: 2, source: true, category: "震荡",
-		params: []paramDef{pnum("周期", 14, 1, 500, 1)},
+		params: []paramDef{pnum("周期", 14, 1, 500, 1), plevel("超买", 70, 0, 100, 1), plevel("超卖", 30, 0, 100, 1)},
 		plots:  []plotDef{line("RSI", "#7e57c2")},
 		state:  2, levels: []float64{70, 30}, band: true, calc: calcRSI},
 	{key: "kdj", short: "KDJ", name: "随机指标", alias: "Stochastic", pane: true, decimals: 2, category: "震荡",
-		params: []paramDef{pnum("周期", 9, 1, 500, 1), pnum("K 平滑", 3, 1, 100, 1), pnum("D 平滑", 3, 1, 100, 1)},
+		params: []paramDef{
+			pnum("周期", 9, 1, 500, 1), pnum("K 平滑", 3, 1, 100, 1), pnum("D 平滑", 3, 1, 100, 1),
+			plevel("超买", 80, 0, 100, 1), plevel("超卖", 20, 0, 100, 1),
+		},
 		plots:  []plotDef{line("K", "#2962ff"), line("D", "#ff9800"), line("J", "#e040fb")},
 		levels: []float64{80, 20}, calc: calcKDJ},
 	{key: "vol", short: "VOL", name: "成交量", alias: "Volume", pane: true, decimals: -2, category: "成交量",
@@ -185,13 +195,51 @@ type indicator struct {
 	ID     int64
 	Kind   string
 	Params []float64
-	Colors []hexColor // by plot; unset, the kind's
-	Downs  []hexColor // by plot, a bar plot's second color
-	Widths []float64  // by plot
-	Hidden bool
-	Height float64 `json:",omitempty"` // a pane's share of the chart's height
-	Source string  `json:",omitempty"` // a key of sources, "" the close
-	Offset float64 `json:",omitempty"` // bars the plots are drawn to the right
+	Colors  []hexColor       // by plot; unset, the kind's
+	Downs   []hexColor       // by plot, a bar plot's second color
+	Widths  []float64        // by plot
+	PlotOff []bool           `json:",omitempty"` // by plot; true hides plot j
+	Hide    map[string]bool  `json:",omitempty"` // script layer keys hidden
+	Hidden  bool
+	Height  float64 `json:",omitempty"` // a pane's share of the chart's height
+	Source  string  `json:",omitempty"` // a key of sources, "" the close
+	Offset  float64 `json:",omitempty"` // bars the plots are drawn to the right
+}
+
+func (ind *indicator) plotHidden(k *indKind, j int) bool {
+	return k != nil && j < len(k.plots) && k.plots[j].hidden || ind != nil && j < len(ind.PlotOff) && ind.PlotOff[j]
+}
+
+func (ind *indicator) setPlotHidden(n, j int, off bool) {
+	if len(ind.PlotOff) < n {
+		po := make([]bool, n)
+		copy(po, ind.PlotOff)
+		ind.PlotOff = po
+	}
+	if j >= 0 && j < len(ind.PlotOff) {
+		ind.PlotOff[j] = off
+	}
+	if !slices.Contains(ind.PlotOff, true) {
+		ind.PlotOff = nil
+	}
+}
+
+func (ind *indicator) itemHidden(key string) bool {
+	return ind != nil && ind.Hide[key]
+}
+
+func (ind *indicator) setItemHidden(key string, off bool) {
+	if !off {
+		delete(ind.Hide, key)
+		if len(ind.Hide) == 0 {
+			ind.Hide = nil
+		}
+		return
+	}
+	if ind.Hide == nil {
+		ind.Hide = map[string]bool{}
+	}
+	ind.Hide[key] = true
 }
 
 // fit is v as the parameter can take it.
@@ -211,6 +259,8 @@ func (pd paramDef) fit(v float64) float64 {
 		return pd.def
 	case paramFixed:
 		return pd.def
+	case paramLevel:
+		return min(max(v, pd.lo), pd.hi)
 	case paramNumChoice:
 		if slices.ContainsFunc(pd.opts, func(o option) bool { return o.key == strconv.FormatFloat(v, 'f', -1, 64) }) {
 			return v
@@ -261,6 +311,23 @@ func (ind *indicator) fix() bool {
 		}
 	}
 	ind.Colors, ind.Downs, ind.Widths = cs, ds, ws
+	if len(ind.PlotOff) > 0 {
+		po := make([]bool, len(k.plots))
+		copy(po, ind.PlotOff)
+		if slices.Contains(po, true) {
+			ind.PlotOff = po
+		} else {
+			ind.PlotOff = nil
+		}
+	}
+	for key, off := range ind.Hide {
+		if !off {
+			delete(ind.Hide, key)
+		}
+	}
+	if len(ind.Hide) == 0 {
+		ind.Hide = nil
+	}
 	if !k.source || !slices.ContainsFunc(sources, func(o option) bool { return o.key == ind.Source }) {
 		ind.Source = ""
 	}
@@ -301,6 +368,7 @@ func fixIndicators(list []indicator) []indicator {
 
 func cloneIndicator(ind indicator) indicator {
 	ind.Params, ind.Colors, ind.Downs, ind.Widths = slices.Clone(ind.Params), slices.Clone(ind.Colors), slices.Clone(ind.Downs), slices.Clone(ind.Widths)
+	ind.PlotOff, ind.Hide = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide)
 	return ind
 }
 
@@ -312,10 +380,13 @@ func (ind *indicator) paramText() string {
 	for i, p := range ind.Params {
 		if k != nil && i < len(k.params) && k.broken == "" {
 			switch pd := k.params[i]; pd.kind {
-			case paramBool, paramColor, paramFixed:
+			case paramBool, paramColor, paramFixed, paramLevel:
 				continue // as TradingView's legend: the numbers and the choices
 			case paramChoice:
-				parts = append(parts, lang.T(labelOf(pd.opts, strconv.Itoa(int(p)))))
+				lbl := labelOf(pd.opts, strconv.Itoa(int(p)))
+				if lbl != "" && lbl != "图表周期" {
+					parts = append(parts, lang.T(lbl))
+				}
 				continue
 			}
 		}
@@ -332,6 +403,25 @@ func (ind *indicator) paramText() string {
 
 // shift is how many bars to the right the plots are drawn.
 func (ind *indicator) shift() int { return int(ind.Offset) }
+
+// levels are the dashed lines across a pane: the kind's, or the 超买 / 超卖
+// (and the like) kept with the indicator when those are parameters.
+func (ind *indicator) levels(k *indKind) []float64 {
+	if k == nil {
+		return nil
+	}
+	var out []float64
+	for i, pd := range k.params {
+		if pd.kind != paramLevel || i >= len(ind.Params) {
+			continue
+		}
+		out = append(out, ind.Params[i])
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return k.levels
+}
 
 // newIndicator is a kind with its defaults; MA and EMA take the first of
 // their presets the list does not have yet, and the next color.

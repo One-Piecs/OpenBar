@@ -125,7 +125,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.12.12） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.12.14） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -157,10 +157,10 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.12.12`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.12.14`）：
 
-- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.12.12-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.12.12-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.12.14-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.12.14-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
 - **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 版面 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### 从源码编译
@@ -176,7 +176,7 @@ go test ./...
 go build -trimpath -ldflags="-H windowsgui -s -w" -o ../outputs/OpenBar.exe .
 
 # macOS (Apple Silicon)
-go run github.com/egoist/mygo/cmd/mygo@v0.6.4 build -skip-dmg
+go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build -skip-dmg
 ```
 
 macOS 去掉 `-skip-dmg` 会一并打包 DMG；未配 Apple 开发者证书时使用 ad-hoc 签名，本机可直接运行。
@@ -342,9 +342,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.12.12 --file-version 0.12.12 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.12.14 --file-version 0.12.14 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.12.12 --file-version 0.12.12 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.12.14 --file-version 0.12.14 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
@@ -355,26 +355,33 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 
 ### 发版流程
 
-两个平台都在 macOS 上一次签名构建。应用内更新只认更新私钥签名的包，必须用 `mygo build` 带私钥打包：
+使用 [`tools/release.go`](tools/release.go) 自动完成版本同步、Windows `.syso` 与 `Candle.exe` 转接程序构建、双平台并行 `mygo build`、DMG/ZIP 打包和并发上传：
 
-1. 若改动了 `work/go.mod`，在根目录运行 `go run tools/licenses.go` 同步 `licenses/`。
-2. 更新版本号：`work/mygo.json` 的 `version`、上面两条 `go-winres` 命令并重新生成两份 `.syso`。
-3. 在 [`CHANGELOG.md`](CHANGELOG.md) 顶部写好该版本说明（「设置 › 关于」直接读取它，缺失会导致 `mygo build` 中止）。
-4. 在干净的工作区编译转接程序并签名打包（注意将 Homebrew 的 `makensis` 移出 `PATH`，避免 NSIS 3.13 崩溃）：
+1. **一次性预装工具**（装进 `GOBIN`，省去每次 `go run` 编译开销）：
 
    ```sh
-   cd work
-   GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
-   MYGO_UPDATER_PRIVATE_KEY="$(cat "$HOME/Library/Application Support/mygo/update-keys/Candle/mygo-update.key")" \
-     go run github.com/egoist/mygo/cmd/mygo@v0.6.4 build -platform darwin/arm64,windows/amd64
+   go run tools/release.go setup
    ```
 
-   第一行编译的 `Candle.exe` 用于帮助 0.6.1 及以前的 Windows 旧版用户平滑转接到 `OpenBar.exe`。
-5. 在 GitHub 创建 `v<版本>` **草稿 Release**，上传全部 13 个附件确认完整后再公开并设为 Latest：
-   - `outputs/darwin-arm64/`：改名为 `OpenBar-v<版本>-macos-arm64.dmg` 的 DMG、`openbar-<版本>-darwin-arm64.tar.gz`、`*.delta`、`update-darwin-arm64.json`
-   - `outputs/windows-amd64/`：将 `OpenBar.exe`、`LICENSE` 与 `licenses/` 放进 `OpenBar/` 打成 `OpenBar-v<版本>-windows-x64.zip`（不含 `Candle.exe`），另附单独的 `OpenBar.exe`、`openbar-<版本>-windows-amd64.tar.gz`、`*.delta`、`update-windows-amd64.json`
+2. 若改动了 `work/go.mod`，先在根目录运行 `go run tools/licenses.go` 同步 `licenses/`。
+3. 生成或编辑 [`CHANGELOG.md`](CHANGELOG.md) 顶部的 `## <版本>` 说明：
 
-私钥仅保存在发版机上（权限 600，绝不提交到仓库），公钥配置在 `work/mygo.json` 的 `updates.publicKey`。
+   ```sh
+   openbar-release changelog 0.12.14
+   ```
+
+4. 一键测试、改版本号、提交打 tag 并发布：
+
+   ```sh
+   # 本机全并行签名构建 + 并发上传（私钥不出本机）
+   openbar-release cut 0.12.14 -mode local
+
+   # 或仅推送 tag，由 GitHub Actions (.github/workflows/release.yml) 双端并行构建发布
+   # （需先在仓库 Secrets 配置 MYGO_UPDATER_PRIVATE_KEY）
+   openbar-release cut 0.12.14 -mode tag
+   ```
+
+分步调用同样支持：`openbar-release bump <版本>`、`openbar-release build`、`openbar-release upload -publish`。私钥默认读取 `$HOME/Library/Application Support/mygo/update-keys/Candle/mygo-update.key`（权限 600，绝不提交到仓库），也可通过 `MYGO_UPDATER_PRIVATE_KEY` 传入；公钥配置在 `work/mygo.json` 的 `updates.publicKey`。
 
 ### 官网维护
 

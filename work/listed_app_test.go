@@ -219,6 +219,9 @@ func TestForexOnTheChart(t *testing.T) {
 // not Yahoo.
 func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	prevZh, prevPrice := searchZhDelay, priceHitsDelay
+	searchZhDelay, priceHitsDelay = 15*time.Millisecond, 15*time.Millisecond
+	t.Cleanup(func() { searchZhDelay, priceHitsDelay = prevZh, prevPrice })
 	var mu sync.Mutex
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

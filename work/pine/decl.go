@@ -57,6 +57,9 @@ func compileIndicator(c *compiler, a []cx, x *callX) (cx, error) {
 			*max_ = min(max(int(n), 1), maxObjects)
 		}
 	}
+	if n, ok := konstNum(a[8], defaultObjects); ok && !math.IsNaN(n) {
+		s.MaxPolylines = min(max(int(n), 1), maxPolylines)
+	}
 	if p, ok := konstNum(a[4], -1); ok && p >= 0 {
 		s.Precision = min(int(p), 10)
 	}
@@ -71,7 +74,7 @@ func inputFn(kind string) *bfn {
 	switch kind {
 	case "bool", "color", "source", "fixed", "fixedNum":
 		params = []string{"defval", "title", "tooltip"}
-	case "string":
+	case "string", "timeframe":
 		params = []string{"defval", "title", "options", "tooltip"}
 	}
 	return &bfn{params: params, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
@@ -89,7 +92,7 @@ func inputFn(kind string) *bfn {
 		}
 		k := kind
 		if t := get("type"); given(t) && t.k == kStr { // version 4's input(…, type = input.integer)
-			k = map[string]string{"integer": "int", "float": "float", "bool": "bool", "source": "source", "string": "string", "color": "color"}[t.ks]
+			k = map[string]string{"integer": "int", "float": "float", "bool": "bool", "source": "source", "string": "string", "color": "color", "resolution": "timeframe"}[t.ks]
 		}
 		if k == "" {
 			switch {
@@ -149,7 +152,28 @@ func inputFn(kind string) *bfn {
 				}
 				return sourceOf(m.bars[m.i-k], Sources[sourceIdx(m.inputs[j])])
 			}
+			v.hasInputSrc, v.inputSrc = true, j
 			return v, nil
+		case "timeframe":
+			if !def.konst || def.k != kStr {
+				return cx{}, errAt(def.tok, "文字输入的默认值要是固定的文字")
+			}
+			opts := []string{"", "1", "3", "5", "15", "30", "45", "60", "120", "180", "240", "360", "720", "D", "2D", "3D", "W", "M"}
+			if o := get("options"); given(o) {
+				got, err := c.options(x, o)
+				if err != nil {
+					return cx{}, err
+				}
+				opts = got
+			} else if indexOf(opts, def.ks) < 0 {
+				opts = append(opts, def.ks)
+			}
+			in.Options = opts
+			in.Def = float64(max(indexOf(opts, def.ks), 0))
+			j := c.addInput(in)
+			return cx{k: kStr, simple: true, s: func(m *Machine) string {
+				return opts[min(max(int(m.inputs[j]), 0), len(opts)-1)]
+			}}, nil
 		case "string":
 			if !def.konst || def.k != kStr {
 				return cx{}, errAt(def.tok, "文字输入的默认值要是固定的文字")
@@ -325,11 +349,11 @@ func compileHline(c *compiler, a []cx, x *callX) (cx, error) {
 		return cx{}, errAt(price.tok, "hline 的价格要是固定的数（可以是输入）")
 	}
 	title, _ := konstStr(a[1], "Hline")
-	_, col, dynamic := colorArg(a[2], defaultHlineColor)
+	color, col, dynamic := colorArg(a[2], defaultHlineColor)
 	if dynamic {
 		col = defaultHlineColor
-		if a[2].simple {
-			c.warn(a[2].tok, "hline 的颜色只认固定的，这里用默认的灰色")
+		if !color.simple || color.f == nil {
+			color = konstX(float64(col))
 		}
 	}
 	st, ok := konstNum(a[3], LineDashed)
@@ -342,12 +366,36 @@ func compileHline(c *compiler, a []cx, x *callX) (cx, error) {
 	return cx{k: kHline, id: j, f: func(m *Machine) float64 {
 		if m.i == 0 {
 			m.HlinePrice[j] = price.f(m)
+			m.HlineColor[j] = color.f(m)
 		}
 		return nan
 	}}, nil
 }
 
-func compileFill(c *compiler, a []cx, x *callX) (cx, error) {
+func (c *compiler) compileFill(x *callX, sc *scope) (cx, error) {
+	raw, err := c.rawArgs(x, sc)
+	if err != nil {
+		return cx{}, err
+	}
+	gradient := len(raw) >= 4 && raw[3].name == "" && raw[3].v.k == kFloat
+	for i, a := range raw {
+		switch a.name {
+		case "plot1":
+			raw[i].name = "hline1"
+		case "plot2":
+			raw[i].name = "hline2"
+		case "top_value", "bottom_value", "top_color", "bottom_color":
+			gradient = true
+		}
+	}
+	params := []string{"hline1", "hline2", "color", "title", "editable", "show_last", "fillgaps", "display"}
+	if gradient {
+		params = []string{"hline1", "hline2", "top_value", "bottom_value", "top_color", "bottom_color", "title", "display", "editable", "fillgaps"}
+	}
+	a, err := bindArgs(x.fn, x.t, raw, params)
+	if err != nil {
+		return cx{}, err
+	}
 	p1, p2 := a[0], a[1]
 	if !given(p1) || !given(p2) {
 		return cx{}, errAt(x.t, "fill 要两个 plot 或两个 hline")
@@ -355,20 +403,32 @@ func compileFill(c *compiler, a []cx, x *callX) (cx, error) {
 	if p1.k != p2.k || p1.k != kPlot && p1.k != kHline {
 		return cx{}, errAt(x.t, "fill 的前两个参数要都是 plot() 的结果，或都是 hline() 的结果")
 	}
-	colA := a[2]
-	if given(a[7]) { // the gradient: OpenBar takes its top color
-		colA = a[7]
-	} else if given(colA) && colA.k == kFloat && len(x.args) >= 6 && x.args[2].name == "" {
-		return cx{}, errAt(x.t, "OpenBar 只支持纯色的 fill，渐变请写 top_color = …")
+	for i, p := range params {
+		switch p {
+		case "color", "top_value", "bottom_value", "top_color", "bottom_color":
+			if given(a[i]) && a[i].k != kFloat {
+				return cx{}, errAt(a[i].tok, "%s 的参数 %s 要是数值", x.fn, p)
+			}
+		}
 	}
-	col, _, _ := colorArg(colA, 0x2962ff1a)
-	title, _ := konstStr(a[3], "Fill")
-	c.s.Fills = append(c.s.Fills, Fill{Title: title, A: p1.id, B: p2.id, Levels: p1.k == kHline})
-	j := len(c.s.Fills) - 1
-	return cx{k: kVoid, f: func(m *Machine) float64 {
-		m.FillColors[j][m.i] = col.f(m)
-		return nan
-	}}, nil
+	o := objArgs{params, a}
+	title, _ := konstStr(o.get("title"), "Fill")
+	display, fixed := konstNum(o.get("display"), displayAll)
+	j := len(c.s.Fills)
+	c.s.Fills = append(c.s.Fills, Fill{Title: title, A: p1.id, B: p2.id, Levels: p1.k == kHline,
+		Gradient: gradient, Hidden: fixed && int(display)&displayPane == 0})
+	if gradient {
+		tv, bv := or(a[2], nan), or(a[3], nan)
+		tc, bc := or(a[4], nan), or(a[5], nan)
+		return voidX(func(m *Machine) {
+			m.FillTopVal[j][m.i] = tv.f(m)
+			m.FillBotVal[j][m.i] = bv.f(m)
+			m.FillTopCol[j][m.i] = tc.f(m)
+			m.FillBotCol[j][m.i] = bc.f(m)
+		}), nil
+	}
+	col := or(a[2], 0x2962ff1a)
+	return voidX(func(m *Machine) { m.FillColors[j][m.i] = col.f(m) }), nil
 }
 
 func compileBg(c *compiler, a []cx, x *callX) (cx, error) {
@@ -436,6 +496,43 @@ func compileArrow(c *compiler, a []cx, x *callX) (cx, error) {
 	return c.addShape(Shape{Title: title, Arrow: true, Style: ShapeArrowUp}, series, col, or(a[4], 0)), nil
 }
 
+func compileAlertCond(c *compiler, a []cx, x *callX) (cx, error) {
+	if err := need(x, a, []string{"condition"}, "condition"); err != nil {
+		return cx{}, err
+	}
+	title, _ := konstStr(a[1], "")
+	if title == "" {
+		title = lang.F("警报条件 %d", len(c.s.Alerts)+1)
+	}
+	msg, _ := konstStr(a[2], "")
+	c.s.Alerts = append(c.s.Alerts, AlertCond{Title: title, Message: msg})
+	j := len(c.s.Alerts) - 1
+	cond := a[0]
+	return cx{k: kVoid, f: func(m *Machine) float64 {
+		m.AlertVals[j][m.i] = boolF(truth(cond.f(m)))
+		return nan
+	}}, nil
+}
+
+func compileAlertCall(c *compiler, a []cx, _ *callX) (cx, error) {
+	c.s.HasAlertCall = true
+	msg := strX("")
+	if given(a[0]) && a[0].k == kStr {
+		msg = a[0]
+	}
+	freq := or(a[1], 1)
+	return cx{k: kVoid, f: func(m *Machine) float64 {
+		closeOnly := int(math.Round(freq.f(m))) == 2
+		text := msg.s(m)
+		if n := len(m.AlertCalls); n > 0 && m.AlertCalls[n-1].Bar == m.i {
+			m.AlertCalls[n-1] = AlertCall{Bar: m.i, Message: text, CloseOnly: closeOnly}
+		} else {
+			m.AlertCalls = append(m.AlertCalls, AlertCall{Bar: m.i, Message: text, CloseOnly: closeOnly})
+		}
+		return nan
+	}}, nil
+}
+
 func (c *compiler) addShape(sh Shape, series, col, off cx) cx {
 	c.s.Shapes = append(c.s.Shapes, sh)
 	j := len(c.s.Shapes) - 1
@@ -482,6 +579,7 @@ func init() {
 		"dayofweek.thursday": 5, "dayofweek.friday": 6, "dayofweek.saturday": 7,
 		"syminfo.pointvalue": 1,
 		"barmerge.gaps_on":   1, "barmerge.gaps_off": 0, "barmerge.lookahead_on": 1, "barmerge.lookahead_off": 0,
+		"alert.freq_all": 0, "alert.freq_once_per_bar": 1, "alert.freq_once_per_bar_close": 2,
 	}
 	for k, v := range consts {
 		builtinVars[k] = func(*compiler) cx { return konstX(v) }
@@ -496,7 +594,7 @@ func init() {
 	for k, v := range map[string]string{"format.inherit": "inherit", "format.price": "price", "format.volume": "volume",
 		"format.percent": "percent", "format.mintick": "mintick",
 		"input.integer": "integer", "input.float": "float", "input.bool": "bool", "input.source": "source",
-		"input.string": "string", "input.color": "color", "input.resolution": "string", "input.session": "string"} {
+		"input.string": "string", "input.color": "color", "input.resolution": "resolution", "input.session": "string"} {
 		builtinVars[k] = func(*compiler) cx { return strX(v) }
 	}
 	// bar_index and the times have their history of their own: bar_index[5]
@@ -570,7 +668,7 @@ func init() {
 		"syminfo.description": func(m *Machine) string { return m.env.Ticker }, "syminfo.timezone": func(m *Machine) string { return m.env.Loc.String() },
 		"syminfo.currency": func(m *Machine) string { return "" }, "syminfo.basecurrency": func(m *Machine) string { return "" },
 		"syminfo.type": func(m *Machine) string { return "" }, "syminfo.session": func(m *Machine) string { return "" },
-		"timeframe.period": func(m *Machine) string { return m.env.Period }, "timeframe.main_period": func(m *Machine) string { return m.env.Period },
+		"timeframe.period": func(m *Machine) string { return m.env.Period }, "timeframe.main_period": func(m *Machine) string { return m.root().env.Period },
 	}
 	for k, f := range strs {
 		builtinVars[k] = func(*compiler) cx { return cx{k: kStr, s: f} }

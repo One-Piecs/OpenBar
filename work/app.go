@@ -109,7 +109,7 @@ type application struct {
 	others     []market.Ticker // the other exchanges' markets, for the search
 	funding    market.Funding  // the perpetual on the chart's, once in
 	fundingOf  string          // whose funding is in funding
-	searchKind string          // the search's section shown whole, "" for the first few of each
+	searchKind string          // empty shows every category
 	query      string          // what is typed in the search box
 	qb         searchBox       // the box's caret, selection and composition
 	stopWatch  context.CancelFunc
@@ -131,6 +131,12 @@ type application struct {
 	priced     map[string]time.Time // when the results' prices were asked for
 	dayOpens   map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
 
+	searchExchange    string // empty shows every exchange
+	searchIdx         int
+	searchReveal      bool
+	searchShown       searchFilter
+	visibleSearchHits []market.Ticker
+
 	// The drawings: the tool in hand, what is copied and on which market.
 	tool    string
 	hide    bool
@@ -148,6 +154,9 @@ type application struct {
 	// changes once it is built.
 	indList    bool
 	indQuery   string
+	indSeen    string
+	indIdx     int
+	indReveal  bool
 	indFocus   bool
 	indDialog  bool
 	indEditing bool
@@ -232,9 +241,12 @@ type application struct {
 	gotoText  string
 	gotoErr   string
 	gotoFocus bool
-	plus      plusState
-	alertPrev map[string]float64
-	alertID   int64
+	plus           plusState
+	alertPrev      map[string]float64
+	indAlertPrev   map[int64]float64
+	indAlertSeen   map[int64]bool
+	indAlertSeries map[int64]*series
+	alertID        int64
 
 	// Per-symbol chart notes / trade journal: see notes.go.
 	notesOpen  bool
@@ -282,7 +294,10 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		nextID:        maxDrawingID(set.Drawings),
 		alertID:       maxAlertID(set.Alerts),
 		noteID:        maxNoteID(set.Notes),
-		alertPrev:     map[string]float64{},
+		alertPrev:      map[string]float64{},
+		indAlertPrev:   map[int64]float64{},
+		indAlertSeen:   map[int64]bool{},
+		indAlertSeries: map[int64]*series{},
 		notifyDesktop: func(string, string) {},
 		copyImage:     func([]byte) error { return errors.New("no clipboard") },
 		saveImage:     func(string, []byte) (string, error) { return "", nil },
@@ -497,6 +512,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			}
 			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
 		})
+		if err == nil {
+			a.seedIndicatorAlerts(sym, iv, bars)
+		}
 	})
 	if err != nil {
 		return
@@ -504,14 +522,19 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	pause := time.Second
 	for {
 		heard := false
-		feed.Stream(ctx, sym, iv, func(bar market.Bar, _ bool, _ int64) {
+		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
 			heard = true
 			a.post(func() {
+				var liveBars []market.Bar
 				a.each(f, func() {
 					a.stream = live
 					a.addBars([]market.Bar{bar})
+					liveBars = a.live()
 				})
 				a.checkAlerts(sym, bar.C)
+				if len(liveBars) > 0 {
+					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
+				}
 			})
 		})
 		if ctx.Err() != nil {
@@ -692,6 +715,14 @@ func (a *application) watchQuotes() {
 // follow passes on the quotes of list at most twice a second, each time
 // all that came in since (each pass rebuilds the window), reconnecting with
 // a growing pause until ctx ends.
+// Timers for quote batching and search debouncing (overridable in tests).
+var (
+	followFlushDelay = 500 * time.Millisecond
+	searchUSDelay    = 200 * time.Millisecond
+	searchZhDelay    = 150 * time.Millisecond
+	priceHitsDelay   = 150 * time.Millisecond
+)
+
 func (a *application) follow(ctx context.Context, feed market.Feed, list []string) {
 	var mu sync.Mutex
 	pending := map[string]market.Ticker{}
@@ -718,7 +749,7 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 			mu.Lock()
 			pending[t.Symbol] = t
 			if timer == nil {
-				timer = time.AfterFunc(500*time.Millisecond, send)
+				timer = time.AfterFunc(followFlushDelay, send)
 			}
 			mu.Unlock()
 		})
@@ -746,8 +777,17 @@ func (a *application) findings(query string, limit int) []market.Ticker {
 func (a *application) foundFor(query string) *foundCache {
 	q := strings.TrimSpace(query)
 	f := &a.found
-	if !f.done || f.q != q || f.gen != a.searchGen {
+	var watch []string
+	if q == "" {
+		watch = a.watchedSymbols()
+	}
+	if !f.done || f.q != q || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
 		pairs := slices.Concat(a.all, a.perps, a.others)
+		if q == "" {
+			hits := browseHits(pairs, watch)
+			*f = foundCache{done: true, gen: a.searchGen, watch: slices.Clone(watch), hits: hits, groups: groupHits(hits)}
+			return f
+		}
 		local := localMarkets
 		if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
 			local = slices.Concat(local, []market.Instrument{in})
@@ -756,17 +796,6 @@ func (a *application) foundFor(query string) *foundCache {
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits)}
 	}
 	return f
-}
-
-// firstFinding is what Enter in the search opens: the best of the section
-// shown whole, or of all.
-func (a *application) firstFinding() string {
-	for _, g := range a.foundFor(a.searchQuery()).groups {
-		if a.searchKind == "" || g.sec.key == a.searchKind {
-			return g.hits[0].Symbol
-		}
-	}
-	return ""
 }
 
 // stocksFor is the US stocks the search looks through: Nasdaq's list, or
@@ -836,7 +865,7 @@ func (a *application) searchUS(query string) {
 	}
 	a.usAsking = q
 	a.spawn(func() {
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(searchUSDelay)
 		a.post(func() {
 			if a.searchQuery() != q { // typed on: that query asks
 				if a.usAsking == q {
@@ -882,7 +911,7 @@ func (a *application) searchZh(query string) {
 	}
 	a.zhAsking = q
 	a.spawn(func() {
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(searchZhDelay)
 		a.post(func() {
 			if a.searchQuery() != q { // typed on: that query asks
 				if a.zhAsking == q {
@@ -941,7 +970,7 @@ func (a *application) priceHits(q string, hits []market.Ticker) {
 		a.priced[id] = time.Now()
 	}
 	a.spawn(func() {
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(priceHitsDelay)
 		a.post(func() {
 			if a.searchQuery() != q { // typed on: ask for these again when they show
 				for _, id := range ids {
@@ -979,6 +1008,7 @@ type foundCache struct {
 	done   bool
 	q      string
 	gen    int
+	watch  []string
 	hits   []market.Ticker
 	groups []hitGroup
 }

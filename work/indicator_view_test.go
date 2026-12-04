@@ -92,6 +92,71 @@ func TestAddIndicatorsFromTheList(t *testing.T) {
 	}
 }
 
+func TestIndicatorSearchArrowSelection(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "指标")
+	tt.Type("rsi")
+	tt.Frame()
+	press(tt, 0, ui.KeyDown)
+	press(tt, 0, ui.KeyEnter)
+	if len(a.indicators) != 1 || a.indicators[0].Kind != "stochrsi" {
+		t.Fatalf("Down and Enter did not add StochRSI, the second displayed result: %+v", a.indicators)
+	}
+	press(tt, 0, ui.KeyUp)
+	press(tt, 0, ui.KeyEnter)
+	if len(a.indicators) != 2 || a.indicators[1].Kind != "rsi" {
+		t.Fatalf("Up and Enter did not add RSI, the first displayed result: %+v", a.indicators)
+	}
+}
+
+func TestIndicatorSettingsScroll(t *testing.T) {
+	kind := indKind{key: "test-many-inputs", short: "Many Inputs", name: "Many Inputs", plots: []plotDef{line("Last Plot", "#2962ff")}, calc: calcMA}
+	for i := 0; i < 25; i++ {
+		kind.params = append(kind.params, pnum("周期", 5, 1, 100, 1))
+	}
+	original := indKinds
+	indKinds = append(indKinds, kind)
+	t.Cleanup(func() { indKinds = original })
+
+	a := withIndicators(kind.key)
+	tt := newTester(a, true)
+	tt.SetSize(1320, 420)
+	a.openIndicator(a.indicators[0].ID)
+	tt.Frame()
+	tt.Frame()
+	panel := findBounds(t, tt, "Many Inputs 设置")
+	footer := findBounds(t, tt, "确认")
+	if panel.H > 372 || !containsBounds(panel, footer) {
+		t.Errorf("settings footer %v is outside the 420px window's capped panel %v", footer, panel)
+	}
+	if last, _ := tt.Find("Last Plot线色"); last.W > 0 && last.H > 0 {
+		t.Error("last style control is visible before scrolling")
+	}
+	tt.Wheel(panel.X+panel.W/2, panel.Y+150, 0, 2000)
+	tt.Advance(time.Second)
+	if last, ok := tt.Find("Last Plot线色"); !ok || !containsBounds(panel, last) || last.Y+last.H > footer.Y {
+		t.Errorf("wheel did not reveal the last style control above the footer: %v", last)
+	}
+	if got, _ := tt.Find("确认"); got != footer {
+		t.Errorf("footer moved from %v to %v while scrolling", footer, got)
+	}
+}
+
+func TestSingleIndicatorSettingsFit(t *testing.T) {
+	a := withIndicators("ma")
+	tt := newTester(a, true)
+	a.openIndicator(a.indicators[0].ID)
+	tt.Frame()
+	tt.Frame()
+	panel := findBounds(t, tt, "MA 设置")
+	style := findBounds(t, tt, "MA线色")
+	footer := findBounds(t, tt, "确认")
+	if !containsBounds(panel, footer) || footer.Y-style.Y > 100 {
+		t.Fatalf("MA style %v and footer %v do not fit compactly in %v", style, footer, panel)
+	}
+}
+
 // The search finds kinds by their Chinese names too.
 func TestSearchKinds(t *testing.T) {
 	all := "MA EMA BOLL MACD RSI KDJ VOL Chan VPVR WMA HMA VWMA VWAP KC DC Ichimoku SAR SuperTrend DMI Aroon Pivots HL StochRSI CCI WR ROC TRIX BIAS ATR OBV MFI CMF EMA Cross ST Strategy SMC Patterns LinReg RSI Div"
@@ -190,6 +255,76 @@ func TestIndicatorSettings(t *testing.T) {
 	if _, ok := tt.Find("MA 30"); !ok {
 		t.Fatal("the legend does not read MA 30")
 	}
+}
+
+// RSI's 超买 / 超卖 levels are set in the dialog; the legend stays "RSI 14".
+func TestRSILevelSettings(t *testing.T) {
+	a := withIndicators("rsi")
+	tt := newTester(a, true)
+	rsi := &a.indicators[0]
+	hoverRow(t, tt, "RSI 14")
+	click(t, tt, "指标设置")
+	if !a.indDialog {
+		t.Fatal("指标设置 opened nothing")
+	}
+	r, ok := tt.Find("RSI 超买")
+	if !ok {
+		t.Fatal("no 超买 field")
+	}
+	tt.ClickAt(r.X+30, r.Y+r.H/2)
+	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyA)
+	for _, ch := range "80" {
+		tt.Type(string(ch))
+		tt.Frame()
+	}
+	r, ok = tt.Find("RSI 超卖")
+	if !ok {
+		t.Fatal("no 超卖 field")
+	}
+	tt.ClickAt(r.X+30, r.Y+r.H/2)
+	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyA)
+	for _, ch := range "20" {
+		tt.Type(string(ch))
+		tt.Frame()
+	}
+	click(t, tt, "确认")
+	if rsi.Params[1] != 80 || rsi.Params[2] != 20 || a.indDialog {
+		t.Fatalf("after 确认: %+v", *rsi)
+	}
+	if got := rsi.levels(kindOfMust(t, "rsi")); got[0] != 80 || got[1] != 20 {
+		t.Fatalf("levels %v", got)
+	}
+	if _, ok := tt.Find("RSI 14"); !ok {
+		t.Fatal("legend should still read RSI 14")
+	}
+}
+
+// SuperTrend's legend only names the live side: 上升趋势 or 下降趋势, never
+// both, and never a "—" for the inactive one.
+func TestSuperTrendLegendSkipsInactive(t *testing.T) {
+	a := withIndicators("supertrend")
+	tt := newTester(a, true)
+	ind := &a.indicators[0]
+	s := a.seriesFor(ind)
+	last := len(a.bars) - 1
+	up, down := !math.IsNaN(s.at(0, last)), !math.IsNaN(s.at(1, last))
+	if up == down {
+		t.Fatalf("last bar needs one live SuperTrend side: up=%v down=%v", up, down)
+	}
+	tt.Frame()
+	live, dead := "上升趋势", "下降趋势"
+	if down {
+		live, dead = "下降趋势", "上升趋势"
+	}
+	if !tt.HasText(live) {
+		t.Fatalf("legend missing live %q; texts=%v", live, tt.Texts())
+	}
+	if tt.HasText(dead) {
+		t.Fatalf("legend still shows inactive %q; texts=%v", dead, tt.Texts())
+	}
+	_ = ind
 }
 
 // The line above a pane drags up and down, the candles keeping minMainH.

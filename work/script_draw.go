@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -74,12 +75,16 @@ func barSpan(n, from, to, off int) (int, int) {
 // scriptRange widens lo and hi to the values in sight: the plots drawn, the
 // levels, and the bases bars rise from.
 func scriptRange(k *indKind, s *series, from, to int, lo, hi float64) (float64, float64) {
+	return scriptRangeFor(nil, k, s, from, to, lo, hi)
+}
+
+func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi float64) (float64, float64) {
 	if s == nil || s.vm == nil {
 		return lo, hi
 	}
 	sc := k.script
 	for j, pl := range sc.Plots {
-		if pl.Hidden || j >= len(s.out) {
+		if ind.plotHidden(k, j) || j >= len(s.out) {
 			continue
 		}
 		off := plotShift(s, j)
@@ -96,12 +101,15 @@ func scriptRange(k *indKind, s *series, from, to int, lo, hi float64) (float64, 
 		}
 	}
 	for j := range sc.Hlines {
+		if ind.itemHidden(fmt.Sprintf("hline:%d", j)) {
+			continue
+		}
 		if v := s.vm.HlinePrice[j]; !math.IsNaN(v) && k.pane {
 			lo, hi = min(lo, v), max(hi, v)
 		}
 	}
 	for j, sh := range sc.Shapes {
-		if sh.Location != pine.LocAbsolute {
+		if sh.Location != pine.LocAbsolute || ind.itemHidden(fmt.Sprintf("shape:%d", j)) {
 			continue
 		}
 		off := s.vm.ShapeOff[j]
@@ -113,29 +121,44 @@ func scriptRange(k *indKind, s *series, from, to int, lo, hi float64) (float64, 
 		}
 	}
 	if k.pane {
-		for _, f := range s.vm.LineFills() {
-			if _, ok := toColor(f.Color); !ok || !f.First.HasEndpoints() || !f.Second.HasEndpoints() {
-				continue
+		if !ind.itemHidden("polylines") {
+			for _, pl := range s.vm.Polylines() {
+				left, right := pl.Points[0].Bar, pl.Points[0].Bar
+				low, high := pl.Points[0].Price, pl.Points[0].Price
+				for _, p := range pl.Points[1:] {
+					left, right = min(left, p.Bar), max(right, p.Bar)
+					low, high = min(low, p.Price), max(high, p.Price)
+				}
+				if left <= to && right >= from {
+					lo, hi = min(lo, low), max(hi, high)
+				}
 			}
-			left := extendsLeft(f.First) && extendsLeft(f.Second)
-			right := extendsRight(f.First) && extendsRight(f.Second)
-			if !left && min(f.First.X1, f.First.X2, f.Second.X1, f.Second.X2) > to ||
-				!right && max(f.First.X1, f.First.X2, f.Second.X1, f.Second.X2) < from {
-				continue
-			}
-			for _, line := range []pine.Segment{f.First, f.Second} {
-				lo, hi = min(lo, line.Y1, line.Y2), max(hi, line.Y1, line.Y2)
-				if line.X1 == line.X2 {
+		}
+		if !ind.itemHidden("linefills") {
+			for _, f := range s.vm.LineFills() {
+				if _, ok := toColor(f.Color); !ok || !f.First.HasEndpoints() || !f.Second.HasEndpoints() {
 					continue
 				}
-				slope := (line.Y2 - line.Y1) / float64(line.X2-line.X1)
-				if left && from < min(line.X1, line.X2) {
-					v := line.Y1 + float64(from-line.X1)*slope
-					lo, hi = min(lo, v), max(hi, v)
+				left := extendsLeft(f.First) && extendsLeft(f.Second)
+				right := extendsRight(f.First) && extendsRight(f.Second)
+				if !left && min(f.First.X1, f.First.X2, f.Second.X1, f.Second.X2) > to ||
+					!right && max(f.First.X1, f.First.X2, f.Second.X1, f.Second.X2) < from {
+					continue
 				}
-				if right && to > max(line.X1, line.X2) {
-					v := line.Y1 + float64(to-line.X1)*slope
-					lo, hi = min(lo, v), max(hi, v)
+				for _, line := range []pine.Segment{f.First, f.Second} {
+					lo, hi = min(lo, line.Y1, line.Y2), max(hi, line.Y1, line.Y2)
+					if line.X1 == line.X2 {
+						continue
+					}
+					slope := (line.Y2 - line.Y1) / float64(line.X2-line.X1)
+					if left && from < min(line.X1, line.X2) {
+						v := line.Y1 + float64(from-line.X1)*slope
+						lo, hi = min(lo, v), max(hi, v)
+					}
+					if right && to > max(line.X1, line.X2) {
+						v := line.Y1 + float64(to-line.X1)*slope
+						lo, hi = min(lo, v), max(hi, v)
+					}
 				}
 			}
 		}
@@ -151,6 +174,9 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 	vm, sc, p := s.vm, k.script, cv.p
 	// Backgrounds, behind everything.
 	for j := range sc.Bgs {
+		if ind.itemHidden(fmt.Sprintf("bg:%d", j)) {
+			continue
+		}
 		cols := vm.BgColors[j]
 		for i := max(cv.from, 0); i <= min(cv.to, len(cols)-1); i++ {
 			c, ok := toColor(cols[i])
@@ -162,15 +188,26 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		}
 	}
 	for j, f := range sc.Fills {
-		a.drawFill(cv, s, sc, j, f)
+		if ind.itemHidden(fmt.Sprintf("fill:%d", j)) {
+			continue
+		}
+		drawFill(cv, vm, j, f)
 	}
-	drawLineFills(cv, vm.LineFills())
+	if !ind.itemHidden("linefills") {
+		drawLineFills(cv, vm.LineFills())
+	}
 	for j, h := range sc.Hlines {
+		if ind.itemHidden(fmt.Sprintf("hline:%d", j)) {
+			continue
+		}
 		v := vm.HlinePrice[j]
 		if math.IsNaN(v) {
 			continue
 		}
-		c, _ := toColor(float64(h.Color))
+		c, ok := toColor(vm.HlineColor[j])
+		if !ok {
+			continue
+		}
 		pattern := map[int]string{pine.LineSolid: "solid", pine.LineDashed: "", pine.LineDotted: "dotted"}[h.Style]
 		yy := cv.mid(cv.y(v))
 		dash(p, cv.r.X, yy, cv.r.X+cv.r.W, yy, float32(max(h.Width, 1))*cv.px, c, pattern)
@@ -178,7 +215,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 	// The bars and areas first, behind the lines, which they would cut.
 	for pass := 0; pass < 2; pass++ {
 		for j, pl := range sc.Plots {
-			if pl.Hidden || j >= len(s.out) {
+			if ind.plotHidden(k, j) || j >= len(s.out) {
 				continue
 			}
 			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr
@@ -189,12 +226,24 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		}
 	}
 	for j, sh := range sc.Shapes {
+		if ind.itemHidden(fmt.Sprintf("shape:%d", j)) {
+			continue
+		}
 		drawShapes(cv, s, j, sh)
 	}
 	// The objects, boxes under lines under labels, as TradingView stacks them.
-	drawBoxes(cv, s)
-	drawLines(cv, s)
-	drawLabels(cv, s)
+	if !ind.itemHidden("polylines") {
+		drawPolylines(cv, vm.Polylines())
+	}
+	if !ind.itemHidden("boxes") {
+		drawBoxes(cv, s)
+	}
+	if !ind.itemHidden("lines") {
+		drawLines(cv, s)
+	}
+	if !ind.itemHidden("labels") {
+		drawLabels(cv, s)
+	}
 	if vm.Strategy != nil && cv.main {
 		a.drawStrategyTrades(cv, s, vm.Strategy)
 	}
@@ -355,8 +404,67 @@ func (e fillEdge) at(x, y float32) ui.Point {
 	return ui.Point{X: x, Y: e.start.Y + t*(e.end.Y-e.start.Y)}
 }
 
-// drawLines draws the lines the script left, run on past their points as
-// extend says, with arrows at their ends for the arrow styles.
+func drawPolylines(cv canvas, polylines []pine.Polyline) {
+	for _, pl := range polylines {
+		pts := make([]ui.Point, 0, len(pl.Points))
+		for _, pt := range pl.Points {
+			y := cv.y(pt.Price)
+			if !math.IsNaN(float64(y)) && !math.IsInf(float64(y), 0) {
+				pts = append(pts, ui.Point{X: cv.x(pt.Bar), Y: y})
+			}
+		}
+		n := len(pts)
+		if n < 2 {
+			continue
+		}
+		at := func(i int) ui.Point {
+			if pl.Closed {
+				return pts[(i+n)%n]
+			}
+			return pts[min(max(i, 0), n-1)]
+		}
+		var path ui.Path
+		path.MoveTo(pts[0].X, pts[0].Y)
+		end := n - 1
+		if pl.Closed && pl.Curved {
+			end = n
+		}
+		for i := 0; i < end; i++ {
+			b := at(i + 1)
+			if !pl.Curved {
+				path.LineTo(b.X, b.Y)
+				continue
+			}
+			// Convert this Catmull-Rom segment to a cubic Bézier.
+			prev, a, next := at(i-1), at(i), at(i+2)
+			path.CubeTo(a.X+(b.X-prev.X)/6, a.Y+(b.Y-prev.Y)/6,
+				b.X-(next.X-a.X)/6, b.Y-(next.Y-a.Y)/6, b.X, b.Y)
+		}
+		if pl.Closed {
+			path.Close()
+		}
+		if c, ok := toColor(pl.FillColor); ok {
+			cv.p.FillPath(&path, c)
+		}
+		if c, ok := toColor(pl.LineColor); ok {
+			w := float32(min(max(pl.LineWidth, 1), 10))
+			switch pl.LineStyle {
+			case pine.LineDashed:
+				path.Dash(0, max(4, 3*w), max(3, 2*w))
+			case pine.LineDotted:
+				path.Dash(0, w, max(2, 1.6*w))
+			}
+			cv.p.StrokePath(&path, w, c)
+			if pl.LineStyle == pine.LineArrowLeft || pl.LineStyle == pine.LineArrowBoth {
+				arrowHead(cv.p, pts[1].X, pts[1].Y, pts[0].X, pts[0].Y, w, c)
+			}
+			if pl.LineStyle == pine.LineArrowRight || pl.LineStyle == pine.LineArrowBoth {
+				arrowHead(cv.p, pts[n-2].X, pts[n-2].Y, pts[n-1].X, pts[n-1].Y, w, c)
+			}
+		}
+	}
+}
+
 func drawLines(cv canvas, s *series) {
 	p, r := cv.p, cv.r
 	for _, l := range s.vm.Lines() {
@@ -694,22 +802,55 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 
 func (a *application) fillArea(cv canvas, ind *indicator, k *indKind, s *series, j int, pl pine.Plot, i0, i1 int, base float32) {
 	vals, off := s.out[j], plotShift(s, j)
-	for i := max(i0, 1); i <= i1; i++ {
-		v, u := vals[i], vals[i-1]
-		c, ok := plotColor(ind, k, s, j, i)
-		if math.IsNaN(v) || math.IsNaN(u) || !ok {
+	breaks := pl.Style == pine.StyleAreaBr
+	x := func(i int) float32 { return cv.x(i + off) }
+	yt := func(i int) float32 { return cv.y(vals[i]) }
+	yb := func(int) float32 { return base }
+	start := -1
+	var cur ui.Color
+	flush := func(end int) {
+		if start >= 0 && end > start {
+			fillPieces(cv.p, x, yt, yb, start, end, cur)
+		}
+		start = -1
+	}
+	for i := i0; i <= i1; i++ {
+		if math.IsNaN(vals[i]) {
+			if breaks || start >= 0 {
+				flush(i - 1)
+			}
 			continue
 		}
-		var path ui.Path
-		path.MoveTo(cv.x(i-1+off), cv.y(u)).LineTo(cv.x(i+off), cv.y(v)).LineTo(cv.x(i+off), base).LineTo(cv.x(i-1+off), base)
-		cv.p.FillPath(path.Close(), c.Alpha(float32(c.A)/255*0.25))
+		c, ok := plotColor(ind, k, s, j, i)
+		if !ok {
+			flush(i)
+			continue
+		}
+		c = c.Alpha(float32(c.A) / 255 * 0.25)
+		switch {
+		case start >= 0 && c != cur:
+			flush(i)
+			start, cur = i-1, c
+			if i == 0 || math.IsNaN(vals[i-1]) {
+				start = i
+			}
+		case start < 0:
+			start, cur = i, c
+		}
 	}
+	flush(i1)
 }
 
 // drawFill shades between two plots, or two levels, in the colors the
 // script gives each bar.
-func (a *application) drawFill(cv canvas, s *series, sc *pine.Script, j int, f pine.Fill) {
-	vm := s.vm
+func drawFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
+	if f.Hidden {
+		return
+	}
+	if f.Gradient {
+		drawGradientFill(cv, vm, j, f)
+		return
+	}
 	cols := vm.FillColors[j]
 	if f.Levels {
 		ya, yb := vm.HlinePrice[f.A], vm.HlinePrice[f.B]
@@ -765,6 +906,193 @@ func (a *application) drawFill(cv canvas, s *series, sc *pine.Script, j int, f p
 		}
 	}
 	flush(i1)
+}
+
+type fillVertex struct {
+	x     float32
+	price float64
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+type fillGradient struct {
+	top, bottom           float64
+	topColor, bottomColor [4]uint8
+}
+
+func gradientAt(vm *pine.Machine, j, i int, a, b float64) (fillGradient, bool) {
+	top, bottom := vm.FillTopVal[j][i], vm.FillBotVal[j][i]
+	if !finite(top) || !finite(bottom) {
+		top, bottom = max(a, b), min(a, b)
+	}
+	tc, topOK := packedColor(vm.FillTopCol[j][i])
+	bc, botOK := packedColor(vm.FillBotCol[j][i])
+	if !topOK {
+		tc = [4]uint8{bc[0], bc[1], bc[2], 0}
+	}
+	if !botOK {
+		bc = [4]uint8{tc[0], tc[1], tc[2], 0}
+	}
+	return fillGradient{top, bottom, tc, bc}, top != bottom && (tc[3] != 0 || bc[3] != 0)
+}
+
+func (g fillGradient) colors(cv canvas, lo, hi float32) (ui.LinearGradient, bool) {
+	top, bottom := cv.y(g.top), cv.y(g.bottom)
+	if !finite(float64(top)) || !finite(float64(bottom)) || top == bottom || lo >= hi {
+		return ui.LinearGradient{}, false
+	}
+	colorAt := func(y float32) ui.Color {
+		t := float64(min(max((y-top)/(bottom-top), 0), 1))
+		var c [4]uint8
+		for i := range c {
+			a, b := float64(g.topColor[i]), float64(g.bottomColor[i])
+			c[i] = uint8(math.Round(a + t*(b-a)))
+		}
+		return ui.Color{R: c[0], G: c[1], B: c[2], A: c[3]}
+	}
+	return ui.LinearGradient{From: colorAt(lo), To: colorAt(hi), Angle: 180}, true
+}
+
+func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
+	if f.Levels {
+		a, b := vm.HlinePrice[f.A], vm.HlinePrice[f.B]
+		i := len(vm.FillTopVal[j]) - 1
+		if i < 0 || !finite(a) || !finite(b) {
+			return
+		}
+		g, ok := gradientAt(vm, j, i, a, b)
+		lo, hi := max(min(a, b), min(g.top, g.bottom)), min(max(a, b), max(g.top, g.bottom))
+		if ok && lo < hi {
+			y0, y1 := cv.y(hi), cv.y(lo)
+			if colors, ok := g.colors(cv, y0, y1); ok {
+				cv.p.FillGradient(ui.Rect{X: cv.r.X, Y: y0, W: cv.r.W, H: y1 - y0}, colors, 0)
+			}
+		}
+		return
+	}
+	a, b := vm.Plots[f.A], vm.Plots[f.B]
+	off := vm.PlotOffset[f.A]
+	i0, i1 := barSpan(len(a), cv.from, cv.to, off)
+	if cv.sp <= 3 {
+		drawGradientColumns(cv, vm, j, a, b, off, i0, i1)
+		return
+	}
+	var path ui.Path
+	for i := i0 + 1; i <= i1; i++ {
+		a0, a1, b0, b1 := a[i-1], a[i], b[i-1], b[i]
+		if !finite(a0) || !finite(a1) || !finite(b0) || !finite(b1) || a0 == b0 && a1 == b1 {
+			continue
+		}
+		g, ok := gradientAt(vm, j, i, a1, b1)
+		if !ok {
+			continue
+		}
+		x0, x1 := cv.x(i-1+off), cv.x(i+off)
+		d0, d1 := a0-b0, a1-b1
+		if d0 > 0 && d1 < 0 || d0 < 0 && d1 > 0 {
+			t := d0 / (d0 - d1)
+			x, price := x0+float32(t)*(x1-x0), a0+t*(a1-a0)
+			drawGradientStrip(cv, &path, g, x0, x, a0, price, b0, price)
+			drawGradientStrip(cv, &path, g, x, x1, price, a1, price, b1)
+		} else {
+			drawGradientStrip(cv, &path, g, x0, x1, a0, a1, b0, b1)
+		}
+	}
+}
+
+func drawGradientColumns(cv canvas, vm *pine.Machine, j int, a, b []float64, off, i0, i1 int) {
+	if i1 <= i0 {
+		return
+	}
+	sc := cv.p.Scale()
+	vis := cv.p.Visible()
+	xStart := max(cv.x(i0+off), vis.X)
+	xEnd := min(cv.x(i1+off), vis.X+vis.W)
+	c0 := int(math.Ceil(float64(xStart*sc - 0.5)))
+	c1 := int(math.Floor(float64(xEnd*sc - 0.5)))
+	if c1 < c0 {
+		return
+	}
+	snap := func(v float32) float32 { return float32(math.Round(float64(v*sc))) / sc }
+	cur := i0
+	x0, x1 := cv.x(cur+off), cv.x(cur+1+off)
+	for col := c0; col <= c1; col++ {
+		xc := (float32(col) + 0.5) / sc
+		for cur+1 < i1 && x1 < xc {
+			cur++
+			x0, x1 = x1, cv.x(cur+1+off)
+		}
+		a0, a1, b0, b1 := a[cur], a[cur+1], b[cur], b[cur+1]
+		if !finite(a0) || !finite(a1) || !finite(b0) || !finite(b1) {
+			continue
+		}
+		g, ok := gradientAt(vm, j, cur+1, a1, b1)
+		if !ok {
+			continue
+		}
+		t := 0.0
+		if x1 > x0 {
+			t = float64(min(max((xc-x0)/(x1-x0), 0), 1))
+		}
+		av, bv := a0+t*(a1-a0), b0+t*(b1-b0)
+		lo := max(min(av, bv), min(g.top, g.bottom))
+		hi := min(max(av, bv), max(g.top, g.bottom))
+		if lo >= hi {
+			continue
+		}
+		y0, y1 := snap(cv.y(hi)), snap(cv.y(lo))
+		if colors, ok := g.colors(cv, y0, y1); ok {
+			rx := float32(col) / sc
+			cv.p.FillGradient(ui.Rect{X: rx, Y: y0, W: float32(col+1)/sc - rx, H: y1 - y0}, colors, 0)
+		}
+	}
+}
+
+func drawGradientStrip(cv canvas, path *ui.Path, g fillGradient, x0, x1 float32, a0, a1, b0, b1 float64) {
+	quad := [...]fillVertex{{x0, min(a0, b0)}, {x1, min(a1, b1)}, {x1, max(a1, b1)}, {x0, max(a0, b0)}}
+	var low, high [8]fillVertex
+	poly := clipFill(low[:0], quad[:], min(g.top, g.bottom), true)
+	poly = clipFill(high[:0], poly, max(g.top, g.bottom), false)
+	if len(poly) < 3 || x0 == x1 {
+		return
+	}
+	path.Reset()
+	minY, maxY := float32(math.Inf(1)), float32(math.Inf(-1))
+	for i, v := range poly {
+		y := cv.y(v.price)
+		if !finite(float64(y)) {
+			return
+		}
+		minY, maxY = min(minY, y), max(maxY, y)
+		if i == 0 {
+			path.MoveTo(v.x, y)
+		} else {
+			path.LineTo(v.x, y)
+		}
+	}
+	if colors, ok := g.colors(cv, minY, maxY); ok {
+		cv.p.FillPathGradient(path.Close(), colors)
+	}
+}
+
+// clipFill clips a polygon against one horizontal price boundary.
+func clipFill(out, poly []fillVertex, price float64, above bool) []fillVertex {
+	if len(poly) == 0 {
+		return out
+	}
+	inside := func(v fillVertex) bool { return v.price == price || (v.price > price) == above }
+	prev := poly[len(poly)-1]
+	for _, pt := range poly {
+		if inside(pt) != inside(prev) {
+			t := (price - prev.price) / (pt.price - prev.price)
+			out = append(out, fillVertex{prev.x + float32(t)*(pt.x-prev.x), price})
+		}
+		if inside(pt) {
+			out = append(out, pt)
+		}
+		prev = pt
+	}
+	return out
 }
 
 var shapeSizes = []float32{9, 6, 9, 13, 18, 26}
