@@ -51,6 +51,11 @@ func TestAddIndicatorsFromTheList(t *testing.T) {
 	if !a.indList {
 		t.Fatal("指标 opened nothing")
 	}
+	// Filter the scrollable list so the row remains visible with different
+	// font metrics and template heights on Linux and macOS.
+	a.indQuery = "ma"
+	tt.Frame()
+	tt.Frame()
 	click(t, tt, "添加 MA")
 	tt.Advance(time.Second) // two clicks, not a double click
 	click(t, tt, "添加 MA")
@@ -60,6 +65,8 @@ func TestAddIndicatorsFromTheList(t *testing.T) {
 	if !tt.HasText("已添加 2") {
 		t.Fatal("the list does not count what was added")
 	}
+	a.indQuery = ""
+	tt.Frame()
 	click(t, tt, "搜索指标")
 	tt.Type("macd")
 	tt.Frame()
