@@ -24,6 +24,8 @@ type Script struct {
 	MaxLabels    int // the labels, lines and boxes it keeps: see obj.go
 	MaxLines     int
 	MaxBoxes     int
+	IsStrategy   bool
+	Strategy     StrategyConfig
 	Warnings     []*Error // what OpenBar skips
 
 	src      string
@@ -37,6 +39,7 @@ type Script struct {
 	points   bool  // points
 	udts     bool  // objects of its own types
 	objSlots []int // the var buffers that hold points or objects of its own types
+	nsec     int   // its request.security calls
 }
 
 // Input is a setting the script asks for. Its value is a number: a bool's
@@ -167,21 +170,27 @@ type Machine struct {
 	ShapeVals  [][]float64
 	ShapeCols  [][]float64
 	ShapeOff   []int
+	Strategy   *StrategyResult
 	Err        error // what stopped it
 
-	s       *Script
-	bars    []market.Bar
-	env     Env
-	inputs  []float64
-	i, n    int
-	buf     [][]float64
-	str     []string
-	jump    int
-	arrs    arrays // by id
-	obj     objects
-	saved   arrays  // arrs as the newest bar began, to run it again from
-	savedOb objects // and obj
-	savedAt int     // that bar
+	s          *Script
+	bars       []market.Bar
+	env        Env
+	inputs     []float64
+	i, n       int
+	buf        [][]float64
+	str        []string
+	jump       int
+	strat      *strategyState
+	arrs       arrays // by id
+	obj        objects
+	saved      arrays          // arrs as the newest bar began, to run it again from
+	savedOb    objects         // and obj
+	savedStrat *strategyState  // and strat
+	savedAt    int             // that bar
+	lastFrom   int             // actual start bar of the last Run, for tests
+	secs       map[int]*secRun // request.security's longer bars and values, by call
+	parent     *Machine        // the script's, for request.security's expression: what it reads of it
 }
 
 // Source is the script's text.
@@ -210,23 +219,41 @@ func (m *Machine) loop(n int) {
 // the bars before it must be those m ran on last. A nil machine, or one of
 // another script, starts again from the first bar.
 func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, env Env) (out *Machine) {
-	if m == nil || m.s != s || m.Err != nil || from > m.n {
+	if m == nil || m.s != s || m.Err != nil || from < 0 || from > m.n {
 		m, from = &Machine{s: s}, 0
 	}
-	// Arrays and objects change in place: the newest bar runs again from
-	// them as they were saved when it began.
-	keeps := s.arrays || s.objects
+	// Arrays, objects, and strategy state change in place: the newest bar
+	// runs again from them as they were saved when it began.
+	keepAO := s.arrays || s.objects
+	keeps := keepAO || s.IsStrategy
 	if keeps && from > 0 {
-		if from == m.savedAt && m.saved.byID != nil {
-			m.arrs, m.obj = m.saved.clone(), m.savedOb.clone()
+		ok := from == m.savedAt &&
+			(!keepAO || m.saved.byID != nil) &&
+			(!s.IsStrategy || m.savedStrat != nil)
+		if ok {
+			if keepAO {
+				m.arrs, m.obj = m.saved.clone(), m.savedOb.clone()
+			}
+			if s.IsStrategy {
+				m.strat = m.savedStrat.clone()
+			}
 		} else {
 			from = 0
 		}
 	}
 	if from == 0 {
 		m.arrs, m.obj = arrays{byID: map[int][]float64{}}, objects{}
-		m.saved, m.savedOb = arrays{}, objects{}
+		m.saved, m.savedOb, m.savedStrat, m.savedAt = arrays{}, objects{}, nil, -1
+		m.Strategy = nil
+		if s.IsStrategy {
+			m.strat = newStrategyState(s.Strategy, len(bars))
+		} else {
+			m.strat = nil
+		}
+	} else if m.strat != nil {
+		m.strat.ensureLen(len(bars), from)
 	}
+	m.lastFrom = from
 	out = m
 	n := len(bars)
 	m.bars, m.env, m.inputs, m.n = bars, env, s.fitInputs(inputs), n
@@ -235,6 +262,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	}
 	if from == 0 {
 		m.str = make([]string, s.nstr)
+		m.secs = nil
 	}
 	grow := func(b []float64) []float64 {
 		if cap(b) < n {
@@ -296,13 +324,28 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 			}
 		}
 		m.jump = 0
-		if keeps && i == n-1 {
-			m.saved, m.savedOb, m.savedAt = m.arrs.clone(), m.obj.clone(), i
+		if keeps && i == n-1 && (i != m.savedAt || (keepAO && m.saved.byID == nil) || (m.strat != nil && m.savedStrat == nil)) {
+			m.savedAt = i
+			if keepAO {
+				m.saved, m.savedOb = m.arrs.clone(), m.obj.clone()
+			}
+			if m.strat != nil {
+				m.savedStrat = m.strat.clone()
+			}
+		}
+		if m.strat != nil {
+			m.strat.beforeBar(i, bars[i], m.tick())
 		}
 		runBlock(m, s.run)
+		if m.strat != nil {
+			m.strat.afterBar(i, bars[i], m.tick())
+		}
 		if s.arrays || s.points || s.udts {
 			m.sweep()
 		}
+	}
+	if m.strat != nil {
+		m.Strategy = m.strat.finalize(bars, m.env)
 	}
 	return m
 }

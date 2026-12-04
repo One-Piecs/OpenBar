@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,8 @@ func (a *application) openSettings() {
 	a.hubTestGen++
 	a.hubAuthChanged = false
 	a.hubOAuthErr = ""
+	a.beforeAPI, a.beforeAPIPort = a.set.LocalAPI, a.set.LocalAPIPort
+	a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 	a.langBefore = a.lang.chosen()
 }
 
@@ -119,7 +122,22 @@ func (a *application) closeSettings(keep bool) {
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
 		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
 		a.syncHubConfig()
+		if port, ok := validatePortInput(a.apiPortInput); ok {
+			if port == defaultLocalAPIPort && a.beforeAPIPort == 0 {
+				a.set.LocalAPIPort = 0
+			} else {
+				a.set.LocalAPIPort = port
+			}
+		} else {
+			a.set.LocalAPIPort = a.beforeAPIPort
+			a.apiPortInput = strconv.Itoa(localAPIPort(a.beforeAPIPort))
+			a.notify(lang.T("API 端口无效（需为 1024–65535），已保留原端口"), "")
+		}
+		if a.set.Chart.Scale != a.before.Scale {
+			a.clearCompareAutoPct()
+		}
 		a.save()
+		a.syncLocalAPI()
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
 			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
 			for _, cl := range a.cells { // their charts, failed for the account, load again
@@ -153,6 +171,8 @@ func (a *application) closeSettings(keep bool) {
 			}
 			a.watchQuotes()
 		}
+		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
+		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 		if a.lang.chosen() != a.langBefore {
 			a.lang.choose(a.langBefore)
 		}
@@ -532,6 +552,16 @@ func (a *application) symbolPage(c *ui.Context, t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(c, t, "K线")
 	row(c, "图表类型", func() { a.dropdown(c, "图表类型", chartTypes, st.Type, func(v string) { st.Type = v }) })
+	if st.Type == "renko" {
+		step := 0.01
+		if len(a.bars) > 0 {
+			step = max(math.Pow(10, -float64(a.chartDecimals(a.bars[len(a.bars)-1].C))), 1e-8)
+		}
+		row(c, "砖块大小", func() {
+			ui.NumberInput(c.Key("renko-box"), &st.RenkoBox, 0, 1e12, step).Width(170).Shrink(0).Label(lang.T("砖块大小"))
+			ui.Text(c, lang.T("0 为自动 (ATR)")).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+		})
+	}
 	row(c, "快速配色", func() {
 		def := paletteFor(t.Dark)
 		if ui.Button(c, lang.T("绿涨红跌")).Clicked() {
@@ -792,4 +822,42 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	ui.Text(c, lang.T("账号和密码原样存在这台电脑的 OpenBar 设置文件里，只用来登录天勤行情。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
 	ui.Link(c, lang.T("没有账号？到信易科技免费注册"), "https://www.shinnytech.com/register-intro/")
+
+	section(c, t, "本地 AI / Agent 接口")
+	ui.Text(c, lang.T("供本机 AI 助手或脚本读取图表状态、K 线、截图，并切换品种、添加警报、画线与记录交易笔记。仅监听 127.0.0.1 本机回环地址，不会暴露到局域网。")).
+		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
+	ui.Row(c).FillWidth().MinHeight(36).AlignItems(ui.Center).Children(func() {
+		ui.Checkbox(c.Key("check-local-api"), &a.set.LocalAPI, lang.T("启用本地 HTTP API（仅限 127.0.0.1）"))
+	})
+	_, portOK := validatePortInput(a.apiPortInput)
+	row(c, "API 端口", func() {
+		ui.TextInput(c.Key("local-api-port"), &a.apiPortInput).Width(120).Height(28).FontSize(13).FontFeatures("tnum").
+			Background(k.field).Placeholder("19836").Label(lang.T("API 端口"))
+		if !portOK {
+			ui.Text(c, lang.T("端口需为 1024–65535 的整数，留空默认 19836")).FontSize(12).TextColor(k.down).Grow(1).MinWidth(0)
+		} else {
+			ui.Text(c, lang.T("默认 19836，点「确认」后生效")).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+		}
+	})
+	row(c, "状态", func() {
+		dotCol, statusText := k.muted, lang.T("未启用")
+		switch {
+		case a.api != nil && a.apiAddr != "":
+			dotCol = paletteFor(t.Dark).up
+			statusText = lang.F("运行中：http://%s", a.apiAddr)
+		case a.apiErr != "":
+			dotCol = k.down
+			statusText = lang.F("启动失败：%s", a.apiErr)
+		}
+		ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(dotCol)
+		ui.Text(c, statusText).FontSize(12.5).FontFeatures("tnum").TextColor(t.Text).Grow(1).MinWidth(0)
+	})
+	ui.Column(c).FillWidth().MaxWidth(440).Margin(6, 0, 0, 0).Padding(10, 12).Gap(4).Radius(6).
+		Background(k.field).Border(1, k.line).Children(func() {
+		ui.Text(c, lang.T("可用接口")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+		ui.Text(c, "GET /api/state · /api/bars · /api/export.csv · /api/snapshot.png · /api/notes").
+			FontSize(11.5).FontFeatures("tnum").TextColor(t.TextMuted)
+		ui.Text(c, "POST /api/chart · /api/alert · /api/drawing · /api/notes").
+			FontSize(11.5).FontFeatures("tnum").TextColor(t.TextMuted)
+	})
 }

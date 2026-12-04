@@ -79,6 +79,9 @@ func (a *application) render(c *ui.Context) {
 					a.watchBandView(c, t, k)
 				}
 			})
+			if a.ob.Open {
+				a.orderBookPanel(c, t, k)
+			}
 			if a.set.Chart.Watchlist == "" {
 				a.watchlist(c, t, k)
 			}
@@ -97,6 +100,10 @@ func (a *application) render(c *ui.Context) {
 		a.treeDialog(c, t, k)
 		a.editorDialog(c, t, k)
 		a.intradayDialog(c, t, k)
+		a.replayReportDialog(c, t, k)
+		a.strategyDialog(c, t, k)
+		a.screenerDialog(c, t, k)
+		a.notesDialog(c, t, k)
 	})
 	// What clicks in this frame do to the lists it was built from, now that
 	// it is built; and a frame to show it.
@@ -113,24 +120,26 @@ func (a *application) render(c *ui.Context) {
 // The top bar's folds, each taking more off it so that it fits with
 // dragRoom left empty: the words of 指标, 警报 and 回放, then the stream's
 // state but its dot, the drawings' undo and redo, and a future's ETH and
-// RTH but the one chosen; last the market's name after its code, which
-// the chart's legend shows too.
+// RTH but the one chosen; then the market's name after its code, which
+// the chart's legend shows too; last the starred bar sizes, when pinned to
+// it: what the user asked to have there goes after the rest.
 const (
 	foldWords = 1 + iota
 	foldMore
 	foldName
+	foldStarred
 )
 
 // barFit is how far the top bar folds, from the widths its buttons took in
 // the frames before: need[f] is what they took folded f, 0 till seen.
 type barFit struct {
 	fold, shown int
-	need        [foldName + 1]float32
+	need        [foldStarred + 1]float32
 }
 
 // fit folds the bar as far as it needs to in room, and no further.
 func (b *barFit) fit(room float32) {
-	for b.fold < foldName && b.need[b.fold] > 0 && b.need[b.fold]+dragRoom > room {
+	for b.fold < foldStarred && b.need[b.fold] > 0 && b.need[b.fold]+dragRoom > room {
 		b.fold++
 	}
 	for b.fold > 0 && b.need[b.fold-1]+dragRoom <= room {
@@ -180,6 +189,7 @@ func (a *application) toolbarLeft(c *ui.Context, t *ui.Theme, k palette) {
 	a.intervalBar(c, t, k)
 	divider(c, k)
 	a.chartTypeButton(c, t, k)
+	a.compareButton(c, t, k)
 	divider(c, k)
 	if strings.HasPrefix(a.symbol, "CME:") { // ETH or RTH
 		a.sessionButtons(c, t, k)
@@ -188,6 +198,7 @@ func (a *application) toolbarLeft(c *ui.Context, t *ui.Theme, k palette) {
 	a.indicatorsButton(c, t, k)
 	a.alertsButton(c, t, k)
 	a.replayButton(c, t, k)
+	a.toolsButton(c, t, k)
 	a.layoutButton(c, t, k)
 	if a.bar.fold < foldMore {
 		a.undoButtons(c, t, k)
@@ -242,7 +253,11 @@ func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 // the one before, and a number growing would be squeezed for a frame.
 func (a *application) headline(c *ui.Context, t *ui.Theme, k palette) {
 	base, _ := a.names(a.symbol)
-	ui.Row(c).Shrink(0).Gap(10).Padding(0, 16, 0, 10).AlignItems(ui.Center).Children(func() {
+	gap, padR, padL := float32(10), float32(16), float32(10)
+	if a.bar.fold >= foldName {
+		gap, padR, padL = 6, 8, 8
+	}
+	ui.Row(c).Shrink(0).Gap(gap).Padding(0, padR, 0, padL).AlignItems(ui.Center).Children(func() {
 		// The market's name opens the symbol search, as TradingView's does.
 		name := ui.Row(c.Key("headline-symbol")).Shrink(0).Height(32).PaddingX(6).Gap(8).Radius(6).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer).Label(lang.T("切换品种")).Tooltip(lang.F("切换品种（%sK）", cmdKey))
@@ -395,6 +410,9 @@ func (a *application) cellBox(c *ui.Context, t *ui.Theme, k palette, i int, box 
 		a.seekPending()
 		if st := &a.set.Chart; st.Scale != a.scaleMode { // the prices refit on another scale
 			a.scaleMode, a.scale = st.Scale, prices{}
+			if !a.editing && st.Scale != "percent" {
+				a.compareAutoPct = false
+			}
 		}
 		if h := a.home(); h != a.homeShown { // more or less room on the right: resting there, follow it
 			if a.view.offset == a.homeShown {
@@ -698,6 +716,7 @@ func (a *application) scaleButtons(c *ui.Context, k palette, near bool) {
 	}
 	if log.Clicked() {
 		st.Scale = map[bool]string{true: "", false: "log"}[st.Scale == "log"]
+		a.clearCompareAutoPct()
 		a.save()
 	}
 }
@@ -725,6 +744,9 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	if m.Item(lang.T("重置图表")).ID("reset").Chosen() {
 		a.resetView()
 	}
+	if m.Item(lang.T("对比品种…")).ID("compare").Chosen() {
+		a.openCompareSearch()
+	}
 	if !math.IsNaN(price) && m.Item(lang.F("在 %s 添加警报…", a.commaPrice(a.symbol, price))).ID("alert").Chosen() {
 		a.openAlerts(price)
 	}
@@ -748,6 +770,7 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	for _, o := range scaleModes {
 		if m.Item(lang.F("%s坐标", lang.T(o.label))).ID("scale-" + o.key).Checked(st.Scale == o.key).Chosen() {
 			st.Scale = o.key
+			a.clearCompareAutoPct()
 			a.save()
 		}
 	}
@@ -766,6 +789,21 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	}
 	if m.Item(lang.T("对象树…")).ID("tree").Chosen() {
 		a.openTree()
+	}
+	if m.Item(lang.T("盘口深度")).ID("orderbook").Shortcut(ui.Alt, ui.KeyD).Checked(a.ob.Open).Chosen() {
+		a.toggleOrderBook()
+	}
+	if m.Item(lang.T("技术扫描器…")).ID("screener").Shortcut(ui.Alt, ui.KeyS).Chosen() {
+		a.openScreener()
+	}
+	if m.Item(lang.T("策略回测报告…")).ID("strategy-tester").Shortcut(ui.Alt, ui.KeyB).Chosen() {
+		a.openStrategyTester(0)
+	}
+	if m.Item(lang.T("交易笔记…")).ID("notes").Shortcut(ui.Alt, ui.KeyN).Chosen() {
+		a.openNotes()
+	}
+	if m.Item(lang.T("导出 CSV 数据…")).ID("export-csv").Chosen() {
+		a.post(a.exportCSV)
 	}
 	m.Separator()
 	if m.Item(lang.T("设置…")).ID("settings").Chosen() {
@@ -797,7 +835,8 @@ func validZoomScale(scale float32) bool {
 // indicator's pane is the same (paneInput), its prices scaled on their own;
 // the time is the same for all panes.
 func (a *application) chartInput(ev ui.InputEvent) bool {
-	n := len(a.bars)
+	bars, _ := a.displayBars()
+	n := len(bars)
 	if n == 0 || a.plotW <= 0 {
 		return false
 	}
@@ -807,7 +846,7 @@ func (a *application) chartInput(ev ui.InputEvent) bool {
 	paneAxis := onAxis && !inMain && !corner
 	// Picking the bar to replay from: a click anywhere over the bars.
 	if a.replay.picking && ev.Kind == ui.InputPointerDown && ev.Button == 0 && !onAxis && ev.Y < a.boxH-timeH {
-		a.cutAt(a.hoverBar(ev.X, ev.Y, true))
+		a.cutAt(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
 		return true
 	}
 	if a.paneInput(ev) || a.drawInput(ev, !onAxis && inMain) {
@@ -935,7 +974,11 @@ func (a *application) watchMaxWidth() float32 {
 	if a.winW <= 0 { // not built yet
 		return watchMaxW
 	}
-	return min(watchMaxW, max(a.winW-chartMinW, watchMinW))
+	room := a.winW - chartMinW
+	if a.ob.Open {
+		room -= orderBookWidth
+	}
+	return min(watchMaxW, max(room, watchMinW))
 }
 
 // watchSplitter is the column's left edge, dragged to make it wider or
@@ -1326,7 +1369,7 @@ func (a *application) quoteRow(c *ui.Context, t *ui.Theme, k palette, sym string
 	row := ui.Row(c.Key("row-"+sym)).FillWidth().Height(38).Shrink(0).Padding(0, 12).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
 	hovered := row.Hovered()
 	switch {
-	case sym == a.symbol:
+	case sym == a.symbol || kind == rowPicker && a.symSearchCompare && a.hasCompare(sym):
 		row.Background(k.chosen)
 	case hovered:
 		row.Background(k.hover)

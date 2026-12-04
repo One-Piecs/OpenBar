@@ -147,3 +147,61 @@ func TestFavoritesInTheSettings(t *testing.T) {
 		t.Fatalf("damaged: %v %v %v", s.FavTools, s.FavX, s.FavY)
 	}
 }
+
+// Opening the Order Book narrows the chart; the default top-right favorites bar
+// steps below the legend instead of covering it, and returns when closed.
+func TestFavBarAvoidsLegendWhenNarrow(t *testing.T) {
+	a := readmeApp("ma", "ema")
+	a.set.DrawTools = false
+	tt := newTester(a, true)
+	wideBar, ok := tt.Find("常用工具栏")
+	if !ok {
+		t.Fatal("missing favorites bar")
+	}
+	origFavY := a.set.FavY
+
+	a.toggleOrderBook()
+	tt.Frame()
+	tt.Frame()
+	narrowBar, ok := tt.Find("常用工具栏")
+	if !ok {
+		t.Fatal("missing favorites bar with order book open")
+	}
+	leg := a.legendBox
+	legWin := ui.Rect{X: a.bounds.X + leg.X, Y: a.bounds.Y + leg.Y, W: leg.W, H: leg.H}
+	if meets(narrowBar, legWin) {
+		t.Fatalf("favorites bar %+v overlaps legend %+v when Order Book is open", narrowBar, legWin)
+	}
+	if a.set.FavY != origFavY {
+		t.Fatalf("FavY mutated from %v to %v", origFavY, a.set.FavY)
+	}
+
+	a.toggleOrderBook()
+	tt.Frame()
+	tt.Frame()
+	restoredBar, _ := tt.Find("常用工具栏")
+	if abs32(restoredBar.Y-wideBar.Y) > 1 {
+		t.Fatalf("bar did not return to original Y after closing Order Book: got %v want %v", restoredBar.Y, wideBar.Y)
+	}
+}
+
+// Hidden layout cells with stale legend bounds must not shift the favorites bar
+// when the Order Book is open on a single-pane chart.
+func TestFavBarIgnoresHiddenCellLegend(t *testing.T) {
+	a := testApp()
+	a.set.FavX, a.set.FavY = 1, 0
+	a.ob.Open = true
+	a.area = ui.Rect{X: 0, Y: 0, W: 900, H: 600}
+	a.cells[0].bounds = ui.Rect{X: 0, Y: 0, W: 900, H: 600}
+	a.cells[0].legendBox = ui.Rect{X: 12, Y: 8, W: 220, H: 44} // far left, does not overlap top-right favBar
+	hidden := newCell(a.cells[0].saved(), a.set.Chart)
+	hidden.bounds = ui.Rect{X: 450, Y: 0, W: 450, H: 600}
+	hidden.legendBox = ui.Rect{X: 12, Y: 8, W: 400, H: 90} // stale legend from a previous 2-pane layout
+	a.cells = append(a.cells, hidden)
+	a.set.Layout = "" // single-pane: hidden cell is not shown
+
+	_, y := a.favAt()
+	if y > 1 {
+		t.Fatalf("stale hidden cell legend shifted favBar Y to %v, want 0", y)
+	}
+}

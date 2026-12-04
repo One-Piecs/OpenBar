@@ -70,6 +70,9 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette) boo
 
 			// Card 1: Forward forecast OR frozen trade plan.
 			chanCard(c, k, func() {
+				if a.set.Chart.Type == "renko" {
+					ui.Text(c, lang.T("砖形图暂不显示缠论结构线，方案仍按原始K线计算。")).FontSize(10.5).TextColor(t.TextMuted)
+				}
 				if !a.chanShowPlan {
 					a.watchChanForecastCard(c, t, k, forecast, fresh, series)
 				} else {

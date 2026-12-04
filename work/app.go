@@ -70,32 +70,34 @@ type application struct {
 	// TradingView keeps them, for a layout with more), and the one the
 	// toolbar acts on. cell is the one being built, drawn or handled.
 	*cell
-	cells      []*cell
-	active     int
-	maxed      int                    // the chart maximized, -1 for none
-	feeds      map[string]*sharedFeed // by feedKey
-	cross      crossPoint             // where the crosshair is, this frame
-	splitHeld  string                 // the line between charts being dragged
-	layoutMenu bool                   // the layout menu is open
-	watchMenu  bool                   // the menu of where the watchlist goes is open
-	ivMenu     bool                   // the menu of every bar size is open
-	typeMenu   bool                   // the menu of chart types is open
-	zoneMenu   bool                   // the bottom bar's menu of time zones is open
-	shotMenu   bool                   // the snapshot's menu is open
-	pal        palette                // the colors the last frame drew with, for a snapshot
-	ivq        ivQuick                // the box a digit typed opens, to switch the bar size
-	watchSort  sortBy                 // how the watchlist's sections are sorted, by a click on a column's name
-	flagFilter string                 // the watchlist's markets shown: "" all, "any" those with a flag, or a flag's key
-	naming     naming                 // a list's or a section's name being typed
-	reveal     string                 // the market the watchlist scrolls to, stepped to by the keys
-	// The symbol search over the charts: open, and shown last frame. It
-	// edits query, as the watchlist's does.
-	symSearch, symShown bool
-	winW                float32 // the window's width in the content's DIPs, as the last frame had it
-	bar                 barFit  // how much the top bar folds to fit
-	watchBand           ui.Rect // the watchlist's band under the charts, as the last frame had it
-	area                ui.Rect // the charts' area in the window, as the last frame had it
-	clock               int64   // Binance's clock minus this machine's, ms
+	cells       []*cell
+	active      int
+	maxed       int                      // the chart maximized, -1 for none
+	feeds       map[string]*sharedFeed   // by feedKey
+	compareFeed func(string) market.Feed // optional feed override for compare tests
+	cross       crossPoint               // where the crosshair is, this frame
+	splitHeld   string                   // the line between charts being dragged
+	layoutMenu  bool                     // the layout menu is open
+	watchMenu   bool                     // the menu of where the watchlist goes is open
+	ivMenu      bool                     // the menu of every bar size is open
+	typeMenu    bool                     // the menu of chart types is open
+	zoneMenu    bool                     // the bottom bar's menu of time zones is open
+	shotMenu    bool                     // the snapshot's menu is open
+	toolsMenu   bool                     // the tools popover menu is open
+	pal         palette                  // the colors the last frame drew with, for a snapshot
+	ivq         ivQuick                  // the box a digit typed opens, to switch the bar size
+	watchSort   sortBy                   // how the watchlist's sections are sorted, by a click on a column's name
+	flagFilter  string                   // the watchlist's markets shown: "" all, "any" those with a flag, or a flag's key
+	naming      naming                   // a list's or a section's name being typed
+	reveal      string                   // the market the watchlist scrolls to, stepped to by the keys
+	// The symbol search over the charts: open, shown last frame, and whether
+	// it is adding a comparison overlay instead of switching the main symbol.
+	symSearch, symShown, symSearchCompare bool
+	winW                                  float32 // the window's width in the content's DIPs, as the last frame had it
+	bar                                   barFit  // how much the top bar folds to fit
+	watchBand                             ui.Rect // the watchlist's band under the charts, as the last frame had it
+	area                                  ui.Rect // the charts' area in the window, as the last frame had it
+	clock                                 int64   // Binance's clock minus this machine's, ms
 
 	// The watchlist and the search.
 	infos      map[string]market.Symbol
@@ -151,6 +153,10 @@ type application struct {
 	indEditing bool
 	indEdit    int64
 	indBefore  indicator
+	stratOpen  bool
+	stratID    int64
+	scr        screenerState
+	ob         orderBookState
 	later      []func()
 
 	// A template or a workspace being named, to keep.
@@ -179,10 +185,13 @@ type application struct {
 	ed      *scriptEditor
 
 	// The settings dialog: open, and the style and the language as they
-	// were, for 取消, the 快期 account's and Longbridge Hub's too.
+	// were, for 取消, the 快期 account, Longbridge Hub, and local API too.
 	dialog, editing   bool
 	before            style
 	beforeTq          [2]string
+	beforeAPI         bool
+	beforeAPIPort     int
+	apiPortInput      string
 	beforeHub         hubConfig
 	hubTesting        bool
 	hubSource         market.LongbridgeSource
@@ -227,13 +236,26 @@ type application struct {
 	alertPrev map[string]float64
 	alertID   int64
 
+	// Per-symbol chart notes / trade journal: see notes.go.
+	notesOpen  bool
+	notesInput string
+	notesFocus bool
+	notesAll   bool
+	noteID     int64
+
+	// Loopback-only local AI / agent HTTP JSON bridge: see agent_api.go.
+	api     *localAPIServer
+	apiErr  string
+	apiAddr string
+
 	// What leaves the window, main.go's: a desktop notification, a PNG
-	// put on the clipboard, and one saved where the user picks, name
+	// put on the clipboard, and files saved where the user picks, name
 	// suggested ("" when canceled). The tests keep them in.
 	notifyDesktop func(title, body string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)
 	openExternal  func(url string) error
+	saveCSV       func(name string, data []byte) (string, error)
 }
 
 func newApplication(set settings, file string, bin market.Binance, post func(func())) *application {
@@ -259,11 +281,13 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		feeds:         map[string]*sharedFeed{},
 		nextID:        maxDrawingID(set.Drawings),
 		alertID:       maxAlertID(set.Alerts),
+		noteID:        maxNoteID(set.Notes),
 		alertPrev:     map[string]float64{},
 		notifyDesktop: func(string, string) {},
 		copyImage:     func([]byte) error { return errors.New("no clipboard") },
 		saveImage:     func(string, []byte) (string, error) { return "", nil },
 		openExternal:  func(string) error { return nil },
+		saveCSV:       func(string, []byte) (string, error) { return "", nil },
 		icons:         newIcons("", bin.Icons, bin.Icon),
 		lang:          ownLanguage(),
 		menuPrice:     math.NaN(),
@@ -330,6 +354,19 @@ func (a *application) start() {
 	a.spawn(a.syncClock)
 	a.watchUpdates()
 	a.watchScripts()
+	if a.set.LocalAPI {
+		a.syncLocalAPI()
+	}
+}
+
+// shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
+func (a *application) shutdown() {
+	for _, cl := range a.cells {
+		a.on(cl, a.stopCompares)
+	}
+	a.closeScreener()
+	a.stopOrderBook()
+	a.stopLocalAPI()
 }
 
 // save writes the settings, the charts' as they are. While the settings
@@ -382,7 +419,16 @@ func (a *application) open(sym, iv string) {
 	a.olderFailed = time.Time{}
 	a.pendingFit, a.gotoAt = "", 0
 	a.view.offset = a.home()
+	beforeCompares := len(a.compares)
+	a.compares = slices.DeleteFunc(a.compares, func(cs *compareSeries) bool { return cs.Symbol == sym })
+	if beforeCompares > 0 && len(a.compares) == 0 {
+		a.restoreCompareScale()
+	}
 	a.save()
+	a.loadCompares()
+	if a.cell == a.activeCell() {
+		a.syncOrderBook()
+	}
 	key := a.feedKey(sym, iv)
 	if a.joinFeed(key) {
 		return
@@ -405,6 +451,7 @@ func (a *application) park() {
 		a.stop()
 		a.stop = nil
 	}
+	a.stopCompares()
 	a.leaveFeed()
 }
 
@@ -507,9 +554,23 @@ func (a *application) addBars(got []market.Bar) {
 		a.replay.full, _ = merge(a.replay.full, got)
 		return
 	}
+	renkoScrolled := a.view.offset < 0 && a.set.Chart.Type == "renko"
+	beforeN := 0
+	if renkoScrolled {
+		beforeBars, _ := a.displayBars()
+		beforeN = len(beforeBars)
+	}
 	var added int
 	a.bars, added = merge(a.bars, got)
 	if a.view.offset < 0 {
+		if renkoScrolled {
+			if beforeN > 0 {
+				afterBars, _ := a.displayBars()
+				added = len(afterBars) - beforeN
+			} else {
+				added = 0
+			}
+		}
 		a.view.offset -= float32(added)
 	}
 }
@@ -533,11 +594,17 @@ func holdPrices(sc *prices, shown prices) bool {
 // loadOlder fetches the page before the first bar once the view nears it;
 // not in a replay, whose cut counts from the first bar.
 func (a *application) loadOlder() {
-	n := len(a.bars)
+	if !a.replay.active {
+		a.loadOlderCompares()
+	}
+	bars, _ := a.displayBars()
+	n := len(bars)
 	if n == 0 || a.replay.active || a.loading || a.older || a.atStart || a.plotW <= 0 || time.Since(a.olderFailed) < 5*time.Second {
 		return
 	}
-	if from, _ := a.view.span(a.plotW, n); from > 200 {
+	v := a.view
+	v.clamp(a.plotW, n)
+	if from, _ := v.span(a.plotW, n); from > 200 {
 		return
 	}
 	a.older = true
@@ -567,7 +634,31 @@ func (a *application) olderCame(got []market.Bar, err error) {
 	if len(a.bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
 	}
+	if len(got) == 0 {
+		return
+	}
+	var edgeT int64
+	pinRenko := a.set.Chart.Type == "renko" && a.view.offset < 0 && len(a.bars) > 0
+	if pinRenko {
+		if before, _ := a.displayBars(); len(before) > 0 {
+			v := a.view
+			if a.plotW > 0 {
+				v.clamp(a.plotW, len(before))
+			}
+			edgeT = timeAt(before, v.right(len(before)), a.intervalMs())
+		} else {
+			pinRenko = false
+		}
+	}
 	a.bars = append(got, a.bars...)
+	if pinRenko {
+		if after, _ := a.displayBars(); len(after) > 0 {
+			a.view.offset = indexAt(after, edgeT, a.intervalMs()) - float32(len(after)-1)
+			if a.plotW > 0 {
+				a.view.clamp(a.plotW, len(after))
+			}
+		}
+	}
 }
 
 // watchQuotes follows the watchlist's prices and those alerts watch,
@@ -1178,15 +1269,20 @@ func (a *application) openSymSearch(seed string) {
 		return
 	}
 	a.clearSearch()
-	a.query, a.symSearch = seed, true
+	a.query, a.symSearch, a.symSearchCompare = seed, true, false
 	a.qb.seed, a.qb.seeded = seed, time.Now()
 }
 
 // choose shows sym on the chart from the symbol search, which closes,
-// leaving the watchlist as it is.
+// leaving the watchlist as it is. In compare mode it overlays sym instead.
 func (a *application) choose(sym string) {
-	a.symSearch = false
+	compare := a.symSearchCompare
+	a.symSearch, a.symSearchCompare = false, false
 	a.clearSearch()
+	if compare {
+		a.addCompare(sym)
+		return
+	}
 	if sym != a.symbol {
 		a.openSynced(sym, a.interval)
 	}

@@ -169,14 +169,23 @@ func (a *application) findCross(area ui.Element, n int) {
 		}
 		a.on(c, func() {
 			hx, hy := x-r.X, y-r.Y
-			if len(a.bars) == 0 || hx >= a.plotW || hy >= a.boxH-timeH {
+			bars, _ := a.displayBars()
+			if len(bars) == 0 || hx >= a.plotW || hy >= a.boxH-timeH {
 				return
 			}
 			price := math.NaN()
 			if hy < a.plotH {
-				price = a.shown.at(hy, a.axis)
+				// At the middle of the pixel the chart draws its crosshair's
+				// line at: the price it reads there, not the one under the
+				// pointer a half pixel either way, is what the other charts
+				// draw and read out.
+				py := hy
+				if a.dpi > 0 {
+					py = midPixel(r.Y+hy, a.dpi) - r.Y
+				}
+				price = a.shown.at(py, a.axis)
 			}
-			a.cross = crossPoint{from: c, t: a.bars[a.hoverBar(hx, hy, true)].T, price: price}
+			a.cross = crossPoint{from: c, t: bars[a.hoverBar(hx, hy, true)].T, price: price}
 		})
 	}
 }
@@ -187,7 +196,8 @@ func (a *application) syncedBar() (int, bool) {
 	if !a.set.Sync.Crosshair || a.cross.from == nil || a.cross.from == a.cell {
 		return 0, false
 	}
-	return barAt(a.bars, a.cross.t, a.intervalMs())
+	bars, _ := a.displayBars()
+	return barAt(bars, a.cross.t, a.intervalMs())
 }
 
 // legendBar is the bar the legend reads out: the one under the crosshair,
@@ -242,7 +252,8 @@ func indexAt(bars []market.Bar, t, ivMs int64) float32 {
 // looking back, they have the time at its right edge at theirs. Those in
 // bars as long take its zoom too.
 func (a *application) syncTime() {
-	n := len(a.bars)
+	srcBars, _ := a.displayBars()
+	n := len(srcBars)
 	if !a.set.Sync.Time || a.shownCells() < 2 || n == 0 || a.plotW <= 0 {
 		return
 	}
@@ -250,24 +261,29 @@ func (a *application) syncTime() {
 	v.clamp(a.plotW, n)
 	_, to := v.span(a.plotW, n)
 	newest := to >= n-1
-	edge := timeAt(a.bars, v.right(n), a.intervalMs())
+	edge := timeAt(srcBars, v.right(n), a.intervalMs())
+	renko := a.set.Chart.Type == "renko"
 	for _, c := range a.cells[:a.shownCells()] {
 		if c == src || len(c.bars) == 0 || c.plotW <= 0 {
 			continue
 		}
 		a.on(c, func() {
+			bars, _ := a.displayBars()
+			m := len(bars)
+			if m == 0 {
+				return
+			}
 			same := a.interval == src.interval
 			if same {
 				a.view.spacing = v.spacing
 			}
-			m := len(a.bars)
 			switch {
-			case same && (newest || a.bars[m-1].T == src.bars[n-1].T):
+			case same && (newest || (!renko && bars[m-1].T == srcBars[n-1].T)):
 				a.view.offset = v.offset
 			case newest:
 				a.view.offset = a.home()
 			default:
-				a.view.offset = indexAt(a.bars, edge, a.intervalMs()) - float32(m-1)
+				a.view.offset = indexAt(bars, edge, a.intervalMs()) - float32(m-1)
 			}
 			a.view.clamp(a.plotW, m)
 		})
@@ -648,7 +664,7 @@ func drawSplit(p *ui.Painter, r ui.Rect, sp *split, col ui.Color) {
 // fitLegend keeps a legend on a chart of a layout of more off the price
 // axis: what does not fit is cut off at it.
 func (a *application) fitLegend(el ui.Element) ui.Element {
-	if a.shownCells() > 1 && a.plotW > 20 {
+	if (a.shownCells() > 1 || a.ob.Open) && a.plotW > 20 {
 		el.MaxWidth(a.plotW - 14).ClipX()
 	}
 	return el

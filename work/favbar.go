@@ -55,10 +55,37 @@ func (a *application) favRoom() (float32, float32) {
 	return max(a.area.W-axisW-w, 0), max(a.area.H-timeH-h, 0)
 }
 
-// favAt is the bar's top left in the chart.
+// favAt is the bar's top left in the chart. When the docked Order Book panel
+// narrows the chart and the bar is kept near its top-right default, step it
+// visually below the chart legend without mutating FavX/FavY so it returns to
+// the top-right corner once the panel closes.
 func (a *application) favAt() (float32, float32) {
 	rw, rh := a.favRoom()
-	return float32(a.set.FavX) * rw, float32(a.set.FavY) * rh
+	x, y := float32(a.set.FavX)*rw, float32(a.set.FavY)*rh
+	if !a.ob.Open || a.set.FavY > 0.05 || a.area.W <= 0 || len(a.cells) == 0 {
+		return x, y
+	}
+	w, h := a.favSize()
+	n := a.shownCells()
+	cells := a.cells[:n]
+	if a.maxed >= 0 && a.maxed < n {
+		cells = a.cells[a.maxed : a.maxed+1]
+	}
+	for _, cl := range cells {
+		lb := cl.legendBox
+		if lb.W <= 0 || lb.H <= 0 || cl.bounds.W <= 0 {
+			continue
+		}
+		lx := lb.X + cl.bounds.X - a.area.X
+		ly := lb.Y + cl.bounds.Y - a.area.Y
+		if ly > 40 {
+			continue
+		}
+		if x < lx+lb.W+8 && x+w > lx-4 && y < ly+lb.H+6 && y+h > ly {
+			y = min(max(y, ly+lb.H+6), rh)
+		}
+	}
+	return x, y
 }
 
 // moveFav moves the bar by dx, dy, keeping it on the chart.

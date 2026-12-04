@@ -45,6 +45,12 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"obv", "成交量", "能量潮 On Balance Volume"},
 	{"mfi", "成交量", "资金流量 Money Flow Index"},
 	{"cmf", "成交量", "资金流 Chaikin Money Flow"},
+	{"strat_ma_cross", "策略", "策略 回测 双均线 交叉 EMA Strategy Backtest"},
+	{"strat_supertrend", "策略", "策略 回测 超级趋势 SuperTrend Strategy Backtest"},
+	{"smc", "形态", "Smart Money Concepts 聪明钱 市场结构 BOS CHoCH FVG 订单块 Order Block LuxAlgo"},
+	{"patterns", "形态", "Candlestick Patterns 蜡烛图 吞没 锤子线 十字星 启明星 黄昏星 TA-Lib"},
+	{"linreg", "通道", "Linear Regression Channel 线性回归通道 回归线 R2 Pearson"},
+	{"rsi_div", "震荡", "RSI Divergence 背离 底背离 顶背离 隐藏背离"},
 }
 
 func init() {

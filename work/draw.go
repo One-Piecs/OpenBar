@@ -289,14 +289,21 @@ func pctText(v float64, d int) string {
 	return formatSigned(v, d) + "%"
 }
 
+// barRising is whether bars[i] counts as up: by its own move, or by the move
+// from the last close (ignored for Heikin Ashi and Renko whose direction is
+// defined by their own body).
+func (a *application) barRising(bars []market.Bar, i int) bool {
+	b := bars[i]
+	if a.set.Chart.PrevClose && a.set.Chart.Type != "heikin" && a.set.Chart.Type != "renko" && i > 0 {
+		return b.C >= bars[i-1].C
+	}
+	return b.C >= b.O
+}
+
 // rising is whether bar i counts as up: by its own move, or by the move from
 // the last close.
 func (a *application) rising(i int) bool {
-	b := a.bars[i]
-	if a.set.Chart.PrevClose && i > 0 {
-		return b.C >= a.bars[i-1].C
-	}
-	return b.C >= b.O
+	return a.barRising(a.bars, i)
 }
 
 // luma is a color's lightness, 0 black to 1 white.
@@ -312,15 +319,20 @@ func onColor(c ui.Color) ui.Color {
 	return ui.Hex("#ffffff")
 }
 
-// inkColor is bar i's color for what is drawn as a line or as text, which
+// barInkColor is bars[i]'s color for what is drawn as a line or as text, which
 // must show on the background: a body as light as a white background (or as
 // dark as a black one) gives way to its border's color, then to the text's.
-func (a *application) inkColor(i int, k palette) ui.Color {
+func (a *application) barInkColor(bars []market.Bar, i int, k palette) ui.Color {
 	k = k.withInk(&a.set.Chart, a.set.Chart.Background.or(k.bg))
-	if a.rising(i) {
+	if a.barRising(bars, i) {
 		return k.upInk
 	}
 	return k.downInk
+}
+
+// inkColor is bar i's color for what is drawn as a line or as text.
+func (a *application) inkColor(i int, k palette) ui.Color {
+	return a.barInkColor(a.bars, i, k)
 }
 
 func (a *application) barColor(i int, k palette) ui.Color {
@@ -329,6 +341,10 @@ func (a *application) barColor(i int, k palette) ui.Color {
 	}
 	return k.down
 }
+
+// midPixel is where the middle of the device pixel holding v is, at s device
+// pixels a DIP: where a one-pixel line at v comes out sharp.
+func midPixel(v, s float32) float32 { return (float32(math.Floor(float64(v*s))) + 0.5) / s }
 
 // drawChart paints the bars in r: the candles' pane, the indicators' panes
 // below it, the price axis on the right of each and the time axis under
@@ -341,9 +357,10 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	plot := ui.Rect{X: r.X, Y: r.Y, W: r.W - axisW, H: mainH}
 	a.plotW, a.plotH, a.boxH = plot.W, plot.H, r.H
 	s := p.Scale()
+	a.dpi = s
 	px := 1 / s
 	// mid is the middle of the device pixel at v, where a one-pixel line is sharp.
-	mid := func(v float32) float32 { return (float32(math.Floor(float64(v*s))) + 0.5) / s }
+	mid := func(v float32) float32 { return midPixel(v, s) }
 	snap := func(v float32) float32 { return float32(math.Round(float64(v*s))) / s }
 	p.Fill(r, st.Background.or(k.bg), 0)
 	p.Line(mid(plot.X+plot.W), r.Y, mid(plot.X+plot.W), r.Y+r.H, px, k.line)
@@ -356,7 +373,8 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			p.Line(r.X, yy, r.X+r.W, yy, px, k.line)
 		}
 	}
-	n := len(a.bars)
+	bars, _ := a.displayBars()
+	n := len(bars)
 	if n == 0 || plot.W <= 0 || plot.H <= 0 {
 		return
 	}
@@ -367,28 +385,30 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		return
 	}
 	if strings.HasPrefix(a.symbol, "US:") && a.intervalMs() < 86_400_000 {
-		drawSessionBands(p, plot, a.bars, from, to, v, n, st.Background.or(k.bg))
+		drawSessionBands(p, plot, bars, from, to, v, n, st.Background.or(k.bg))
 	}
+	// On a percent scale prices read as the move from the first bar in sight.
+	ref := bars[from].C
+	pct := st.Scale == "percent" && ref > 0
+	cmps := a.projectCompares(bars, from, to, pct)
 	bandTop, bandBottom := st.band()
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}
 	a.axis = ax
 	sc := a.scale
 	if !sc.manual {
-		sc.lo, sc.hi = priceRange(a.bars[from : to+1])
+		sc.lo, sc.hi = priceRange(bars[from : to+1])
 		sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 	}
 	a.shown = sc
-	dm := mapper{v: v, w: plot.W, h: plot.H, bars: a.bars, iv: a.intervalMs(), sc: sc, ax: ax}
+	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sc: sc, ax: ax}
 	y := func(price float64) float32 { return plot.Y + sc.y(price, ax) }
 	priceAt := func(py float32) float64 { return sc.at(py-plot.Y, ax) }
-	last := a.bars[n-1]
+	last := bars[n-1]
 	d := a.chartDecimals(last.C)
 	ivMs := a.intervalMs()
 	axisX := plot.X + plot.W + 8
 	size, textCol := float32(st.TextSize), st.TextColor.or(k.muted)
-	// On a percent scale prices read as the move from the first bar in sight.
-	ref := a.bars[from].C
-	pct := st.Scale == "percent" && ref > 0
 	priceText := func(price float64) string {
 		if pct {
 			return pctText((price/ref-1)*100, 2)
@@ -406,15 +426,27 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	now := time.Now().UnixMilli() + a.clock
 	iv, _ := intervalOf(a.interval)
 	closeAt := barClose(last.T, iv)
-	// No countdown in a replay: its newest bar closed long ago.
-	running := showValue && st.Countdown && now >= last.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
+	// No countdown in a replay or Renko: bricks do not close on a fixed clock.
+	running := showValue && st.Countdown && st.Type != "renko" && now >= last.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
 	lh := float32(20)
 	if running {
 		lh = 34
 	}
-	lastCol := a.inkColor(n-1, k)
-	if st.Type == "line" || st.Type == "area" {
+	basePrice := 0.0
+	if st.Type == "baseline" {
+		basePrice = baselineLevel(bars, from, to)
+	}
+	lastCol := a.barInkColor(bars, n-1, k)
+	switch st.Type {
+	case "line", "area":
 		lastCol = st.Line.or(k.accent)
+	case "baseline":
+		ki := k.withInk(st, st.Background.or(k.bg))
+		if last.C >= basePrice {
+			lastCol = ki.upInk
+		} else {
+			lastCol = ki.downInk
+		}
 	}
 	var fixed []fixedLabel // what the indicators' labels make way for
 	if showValue {
@@ -423,16 +455,16 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	}
 	hiI, loI := from, from
 	for i := from; i <= to; i++ {
-		if a.bars[i].H > a.bars[hiI].H {
+		if bars[i].H > bars[hiI].H {
 			hiI = i
 		}
-		if a.bars[i].L < a.bars[loI].L {
+		if bars[i].L < bars[loI].L {
 			loI = i
 		}
 	}
 	var extremes []float64
 	if st.HighLow {
-		for _, e := range []float64{a.bars[hiI].H, a.bars[loI].L} {
+		for _, e := range []float64{bars[hiI].H, bars[loI].L} {
 			if yy := mid(y(e)); yy >= plot.Y && yy <= plot.Y+plot.H {
 				extremes = append(extremes, e)
 				taken = append(taken, [2]float32{yy - 10, yy + 10})
@@ -447,7 +479,9 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		taken = append(taken, [2]float32{yy - 10, yy + 10})
 		fixed = append(fixed, fixedLabel{yy - 10, yy + 10, yy})
 	}
-	tags := a.overlayTags(func(v float64) float32 { return mid(y(v)) }, priceText, plot.Y, plot.Y+plot.H, fixed)
+	yMid := func(v float64) float32 { return mid(y(v)) }
+	cmpTags := compareTags(cmps, from, to, yMid, priceText, pct, plot.Y, plot.Y+plot.H)
+	tags := a.overlayTags(yMid, priceText, plot.Y, plot.Y+plot.H, fixed, cmpTags...)
 	taken = append(taken, tagSpans(tags)...)
 
 	type mark struct {
@@ -486,7 +520,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		labelled = m.y
 	}
 	vgrid := st.VertColor.or(k.grid)
-	for _, t := range timeTicks(a.bars, from, to, ivMs, v.spacing, st.loc(), st.Clock12) {
+	for _, t := range timeTicks(bars, from, to, ivMs, v.spacing, st.loc(), st.Clock12) {
 		xx := mid(plot.X + v.x(t.i, plot.W, n))
 		if xx < plot.X+24 || xx > plot.X+plot.W-24 {
 			continue
@@ -506,7 +540,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		if st.BreakWidth%2 == 0 {
 			at = snap // an even width is sharp on a pixel's edge
 		}
-		for _, b := range dayBreaks(a.bars, from, to, ivMs, a.dayOf()) {
+		for _, b := range dayBreaks(bars, from, to, ivMs, a.dayOf()) {
 			xx := at(plot.X + v.x(b.i, plot.W, n) + (b.frac-0.5)*v.spacing)
 			if xx >= plot.X && xx <= plot.X+plot.W {
 				dash(p, xx, plot.Y, xx, bottom, w, col, st.BreakStyle)
@@ -522,7 +556,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	}
 
 	maxVol := 0.0
-	for _, b := range a.bars[from : to+1] {
+	for _, b := range bars[from : to+1] {
 		maxVol = max(maxVol, b.V)
 	}
 	bw := max(px, float32(math.Floor(float64(v.spacing*0.72*s)))/s)
@@ -536,16 +570,18 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	volUp, volDown := readable(k.up, ui.Hex(barUp), bg, ui.Hex(barUp)), readable(k.down, ui.Hex(barDown), bg, ui.Hex(barDown))
 	p.Clip(plot, 0, func() {
 		for i := from; i <= to && st.Volume && maxVol > 0; i++ {
-			h := float32(a.bars[i].V/maxVol) * plot.H * 0.18
+			h := float32(bars[i].V/maxVol) * plot.H * 0.18
 			xc := mid(plot.X + v.x(i, plot.W, n))
 			c := volDown
-			if a.rising(i) {
+			if a.barRising(bars, i) {
 				c = volUp
 			}
 			p.Fill(ui.Rect{X: xc - bw/2, Y: plot.Y + plot.H - h, W: bw, H: h}, c.Alpha(0.3), 0)
 		}
-		a.drawBars(p, plot, k, v, from, to, y, bw, px, mid, snap)
+		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
+		a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
 		a.drawOverlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
+		drawCompares(p, cmps, xAt, y, from, to)
 		if showLine {
 			dash(p, plot.X, mid(y(last.C)), plot.X+plot.W, mid(y(last.C)), px, lastCol, "")
 		}
@@ -561,11 +597,14 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			for _, m := range []struct {
 				i     int
 				price float64
-			}{{hiI, a.bars[hiI].H}, {loI, a.bars[loI].L}} {
+			}{{hiI, bars[hiI].H}, {loI, bars[loI].L}} {
 				extremeMark(p, plot, mid(xAt(m.i)), snap(y(m.price)), span(priceText(m.price), size, k.text, 0), k.muted, px, legend)
 			}
 		}
 		a.drawDrawings(p, plot, dm, k, hx, hy, over)
+		if a.replay.active {
+			a.drawReplayTrades(p, plot, bars, v, from, to, y, k, size, px, mid)
+		}
 		a.drawMeasure(p, plot, dm, k)
 	})
 
@@ -616,7 +655,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 				across(top, pn.h, a.valueText(ps.k, ps.sc.at(cy-top, ps.ax)))
 			}
 		}
-		ts := span(st.crossTime(a.bars[hover].T, ivMs), size+0.5, k.onLabel, 0)
+		ts := span(st.crossTime(bars[hover].T, ivMs), size+0.5, k.onLabel, 0)
 		w, _ := p.MeasureText(0, ts)
 		bx := min(max(cx-w/2-8, plot.X), plot.X+plot.W-w-16)
 		p.Fill(ui.Rect{X: bx, Y: bottom + 3, W: w + 16, H: timeH - 6}, k.label, 2)
@@ -641,7 +680,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 				label(p, axisX, cy, span(priceText(pr), size+0.5, k.onLabel, 0), alignStart)
 			}
 		}
-		ts := span(st.crossTime(a.bars[i].T, ivMs), size+0.5, k.onLabel, 0)
+		ts := span(st.crossTime(bars[i].T, ivMs), size+0.5, k.onLabel, 0)
 		w, _ := p.MeasureText(0, ts)
 		bx := min(max(cx-w/2-8, plot.X), plot.X+plot.W-w-16)
 		p.Fill(ui.Rect{X: bx, Y: bottom + 3, W: w + 16, H: timeH - 6}, k.label, 2)
@@ -709,9 +748,9 @@ func covered(y float32, taken [][2]float32) bool {
 }
 
 // drawBars draws bars from..to as the chart type has them, bw wide.
-func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, v view, from, to int, y func(float64) float32, bw, px float32, mid, snap func(float32) float32) {
+func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []market.Bar, v view, from, to int, y func(float64) float32, basePrice float64, bw, px float32, mid, snap func(float32) float32) {
 	st := &a.set.Chart
-	n := len(a.bars)
+	n := len(bars)
 	switch st.Type {
 	case "line", "area":
 		col := st.Line.or(k.accent)
@@ -721,22 +760,44 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, v view, f
 		if st.Type == "area" && i0 <= i1 {
 			// One path, its gradient spanning it: pieces would each have their own.
 			var area ui.Path
-			area.MoveTo(x(i0), y(a.bars[i0].C))
+			area.MoveTo(x(i0), y(bars[i0].C))
 			for i := i0 + 1; i <= i1; i++ {
-				area.LineTo(x(i), y(a.bars[i].C))
+				area.LineTo(x(i), y(bars[i].C))
 			}
 			area.LineTo(x(i1), plot.Y+plot.H).LineTo(x(i0), plot.Y+plot.H).Close()
 			p.FillPathGradient(&area, ui.LinearGradient{From: col.Alpha(0.28), To: col.Alpha(0.02), Angle: 180})
 		}
 		line := liner{p: p, w: 2, c: col}
 		for i := i0; i <= i1; i++ {
-			line.lineTo(x(i), y(a.bars[i].C))
+			line.lineTo(x(i), y(bars[i].C))
 		}
 		line.flush()
+	case "baseline":
+		ki := k.withInk(st, st.Background.or(k.bg))
+		drawBaseline(p, plot, bars, v, from, to, y, basePrice, ki.upInk, ki.downInk, k.muted.Alpha(0.6), px, mid)
+	case "renko":
+		for i := from; i <= to; i++ {
+			b := bars[i]
+			up := b.C >= b.O
+			body, edge := k.down, st.BorderDown.or(k.down)
+			if up {
+				body, edge = k.up, st.BorderUp.or(k.up)
+			}
+			xc := plot.X + v.x(i, plot.W, n)
+			left, right := snap(xc-v.spacing/2), snap(xc+v.spacing/2)
+			t, bt := snap(y(max(b.O, b.C))), snap(y(min(b.O, b.C)))
+			box := ui.Rect{X: left, Y: t, W: max(right-left, px), H: max(bt-t, px)}
+			if st.Body {
+				p.Fill(box, body, 0)
+			}
+			if st.Borders {
+				outline(p, box, px, edge)
+			}
+		}
 	case "bars":
 		tick := max(px, float32(math.Floor(float64(v.spacing*0.36/px)))*px)
 		for i := from; i <= to; i++ {
-			b, c := a.bars[i], a.inkColor(i, k)
+			b, c := bars[i], a.barInkColor(bars, i, k)
 			xc := mid(plot.X + v.x(i, plot.W, n))
 			p.Line(xc, snap(y(b.H)), xc, snap(y(b.L)), px, c)
 			p.Line(xc-tick, mid(y(b.O)), xc, mid(y(b.O)), px, c)
@@ -744,10 +805,10 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, v view, f
 		}
 	default:
 		for i := from; i <= to; i++ {
-			b := a.bars[i]
-			up, filled, edged := a.rising(i), st.Body, st.Borders
+			b := bars[i]
+			up, filled, edged := a.barRising(bars, i), st.Body, st.Borders
 			if st.Type == "hollow" { // colored by the last close, hollow when it closed higher than it opened
-				up = i == 0 || b.C >= a.bars[i-1].C
+				up = i == 0 || b.C >= bars[i-1].C
 				filled, edged = b.C < b.O, true
 			}
 			body, edge, wick := k.down, st.BorderDown.or(k.down), st.WickDown.or(k.down)
@@ -776,8 +837,15 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, v view, f
 // status line settings pick the parts.
 func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 	st := &a.set.Chart
-	b := a.bars[i]
-	d := a.chartDecimals(a.bars[len(a.bars)-1].C)
+	bars, brickSize := a.displayBars()
+	if len(bars) == 0 {
+		return nil, nil
+	}
+	if i < 0 || i >= len(bars) {
+		i = len(bars) - 1
+	}
+	b := bars[i]
+	d := a.chartDecimals(bars[len(bars)-1].C)
 	base, _ := a.names(a.symbol)
 	if st.Title {
 		iv, _ := intervalOf(a.interval)
@@ -798,9 +866,12 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 					a.priceText(a.symbol, f.Mark), f.Rate*100, left/3600, left/60%60, left%60), Size: 12, Color: k.muted})
 			}
 		}
+		if st.Type == "renko" && brickSize > 0 {
+			title = append(title, ui.Span{Text: "  ·  " + lang.T("砖形图") + " " + formatPrice(brickSize, d), Size: 12, Color: k.muted})
+		}
 	}
 	if st.Values {
-		col := a.inkColor(i, k)
+		col := a.barInkColor(bars, i, k)
 		for _, f := range []struct {
 			name string
 			v    float64
@@ -811,7 +882,7 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 	if st.Change {
 		prev := b.O
 		if i > 0 {
-			prev = a.bars[i-1].C
+			prev = bars[i-1].C
 		}
 		move, pct := b.C-prev, 0.0
 		if prev != 0 {

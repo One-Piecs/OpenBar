@@ -79,15 +79,25 @@ type settings struct {
 	// user's own, typed over the chart, which the menu has too.
 	FavIntervals    []string
 	CustomIntervals []string `json:",omitempty"`
+	// IntervalsOnBar shows the starred bar sizes as buttons on the top bar,
+	// as TradingView's favorites, while the window has room for them.
+	IntervalsOnBar bool `json:",omitempty"`
 	// Alerts are the price alerts, of every market: see alerts.go.
 	Alerts []priceAlert `json:",omitempty"`
+	// Notes are the per-symbol trade journal notes: see notes.go.
+	Notes map[string][]chartNote `json:",omitempty"`
+	// LocalAPI enables the loopback-only HTTP JSON bridge (127.0.0.1) for local
+	// AI / agent control and snapshots: see agent_api.go. Strictly opt-in.
+	LocalAPI     bool `json:",omitempty"`
+	LocalAPIPort int  `json:",omitempty"`
 }
 
-// chartSettings are a chart's: its market, its bars and its indicators.
+// chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
 type chartSettings struct {
 	Symbol     string
 	Interval   string
 	Indicators []indicator
+	Compares   []compareSpec `json:",omitempty"`
 }
 
 // savedSettings are what the file holds: the settings, and the active
@@ -184,6 +194,17 @@ func loadSettings(file string) settings {
 	s.CustomIntervals = slices.Compact(s.CustomIntervals)
 	s.FavIntervals = favIntervals(s.FavIntervals, s.CustomIntervals)
 	s.Alerts = slices.DeleteFunc(s.Alerts, func(al priceAlert) bool { return !al.valid() })
+	for sym, ns := range s.Notes {
+		ns = slices.DeleteFunc(ns, func(n chartNote) bool { return !n.valid() })
+		if len(ns) == 0 {
+			delete(s.Notes, sym)
+		} else {
+			s.Notes[sym] = ns
+		}
+	}
+	if s.LocalAPIPort != 0 && (s.LocalAPIPort < 1 || s.LocalAPIPort > 65535) {
+		s.LocalAPIPort = defaultLocalAPIPort
+	}
 	fixKept(&s)
 	return s
 }
@@ -213,6 +234,7 @@ func (cs *chartSettings) fix() {
 		cs.Symbol = "BTCUSDT"
 	}
 	cs.Indicators = fixIndicators(cs.Indicators)
+	cs.Compares = fixCompares(cs.Compares, cs.Symbol)
 }
 
 // saveSettings writes beside the file and renames over it, so a crash halfway

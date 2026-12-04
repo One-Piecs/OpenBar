@@ -55,6 +55,16 @@ func main() {
 	}
 	a.openExternal = mygo.Shell.OpenExternal
 	mygo.App.OnQuit(func() { a.close() })
+	a.saveCSV = func(name string, data []byte) (string, error) {
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent: win, Title: lang.T("导出 CSV 数据"), DefaultPath: name,
+			Filters: []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}},
+		})
+		if err != nil || path == "" {
+			return "", err
+		}
+		return path, os.WriteFile(path, data, 0o644)
+	}
 	// English for those who read no Chinese; Traditional Chinese readers
 	// get OpenBar's Simplified, and MyGo's own controls in Traditional.
 	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
@@ -78,6 +88,7 @@ func main() {
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight,
 			Content: ui.View(a.render),
 		})
+		win.OnClosed(a.shutdown)
 		a.start()
 	})
 	if err := mygo.App.Run(); err != nil {

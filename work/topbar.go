@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"image/png"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,24 +15,31 @@ import (
 
 // The chart types' icons, by style.Type.
 var chartTypeIcons = map[string]*ui.SVG{
-	"":       candleIcon,
-	"hollow": svg("<path d='M5 1.5v3M5 11v3.5M11 3v3M11 10.5V13'/><rect x='3' y='4.5' width='4' height='6.5' rx='.6'/><rect x='9' y='6' width='4' height='4.5' rx='.6'/>"),
-	"bars":   svg("<path d='M5 2v12M3 5h2M5 11h2M11 3v10M9 9h2M11 5h2'/>"),
-	"line":   svg("<path d='M1.5 12l4-5 3 3 6-7'/>"),
-	"area":   svg("<path d='M1.5 12l4-5 3 3 6-7v11.5h-13z' fill='currentColor' opacity='.25' stroke='none'/><path d='M1.5 12l4-5 3 3 6-7'/>"),
+	"":         candleIcon,
+	"hollow":   svg("<path d='M5 1.5v3M5 11v3.5M11 3v3M11 10.5V13'/><rect x='3' y='4.5' width='4' height='6.5' rx='.6'/><rect x='9' y='6' width='4' height='4.5' rx='.6'/>"),
+	"heikin":   svg("<path d='M3.5 7v2M8 4v2M12.5 1.5v2'/><rect x='2' y='9' width='3' height='4.5' rx='.5' fill='currentColor'/><rect x='6.5' y='6' width='3' height='5' rx='.5' fill='currentColor'/><rect x='11' y='3.5' width='3' height='5' rx='.5' fill='currentColor'/>"),
+	"renko":    svg("<rect x='2' y='9' width='4' height='4.5' rx='.4' fill='currentColor'/><rect x='6' y='4.5' width='4' height='4.5' rx='.4' fill='currentColor'/><rect x='10' y='9' width='4' height='4.5' rx='.4'/>"),
+	"bars":     svg("<path d='M5 2v12M3 5h2M5 11h2M11 3v10M9 9h2M11 5h2'/>"),
+	"line":     svg("<path d='M1.5 12l4-5 3 3 6-7'/>"),
+	"area":     svg("<path d='M1.5 12l4-5 3 3 6-7v11.5h-13z' fill='currentColor' opacity='.25' stroke='none'/><path d='M1.5 12l4-5 3 3 6-7'/>"),
+	"baseline": svg("<path d='M1.5 8.5h1.5M5 8.5h1.5M8.5 8.5h1.5M12 8.5h2.5' opacity='.55'/><path d='M1.5 8.5 5 3 8.5 8.5z' fill='currentColor' opacity='.25' stroke='none'/><path d='M8.5 8.5 11.5 13 14.5 8.5z' fill='currentColor' opacity='.18' stroke='none'/><path d='M1.5 8.5 5 3l3.5 5.5 3 4.5 3-4.5'/>"),
 }
 
 var (
-	undoIcon   = svg("<path d='M5 3.5 2 6.5l3 3'/><path d='M2 6.5h7.5a3.5 3.5 0 0 1 0 7H7'/>")
-	redoIcon   = svg("<path d='M11 3.5l3 3-3 3'/><path d='M14 6.5H6.5a3.5 3.5 0 0 0 0 7H9'/>")
-	cameraIcon = svg("<path d='M2 5.5a1 1 0 0 1 1-1h2l1-1.5h4l1 1.5h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z'/><circle cx='8' cy='8.5' r='2.3'/>")
-	saveIcon   = svg("<path d='M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11'/>")
+	compareIcon = svg("<circle cx='8' cy='8' r='5.8'/><path d='M8 5v6M5 8h6'/>")
+	undoIcon    = svg("<path d='M5 3.5 2 6.5l3 3'/><path d='M2 6.5h7.5a3.5 3.5 0 0 1 0 7H7'/>")
+	redoIcon    = svg("<path d='M11 3.5l3 3-3 3'/><path d='M14 6.5H6.5a3.5 3.5 0 0 0 0 7H9'/>")
+	cameraIcon   = svg("<path d='M2 5.5a1 1 0 0 1 1-1h2l1-1.5h4l1 1.5h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z'/><circle cx='8' cy='8.5' r='2.3'/>")
+	saveIcon     = svg("<path d='M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11'/>")
+	toolsIcon    = svg("<rect x='2' y='5' width='12' height='8.5' rx='1.5'/><path d='M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 8.8h12M7 8.8v1.6h2V8.8'/>")
+	screenerIcon = svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.6'/><path d='M8 8l4-3.2'/>")
+	strategyIcon = svg("<path d='M2.5 12.5 6 8.5l2.8 2.2L13.5 4.5'/><path d='M10.5 4.5h3v3'/>")
 )
 
 // chartTypeButton shows the chart type's icon, and a menu of them all.
 func (a *application) chartTypeButton(c *ui.Context, t *ui.Theme, k palette) {
 	st := &a.set.Chart
-	b := ui.ButtonBase(c.Key("chart-type")).Size(32, 28).Shrink(0).Margin(0, 6).Center().Radius(4).Cursor(ui.CursorPointer).
+	b := ui.ButtonBase(c.Key("chart-type")).Size(32, 28).Shrink(0).Margin(0, 2, 0, 6).Center().Radius(4).Cursor(ui.CursorPointer).
 		Label(lang.T("图表类型")).Tooltip(lang.T("图表类型"))
 	switch {
 	case a.typeMenu:
@@ -39,12 +47,16 @@ func (a *application) chartTypeButton(c *ui.Context, t *ui.Theme, k palette) {
 	case b.Hovered():
 		b.Background(k.hover)
 	}
-	b.Children(func() { ui.Icon(c, chartTypeIcons[st.Type]).Size(18, 18).TextColor(t.Text) })
+	icon := chartTypeIcons[st.Type]
+	if icon == nil {
+		icon = candleIcon
+	}
+	b.Children(func() { ui.Icon(c, icon).Size(18, 18).TextColor(t.Text) })
 	if b.Clicked() {
 		a.typeMenu = !a.typeMenu
 	}
 	ui.Popover(c, b, &a.typeMenu, func() {
-		ui.Column(c).Width(176).Padding(4).Gap(2).Children(func() {
+		ui.Column(c).Width(184).Padding(4).Gap(2).Children(func() {
 			for _, o := range chartTypes {
 				chosen := st.Type == o.key
 				row := ui.Row(c.Key("chart-type-"+o.key)).FillWidth().Height(32).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(4).
@@ -68,6 +80,100 @@ func (a *application) chartTypeButton(c *ui.Context, t *ui.Theme, k palette) {
 					a.typeMenu = false
 					st.Type = o.key
 					a.save()
+				}
+			}
+		})
+	})
+}
+
+// compareButton opens the symbol search in compare mode to overlay symbols.
+func (a *application) compareButton(c *ui.Context, t *ui.Theme, k palette) {
+	b := ui.ButtonBase(c.Key("compare")).Size(32, 28).Shrink(0).Margin(0, 6, 0, 2).Center().Radius(4).Cursor(ui.CursorPointer).
+		Label(lang.T("对比")).Tooltip(lang.T("对比或叠加品种"))
+	col := t.Text
+	switch {
+	case a.symSearch && a.symSearchCompare || len(a.compares) > 0:
+		b.Background(k.chosen)
+		col = k.accent
+	case b.Hovered():
+		b.Background(k.hover)
+	}
+	b.Children(func() { ui.Icon(c, compareIcon).Size(17, 17).TextColor(col) })
+	if b.Clicked() {
+		a.openCompareSearch()
+	}
+}
+
+// toolsButton opens a compact popover menu of power tools (Order Book,
+// Technical Screener, Strategy Tester, Chart Notes, CSV Export, Local AI API)
+// without crowding the top bar.
+func (a *application) toolsButton(c *ui.Context, t *ui.Theme, k palette) {
+	b := ui.ButtonBase(c.Key("tools")).Size(32, 28).Shrink(0).Margin(0, 4, 0, 2).Center().Radius(4).Cursor(ui.CursorPointer).
+		Label(lang.T("工具")).Tooltip(lang.T("工具：盘口深度、技术扫描器、策略回测、交易笔记"))
+	col := t.Text
+	switch {
+	case a.toolsMenu || a.ob.Open || a.scr.Open || a.stratOpen || a.notesOpen:
+		b.Background(k.chosen)
+		col = k.accent
+	case b.Hovered():
+		b.Background(k.hover)
+	}
+	b.Children(func() { ui.Icon(c, toolsIcon).Size(17, 17).TextColor(col) })
+	if b.Clicked() {
+		a.toolsMenu = !a.toolsMenu
+	}
+	ui.Popover(c, b, &a.toolsMenu, func() {
+		type toolItem struct {
+			key, label, shortcut string
+			icon                 *ui.SVG
+			active               bool
+			count                int
+			dot                  bool
+			sepBefore            bool
+			do                   func()
+		}
+		items := []toolItem{
+			{key: "tool-orderbook", label: "盘口深度", shortcut: "Alt+D", icon: orderBookIcon, active: a.ob.Open, do: a.toggleOrderBook},
+			{key: "tool-screener", label: "技术扫描器", shortcut: "Alt+S", icon: screenerIcon, active: a.scr.Open, do: a.openScreener},
+			{key: "tool-strategy", label: "策略回测", shortcut: "Alt+B", icon: strategyIcon, active: a.stratOpen, do: func() { a.openStrategyTester(0) }},
+			{key: "tool-notes", label: "交易笔记", shortcut: "Alt+N", icon: notesIcon, active: a.notesOpen, count: a.notesCount(a.symbol), do: a.openNotes},
+			{key: "tool-csv", label: "导出 CSV 数据…", icon: csvIcon, sepBefore: true, do: func() { a.later = append(a.later, func() { a.post(a.exportCSV) }) }},
+			{key: "tool-api", label: "本地 AI / API", icon: apiIcon, dot: a.api != nil, do: a.openDataSettings},
+		}
+		ui.Column(c).Width(244).Padding(4).Gap(2).Children(func() {
+			for _, it := range items {
+				if it.sepBefore {
+					ui.Box(c).FillWidth().Height(1).Margin(2, 6).Background(k.line)
+				}
+				row := ui.Row(c.Key(it.key)).FillWidth().Height(32).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(4).
+					Cursor(ui.CursorPointer).Label(lang.T(it.label))
+				ink := t.Text
+				switch {
+				case it.active:
+					row.Background(k.chosen)
+					ink = k.accent
+				case row.Hovered():
+					row.Background(k.hover)
+				}
+				row.Children(func() {
+					ui.Icon(c, it.icon).Size(16, 16).TextColor(ink)
+					ui.Text(c, lang.T(it.label)).FontSize(13).TextColor(ink).Grow(1).SingleLine()
+					if it.count > 0 {
+						pill(c, strconv.Itoa(it.count), k.accent, 16)
+					}
+					if it.dot {
+						ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Background(paletteFor(t.Dark).up)
+					}
+					if it.active {
+						ui.Icon(c, checkIcon).Size(14, 14).TextColor(ink)
+					}
+					if it.shortcut != "" {
+						ui.Text(c, it.shortcut).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted).Shrink(0).SingleLine()
+					}
+				})
+				if row.Clicked() {
+					a.toolsMenu = false
+					it.do()
 				}
 			}
 		})
@@ -123,7 +229,7 @@ func (a *application) snapshotButton(c *ui.Context, t *ui.Theme, k palette) {
 		a.shotMenu = !a.shotMenu
 	}
 	ui.Popover(c, b, &a.shotMenu, func() {
-		ui.Column(c).Width(200).Padding(4).Gap(2).Children(func() {
+		ui.Column(c).Width(212).Padding(4).Gap(2).Children(func() {
 			if menuItem(c, k, "shot-copy", copyIcon, lang.T("复制图表图片")) {
 				a.shotMenu = false
 				a.later = append(a.later, func() { a.post(a.copySnapshot) })
@@ -131,6 +237,10 @@ func (a *application) snapshotButton(c *ui.Context, t *ui.Theme, k palette) {
 			if menuItem(c, k, "shot-save", saveIcon, lang.T("保存图表图片…")) {
 				a.shotMenu = false
 				a.later = append(a.later, func() { a.post(a.saveSnapshot) })
+			}
+			if menuItem(c, k, "shot-csv", csvIcon, lang.T("导出 CSV 数据…")) {
+				a.shotMenu = false
+				a.later = append(a.later, func() { a.post(a.exportCSV) })
 			}
 		})
 	})

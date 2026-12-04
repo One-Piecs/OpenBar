@@ -93,7 +93,7 @@ type indKind struct {
 }
 
 // The sections of the list of indicators, in order.
-var categories = []string{"自定义", "均线", "通道", "趋势", "震荡", "波动", "成交量"}
+var categories = []string{"自定义", "策略", "形态", "均线", "通道", "趋势", "震荡", "波动", "成交量"}
 
 // sources are what a kind can be worked out from, after TradingView's.
 var sources = []option{{"", "收盘价"}, {"open", "开盘价"}, {"high", "最高价"}, {"low", "最低价"},
@@ -147,6 +147,19 @@ var indKinds = []indKind{
 		params: []paramDef{pnum("均线周期", 20, 0, 500, 1)},
 		plots:  []plotDef{{name: "成交量", color: barUp, down: barDown, style: plotVolume}, line("均线|线", "#2962ff")}, calc: calcVOL},
 	chanIndicator,
+	{key: "vpvr", short: "VPVR", name: "成交量分布", alias: "Volume Profile POC VAH VAL 筹码分布", decimals: -1, category: "成交量",
+		params: []paramDef{
+			pnum("行数", 24, 10, 120, 1),
+			pnum("价值区 %", 70, 10, 100, 1),
+			pnum("宽度 %", 30, 10, 60, 5),
+			{name: "显示价值区", def: 1, kind: paramBool},
+		},
+		plots: []plotDef{
+			{name: "成交量", color: barUp, down: barDown, style: plotVolume},
+			{name: "POC", color: "#ff9800", style: plotLine, width: 2},
+			line("价值区", "#2962ff"),
+		},
+		calc: calcVPVR},
 }
 
 // lineColors take turns among the instances of a one-line kind.
@@ -403,6 +416,7 @@ type series struct {
 	script                   *pine.Script // the script it was worked out by, for a script's kind
 	vm                       *pine.Machine
 	env                      string // what the script knew of the chart
+	barsTag                  string // derived series key
 	gen, n                   int
 	first                    int64
 	prev, last               market.Bar // the bars before and at the newest one it had
@@ -631,6 +645,16 @@ func calcVOL(b []market.Bar, _ func(int) float64, p []float64, out [][]float64, 
 		out[0][i], out[1][i] = b[i].V, nan
 		if n > 0 {
 			out[1][i] = sma(v, i, n)
+		}
+	}
+}
+
+// calcVPVR leaves per-bar plots as NaN; VPVR computes over the visible bars
+// when drawn and when read out in the legend (see vpvr.go).
+func calcVPVR(b []market.Bar, _ func(int) float64, _ []float64, out [][]float64, from int) {
+	for j := range out {
+		for i := from; i < len(b); i++ {
+			out[j][i] = nan
 		}
 	}
 }

@@ -57,12 +57,19 @@ func (a *application) deleteIndicator(id int64) {
 	if a.indEdit == id {
 		a.indDialog, a.indEditing, a.indEdit = false, false, 0
 	}
+	if a.stratID == id {
+		a.stratID = 0
+	}
 	a.save()
 }
 
 // indicatorsButton opens the list of indicators to add.
 func (a *application) indicatorsButton(c *ui.Context, t *ui.Theme, k palette) {
-	b := ui.Row(c.Key("indicators")).Height(28).Padding(0, 10).Margin(0, 6).Gap(6).AlignItems(ui.Center).Radius(4).
+	pad := float32(10)
+	if a.bar.fold >= foldWords {
+		pad = 7
+	}
+	b := ui.Row(c.Key("indicators")).Height(28).Padding(0, pad).Margin(0, 4, 0, 6).Gap(6).AlignItems(ui.Center).Radius(4).
 		Cursor(ui.CursorPointer).Label(lang.T("指标")).Tooltip(lang.T("添加指标"))
 	switch {
 	case a.indList:
@@ -101,6 +108,9 @@ func (a *application) legends(c *ui.Context, t *ui.Theme, k palette, i int) {
 		}
 		if len(values) > 0 {
 			fixedText(c, values...).Margin(0, 0, 2, 4).PassThrough()
+		}
+		for _, cs := range a.compares {
+			a.compareLegendRow(c, t, k, cs, i)
 		}
 		over := 0
 		for j := range a.indicators {
@@ -141,9 +151,17 @@ func (a *application) legendRow(c *ui.Context, t *ui.Theme, k palette, ind *indi
 		if ind.Hidden {
 			name = t.TextMuted.Alpha(0.6)
 		}
-		// The buttons go between the name and the values, as TradingView's:
-		// the values change as the pointer moves to a button, the name does not.
+		// The buttons go between the name (and strategy pill) and the values, as
+		// TradingView's: neither the name nor the clickable backtest pill moves
+		// away when the pointer hovers the row.
 		fixedText(c, ui.Span{Text: kind.short, Size: 12, Weight: 500, Color: name}, span(" "+ind.paramText(), 12, t.TextMuted, 0)).Margin(0, 4, 0, 0)
+		var s *series
+		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
+			s = a.seriesFor(ind)
+			if kind.script != nil && kind.script.IsStrategy && s != nil && s.vm != nil && s.vm.Strategy != nil {
+				a.strategyLegendPill(c, t, k, id, kind, s.vm.Strategy)
+			}
+		}
 		if kind.broken != "" {
 			fixedText(c, span(shorten(kind.broken, 48), 12, k.down, 0)).Margin(0, 4, 0, 0)
 		}
@@ -172,8 +190,35 @@ func (a *application) legendRow(c *ui.Context, t *ui.Theme, k palette, ind *indi
 		if ind.Hidden || kind.broken != "" {
 			return
 		}
+		if kind.key == "vpvr" {
+			var spans []ui.Span
+			_, _, _, showVA := vpvrParams(ind)
+			pocCol, vaCol := ind.color(kind, 1), ind.color(kind, 2)
+			var prof vpvrProfile
+			if from, to, ok := a.visibleSpan(); ok {
+				prof = a.vpvrProfile(ind, from, to)
+			}
+			if len(prof.Bins) > 0 {
+				spans = append(spans, span("POC "+a.valueText(kind, prof.POC), 12, pocCol, 0))
+				if showVA {
+					spans = append(spans,
+						span("  VAH "+a.valueText(kind, prof.VAH), 12, vaCol, 0),
+						span("  VAL "+a.valueText(kind, prof.VAL), 12, vaCol, 0),
+					)
+				}
+			} else {
+				spans = append(spans, span("POC —", 12, pocCol, 0))
+				if showVA {
+					spans = append(spans,
+						span("  VAH —", 12, vaCol, 0),
+						span("  VAL —", 12, vaCol, 0),
+					)
+				}
+			}
+			fixedText(c, spans...).Margin(0, 4)
+			return
+		}
 		var spans []ui.Span
-		s := a.seriesFor(ind)
 		shown := 0
 		for _, pl := range kind.plots {
 			if !pl.hidden {
