@@ -71,7 +71,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette) boo
 			// Card 1: Forward forecast OR frozen trade plan.
 			chanCard(c, k, func() {
 				if !a.chanShowPlan {
-					a.watchChanForecastCard(c, t, k, forecast, fresh)
+					a.watchChanForecastCard(c, t, k, forecast, fresh, series)
 				} else {
 					a.watchChanPlanCard(c, t, k, series)
 				}
@@ -96,7 +96,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette) boo
 	return false
 }
 
-func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palette, forecast chanForecast, fresh bool) {
+func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palette, forecast chanForecast, fresh bool, series *series) {
 	regimeText := chanForecastRegimeText(forecast.Regime)
 	regimeFG, regimeBG := t.TextMuted, k.bg
 	if forecast.Regime.Status == "ready" {
@@ -143,6 +143,71 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 	})
 
 	ui.Text(c, chanForecastSummary(forecast, fresh)).FontSize(11.5).TextColor(t.TextMuted)
+	snapshot := series.forecastSnapshot
+	if series.forecastSnapshotKey != "" {
+		ui.Text(c, lang.T("当前方案（价位已冻结）")).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			chanBadge(c, lang.T(chanForecastSnapshotStatus(snapshot.Status)), k.accent, k.accent.Alpha(0.14))
+			if snapshot.FirstTarget && !snapshot.terminal() {
+				chanBadge(c, lang.T("第一止盈已到"), k.upInk, k.up.Alpha(0.14))
+			}
+		})
+		created := time.UnixMilli(snapshot.Created).In(a.set.Chart.loc()).Format("01-02 15:04:05")
+		if a.replay.active {
+			created = time.UnixMilli(snapshot.Forecast.LastClosedTime).In(a.set.Chart.loc()).Format("01-02 15:04:05")
+			ui.Text(c, lang.F("回放基准K线 %s · 收盘K线确认状态", created)).FontSize(10.5).TextColor(t.TextMuted)
+		} else {
+			ui.Text(c, lang.F("方案生成于 %s · 收盘K线确认状态", created)).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		ui.Text(c, lang.T("模型模拟状态，不代表实际订单或成交")).FontSize(10.5).TextColor(t.TextMuted)
+		if snapshot.Reason != "" {
+			ui.Text(c, lang.F("结束原因：%s", lang.T(chanForecastSnapshotReason(snapshot.Reason)))).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		if snapshot.PreviousReason != "" {
+			ui.Text(c, lang.F("上次方案结束：%s", lang.T(chanForecastSnapshotReason(snapshot.PreviousReason)))).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		if snapshot.terminal() && fresh {
+			if snapshot.Reason == "history-changed" || snapshot.Reason == "history-unavailable" {
+				if ui.Button(c.Key("chan-forecast-refresh"), lang.T("确认后生成新方案")).Clicked() {
+					series.forecastRefresh = true
+				}
+				ui.Text(c, lang.T("历史数据异常，请确认后继续")).FontSize(10.5).TextColor(t.TextMuted)
+			} else {
+				ui.Text(c, lang.T("等待有效的最新预判以生成新方案")).FontSize(10.5).TextColor(t.TextMuted)
+			}
+		}
+	}
+	if series.forecastSaveErr != "" {
+		ui.Text(c, lang.T("方案存储不可用，请检查本地快照文件")).FontSize(10.5).TextColor(k.downInk)
+	}
+	if fresh && series.forecastSnapshotKey != "" {
+		current, _ := chanForecastTitleParts(series.forecastDraft, true)
+		ui.Text(c, lang.F("最新预判（动态）：%s", current)).FontSize(10.5).TextColor(t.TextMuted)
+		draft := series.forecastDraft
+		if draft.Status == "ready" && (draft.Direction == "long" || draft.Direction == "short") {
+			side := draft.Long
+			if draft.Direction == "short" {
+				side = draft.Short
+			}
+			if side.Status == "ready" && validChanForecastGeometry(side) {
+				ui.Text(c, lang.F("最新参考入场（动态）：%s–%s", a.priceText(a.symbol, side.ZoneLow), a.priceText(a.symbol, side.ZoneHigh))).FontSize(10.5).TextColor(t.TextMuted)
+			}
+		}
+	}
+	if len(series.forecastHistory) > 0 {
+		if ui.Button(c.Key("chan-forecast-history"), lang.F("方案历史（%d）", len(series.forecastHistory))).Clicked() {
+			series.forecastHistoryOpen = !series.forecastHistoryOpen
+		}
+		if series.forecastHistoryOpen {
+			for i := len(series.forecastHistory) - 1; i >= 0; i-- {
+				record := series.forecastHistory[i]
+				side := record.selectedSide()
+				created := time.UnixMilli(record.Created).In(a.set.Chart.loc()).Format("01-02 15:04")
+				ui.Text(c, lang.F("生成 %s · %s · %s", created, lang.T(chanForecastSnapshotStatus(record.Status)), lang.T(chanForecastSnapshotReason(record.Reason)))).FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c, lang.F("入场 %s–%s · 止损 %s · 止盈 %s / %s", a.priceText(a.symbol, side.ZoneLow), a.priceText(a.symbol, side.ZoneHigh), a.priceText(a.symbol, side.InvalidationPrice), a.priceText(a.symbol, side.Targets[0].Price), a.priceText(a.symbol, side.Targets[1].Price))).FontSize(10.5).TextColor(t.TextMuted)
+			}
+		}
+	}
 
 	if fresh && forecast.Status == "ready" && forecast.Direction != "neutral" {
 		if activeSide, ok := a.activeChanForecastSide(forecast); ok {

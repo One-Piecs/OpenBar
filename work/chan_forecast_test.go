@@ -602,7 +602,10 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	}
 
 	// Neutral forecast hides directional setup buttons in forecast mode, shows calm title.
-	s.forecast.Direction = "neutral"
+	clear(a.forecastStore.entries)
+	s.forecastPreferred = ""
+	a.chanForecastPick = 0
+	s.forecastDraft.Direction = "neutral"
 	tt := newTester(a, true)
 	tt.Frame()
 	if _, ok := tt.Find("预判"); !ok {
@@ -619,8 +622,8 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	}
 
 	// Directional forecast shows Long/Short toggles & switches side cleanly.
-	s.forecast.Direction = "long"
-	s.forecast.Timeframe = chanTimeframeAssessment{
+	s.forecastDraft.Direction = "long"
+	s.forecastDraft.Timeframe = chanTimeframeAssessment{
 		Status:           "aligned",
 		CurrentDirection: "long",
 		HigherDirection:  "long",
@@ -646,7 +649,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	// English mode across directional CN forecast & higher timeframe renders zero Han characters.
 	lang.Set("en")
 	t.Cleanup(func() { lang.Set("") })
-	s.forecast.Context.Market = "cn"
+	s.forecastSnapshot.Forecast.Context.Market = "cn"
 	tt.Frame()
 	tt.Frame()
 	for _, txt := range tt.Texts() {
@@ -698,6 +701,21 @@ func TestChanCalloutsToggle(t *testing.T) {
 	s.forecast.Long.InvalidationPrice = 10
 	s.forecast.Long.Targets[0].Price = 150000
 	s.forecast.Long.Targets[1].Price = 200000
+	// The renderer projects the stored snapshot on each frame.
+	s.forecast.Long.Side = "long"
+	s.forecast.Long.TriggerRule = "close-above"
+	s.forecast.Context.Symbol, s.forecast.Context.Interval = a.symbol, a.interval
+	bars, _ := splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, false)
+	snap, ok := newChanForecastSnapshot(s.forecast, "long", bars, ind.Params[0] != 0, a.rth(), time.Now().UnixMilli(), chanForecastSnapshot{})
+	if !ok {
+		t.Fatal("could not create test snapshot")
+	}
+	a.forecastStore.load(a.chanForecastSnapshotPath())
+	key := chanForecastSnapshotKey(a.symbol, a.interval, ind.Params[0] != 0, a.rth(), "long")
+	if err := a.forecastStore.put(key, snap); err != nil {
+		t.Fatal(err)
+	}
+	a.chanForecastPick, a.chanForecastGen = 1, a.gen
 
 	lo, hi := a.overlayRange(0, len(a.bars)-1, 79000, 81000, false)
 	if lo != 10 || hi != 200000 {

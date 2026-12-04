@@ -909,7 +909,7 @@ func chanForecastTitle(f chanForecast, dataFresh bool) string {
 
 func chanForecastSummary(f chanForecast, dataFresh bool) string {
 	if !dataFresh {
-		return lang.T("行情恢复更新后重新计算入场区间。")
+		return lang.T("行情恢复后继续跟踪冻结方案。")
 	}
 	if f.Status != "ready" {
 		return lang.T("已完成K线不足，暂不生成操作价位。")

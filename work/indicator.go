@@ -365,37 +365,49 @@ type chanForecastCacheKey struct {
 // bars before the newest one it had stay the same, only that one and the
 // ones after it are worked out again.
 type series struct {
-	structure   chanChart
-	bias        chanBias
-	evidence    chanConfluence
-	higher      chanHigher
-	higherAsOf  int64
-	higherInput *chanSnapshotInput
-	forecast    chanForecast
-	forecastKey chanForecastCacheKey
-	breakout    chanBreakout
-	flow        market.SpotFlow
-	flowReady   bool
-	plans       [2]chanPlan
-	planKey     string
-	planBusy    bool
-	planReady   bool
-	planLast    market.Bar
-	planBars    []market.Bar
-	planGen     int
-	planOld     bool
-	planReplay  bool
-	calibration chanCalibration
-	kind, src   string
-	params      []float64
-	script      *pine.Script // the script it was worked out by, for a script's kind
-	vm          *pine.Machine
-	env         string // what the script knew of the chart
-	gen, n      int
-	first       int64
-	prev, last  market.Bar // the bars before and at the newest one it had
-	out         [][]float64
-	from        int // where the last update began, for the tests
+	structure                chanChart
+	bias                     chanBias
+	evidence                 chanConfluence
+	higher                   chanHigher
+	higherAsOf               int64
+	higherInput              *chanSnapshotInput
+	forecast                 chanForecast
+	forecastDraft            chanForecast
+	forecastKey              chanForecastCacheKey
+	forecastSnapshot         chanForecastSnapshot
+	forecastSnapshotKey      string
+	forecastSnapshotIdentity string
+	forecastPreferred        string
+	forecastReplay           map[string]chanForecastSnapshot
+	forecastReplayHistory    map[string][]chanForecastSnapshot
+	forecastReplayThrough    int64
+	forecastRefresh          bool
+	forecastHistory          []chanForecastSnapshot
+	forecastHistoryOpen      bool
+	forecastSaveErr          string
+	breakout                 chanBreakout
+	flow                     market.SpotFlow
+	flowReady                bool
+	plans                    [2]chanPlan
+	planKey                  string
+	planBusy                 bool
+	planReady                bool
+	planLast                 market.Bar
+	planBars                 []market.Bar
+	planGen                  int
+	planOld                  bool
+	planReplay               bool
+	calibration              chanCalibration
+	kind, src                string
+	params                   []float64
+	script                   *pine.Script // the script it was worked out by, for a script's kind
+	vm                       *pine.Machine
+	env                      string // what the script knew of the chart
+	gen, n                   int
+	first                    int64
+	prev, last               market.Bar // the bars before and at the newest one it had
+	out                      [][]float64
+	from                     int // where the last update began, for the tests
 }
 
 func (s *series) update(k *indKind, params []float64, src string, bars []market.Bar, gen int, env pine.Env, envKey string) {

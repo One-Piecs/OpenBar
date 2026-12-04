@@ -104,7 +104,7 @@ func (a *application) drawChanPlan(cv canvas, p chanPlan) {
 	a.drawChanCallouts(cv, header, p.entryLow, p.entryHigh, entryColor, true, tags)
 }
 
-func (a *application) drawChanForecast(cv canvas, f chanForecast, dataFresh bool) {
+func (a *application) drawChanForecast(cv canvas, f chanForecast, dataFresh bool, snapshot chanForecastSnapshot) {
 	if !dataFresh || f.Status != "ready" {
 		return
 	}
@@ -124,6 +124,9 @@ func (a *application) drawChanForecast(cv canvas, f chanForecast, dataFresh bool
 		header := chanForecastKindText(side)
 		if side.Side != f.Direction {
 			header += " · " + lang.T("备选")
+		}
+		if status := chanForecastSnapshotStatus(snapshot.Status); status != "" {
+			header += " · " + lang.T(status)
 		}
 		a.drawChanCallouts(cv, header, side.ZoneLow, side.ZoneHigh, entryColor, true, tags)
 		return

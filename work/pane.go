@@ -231,9 +231,8 @@ func (a *application) seriesFor(ind *indicator) *series {
 	}
 	env, key := a.pineEnv()
 	bars := a.bars
-	var forming *market.Bar
 	if k.key == "chan" {
-		bars, forming = splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, a.replay.active)
+		bars, _ = splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, a.replay.active)
 	}
 	s.update(k, ind.Params, ind.Source, bars, a.gen, env, key)
 	if k.key == "chan" {
@@ -392,13 +391,10 @@ func (a *application) seriesFor(ind *indicator) *series {
 			higher:     s.higher,
 			higherAsOf: s.higherAsOf,
 		}
-		if s.forecastKey != fkey || s.forecast.ModelVersion == "" {
-			fbars := make([]chanForecastBar, 0, len(bars)+1)
+		if s.forecastKey != fkey || s.forecastDraft.ModelVersion == "" {
+			fbars := make([]chanForecastBar, 0, len(bars))
 			for _, b := range bars {
 				fbars = append(fbars, chanForecastBar{Bar: b, Open: false})
-			}
-			if forming != nil {
-				fbars = append(fbars, chanForecastBar{Bar: *forming, Open: true})
 			}
 			ctx := chanForecastContext{
 				Market:   chanMarketOf(a.symbol),
@@ -425,9 +421,10 @@ func (a *application) seriesFor(ind *indicator) *series {
 					analysis.Confluence = buildChanConfluenceSnapshot(bars, a.symbol, a.interval, s.evidence, s.higher, s.higherInput, s.higherAsOf)
 				}
 			}
-			s.forecast = buildChanForecast(fbars, analysis, ctx)
+			s.forecastDraft = buildChanForecast(fbars, analysis, ctx)
 			s.forecastKey = fkey
 		}
+		a.syncChanForecastSnapshot(s, bars, ind.Params[0] != 0)
 	}
 	return s
 }
@@ -597,7 +594,7 @@ func (a *application) drawOverlays(cv canvas) {
 			drawChan(cv, &s.structure, ind.Params, func(v float64) string { return formatPrice(v, a.chartDecimals(v)) })
 			if cv.to == len(a.bars)-1 && chanShowCallouts(ind.Params) {
 				if !a.chanShowPlan {
-					a.drawChanForecast(cv, s.forecast, a.chanDataFresh())
+					a.drawChanForecast(cv, s.forecast, a.chanDataFresh(), s.forecastSnapshot)
 				} else if s.planReady {
 					side := 0
 					if a.chanShort {

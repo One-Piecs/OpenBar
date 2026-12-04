@@ -49,17 +49,18 @@ type hubConfig struct {
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
-	bin         market.Binance
-	yahoo       market.Yahoo                  // CME futures and US stocks
-	east        market.Eastmoney              // the search by Chinese names
-	tq          *market.TqSdk                 // China's futures, with a 快期 account
-	embeddedHub *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
-	hubResolver *market.LongbridgeResolver    // local > manual > embedded priority router
-	post        func(func())                  // runs fn on the main thread
-	spawn       func(func())                  // starts background work; the tests drop it
-	file        string
-	set         settings
-	planStore   chanPlanStore
+	bin           market.Binance
+	yahoo         market.Yahoo                  // CME futures and US stocks
+	east          market.Eastmoney              // the search by Chinese names
+	tq            *market.TqSdk                 // China's futures, with a 快期 account
+	embeddedHub   *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
+	hubResolver   *market.LongbridgeResolver    // local > manual > embedded priority router
+	post          func(func())                  // runs fn on the main thread
+	spawn         func(func())                  // starts background work; the tests drop it
+	file          string
+	set           settings
+	planStore     chanPlanStore
+	forecastStore chanForecastSnapshotStore
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
