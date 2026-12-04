@@ -89,7 +89,7 @@ func (a *application) chartTypeButton(c *ui.Context, t *ui.Theme, k palette) {
 
 // compareButton opens the symbol search in compare mode to overlay symbols.
 func (a *application) compareButton(c *ui.Context, t *ui.Theme, k palette) {
-	b := ui.ButtonBase(c.Key("compare")).Size(32, 28).Shrink(0).Margin(0, 6, 0, 2).Center().Radius(4).Cursor(ui.CursorPointer).
+	b := ui.ButtonBase(c.Key("compare")).Size(32, 28).Shrink(0).Margin(0, 2, 0, 2).Center().Radius(4).Cursor(ui.CursorPointer).
 		Label(lang.T("对比")).Tooltip(lang.T("对比或叠加品种"))
 	col := t.Text
 	switch {
