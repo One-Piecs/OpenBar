@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -53,13 +54,81 @@ func TestLongbridgeSymbolsAndQuotes(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer secret" {
 			t.Error("missing authentication")
 		}
-		fmt.Fprint(w, `{"quotes":[{"symbol":"AAPL.US","time":100,"lastDone":100,"prevClose":99,"overnightQuote":{"time":110,"lastDone":101}}]}`)
+		if r.URL.Path == "/v1/kline" {
+			fmt.Fprintf(w, `{"candles":[{"time":%d,"open":99,"high":100,"low":98,"close":99}]}`, time.Date(2026, 12, 3, 12, 0, 0, 0, newYork).Unix())
+			return
+		}
+		fmt.Fprintf(w, `{"quotes":[{"symbol":"AAPL.US","time":%d,"lastDone":100,"prevClose":99,"overnightQuote":{"time":%d,"lastDone":101}}]}`, time.Date(2026, 12, 3, 16, 0, 0, 0, newYork).Unix(), time.Date(2026, 12, 3, 20, 0, 0, 0, newYork).Unix())
 	}))
 	defer srv.Close()
 	h := Longbridge{Base: srv.URL, Token: "secret", HTTP: srv.Client(), Fallback: f}
 	got, err := h.Quotes(t.Context(), []string{"US:AAPL", "US:MSFT"})
 	if err != nil || len(got) != 2 || got[0].Last != 101 || got[0].Open != 99 || got[1].Symbol != "US:MSFT" || got[1].Last != 42 || f.calls.Load() != 1 {
 		t.Fatalf("quotes=%+v calls=%d err=%v", got, f.calls.Load(), err)
+	}
+}
+
+func TestLongbridgeUSPreviousCloseAcrossSessions(t *testing.T) {
+	stamp := func(day, hour int) int64 {
+		return time.Date(2026, 12, day, hour, 0, 0, 0, newYork).Unix()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/kline":
+			fmt.Fprintf(w, `{"candles":[{"time":%d,"open":42,"high":43,"low":41,"close":42.10},{"time":%d,"open":42,"high":48,"low":41,"close":47.62},{"time":%d,"open":40,"high":41,"low":37,"close":38}]}`, stamp(2, 12), stamp(3, 12), stamp(4, 12))
+		case "/v1/quote":
+			fmt.Fprintf(w, `{"quotes":[{"symbol":"SOXL.US","time":%d,"lastDone":47.62,"prevClose":42.10,"overnightQuote":{"time":%d,"lastDone":38.17}}]}`, stamp(3, 16), stamp(3, 20))
+		case "/v1/stream":
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var req map[string]any
+			if wsjson.Read(r.Context(), c, &req) != nil {
+				return
+			}
+			_ = wsjson.Write(r.Context(), c, map[string]any{"type": "quote_snapshot", "data": map[string]any{"time": stamp(3, 16), "lastDone": 47.62, "prevClose": 42.10}})
+			_ = wsjson.Write(r.Context(), c, map[string]any{"type": "quote", "data": map[string]any{"time": stamp(4, 10), "lastDone": 38.17, "tradeSession": "Intraday"}})
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}}
+	if got := usQuoteDay(hubQuote{Time: stamp(4, 2), Session: "Overnight"}); got != "2026-12-04" {
+		t.Fatalf("overnight quote after midnight has trading date %s", got)
+	}
+	quotes, err := h.Quotes(t.Context(), []string{"US:SOXL"})
+	if err != nil || len(quotes) != 1 || quotes[0].Open != 47.62 || quotes[0].Last != 38.17 {
+		t.Fatalf("overnight quote = %+v, err = %v", quotes, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var updates []Ticker
+	_ = h.watchOne(ctx, "US:SOXL", func(q Ticker) {
+		updates = append(updates, q)
+		if len(updates) == 2 {
+			cancel()
+		}
+	})
+	if len(updates) != 2 || updates[0].Open != 42.10 || updates[1].Open != 47.62 || updates[1].Last != 38.17 {
+		t.Fatalf("stream updates = %+v", updates)
+	}
+}
+
+func TestLongbridgeUSUnknownPreviousClose(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/quote" {
+			fmt.Fprintf(w, `{"quotes":[{"symbol":"SOXL.US","time":%d,"lastDone":38.17,"prevClose":42.10}]}`, time.Date(2026, 12, 4, 10, 0, 0, 0, newYork).Unix())
+			return
+		}
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}}
+	quotes, err := h.Quotes(t.Context(), []string{"US:SOXL"})
+	if err != nil || len(quotes) != 1 || quotes[0].Last != 38.17 || quotes[0].Open != 0 {
+		t.Fatalf("quote with unavailable previous close = %+v, err = %v", quotes, err)
 	}
 }
 
@@ -173,6 +242,47 @@ func TestLongbridgeLocal(t *testing.T) {
 	if !quoteReceived.Load() {
 		t.Fatal("no hub quote snapshot or update")
 	}
+}
+
+func TestLongbridgeLocalSOXLReference(t *testing.T) {
+	if os.Getenv("OPENBAR_TEST_LOCAL_HUB") == "" {
+		t.Skip("local hub test is opt-in")
+	}
+	h := NewLongbridge(&hubFallback{})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var response struct {
+		Quotes []hubQuote `json:"quotes"`
+	}
+	if err := h.get(ctx, "/v1/quote", url.Values{"symbols": {"SOXL.US"}}, &response); err != nil || len(response.Quotes) != 1 {
+		t.Fatalf("SOXL quote = %+v, err = %v", response.Quotes, err)
+	}
+	day := usQuoteDay(response.Quotes[0])
+	bars, err := h.hubKlines(ctx, "US:SOXL", "1d", 0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want float64
+	for _, b := range bars {
+		if time.UnixMilli(b.T).In(newYork).Format("2006-01-02") < day {
+			want = b.C
+		}
+	}
+	got, err := h.Quotes(ctx, []string{"US:SOXL"})
+	if err != nil || len(got) != 1 || want <= 0 || got[0].Open != want {
+		t.Fatalf("SOXL trading date %s, previous close %v, quotes %+v, err %v", day, want, got, err)
+	}
+	streamCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	var streamed Ticker
+	_ = h.watchOne(streamCtx, "US:SOXL", func(q Ticker) {
+		streamed = q
+		stop()
+	})
+	if streamed.Last <= 0 || streamed.Open != want {
+		t.Fatalf("SOXL previous close %v, streamed quote %+v", want, streamed)
+	}
+	t.Logf("SOXL trading date %s, last %.2f, previous close %.2f, change %.2f%%", day, got[0].Last, got[0].Open, got[0].Change()*100)
 }
 
 type retryFallback struct{ hubFallback }
@@ -364,7 +474,12 @@ func (f *fakeHubUpstream) StaticInfo(context.Context, []string) ([]lbhub.Normali
 	return nil, nil
 }
 
-func (f *fakeHubUpstream) Candlesticks(context.Context, string, lbhub.PeriodKey, int, lbhub.AdjustMode, lbhub.SessionMode) ([]lbhub.NormalizedCandlestick, error) {
+func (f *fakeHubUpstream) Candlesticks(_ context.Context, _ string, period lbhub.PeriodKey, _ int, _ lbhub.AdjustMode, _ lbhub.SessionMode) ([]lbhub.NormalizedCandlestick, error) {
+	if period == lbhub.Period1d {
+		return []lbhub.NormalizedCandlestick{
+			{Time: time.Date(2026, 12, 2, 12, 0, 0, 0, newYork).Unix(), Open: 200, High: 201, Low: 199, Close: 200},
+		}, nil
+	}
 	return []lbhub.NormalizedCandlestick{
 		{Time: 1796282940, Open: 200, High: 206, Low: 199, Close: 205, Volume: 1200, Session: lbhub.TradeSessionIntraday},
 	}, nil
@@ -592,5 +707,54 @@ func TestLongbridgeThreeTierPriority(t *testing.T) {
 	}
 	if emb.IsRunning() {
 		t.Fatal("expected embedded hub stopped once higher-priority local service succeeded")
+	}
+}
+
+func TestLongbridgeSnapshotInvalidatesPreviousClose(t *testing.T) {
+	for _, id := range []string{"HKEX:00700", "SSE:600519", "US:SOXL"} {
+		t.Run(id, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/kline" {
+					fmt.Fprint(w, `{"candles":[{"time":1796299200,"open":90,"high":100,"low":90,"close":99}]}`)
+					return
+				}
+				c, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer c.CloseNow()
+				var req map[string]any
+				if wsjson.Read(r.Context(), c, &req) != nil {
+					return
+				}
+				for _, msg := range []string{`{"type":"quote_snapshot","data":{"time":1796389200,"lastDone":100,"prevClose":99}}`, `{"type":"quote_snapshot","data":{"time":1796389201,"lastDone":101,"prevClose":null}}`, `{"type":"quote","data":{"time":1796389202,"lastDone":102}}`} {
+					if c.Write(r.Context(), websocket.MessageText, []byte(msg)) != nil {
+						return
+					}
+				}
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			var updates []Ticker
+			_ = h.watchOne(ctx, id, func(q Ticker) {
+				updates = append(updates, q)
+				if len(updates) == 3 {
+					cancel()
+				}
+			})
+			if len(updates) != 3 {
+				t.Fatalf("updates = %+v", updates)
+			}
+			if id == "US:SOXL" {
+				if updates[0].Open != 99 || updates[1].Open != 99 || updates[2].Open != 99 {
+					t.Fatalf("US daily reference = %+v", updates)
+				}
+			} else if updates[0].Open != 99 || updates[1].Open != 0 || updates[2].Open != 0 {
+				t.Fatalf("invalidated reference = %+v", updates)
+			}
+		})
 	}
 }

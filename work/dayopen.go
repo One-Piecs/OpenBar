@@ -28,7 +28,7 @@ func (a *application) dayStart(now time.Time) int64 {
 // Yahoo and Eastmoney tell it.
 func (a *application) change(sym string, q market.Ticker) (float64, bool) {
 	if market.IsListed(sym) {
-		return q.Change(), true
+		return q.Change(), q.Open > 0 && q.Last > 0
 	}
 	o := a.dayOpens[sym]
 	if o.price <= 0 || o.day != a.dayStart(time.Now()) {

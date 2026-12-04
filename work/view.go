@@ -246,7 +246,14 @@ func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 		last, ok = bars[len(bars)-1].C, true
 	}
 	chg, moved = a.change(a.symbol, q)
-	return last, q.Last / (1 + chg), chg, ok, moved && hasQ
+	if moved && hasQ && q.Last > 0 && 1+chg > 0 {
+		from = q.Last / (1 + chg)
+		if ok && last > 0 {
+			chg = last/from - 1
+		}
+		return last, from, chg, ok, true
+	}
+	return last, 0, 0, ok, false
 }
 
 // headline is the market's name, its last price and its move over 24 hours.
@@ -1425,7 +1432,7 @@ func (a *application) quoteRow(c *ui.Context, t *ui.Theme, k palette, sym string
 		if hasQ {
 			price = a.commaPrice(sym, q.Last)
 			// The watchlist's moves count from when the day began, the search's over 24 hours.
-			chg, ok := q.Change(), true
+			chg, ok := q.Change(), q.Open > 0 && q.Last > 0
 			if kind == rowWatched {
 				chg, ok = a.change(sym, q)
 			}

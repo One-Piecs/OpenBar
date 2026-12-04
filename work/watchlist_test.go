@@ -331,6 +331,31 @@ func TestWatchSorts(t *testing.T) {
 // its price, how it comes; its button folds it to a line and opens it, its
 // top edge drags it higher. Futures read late, with TradingView's D and
 // the badge of the index they follow.
+func TestListedPriceChangesUseDisplayedPrices(t *testing.T) {
+	a := testApp()
+	a.symbol, a.interval = "US:SOXL", "1m"
+	a.set.Watch = []string{"US:SOXL"}
+	a.set.Chart.WatchDetail = true
+	a.quotes[a.symbol] = market.Ticker{Symbol: a.symbol, Last: 37.96, Open: 47.62}
+	a.bars[len(a.bars)-1].C = 38.17
+	tt := newTester(a, false)
+	if !tt.HasText("-19.84%") {
+		t.Fatal("headline does not calculate the move from its displayed price")
+	}
+	if !tt.HasText("-9.45  -19.84%") {
+		t.Fatal("detail does not show the displayed price's move from previous close")
+	}
+	if !tt.HasText("-20.29%") {
+		t.Fatal("watchlist does not calculate the move from its quote price")
+	}
+	a.quotes[a.symbol] = market.Ticker{Symbol: a.symbol, Last: 37.96}
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("-19.84%") || tt.HasText("-20.29%") || tt.HasText("+0.00%") {
+		t.Fatal("displayed a move without a known previous close")
+	}
+}
+
 func TestWatchDetail(t *testing.T) {
 	a := mixedApp()
 	a.file = filepath.Join(t.TempDir(), "settings.json")

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	json "encoding/json/v2"
@@ -497,19 +498,27 @@ type hubQuote struct {
 	Pre       *hubQuote `json:"preMarketQuote"`
 	Post      *hubQuote `json:"postMarketQuote"`
 	Overnight *hubQuote `json:"overnightQuote"`
+	Session   string    `json:"tradeSession"`
 }
 
-func (q hubQuote) ticker(id string) (Ticker, bool) {
+func (q hubQuote) latest() (hubQuote, bool) {
 	latest := q
+	overnight := strings.EqualFold(q.Session, "overnight")
 	for _, extra := range []*hubQuote{q.Pre, q.Post, q.Overnight} {
 		if extra != nil && extra.Last != nil && extra.Time > latest.Time {
 			latest = *extra
+			overnight = extra == q.Overnight
 		}
 	}
+	return latest, overnight
+}
+
+func (q hubQuote) ticker(id string) (Ticker, bool) {
+	latest, _ := q.latest()
 	if latest.Last == nil || *latest.Last <= 0 {
 		return Ticker{}, false
 	}
-	t := Ticker{Symbol: id, Last: *latest.Last, Open: *latest.Last}
+	t := Ticker{Symbol: id, Last: *latest.Last}
 	if q.Prev != nil && *q.Prev > 0 {
 		t.Open = *q.Prev
 	}
@@ -517,6 +526,36 @@ func (q hubQuote) ticker(id string) (Ticker, bool) {
 		t.QuoteVolume = *latest.Turnover
 	}
 	return t, true
+}
+
+// usQuoteDay is the trading date whose previous regular close is the
+// comparison baseline. Overnight quotes belong to the following date.
+func usQuoteDay(q hubQuote) string {
+	latest, overnight := q.latest()
+	if latest.Time <= 0 {
+		return ""
+	}
+	at := time.Unix(latest.Time, 0).In(newYork)
+	if overnight && at.Hour() >= 20 {
+		at = at.AddDate(0, 0, 1)
+	}
+	return at.Format("2006-01-02")
+}
+
+func (h Longbridge) usPreviousClose(ctx context.Context, id, day string) (float64, bool) {
+	if day == "" || !strings.HasPrefix(id, "US:") {
+		return 0, false
+	}
+	bars, err := h.hubKlines(ctx, id, "1d", 0, 5)
+	if err != nil {
+		return 0, false
+	}
+	for i := len(bars) - 1; i >= 0; i-- {
+		if bars[i].C > 0 && time.UnixMilli(bars[i].T).In(newYork).Format("2006-01-02") < day {
+			return bars[i].C, true
+		}
+	}
+	return 0, false
 }
 func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
 	var names []string
@@ -532,6 +571,7 @@ func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) 
 	}
 	var out []Ticker
 	if len(names) > 0 {
+		var days []string
 		var r struct {
 			Quotes []hubQuote `json:"quotes"`
 		}
@@ -541,11 +581,29 @@ func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) 
 				if id, ok := bySymbol[q.Symbol]; ok {
 					if t, ok := q.ticker(id); ok {
 						out = append(out, t)
+						days = append(days, usQuoteDay(q))
 						delete(bySymbol, q.Symbol)
 					}
 				}
 			}
 		}
+		var pending sync.WaitGroup
+		slots := make(chan struct{}, 6)
+		for i := range out {
+			if !strings.HasPrefix(out[i].Symbol, "US:") {
+				continue
+			}
+			out[i].Open = 0
+			pending.Go(func() {
+				select {
+				case slots <- struct{}{}:
+					defer func() { <-slots }()
+					out[i].Open, _ = h.usPreviousClose(ctx, out[i].Symbol, days[i])
+				case <-ctx.Done():
+				}
+			})
+		}
+		pending.Wait()
 		for _, s := range names {
 			if id, ok := bySymbol[s]; ok {
 				missing = append(missing, id)
@@ -740,6 +798,9 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 	}
 	for ctx.Err() == nil {
 		var prev float64
+		var reference float64
+		var referenceDay string
+		var retryAfter time.Time
 		req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
 		err := h.stream(ctx, req, func(msg []byte) error {
 			var v struct {
@@ -752,6 +813,9 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 			if v.Type != "quote" && v.Type != "quote_snapshot" {
 				return nil
 			}
+			if v.Type == "quote_snapshot" {
+				prev = 0
+			}
 			if v.Data.Prev != nil && *v.Data.Prev > 0 {
 				prev = *v.Data.Prev
 			}
@@ -759,6 +823,23 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 				v.Data.Prev = &prev
 			}
 			if t, ok := v.Data.ticker(id); ok {
+				day := usQuoteDay(v.Data)
+				if day == "" {
+					day = referenceDay
+				}
+				if day != referenceDay {
+					reference, referenceDay, retryAfter = 0, day, time.Time{}
+				}
+				if strings.HasPrefix(id, "US:") && day != "" && reference == 0 && !time.Now().Before(retryAfter) {
+					if close, ok := h.usPreviousClose(ctx, id, day); ok {
+						reference = close
+					} else {
+						retryAfter = time.Now().Add(time.Minute)
+					}
+				}
+				if strings.HasPrefix(id, "US:") {
+					t.Open = reference
+				}
 				fn(t)
 			}
 			return nil
