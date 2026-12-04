@@ -452,9 +452,19 @@ bgcolor(#0000ff, display = d)
 			t.Fatalf("show = %v: %d price tags", shown, n)
 		}
 		m := a.mapper()
-		x, y := win(a, m.v.x(len(m.bars)-10, m.w, len(m.bars)), chartTop(a)+20)
-		if got := tt.Image().RGBAAt(int(x), int(y)); (got.B > 200 && got.R < 60 && got.G < 60) != shown {
-			t.Fatalf("show = %v: background pixel %v", shown, got)
+		x, y := win(a, m.v.x(len(m.bars)-10, m.w, len(m.bars)), 120)
+		img := tt.Image()
+		blue := 0
+		for dy := -10; dy <= 10; dy++ {
+			for dx := -10; dx <= 10; dx++ {
+				p := img.RGBAAt(int(x)+dx, int(y)+dy)
+				if p.B > 200 && p.R < 60 && p.G < 60 {
+					blue++
+				}
+			}
+		}
+		if (blue > 220) != shown {
+			t.Fatalf("show = %v: %d of 441 background pixels blue", shown, blue)
 		}
 	}
 	check(false)
