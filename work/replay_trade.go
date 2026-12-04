@@ -29,6 +29,45 @@ type replayPosition struct {
 	EntryIdx  int
 }
 
+type replayPositionPill struct {
+	outer       ui.Rect
+	leftWidth   float32
+	left, right ui.Span
+}
+
+// replayPill returns the same bounds for drawing and for chart overlays that
+// need to avoid the position marker.
+func (a *application) replayPill(p *ui.Painter, plot ui.Rect, y func(float64) float32, k palette, size float32, mid func(float32) float32) (replayPositionPill, bool) {
+	pos := a.replay.sim.Pos
+	if !a.replay.active || pos.Side == 0 || len(a.bars) == 0 {
+		return replayPositionPill{}, false
+	}
+	ey := mid(y(pos.Entry))
+	if ey < plot.Y-14 || ey > plot.Y+plot.H+14 {
+		return replayPositionPill{}, false
+	}
+	color, side := k.up, lang.T("多")
+	if pos.Side < 0 {
+		color, side = k.down, lang.T("空")
+	}
+	unrealized := a.replay.sim.unrealized(a.bars[len(a.bars)-1].C)
+	retPct := 0.0
+	if pos.Entry > 0 {
+		retPct = (a.bars[len(a.bars)-1].C - pos.Entry) / pos.Entry * float64(pos.Side) * 100
+	}
+	tagSize := max(size, 11.5)
+	left := span(side+" "+a.commaPrice(a.symbol, pos.Entry), tagSize, onColor(color), 600)
+	right := span(fmt.Sprintf("%s (%s)", formatSignedUSD(unrealized), pctText(retPct, 1)), tagSize, k.move(unrealized), 600)
+	lw, _ := p.MeasureText(0, left)
+	rw, _ := p.MeasureText(0, right)
+	leftW, totalW := lw+14, lw+rw+28
+	const height = float32(22)
+	return replayPositionPill{
+		outer:     ui.Rect{X: max(plot.X+8, plot.X+plot.W-totalW-10), Y: min(max(ey-height/2, plot.Y+4), plot.Y+plot.H-height-4), W: totalW, H: height},
+		leftWidth: leftW, left: left, right: right,
+	}, true
+}
+
 // replayTrade is a completed round-trip paper trade recorded during Bar Replay.
 type replayTrade struct {
 	ID        int
@@ -552,10 +591,8 @@ func (a *application) drawReplayTrades(p *ui.Painter, plot ui.Rect, bars []marke
 		return
 	}
 	posCol := k.up
-	sideLabel := lang.T("多")
 	if pos.Side < 0 {
 		posCol = k.down
-		sideLabel = lang.T("空")
 	}
 	if ei, ok := replayBarIndex(bars, pos.EntryTime, pos.EntryIdx, maxT); ok && ei >= from && ei <= to {
 		ex := xAt(ei)
@@ -571,37 +608,20 @@ func (a *application) drawReplayTrades(p *ui.Painter, plot ui.Rect, bars []marke
 	if ey >= plot.Y && ey <= plot.Y+plot.H {
 		dash(p, plot.X, ey, plot.X+plot.W, ey, max(px, 1.25), posCol, "")
 	}
-	if ey < plot.Y-14 || ey > plot.Y+plot.H+14 {
+	pill, ok := a.replayPill(p, plot, y, k, size, mid)
+	if !ok {
 		return
 	}
-
-	curPrice := a.bars[len(a.bars)-1].C
-	unr := sim.unrealized(curPrice)
-	retPct := 0.0
-	if pos.Entry > 0 {
-		retPct = (curPrice - pos.Entry) / pos.Entry * float64(pos.Side) * 100
-	}
-	tagSize := max(size, 11.5)
-	leftSp := span(sideLabel+" "+a.commaPrice(a.symbol, pos.Entry), tagSize, onColor(posCol), 600)
-	rightSp := span(fmt.Sprintf("%s (%s)", formatSignedUSD(unr), pctText(retPct, 1)), tagSize, k.move(unr), 600)
-	lw, _ := p.MeasureText(0, leftSp)
-	rw, _ := p.MeasureText(0, rightSp)
-	leftW := lw + 14
-	rightW := rw + 14
-	totalW := leftW + rightW
-	const pillH = float32(22)
-	rx := max(plot.X+8, plot.X+plot.W-totalW-10)
-	ry := min(max(ey-pillH/2, plot.Y+4), plot.Y+plot.H-pillH-4)
-
-	outer := ui.Rect{X: rx, Y: ry, W: totalW, H: pillH}
+	outer := pill.outer
+	rx, ry, pillH, leftW := outer.X, outer.Y, outer.H, pill.leftWidth
 	p.Fill(outer, k.field, 4)
 	p.Fill(ui.Rect{X: rx, Y: ry, W: leftW, H: pillH}, posCol, 4)
 	if leftW > 6 {
 		p.Fill(ui.Rect{X: rx + leftW - 4, Y: ry, W: 4, H: pillH}, posCol, 0)
 	}
 	p.Stroke(outer, posCol, 4, 1)
-	label(p, rx+7, ry+pillH/2, leftSp, alignStart)
-	label(p, rx+leftW+7, ry+pillH/2, rightSp, alignStart)
+	label(p, rx+7, ry+pillH/2, pill.left, alignStart)
+	label(p, rx+leftW+7, ry+pillH/2, pill.right, alignStart)
 }
 
 // replayReportDialog renders the Performance Report modal with KPI cards,
