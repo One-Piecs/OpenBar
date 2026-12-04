@@ -86,8 +86,6 @@ type application struct {
 	toolsMenu   bool                     // the tools popover menu is open
 	pal         palette                  // the colors the last frame drew with, for a snapshot
 	ivq         ivQuick                  // the box a digit typed opens, to switch the bar size
-	watchSort   sortBy                   // how the watchlist's sections are sorted, by a click on a column's name
-	flagFilter  string                   // the watchlist's markets shown: "" all, "any" those with a flag, or a flag's key
 	naming      naming                   // a list's or a section's name being typed
 	reveal      string                   // the market the watchlist scrolls to, stepped to by the keys
 	// The symbol search over the charts: open, shown last frame, and whether
@@ -109,7 +107,7 @@ type application struct {
 	others     []market.Ticker // the other exchanges' markets, for the search
 	funding    market.Funding  // the perpetual on the chart's, once in
 	fundingOf  string          // whose funding is in funding
-	searchKind string          // empty shows every category
+	searchKind string          // the watchlist search's section shown whole, empty for every one
 	query      string          // what is typed in the search box
 	qb         searchBox       // the box's caret, selection and composition
 	stopWatch  context.CancelFunc
@@ -131,7 +129,6 @@ type application struct {
 	priced     map[string]time.Time // when the results' prices were asked for
 	dayOpens   map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
 
-	searchExchange    string // empty shows every exchange
 	searchIdx         int
 	searchReveal      bool
 	searchShown       searchFilter
@@ -139,12 +136,10 @@ type application struct {
 
 	// The drawings: the tool in hand, what is copied and on which market.
 	tool    string
-	hide    bool
 	nextID  int64
 	clip    *drawing // what Ctrl+C copied, and on which market
 	clipSym string
-	// The column's text tools under 文字: the one shown, and their menu.
-	textTool string
+	// The column's text tools under 文字: their menu.
 	textMenu bool
 	// The object tree: open.
 	treeOpen bool
@@ -252,7 +247,6 @@ type application struct {
 	notesOpen  bool
 	notesInput string
 	notesFocus bool
-	notesAll   bool
 	noteID     int64
 
 	// Loopback-only local AI / agent HTTP JSON bridge: see agent_api.go.
@@ -427,7 +421,7 @@ func (a *application) open(sym, iv string) {
 	}
 	a.symbol, a.interval = sym, iv
 	a.bars, a.loading, a.older, a.atStart, a.err, a.stream, a.drag = nil, true, false, false, "", connecting, dragNone
-	a.replay, a.ruler = replayState{speed: a.replay.speed}, ruler{} // a replay is of the bars it cut
+	a.replay, a.ruler = replayState{}, ruler{} // a replay is of the bars it cut
 	a.scale = prices{}
 	clear(a.paneViews)
 	a.sel, a.creating = 0, nil
@@ -558,7 +552,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
 					if live := a.live(); len(live) == 0 || got[0].T > live[len(live)-1].T {
-						a.replay = replayState{speed: a.replay.speed}
+						a.replay = replayState{}
 						a.bars, a.atStart, a.view.offset = slices.Clone(got), len(got) < 1000, a.home()
 						return
 					}

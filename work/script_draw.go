@@ -28,7 +28,18 @@ type canvas struct {
 	mid      func(float32) float32
 	k        palette
 	main     bool // the candles': shapes go above and below them
+	// scriptPane is that the script drawn has a pane of its own: there go
+	// its items but those forced over the candles.
+	scriptPane bool
 }
+
+// holds is whether an item of the script drawn, forced over the candles or
+// not, is drawn on cv.
+func (cv canvas) holds(forced bool) bool { return onCandles(cv.scriptPane, forced) == cv.main }
+
+// onCandles is whether an item of a script, with a pane of its own or not,
+// is drawn over the candles: forced there or not.
+func onCandles(pane, forced bool) bool { return !pane || forced }
 
 func toColor(v float64) (ui.Color, bool) {
 	c, ok := packedColor(v)
@@ -45,6 +56,36 @@ func plotColor(ind *indicator, k *indKind, s *series, j, i int) (ui.Color, bool)
 		return ui.Color{}, false
 	}
 	return toColor(s.vm.PlotColors[j][i])
+}
+
+// off is whether s's script leaves item key ("plot:0", "hline:1") out of
+// the pane on this run, by its display as the inputs have it.
+func (s *series) off(key string) bool { return !s.shows(key, pine.DisplayPane) }
+
+// shows is whether s's script shows item key in where (pine.DisplayPane,
+// pine.DisplayStatusLine, pine.DisplayPriceScale) on this run.
+func (s *series) shows(key string, where int) bool {
+	return s == nil || s.vm == nil || s.vm.Shows(key, where)
+}
+
+// firstShown is the first bar item key of vm's script is drawn on: of the
+// newest show_last, else 0.
+func firstShown(vm *pine.Machine, key string) int {
+	if n, ok := vm.ShowLast[key]; ok {
+		return max(vm.Bars()-n, 0)
+	}
+	return 0
+}
+
+// plotOff is whether plot j is not drawn: by the settings, or by s's script.
+func plotOff(ind *indicator, k *indKind, s *series, j int) bool {
+	return plotNotIn(ind, k, s, j, pine.DisplayPane)
+}
+
+// plotNotIn is whether plot j is not shown in where: off in the settings,
+// or left out of where by its display.
+func plotNotIn(ind *indicator, k *indKind, s *series, j, where int) bool {
+	return ind.plotHidden(k, j) || !s.shows(fmt.Sprintf("plot:%d", j), where)
 }
 
 // plotShift is how many bars to the right plot j is drawn.
@@ -75,21 +116,23 @@ func barSpan(n, from, to, off int) (int, int) {
 // scriptRange widens lo and hi to the values in sight: the plots drawn, the
 // levels, and the bases bars rise from.
 func scriptRange(k *indKind, s *series, from, to int, lo, hi float64) (float64, float64) {
-	return scriptRangeFor(nil, k, s, from, to, lo, hi)
+	return scriptRangeFor(nil, k, s, from, to, lo, hi, !k.pane)
 }
 
-func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi float64) (float64, float64) {
+// scriptRangeFor is scriptRange of ind's items drawn over the candles, main,
+// or those in its pane.
+func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi float64, main bool) (float64, float64) {
 	if s == nil || s.vm == nil {
 		return lo, hi
 	}
 	sc := k.script
 	for j, pl := range sc.Plots {
-		if ind.plotHidden(k, j) || j >= len(s.out) {
+		if plotOff(ind, k, s, j) || j >= len(s.out) || onCandles(k.pane, pl.ForceOverlay) != main {
 			continue
 		}
 		off := plotShift(s, j)
 		vals := s.out[j]
-		i0, i1 := max(from-off, 0), min(to-off, len(vals)-1)
+		i0, i1 := max(from-off, firstShown(s.vm, fmt.Sprintf("plot:%d", j))), min(to-off, len(vals)-1)
 		seen := false
 		for i := i0; i <= i1; i++ {
 			if v := vals[i]; !math.IsNaN(v) && !math.IsInf(v, 0) {
@@ -101,28 +144,32 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 		}
 	}
 	for j := range sc.Hlines {
-		if ind.itemHidden(fmt.Sprintf("hline:%d", j)) {
+		if key := fmt.Sprintf("hline:%d", j); ind.itemHidden(key) || s.off(key) {
 			continue
 		}
-		if v := s.vm.HlinePrice[j]; !math.IsNaN(v) && k.pane {
+		if v := s.vm.HlinePrice[j]; !math.IsNaN(v) && k.pane && !main {
 			lo, hi = min(lo, v), max(hi, v)
 		}
 	}
 	for j, sh := range sc.Shapes {
-		if sh.Location != pine.LocAbsolute || ind.itemHidden(fmt.Sprintf("shape:%d", j)) {
+		key := fmt.Sprintf("shape:%d", j)
+		if sh.Location != pine.LocAbsolute || ind.itemHidden(key) || s.off(key) || onCandles(k.pane, sh.ForceOverlay) != main {
 			continue
 		}
 		off := s.vm.ShapeOff[j]
 		vals := s.vm.ShapeVals[j]
-		for i := max(from-off, 0); i <= min(to-off, len(vals)-1); i++ {
+		for i := max(from-off, firstShown(s.vm, key)); i <= min(to-off, len(vals)-1); i++ {
 			if v := vals[i]; !math.IsNaN(v) {
 				lo, hi = min(lo, v), max(hi, v)
 			}
 		}
 	}
-	if k.pane {
+	if k.pane && !main {
 		if !ind.itemHidden("polylines") {
 			for _, pl := range s.vm.Polylines() {
+				if pl.Overlay {
+					continue
+				}
 				left, right := pl.Points[0].Bar, pl.Points[0].Bar
 				low, high := pl.Points[0].Price, pl.Points[0].Price
 				for _, p := range pl.Points[1:] {
@@ -136,7 +183,7 @@ func scriptRangeFor(ind *indicator, k *indKind, s *series, from, to int, lo, hi 
 		}
 		if !ind.itemHidden("linefills") {
 			for _, f := range s.vm.LineFills() {
-				if _, ok := toColor(f.Color); !ok || !f.First.HasEndpoints() || !f.Second.HasEndpoints() {
+				if _, ok := toColor(f.Color); !ok || f.First.Overlay || !f.First.HasEndpoints() || !f.Second.HasEndpoints() {
 					continue
 				}
 				left := extendsLeft(f.First) && extendsLeft(f.Second)
@@ -172,23 +219,25 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		return
 	}
 	vm, sc, p := s.vm, k.script, cv.p
+	cv.scriptPane = k.pane
 	// Backgrounds, behind everything.
 	for j := range sc.Bgs {
-		if ind.itemHidden(fmt.Sprintf("bg:%d", j)) {
+		key := fmt.Sprintf("bg:%d", j)
+		if ind.itemHidden(key) || s.off(key) || !cv.holds(sc.Bgs[j].ForceOverlay) {
 			continue
 		}
-		cols := vm.BgColors[j]
-		for i := max(cv.from, 0); i <= min(cv.to, len(cols)-1); i++ {
+		cols, off := vm.BgColors[j], vm.BgOff[j]
+		for i := max(cv.from-off, firstShown(vm, key)); i <= min(cv.to-off, len(cols)-1); i++ {
 			c, ok := toColor(cols[i])
 			if !ok {
 				continue
 			}
-			x0 := cv.x(i) - cv.sp/2
+			x0 := cv.x(i+off) - cv.sp/2
 			p.Fill(ui.Rect{X: x0, Y: cv.r.Y, W: cv.sp, H: cv.r.H}, c, 0)
 		}
 	}
 	for j, f := range sc.Fills {
-		if ind.itemHidden(fmt.Sprintf("fill:%d", j)) {
+		if key := fmt.Sprintf("fill:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(!f.Levels && sc.Plots[f.A].ForceOverlay) {
 			continue
 		}
 		drawFill(cv, vm, j, f)
@@ -197,7 +246,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		drawLineFills(cv, vm.LineFills())
 	}
 	for j, h := range sc.Hlines {
-		if ind.itemHidden(fmt.Sprintf("hline:%d", j)) {
+		if key := fmt.Sprintf("hline:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(false) {
 			continue
 		}
 		v := vm.HlinePrice[j]
@@ -215,7 +264,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 	// The bars and areas first, behind the lines, which they would cut.
 	for pass := 0; pass < 2; pass++ {
 		for j, pl := range sc.Plots {
-			if ind.plotHidden(k, j) || j >= len(s.out) {
+			if plotOff(ind, k, s, j) || j >= len(s.out) || !cv.holds(pl.ForceOverlay) {
 				continue
 			}
 			bars := pl.Style == pine.StyleColumns || pl.Style == pine.StyleHistogram || pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr
@@ -226,7 +275,7 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		}
 	}
 	for j, sh := range sc.Shapes {
-		if ind.itemHidden(fmt.Sprintf("shape:%d", j)) {
+		if key := fmt.Sprintf("shape:%d", j); ind.itemHidden(key) || s.off(key) || !cv.holds(sh.ForceOverlay) {
 			continue
 		}
 		drawShapes(cv, s, j, sh)
@@ -345,6 +394,9 @@ func strokeStyle(style int) int {
 
 func drawLineFills(cv canvas, fills []pine.LineFill) {
 	for _, f := range fills {
+		if !cv.holds(f.First.Overlay) {
+			continue
+		}
 		c, ok := toColor(f.Color)
 		if !ok || !f.First.HasEndpoints() || !f.Second.HasEndpoints() {
 			continue
@@ -406,6 +458,9 @@ func (e fillEdge) at(x, y float32) ui.Point {
 
 func drawPolylines(cv canvas, polylines []pine.Polyline) {
 	for _, pl := range polylines {
+		if !cv.holds(pl.Overlay) {
+			continue
+		}
 		pts := make([]ui.Point, 0, len(pl.Points))
 		for _, pt := range pl.Points {
 			y := cv.y(pt.Price)
@@ -468,6 +523,9 @@ func drawPolylines(cv canvas, polylines []pine.Polyline) {
 func drawLines(cv canvas, s *series) {
 	p, r := cv.p, cv.r
 	for _, l := range s.vm.Lines() {
+		if !cv.holds(l.Overlay) {
+			continue
+		}
 		c, ok := toColor(l.Color)
 		if !ok || !l.HasEndpoints() {
 			continue
@@ -527,6 +585,9 @@ func arrowHead(p *ui.Painter, x0, y0, x1, y1, w float32, c ui.Color) {
 func drawBoxes(cv canvas, s *series) {
 	p, r := cv.p, cv.r
 	for _, b := range s.vm.Boxes() {
+		if !cv.holds(b.Overlay) {
+			continue
+		}
 		left, right := b.Extend == pine.ExtendLeft || b.Extend == pine.ExtendBoth, b.Extend == pine.ExtendRight || b.Extend == pine.ExtendBoth
 		lo, hi := min(b.Left, b.Right), max(b.Left, b.Right)
 		if hi < cv.from-1 && !right || lo > cv.to+1 && !left {
@@ -609,6 +670,9 @@ var labelFont = []float32{11, 9, 10, 12, 15, 20}
 func drawLabels(cv canvas, s *series) {
 	p := cv.p
 	for _, lb := range s.vm.Labels() {
+		if !cv.holds(lb.Overlay) {
+			continue
+		}
 		if lb.X < cv.from-50 || lb.X > cv.to+50 { // a wide label reaches in from past the edge
 			continue
 		}
@@ -698,6 +762,7 @@ func drawLabel(p *ui.Painter, lb pine.Label, x, y, fs float32) {
 func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series, j int, pl pine.Plot) {
 	p, vals, off := cv.p, s.out[j], plotShift(s, j)
 	i0, i1 := barSpan(len(vals), cv.from, cv.to, off)
+	i0 = max(i0, firstShown(s.vm, fmt.Sprintf("plot:%d", j)))
 	w := scriptWidth(ind, s, j)
 	base := cv.y(pl.Histbase)
 	switch pl.Style {
@@ -755,8 +820,9 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 		open = false
 	}
 	prev, px, py := -1, float32(0), float32(0)
-	// Start from the last value before the span, so the line comes in.
-	for i := i0 - 1; i >= 0 && !breaks; i-- {
+	// Start from the last value before the span, so the line comes in, but
+	// not from before the bars show_last keeps it to.
+	for i := i0 - 1; i >= firstShown(s.vm, fmt.Sprintf("plot:%d", j)) && !breaks; i-- {
 		if !math.IsNaN(vals[i]) {
 			prev, px, py = i, cv.x(i+off), cv.y(vals[i])
 			break
@@ -875,6 +941,7 @@ func drawFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 	top, bottom := vm.Plots[f.A], vm.Plots[f.B]
 	off := vm.PlotOffset[f.A]
 	i0, i1 := barSpan(len(top), cv.from, cv.to, off)
+	i0 = max(i0, firstShown(vm, fmt.Sprintf("fill:%d", j)))
 	// Runs of bars with both values and one color, each a shape.
 	start := -1
 	var cur ui.Color
@@ -973,6 +1040,7 @@ func drawGradientFill(cv canvas, vm *pine.Machine, j int, f pine.Fill) {
 	a, b := vm.Plots[f.A], vm.Plots[f.B]
 	off := vm.PlotOffset[f.A]
 	i0, i1 := barSpan(len(a), cv.from, cv.to, off)
+	i0 = max(i0, firstShown(vm, fmt.Sprintf("fill:%d", j)))
 	if cv.sp <= 3 {
 		drawGradientColumns(cv, vm, j, a, b, off, i0, i1)
 		return
@@ -1102,8 +1170,9 @@ func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
 	vm, p := s.vm, cv.p
 	vals, cols, off := vm.ShapeVals[j], vm.ShapeCols[j], vm.ShapeOff[j]
 	sz := shapeSizes[min(max(sh.Size, 0), len(shapeSizes)-1)]
-	textCol, _ := toColor(float64(sh.TextColor))
+	shapeText, _ := toColor(float64(sh.TextColor))
 	i0, i1 := barSpan(len(vals), cv.from, cv.to, off)
+	i0 = max(i0, firstShown(vm, fmt.Sprintf("shape:%d", j)))
 	for i := i0; i <= i1; i++ {
 		v := vals[i]
 		show := pine.Truth(v)
@@ -1116,6 +1185,10 @@ func drawShapes(cv canvas, s *series, j int, sh pine.Shape) {
 		c, ok := toColor(cols[i])
 		if !ok {
 			continue
+		}
+		textCol := shapeText
+		if tc, ok := toColor(vm.ShapeTextCols[j][i]); ok {
+			textCol = tc
 		}
 		xc := cv.x(i + off)
 		loc, style := sh.Location, sh.Style

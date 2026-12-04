@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -335,6 +337,42 @@ func TestEditorMakesAScript(t *testing.T) {
 	}
 }
 
+// The editor opened from the indicator list tells a warning with its line,
+// and 取消 or 保存并关闭 go back to the list.
+func TestEditorFromListWarnsWithLineAndGoesBack(t *testing.T) {
+	a, dir := customApp(t)
+	write(t, filepath.Join(dir, "转换.pine"), `//@version=6
+indicator("转换", overlay = true)
+var line l = line(na)
+plotcandle(open, high, low, close)
+plot(close)
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	k, _ := kindOf("pine:转换")
+	a.addIndicator(k)
+	tt := newTester(a, true)
+	for _, button := range []string{"取消", "保存并关闭"} {
+		click(t, tt, "指标")
+		click(t, tt, "编辑 转换")
+		if a.ed == nil || a.indList {
+			t.Fatalf("the editor did not open from the list: editor %v, list %v", a.ed != nil, a.indList)
+		}
+		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "第 4 行：OpenBar 还不画 plotcandle") }) {
+			t.Fatalf("no warning with its line in %q", tt.Texts())
+		}
+		if slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "line.") }) {
+			t.Fatalf("line(na) warned: %q", tt.Texts())
+		}
+		click(t, tt, button)
+		if a.ed != nil || !a.indList {
+			t.Fatalf("%s: editor %v, back on the list %v", button, a.ed != nil, a.indList)
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+	}
+}
+
 // Closing the editor with changes not saved asks again; 删除 asks again,
 // then moves the file to the trash and takes it off the chart.
 func TestEditorAsksBeforeLosingWork(t *testing.T) {
@@ -376,6 +414,287 @@ func TestEditorAsksBeforeLosingWork(t *testing.T) {
 	}
 }
 
+// A script's display, set by a 显示 switch among its inputs, leaves its plot
+// and background off the chart and the price scale until the switch is on;
+// an input with display = display.none stays out of the legend.
+func TestCustomIndicatorDisplayByInput(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Display Test", overlay = true)
+show = input.bool(false, "显示上轨")
+len = input.int(20, "长度", display = display.none)
+d = show ? display.all : display.none
+plot(close * 1.01, "Upper", color = #00ff00, display = d)
+plot(ta.sma(close, len), "Mid", color = #ff0000)
+bgcolor(#0000ff, display = d)
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	ind := findInd(a, "pine:Display Test")
+	if ind == nil {
+		t.Fatal("Display Test was not imported")
+	}
+	k, _ := kindOf(ind.Kind)
+	if got := ind.paramText(); got != "" {
+		t.Fatalf("legend lists %q, display.none inputs included", got)
+	}
+	check := func(shown bool) {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		if n := len(a.newestTags(ind, k, a.seriesFor(ind), true)); n != map[bool]int{false: 1, true: 2}[shown] {
+			t.Fatalf("show = %v: %d price tags", shown, n)
+		}
+		m := a.mapper()
+		x, y := win(a, m.v.x(len(m.bars)-10, m.w, len(m.bars)), chartTop(a)+20)
+		if got := tt.Image().RGBAAt(int(x), int(y)); (got.B > 200 && got.R < 60 && got.G < 60) != shown {
+			t.Fatalf("show = %v: background pixel %v", shown, got)
+		}
+	}
+	check(false)
+	ind.Params[0] = 1
+	check(true)
+}
+
+// The settings head a script's inputs by group and put those of one inline
+// on one line, an untitled color beside its switch, as TradingView's.
+func TestCustomIndicatorInputGroups(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Groups Test", overlay = true)
+len = input.int(14, "Length")
+showSwing = input.bool(true, "Show Swing", group = "Swing", inline = "s")
+swingCol = input.color(color.teal, "", group = "Swing", inline = "s")
+swingLen = input.int(50, "Swing Length", group = "Swing")
+showInt = input.bool(true, "Show Internal", group = "Internal", inline = "i")
+intCol = input.color(color.red, "", group = "Internal", inline = "i")
+plot(ta.sma(close, len))
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	ind := findInd(a, "pine:Groups Test")
+	if ind == nil {
+		t.Fatal("Groups Test was not imported")
+	}
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	y := func(label string) float32 {
+		t.Helper()
+		return findBounds(t, tt, label).Y
+	}
+	for _, s := range []string{"参数", "Swing", "Internal"} {
+		if !slices.Contains(tt.Texts(), s) {
+			t.Fatalf("no heading %q in %q", s, tt.Texts())
+		}
+	}
+	if slices.Contains(tt.Texts(), "参数 3") {
+		t.Fatal("the untitled color on a line is named 参数 3")
+	}
+	if !(y("Swing") < y("Groups Test Show Swing") && y("Groups Test Show Swing") < y("Internal") && y("Internal") < y("Groups Test Show Internal")) {
+		t.Fatal("the inputs are not under their groups' headings")
+	}
+	if sw, col := findBounds(t, tt, "Groups Test Show Swing"), findBounds(t, tt, "Groups Test 参数 3"); sw.Y > col.Y+col.H || col.Y > sw.Y+sw.H {
+		t.Fatalf("Show Swing %v and its color %v are not on one line", sw, col)
+	}
+	if math.Abs(float64(y("Groups Test Swing Length")-y("Groups Test Show Swing"))) < 20 {
+		t.Fatal("Swing Length, of no inline, shares the line")
+	}
+}
+
+// force_overlay draws an item of a script in a pane over the candles: its
+// prices leave the pane's scale alone, and its tag goes on the candles' axis.
+func TestCustomIndicatorForceOverlay(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Forced Test", overlay = false)
+plot(ta.rsi(close, 14), "RSI")
+plot(close * 1.02, "Forced", color = #ff00ff, linewidth = 4, force_overlay = true)
+if barstate.islast
+    line.new(bar_index - 20, close * 0.98, bar_index, close * 0.98, color = #00ffff, width = 4, force_overlay = true)
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	ind := findInd(a, "pine:Forced Test")
+	if ind == nil {
+		t.Fatal("Forced Test was not imported")
+	}
+	if pv := a.paneView(ind.ID); pv.shown.hi > 1000 {
+		t.Fatalf("the prices forced over the candles stretch the pane to %v", pv.shown.hi)
+	}
+	k, _ := kindOf(ind.Kind)
+	s := a.seriesFor(ind)
+	if main, pane := len(a.newestTags(ind, k, s, true)), len(a.newestTags(ind, k, s, false)); main != 1 || pane != 1 {
+		t.Fatalf("tags over the candles %d, in the pane %d: want Forced's and RSI's", main, pane)
+	}
+	m := a.mapper()
+	last := len(m.bars) - 1
+	at := func(back int, price float64) color.RGBA {
+		x, y := win(a, m.v.x(last-back, m.w, len(m.bars)), m.y(price))
+		return tt.Image().RGBAAt(int(x), int(y))
+	}
+	if c := at(3, m.bars[last-3].C*1.02); c.R < 200 || c.B < 200 || c.G > 80 {
+		t.Errorf("the forced plot is not over the candles: %v", c)
+	}
+	if c := at(5, m.bars[last].C*0.98); c.G < 200 || c.B < 200 || c.R > 80 {
+		t.Errorf("the forced line is not over the candles: %v", c)
+	}
+}
+
+// display.pane draws a plot with no tag on the price scale; display.status_line
+// leaves it off the chart.
+func TestCustomIndicatorDisplayParts(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Display Parts", overlay = true)
+plot(close * 1.02, "OnPane", color = #00ff00, linewidth = 4, display = display.pane)
+plot(close * 0.98, "InLegend", color = #ff00ff, linewidth = 4, display = display.status_line)
+plot(close, "Both", color = #ff0000)
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	ind := findInd(a, "pine:Display Parts")
+	if ind == nil {
+		t.Fatal("Display Parts was not imported")
+	}
+	k, _ := kindOf(ind.Kind)
+	if n := len(a.newestTags(ind, k, a.seriesFor(ind), true)); n != 1 {
+		t.Fatalf("%d price tags, want the one of Both", n)
+	}
+	m := a.mapper()
+	last := len(m.bars) - 1
+	at := func(price float64) color.RGBA {
+		x, y := win(a, m.v.x(last-3, m.w, len(m.bars)), m.y(price))
+		return tt.Image().RGBAAt(int(x), int(y))
+	}
+	if c := at(m.bars[last-3].C * 1.02); c.G < 200 || c.R > 80 {
+		t.Errorf("display.pane not drawn: %v", c)
+	}
+	if c := at(m.bars[last-3].C * 0.98); c.R > 200 && c.B > 200 && c.G < 80 {
+		t.Errorf("display.status_line drawn on the chart: %v", c)
+	}
+}
+
+// show_last draws a plot on the newest bars alone; bgcolor's offset draws
+// the background that many bars to the right.
+func TestCustomIndicatorShowLastAndBgOffset(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Show Last Test", overlay = true)
+plot(close * 1.02, "Recent", color = #ff00ff, linewidth = 4, show_last = 5)
+bgcolor(bar_index == last_bar_index - 10 ? #0000ff : na, offset = 3)
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if findInd(a, "pine:Show Last Test") == nil {
+		t.Fatal("Show Last Test was not imported")
+	}
+	m := a.mapper()
+	last := len(m.bars) - 1
+	img := tt.Image()
+	at := func(back int, price float64) color.RGBA {
+		x, y := win(a, m.v.x(last-back, m.w, len(m.bars)), m.y(price))
+		return img.RGBAAt(int(x), int(y))
+	}
+	magenta := func(c color.RGBA) bool { return c.R > 200 && c.B > 200 && c.G < 80 }
+	if !magenta(at(2, m.bars[last-2].C*1.02)) || magenta(at(20, m.bars[last-20].C*1.02)) || magenta(at(5, m.bars[last-5].C*1.02)) {
+		t.Fatalf("show_last = 5: 2 bars back %v, 20 bars back %v", at(2, m.bars[last-2].C*1.02), at(20, m.bars[last-20].C*1.02))
+	}
+	bg := func(back int) color.RGBA {
+		x, y := win(a, m.v.x(last-back, m.w, len(m.bars)), chartTop(a)+20)
+		return img.RGBAAt(int(x), int(y))
+	}
+	blue := func(c color.RGBA) bool { return c.B > 200 && c.R < 60 && c.G < 60 }
+	if !blue(bg(7)) || blue(bg(10)) {
+		t.Fatalf("offset = 3: 7 bars back %v, 10 bars back %v", bg(7), bg(10))
+	}
+}
+
+// barcolor colors the candles it gives a color, until its 显示 is off in the
+// style settings.
+func TestCustomIndicatorBarcolor(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Bar Color Test", overlay = true)
+barcolor(bar_index > last_bar_index - 5 ? #ff00ff : na)
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	ind := findInd(a, "pine:Bar Color Test")
+	if ind == nil {
+		t.Fatal("Bar Color Test was not imported")
+	}
+	m := a.mapper()
+	last := len(m.bars) - 1
+	tallest := func(from, to int) int { // the bar with the tallest body, to hit it and not the wick
+		best := from
+		for i := from; i <= to; i++ {
+			if math.Abs(m.bars[i].C-m.bars[i].O) > math.Abs(m.bars[best].C-m.bars[best].O) {
+				best = i
+			}
+		}
+		return best
+	}
+	body := func(i int) color.RGBA {
+		x, y := win(a, m.v.x(i, m.w, len(m.bars)), m.y((m.bars[i].O+m.bars[i].C)/2))
+		return tt.Image().RGBAAt(int(x), int(y))
+	}
+	magenta := func(c color.RGBA) bool { return c.R > 200 && c.B > 200 && c.G < 80 }
+	colored, plain := tallest(last-3, last), tallest(last-30, last-10)
+	if !magenta(body(colored)) || magenta(body(plain)) {
+		t.Fatalf("barcolor: colored bar %v, plain bar %v", body(colored), body(plain))
+	}
+	a.openIndicator(ind.ID)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "显示 K 线颜色 1")
+	click(t, tt, "确认")
+	tt.Frame()
+	if magenta(body(colored)) {
+		t.Fatalf("barcolor hidden in the settings still colors the bar: %v", body(colored))
+	}
+}
+
 func TestCustomIndicatorItemVisibilityToggles(t *testing.T) {
 	a, _ := customApp(t)
 	tt := newTester(a, true)
@@ -399,7 +718,7 @@ if barstate.islast
 		t.Fatal("Layers Test was not imported")
 	}
 	k, _ := kindOf(ind.Kind)
-	if len(a.newestTags(ind, k, a.seriesFor(ind))) != 2 {
+	if len(a.newestTags(ind, k, a.seriesFor(ind), true)) != 2 {
 		t.Fatalf("expected 2 visible plot tags initially")
 	}
 
@@ -418,7 +737,7 @@ if barstate.islast
 	click(t, tt, "确认")
 	tt.Frame()
 
-	if len(a.newestTags(ind, k, a.seriesFor(ind))) != 1 {
+	if len(a.newestTags(ind, k, a.seriesFor(ind), true)) != 1 {
 		t.Fatalf("expected 1 visible plot tag after hiding Lower Line")
 	}
 	m = a.mapper()

@@ -20,9 +20,13 @@ type Script struct {
 	Hlines       []Hline
 	Fills        []Fill
 	Bgs          []Bg
+	Barcolors    []Barcolor
 	Shapes       []Shape
 	Alerts       []AlertCond
 	HasAlertCall bool
+	// ForceOverlay is that something it draws is drawn over the candles,
+	// though the script has a pane of its own: see the items' ForceOverlay.
+	ForceOverlay bool
 	HasLines     bool
 	HasBoxes     bool
 	HasLabels    bool
@@ -62,6 +66,10 @@ type Input struct {
 	NumOptions     []float64
 	Fixed          string // a string input without options: not to be set
 	Tooltip        string
+	Quiet          bool // its display leaves out the status line: not listed in the legend
+	// Group heads the inputs it is given to in the settings; those of one
+	// Inline share a line there.
+	Group, Inline string
 }
 
 // Sources are what input.source picks from.
@@ -90,6 +98,8 @@ type Plot struct {
 	Width    float64
 	Histbase float64
 	Hidden   bool // display.none: worked out, not drawn
+	// ForceOverlay draws it over the candles, its script in a pane.
+	ForceOverlay bool
 }
 
 // Line styles.
@@ -116,7 +126,13 @@ type Fill struct {
 }
 
 // Bg colors the bars' background.
-type Bg struct{ Title string }
+type Bg struct {
+	Title        string
+	ForceOverlay bool // over the candles, its script in a pane
+}
+
+// Barcolor colors the candles.
+type Barcolor struct{ Title string }
 
 // AlertCond is one alertcondition declared by the script.
 type AlertCond struct {
@@ -166,6 +182,8 @@ type Shape struct {
 	Text      string
 	TextColor uint32
 	Arrow     bool // plotarrow's: up below the bar when positive, down above it when negative
+	// ForceOverlay draws it over the candles, its script in a pane.
+	ForceOverlay bool
 }
 
 // Env is what a script knows of the chart it runs on.
@@ -181,22 +199,35 @@ type Env struct {
 
 // Machine runs a script on bars and holds what it worked out.
 type Machine struct {
-	Plots      [][]float64 // by plot then bar, NaN for none
-	PlotColors [][]float64 // packed colors, NaN for none: not drawn
-	PlotOffset []int       // bars to the right each plot is drawn
-	PlotWidth  []float64
-	HlinePrice []float64
-	HlineColor []float64
-	FillColors [][]float64
-	FillTopVal [][]float64
-	FillBotVal [][]float64
-	FillTopCol [][]float64
-	FillBotCol [][]float64
-	BgColors   [][]float64
-	ShapeVals  [][]float64
-	ShapeCols  [][]float64
-	ShapeOff   []int
-	AlertVals  [][]float64
+	Plots       [][]float64 // by plot then bar, NaN for none
+	PlotColors  [][]float64 // packed colors, NaN for none: not drawn
+	PlotOffset  []int       // bars to the right each plot is drawn
+	PlotWidth   []float64
+	HlinePrice  []float64
+	HlineColor  []float64
+	FillColors  [][]float64
+	FillTopVal  [][]float64
+	FillBotVal  [][]float64
+	FillTopCol  [][]float64
+	FillBotCol  [][]float64
+	BgColors    [][]float64
+	BgOff       []int // bars to the right each background is drawn
+	BarColors   [][]float64
+	BarColorOff []int
+	ShapeVals   [][]float64
+	ShapeCols   [][]float64
+	// ShapeTextCols are the shapes' text colors by bar, NaN where the
+	// shape's TextColor holds.
+	ShapeTextCols [][]float64
+	ShapeOff      []int
+	AlertVals     [][]float64
+	// Display is where this run shows the plots, levels, fills, backgrounds
+	// and shapes whose display leaves something out, by key ("plot:0",
+	// "hline:1"): bits of DisplayPane and the others. See Shows.
+	Display map[string]int
+	// ShowLast are the newest bars the items given show_last are drawn on,
+	// by the keys of Off.
+	ShowLast   map[string]int
 	AlertCalls []AlertCall
 	Strategy   *StrategyResult
 	Err        error // what stopped it
@@ -219,6 +250,13 @@ type Machine struct {
 	lastFrom   int             // actual start bar of the last Run, for tests
 	secs       map[int]*secRun // request.security's longer bars and values, by call
 	parent     *Machine        // the script's, for request.security's expression: what it reads of it
+}
+
+// Shows is whether item key shows in where (DisplayPane, DisplayStatusLine,
+// DisplayPriceScale) on this run.
+func (m *Machine) Shows(key string, where int) bool {
+	d, ok := m.Display[key]
+	return !ok || d&where != 0
 }
 
 // Source is the script's text.
@@ -328,8 +366,10 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	m.FillTopCol = growAll(m.FillTopCol, len(s.Fills))
 	m.FillBotCol = growAll(m.FillBotCol, len(s.Fills))
 	m.BgColors = growAll(m.BgColors, len(s.Bgs))
+	m.BarColors = growAll(m.BarColors, len(s.Barcolors))
 	m.ShapeVals = growAll(m.ShapeVals, len(s.Shapes))
 	m.ShapeCols = growAll(m.ShapeCols, len(s.Shapes))
+	m.ShapeTextCols = growAll(m.ShapeTextCols, len(s.Shapes))
 	m.AlertVals = growAll(m.AlertVals, len(s.Alerts))
 	if len(m.PlotOffset) != len(s.Plots) {
 		m.PlotOffset, m.PlotWidth = make([]int, len(s.Plots)), make([]float64, len(s.Plots))
@@ -343,6 +383,12 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	}
 	if len(m.ShapeOff) != len(s.Shapes) {
 		m.ShapeOff = make([]int, len(s.Shapes))
+	}
+	if len(m.BgOff) != len(s.Bgs) {
+		m.BgOff = make([]int, len(s.Bgs))
+	}
+	if len(m.BarColorOff) != len(s.Barcolors) {
+		m.BarColorOff = make([]int, len(s.Barcolors))
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -362,7 +408,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 				m.buf[b][i] = math.NaN()
 			}
 		}
-		for _, out := range [][][]float64{m.Plots, m.PlotColors, m.FillColors, m.FillTopVal, m.FillBotVal, m.FillTopCol, m.FillBotCol, m.BgColors, m.ShapeVals, m.ShapeCols, m.AlertVals} {
+		for _, out := range [][][]float64{m.Plots, m.PlotColors, m.FillColors, m.FillTopVal, m.FillBotVal, m.FillTopCol, m.FillBotCol, m.BgColors, m.BarColors, m.ShapeVals, m.ShapeCols, m.ShapeTextCols, m.AlertVals} {
 			for _, o := range out {
 				o[i] = math.NaN()
 			}

@@ -1,7 +1,9 @@
 package pine
 
 import (
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -333,6 +335,106 @@ plotshape(close > 2, "s", shape.triangleup, location.belowbar, color.lime, text 
 	m = s.Run(nil, closes(1, 2, 3), []float64{70}, 0, Env{})
 	if m.HlinePrice[0] != 70 {
 		t.Fatalf("level %v", m.HlinePrice[0])
+	}
+}
+
+// display leaves an item out of the pane: fixed, or as an input picks it,
+// on every kind of item; an input's leaves it out of the legend; the
+// status line and the price scale go by their own parts of it.
+func TestDisplay(t *testing.T) {
+	s, m := run(t, `indicator("x")
+show = input.bool(false, "显示")
+len = input.int(14, "长度", display = display.none)
+src = input.source(close, "源", display = display.data_window)
+d = show ? display.all : display.none
+p1 = plot(close, display = d)
+p2 = plot(open, display = display.all - display.status_line)
+hline(50, display = d)
+hline(30, display = display.none)
+fill(p1, p2, display = d)
+bgcolor(color.red, display = d)
+plotshape(close > 2, display = d)
+plotchar(close > 2, display = display.none)
+plotarrow(close - 2, display = d)
+plot(ta.sma(src, len))
+plot(high, display = display.pane)
+plot(low, display = display.status_line)
+`, closes(1, 2, 3))
+	hidden := func(m *Machine) []string {
+		var out []string
+		for _, key := range []string{"plot:0", "plot:1", "plot:2", "plot:3", "plot:4", "hline:0", "hline:1", "fill:0", "bg:0", "shape:0", "shape:1", "shape:2"} {
+			if !m.Shows(key, DisplayPane) {
+				out = append(out, key)
+			}
+		}
+		return out
+	}
+	if got := hidden(m); !slices.Equal(got, []string{"plot:0", "plot:4", "hline:0", "hline:1", "fill:0", "bg:0", "shape:0", "shape:1", "shape:2"}) {
+		t.Errorf("left out of the pane: %v", got)
+	}
+	if s.Plots[1].Hidden || m.Shows("plot:1", DisplayStatusLine) {
+		t.Errorf("display.all - display.status_line: hidden %v, in the legend %v", s.Plots[1].Hidden, m.Shows("plot:1", DisplayStatusLine))
+	}
+	if m.Shows("plot:3", DisplayStatusLine) || m.Shows("plot:3", DisplayPriceScale) || !m.Shows("plot:4", DisplayStatusLine) {
+		t.Errorf("display.pane in the legend %v, on the scale %v; display.status_line in the legend %v",
+			m.Shows("plot:3", DisplayStatusLine), m.Shows("plot:3", DisplayPriceScale), m.Shows("plot:4", DisplayStatusLine))
+	}
+	if s.Inputs[0].Quiet || !s.Inputs[1].Quiet || !s.Inputs[2].Quiet {
+		t.Fatalf("legend inputs %+v", s.Inputs)
+	}
+	m = s.Run(m, closes(1, 2, 3), []float64{1, 14, 0}, 0, Env{})
+	if got := hidden(m); !slices.Equal(got, []string{"plot:4", "hline:1", "shape:1"}) {
+		t.Fatalf("show = true still leaves out %v", got)
+	}
+}
+
+// show_last keeps an item to the newest bars, an input setting how many;
+// bgcolor's offset moves the background as plot's does.
+func TestShowLastAndBgOffset(t *testing.T) {
+	s, m := run(t, `indicator("x", overlay = true)
+n = input.int(5)
+p = plot(close, show_last = n)
+plotshape(true, show_last = 2)
+bgcolor(color.red, offset = 2, show_last = na)
+fill(p, plot(open), show_last = 1)
+`, closes(1, 2, 3, 4, 5, 6, 7, 8))
+	want := map[string]int{"plot:0": 5, "shape:0": 2, "fill:0": 1}
+	if !maps.Equal(m.ShowLast, want) || m.BgOff[0] != 2 {
+		t.Fatalf("show_last %v, background offset %v", m.ShowLast, m.BgOff)
+	}
+	if m = s.Run(m, closes(1, 2, 3, 4, 5, 6, 7, 8), []float64{0}, 0, Env{}); m.ShowLast["plot:0"] != 0 {
+		t.Fatalf("show_last = 0 still cuts the plot: %v", m.ShowLast)
+	}
+}
+
+// Version 4's transp makes colors see-through; a shape's text color may come
+// from an input; a gradient fill keeps to show_last too.
+func TestTranspTextColorGradientShowLast(t *testing.T) {
+	_, m := run(t, `//@version=4
+study("v4", overlay = true)
+bgcolor(color.red, transp = 90)
+p1 = plot(high, color = color.blue, transp = 50)
+p2 = plot(low)
+fill(p1, p2, color = color.green, transp = 80)
+`, closes(1, 2, 3))
+	for name, c := range map[string]float64{"bgcolor": m.BgColors[0][1], "plot": m.PlotColors[0][1], "fill": m.FillColors[0][1]} {
+		if _, _, _, a, _ := Unpack(c); a == 255 {
+			t.Errorf("%s with transp is opaque", name)
+		}
+	}
+	_, m = run(t, `//@version=6
+indicator("x", overlay = true)
+tc = input.color(color.white)
+plotshape(true, style = shape.labelup, text = "UP", textcolor = tc)
+p1 = plot(high)
+p2 = plot(low)
+fill(p1, p2, top_value = high, bottom_value = low, top_color = color.blue, bottom_color = color.aqua, show_last = 2)
+`, closes(1, 2, 3))
+	if uint32(m.ShapeTextCols[0][1]) != colors["white"] {
+		t.Errorf("text color %x, want the input's white", uint32(m.ShapeTextCols[0][1]))
+	}
+	if m.ShowLast["fill:0"] != 2 {
+		t.Errorf("gradient fill show_last %v", m.ShowLast)
 	}
 }
 

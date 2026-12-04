@@ -80,7 +80,7 @@ func (a *application) render(c *ui.Context) {
 					a.watchBandView(c, t, k)
 				}
 			})
-			if a.ob.Open {
+			if a.set.OrderBook {
 				a.orderBookPanel(c, t, k)
 			}
 			if a.set.Chart.Watchlist == "" {
@@ -785,8 +785,9 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	if m.Item(lang.T("重做画线")).ID("redo").Shortcut(redoMods, redoKey).Disabled(len(a.redo) == 0).Chosen() {
 		a.redoDrawings()
 	}
-	if m.Item(lang.T("隐藏画线")).ID("hide").Checked(a.hide).Chosen() {
-		a.hide, a.sel, a.creating = !a.hide, 0, nil
+	if m.Item(lang.T("隐藏画线")).ID("hide").Checked(a.set.HideDrawings).Chosen() {
+		a.set.HideDrawings, a.sel, a.creating = !a.set.HideDrawings, 0, nil
+		a.save()
 	}
 	if n := len(a.set.Drawings[a.symbol]); n > 0 && m.Item(lang.F("删除全部画线（%d）", n)).ID("clear").Chosen() {
 		a.clearDrawings()
@@ -794,7 +795,7 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	if m.Item(lang.T("对象树…")).ID("tree").Chosen() {
 		a.openTree()
 	}
-	if m.Item(lang.T("盘口深度")).ID("orderbook").Shortcut(ui.Alt, ui.KeyD).Checked(a.ob.Open).Chosen() {
+	if m.Item(lang.T("盘口深度")).ID("orderbook").Shortcut(ui.Alt, ui.KeyD).Checked(a.set.OrderBook).Chosen() {
 		a.toggleOrderBook()
 	}
 	if m.Item(lang.T("技术扫描器…")).ID("screener").Shortcut(ui.Alt, ui.KeyS).Chosen() {
@@ -979,7 +980,7 @@ func (a *application) watchMaxWidth() float32 {
 		return watchMaxW
 	}
 	room := a.winW - chartMinW
-	if a.ob.Open {
+	if a.set.OrderBook {
 		room -= orderBookWidth
 	}
 	return min(watchMaxW, max(room, watchMinW))
@@ -1119,7 +1120,7 @@ func (a *application) columnsHeader(c *ui.Context, t *ui.Theme, k palette, title
 			} else {
 				b.Grow(1).MinWidth(0)
 			}
-			on := sortable && a.watchSort.col == key
+			on := sortable && a.set.WatchSort.Col == key
 			fg := t.TextMuted
 			if sortable {
 				b.Cursor(ui.CursorPointer).Label(lang.F("按%s排序", label))
@@ -1130,7 +1131,7 @@ func (a *application) columnsHeader(c *ui.Context, t *ui.Theme, k palette, title
 			b.Children(func() {
 				chevron := func() {
 					if on {
-						ui.Icon(c, chevronIcon).Size(9, 9).Shrink(0).TextColor(fg).Rotate(map[bool]float32{true: 90, false: -90}[a.watchSort.desc])
+						ui.Icon(c, chevronIcon).Size(9, 9).Shrink(0).TextColor(fg).Rotate(map[bool]float32{true: 90, false: -90}[a.set.WatchSort.Desc])
 					}
 				}
 				if w > 0 { // the numbers right-aligned under their names
@@ -1142,7 +1143,8 @@ func (a *application) columnsHeader(c *ui.Context, t *ui.Theme, k palette, title
 				}
 			})
 			if sortable && b.Clicked() {
-				a.watchSort = a.watchSort.next(key)
+				a.set.WatchSort = a.set.WatchSort.next(key)
+				a.save()
 			}
 		}
 		col("sym", title, 0)
@@ -1217,7 +1219,7 @@ func (a *application) results(c *ui.Context, t *ui.Theme, k palette) {
 			}
 		})
 	}
-	f := searchFilter{q, a.searchKind, a.searchExchange}
+	f := a.filter(q)
 	groups := a.searchGroups(f)
 	if !a.symSearch && f.kind != "" && len(groups) == 0 {
 		a.searchKind, f.kind = "", ""
@@ -1543,17 +1545,17 @@ func commas(s string) string {
 // sortBy is how the watchlist's sections are sorted: by col ("sym", "last",
 // "chg", "pct"), high to low when desc; "" as dragged.
 type sortBy struct {
-	col  string
-	desc bool
+	Col  string `json:",omitempty"`
+	Desc bool   `json:",omitempty"`
 }
 
 // next is the sort after a click on col's name: high to low, low to high,
 // then as dragged.
 func (s sortBy) next(col string) sortBy {
 	switch {
-	case s.col != col:
+	case s.Col != col:
 		return sortBy{col, true}
-	case s.desc:
+	case s.Desc:
 		return sortBy{col, false}
 	}
 	return sortBy{}

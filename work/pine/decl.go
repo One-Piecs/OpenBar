@@ -1,6 +1,7 @@
 package pine
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -30,6 +31,43 @@ func konstNum(a cx, def float64) (float64, bool) {
 		return a.kv, true
 	}
 	return 0, false
+}
+
+// drawArgs reads the display and show_last arguments of the item key
+// ("plot:0"): hidden when display is fixed and leaves out the pane, and
+// atStart, which the item calls on the first bar to put key in m.Display
+// with where the inputs show it (display = show ? display.all :
+// display.none), and in m.ShowLast with the newest bars it is drawn on.
+func drawArgs(key string, disp, last cx) (hidden bool, atStart func(m *Machine)) {
+	mask := func(*Machine) int { return displayAll }
+	if v, ok := konstNum(disp, displayAll); ok {
+		hidden = int(v)&DisplayPane == 0
+		mask = func(*Machine) int { return int(v) }
+	} else if disp.k == kFloat && disp.f != nil {
+		mask = func(m *Machine) int { return int(disp.f(m)) }
+	}
+	bars := func(*Machine) float64 { return nan }
+	if given(last) && last.k == kFloat && last.f != nil {
+		bars = last.f
+	}
+	return hidden, func(m *Machine) {
+		d := mask(m)
+		setKey(&m.Display, key, d, d&displayAll != displayAll)
+		n := bars(m)
+		setKey(&m.ShowLast, key, int(n), n >= 1)
+	}
+}
+
+// setKey puts key in keys with v, or takes it out when not on.
+func setKey[V any](keys *map[string]V, key string, v V, on bool) {
+	switch {
+	case !on:
+		delete(*keys, key)
+	case *keys == nil:
+		*keys = map[string]V{key: v}
+	default:
+		(*keys)[key] = v
+	}
 }
 
 func compileIndicator(c *compiler, a []cx, x *callX) (cx, error) {
@@ -70,12 +108,12 @@ func compileIndicator(c *compiler, a []cx, x *callX) (cx, error) {
 // inputFn is input.int, input.float and the others; kind "" is input(),
 // which takes its kind from its default.
 func inputFn(kind string) *bfn {
-	params := []string{"defval", "title", "minval", "maxval", "step", "options", "tooltip", "type"}
+	params := []string{"defval", "title", "minval", "maxval", "step", "options", "tooltip", "type", "display", "group", "inline"}
 	switch kind {
 	case "bool", "color", "source", "fixed", "fixedNum":
-		params = []string{"defval", "title", "tooltip"}
+		params = []string{"defval", "title", "tooltip", "display", "group", "inline"}
 	case "string", "timeframe":
-		params = []string{"defval", "title", "options", "tooltip"}
+		params = []string{"defval", "title", "options", "tooltip", "display", "group", "inline"}
 	}
 	return &bfn{params: params, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 		get := func(n string) cx {
@@ -113,11 +151,16 @@ func inputFn(kind string) *bfn {
 		if !ok {
 			return cx{}, errAt(get("title").tok, "输入的标题要是固定的文字")
 		}
-		if title == "" {
+		in.Group, _ = konstStr(get("group"), "")
+		in.Inline, _ = konstStr(get("inline"), "")
+		if title == "" && in.Inline == "" { // one on a line of others goes by theirs
 			title = lang.F("参数 %d", len(c.s.Inputs)+1)
 		}
 		in.Title = title
 		in.Tooltip, _ = konstStr(get("tooltip"), "")
+		if d, ok := konstNum(get("display"), displayAll); ok {
+			in.Quiet = int(d)&DisplayStatusLine == 0
+		}
 		for _, f := range []struct {
 			n string
 			v *float64
@@ -272,6 +315,33 @@ func (c *compiler) numOptions(x *callX, o cx) ([]float64, error) {
 
 const defaultPlotColor = 0x2962ffff
 
+// foldTransp puts version 4's transp, 0 opaque to 100 clear, in the colors
+// of params: bgcolor(color.red, transp = 90).
+func foldTransp(params []string, out []cx, tr cx) {
+	if !given(tr) || tr.k != kFloat {
+		return
+	}
+	for j, p := range params {
+		if p != "color" && p != "colorup" && p != "colordown" || !given(out[j]) || out[j].k != kFloat {
+			continue
+		}
+		col := out[j]
+		set := func(m *Machine) float64 {
+			c, t := col.f(m), tr.f(m)
+			r, g, b, _, ok := Unpack(c)
+			if !ok || math.IsNaN(t) {
+				return c
+			}
+			return Pack(r, g, b, alphaOf(t))
+		}
+		if col.konst && tr.konst {
+			out[j] = konstX(set(nil))
+		} else {
+			out[j] = numX(set)
+		}
+	}
+}
+
 // colorArg is a call's color argument: its value now and whether that
 // changes from bar to bar.
 func colorArg(a cx, def uint32) (cx, uint32, bool) {
@@ -314,11 +384,8 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 	if !ok {
 		return cx{}, errAt(a[6].tok, "histbase 要是固定的数")
 	}
-	hidden := false
-	if d, ok := konstNum(a[11], displayAll); ok {
-		hidden = int(d)&displayPane == 0
-	}
-	p := Plot{Title: title, Color: first, Dynamic: dynamic, Style: int(style), Width: width, Histbase: hb, Hidden: hidden}
+	hidden, shown := drawArgs(fmt.Sprintf("plot:%d", len(c.s.Plots)), a[11], a[10])
+	p := Plot{Title: title, Color: first, Dynamic: dynamic, Style: int(style), Width: width, Histbase: hb, Hidden: hidden, ForceOverlay: c.forced(a[14])}
 	c.s.Plots = append(c.s.Plots, p)
 	j := len(c.s.Plots) - 1
 	series, lw, off := a[0], a[3], or(a[7], 0)
@@ -329,6 +396,7 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 		m.Plots[j][m.i] = series.f(m)
 		m.PlotColors[j][m.i] = col.f(m)
 		if m.i == 0 {
+			shown(m)
 			m.PlotOffset[j] = int(math.Round(off.f(m)))
 			if given(lw) {
 				m.PlotWidth[j] = lw.f(m)
@@ -339,6 +407,16 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 }
 
 const defaultHlineColor = 0x787b86ff
+
+// forced reads a force_overlay argument, true marking the script as drawing
+// over the candles.
+func (c *compiler) forced(a cx) bool {
+	if v, ok := konstNum(a, 0); ok && truth(v) {
+		c.s.ForceOverlay = true
+		return true
+	}
+	return false
+}
 
 func compileHline(c *compiler, a []cx, x *callX) (cx, error) {
 	if err := need(x, a, []string{"price"}, "price"); err != nil {
@@ -361,10 +439,12 @@ func compileHline(c *compiler, a []cx, x *callX) (cx, error) {
 		return cx{}, errAt(a[3].tok, "linestyle 要是固定的，如 hline.style_dashed")
 	}
 	w, _ := konstNum(a[4], 1)
+	_, shown := drawArgs(fmt.Sprintf("hline:%d", len(c.s.Hlines)), a[6], cx{k: kMissing})
 	c.s.Hlines = append(c.s.Hlines, Hline{Title: title, Color: col, Style: int(st), Width: w})
 	j := len(c.s.Hlines) - 1
 	return cx{k: kHline, id: j, f: func(m *Machine) float64 {
 		if m.i == 0 {
+			shown(m)
 			m.HlinePrice[j] = price.f(m)
 			m.HlineColor[j] = color.f(m)
 		}
@@ -390,7 +470,7 @@ func (c *compiler) compileFill(x *callX, sc *scope) (cx, error) {
 	}
 	params := []string{"hline1", "hline2", "color", "title", "editable", "show_last", "fillgaps", "display"}
 	if gradient {
-		params = []string{"hline1", "hline2", "top_value", "bottom_value", "top_color", "bottom_color", "title", "display", "editable", "fillgaps"}
+		params = []string{"hline1", "hline2", "top_value", "bottom_value", "top_color", "bottom_color", "title", "display", "editable", "fillgaps", "show_last"}
 	}
 	a, err := bindArgs(x.fn, x.t, raw, params)
 	if err != nil {
@@ -413,14 +493,17 @@ func (c *compiler) compileFill(x *callX, sc *scope) (cx, error) {
 	}
 	o := objArgs{params, a}
 	title, _ := konstStr(o.get("title"), "Fill")
-	display, fixed := konstNum(o.get("display"), displayAll)
 	j := len(c.s.Fills)
+	hidden, shown := drawArgs(fmt.Sprintf("fill:%d", j), o.get("display"), o.get("show_last"))
 	c.s.Fills = append(c.s.Fills, Fill{Title: title, A: p1.id, B: p2.id, Levels: p1.k == kHline,
-		Gradient: gradient, Hidden: fixed && int(display)&displayPane == 0})
+		Gradient: gradient, Hidden: hidden})
 	if gradient {
 		tv, bv := or(a[2], nan), or(a[3], nan)
 		tc, bc := or(a[4], nan), or(a[5], nan)
 		return voidX(func(m *Machine) {
+			if m.i == 0 {
+				shown(m)
+			}
 			m.FillTopVal[j][m.i] = tv.f(m)
 			m.FillBotVal[j][m.i] = bv.f(m)
 			m.FillTopCol[j][m.i] = tc.f(m)
@@ -428,7 +511,12 @@ func (c *compiler) compileFill(x *callX, sc *scope) (cx, error) {
 		}), nil
 	}
 	col := or(a[2], 0x2962ff1a)
-	return voidX(func(m *Machine) { m.FillColors[j][m.i] = col.f(m) }), nil
+	return voidX(func(m *Machine) {
+		if m.i == 0 {
+			shown(m)
+		}
+		m.FillColors[j][m.i] = col.f(m)
+	}), nil
 }
 
 func compileBg(c *compiler, a []cx, x *callX) (cx, error) {
@@ -436,11 +524,35 @@ func compileBg(c *compiler, a []cx, x *callX) (cx, error) {
 		return cx{}, errAt(x.t, "bgcolor 少了颜色")
 	}
 	title, _ := konstStr(a[4], "Background")
-	c.s.Bgs = append(c.s.Bgs, Bg{Title: title})
+	_, shown := drawArgs(fmt.Sprintf("bg:%d", len(c.s.Bgs)), a[5], a[3])
+	c.s.Bgs = append(c.s.Bgs, Bg{Title: title, ForceOverlay: c.forced(a[7])})
 	j := len(c.s.Bgs) - 1
-	col := a[0]
+	col, off := a[0], or(a[1], 0)
 	return cx{k: kVoid, f: func(m *Machine) float64 {
+		if m.i == 0 {
+			shown(m)
+			m.BgOff[j] = int(math.Round(off.f(m)))
+		}
 		m.BgColors[j][m.i] = col.f(m)
+		return nan
+	}}, nil
+}
+
+func compileBarcolor(c *compiler, a []cx, x *callX) (cx, error) {
+	if !given(a[0]) {
+		return cx{}, errAt(x.t, "barcolor 少了颜色")
+	}
+	title, _ := konstStr(a[4], "")
+	_, shown := drawArgs(fmt.Sprintf("barcolor:%d", len(c.s.Barcolors)), a[5], a[3])
+	c.s.Barcolors = append(c.s.Barcolors, Barcolor{Title: title})
+	j := len(c.s.Barcolors) - 1
+	col, off := a[0], or(a[1], 0)
+	return cx{k: kVoid, f: func(m *Machine) float64 {
+		if m.i == 0 {
+			shown(m)
+			m.BarColorOff[j] = int(math.Round(off.f(m)))
+		}
+		m.BarColors[j][m.i] = col.f(m)
 		return nan
 	}}, nil
 }
@@ -468,14 +580,18 @@ func shapeFn(char bool) func(c *compiler, a []cx, x *callX) (cx, error) {
 			return cx{}, errAt(a[3].tok, "location 要是固定的，如 location.abovebar")
 		}
 		sh.Text, _ = konstStr(a[6], "")
+		textCol := cx{k: kMissing}
 		if tc, ok := konstNum(a[7], defaultPlotColor); ok && !math.IsNaN(tc) {
 			sh.TextColor = uint32(tc)
+		} else if !ok && a[7].k == kFloat { // input.color(color.white), or a color by the bar
+			textCol = a[7]
 		}
 		if sz, ok := konstNum(a[9], 0); ok {
 			sh.Size = int(sz)
 		}
 		col, _, _ := colorArg(a[4], defaultPlotColor)
-		return c.addShape(sh, a[0], col, or(a[5], 0)), nil
+		sh.ForceOverlay = c.forced(a[14])
+		return c.addShape(sh, a[0], col, or(a[5], 0), a[11], a[10], textCol), nil
 	}
 }
 
@@ -493,7 +609,7 @@ func compileArrow(c *compiler, a []cx, x *callX) (cx, error) {
 		}
 		return down.f(m)
 	})
-	return c.addShape(Shape{Title: title, Arrow: true, Style: ShapeArrowUp}, series, col, or(a[4], 0)), nil
+	return c.addShape(Shape{Title: title, Arrow: true, Style: ShapeArrowUp, ForceOverlay: c.forced(a[12])}, series, col, or(a[4], 0), a[9], a[8], cx{k: kMissing}), nil
 }
 
 func compileAlertCond(c *compiler, a []cx, x *callX) (cx, error) {
@@ -533,13 +649,20 @@ func compileAlertCall(c *compiler, a []cx, _ *callX) (cx, error) {
 	}}, nil
 }
 
-func (c *compiler) addShape(sh Shape, series, col, off cx) cx {
+// addShape adds sh, drawn where series holds in col; textCol, when given,
+// is its text's color on each bar in place of sh.TextColor.
+func (c *compiler) addShape(sh Shape, series, col, off, disp, last, textCol cx) cx {
+	_, shown := drawArgs(fmt.Sprintf("shape:%d", len(c.s.Shapes)), disp, last)
 	c.s.Shapes = append(c.s.Shapes, sh)
 	j := len(c.s.Shapes) - 1
 	return cx{k: kVoid, f: func(m *Machine) float64 {
 		m.ShapeVals[j][m.i] = series.f(m)
 		m.ShapeCols[j][m.i] = col.f(m)
+		if given(textCol) {
+			m.ShapeTextCols[j][m.i] = textCol.f(m)
+		}
 		if m.i == 0 {
+			shown(m)
 			m.ShapeOff[j] = int(math.Round(off.f(m)))
 		}
 		return nan
@@ -549,8 +672,11 @@ func (c *compiler) addShape(sh Shape, series, col, off cx) cx {
 // The built-in variables and constants.
 
 const (
-	displayAll  = 31
-	displayPane = 4
+	displayAll = 31
+	// Where an item shows, of its display.
+	DisplayPane       = 4
+	DisplayPriceScale = 8
+	DisplayStatusLine = 16
 )
 
 var colors = map[string]uint32{
@@ -573,8 +699,8 @@ func init() {
 		"plot.style_columns": StyleColumns, "plot.style_circles": StyleCircles, "plot.style_cross": StyleCross,
 		"plot.style_area": StyleArea, "plot.style_areabr": StyleAreaBr,
 		"hline.style_solid": LineSolid, "hline.style_dashed": LineDashed, "hline.style_dotted": LineDotted,
-		"display.none": 0, "display.all": displayAll, "display.data_window": 2, "display.pane": displayPane,
-		"display.price_scale": 8, "display.status_line": 16,
+		"display.none": 0, "display.all": displayAll, "display.data_window": 2, "display.pane": DisplayPane,
+		"display.price_scale": DisplayPriceScale, "display.status_line": DisplayStatusLine,
 		"dayofweek.sunday": 1, "dayofweek.monday": 2, "dayofweek.tuesday": 3, "dayofweek.wednesday": 4,
 		"dayofweek.thursday": 5, "dayofweek.friday": 6, "dayofweek.saturday": 7,
 		"syminfo.pointvalue": 1,
