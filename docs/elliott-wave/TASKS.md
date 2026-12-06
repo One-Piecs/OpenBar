@@ -15,7 +15,7 @@
 - [x] **P5**: Implement parameter management, settings/workspace persistence (`settings.go`, `bundle.go`, `workspace.go`), right-side `wave_detail_view.go`, and `lang/en.go` bilingual support (`46 Wave/Chan/English + 25 wave/lang passed`)
 - [x] **P6**: Implement causal replay isolation (`wave_replay.go`) and frozen snapshots (`wave_snapshot.go`) + `wave_causality_test.go` (`23 ./wave + 15 Wave/English + 2 lang passed` with `-race`)
 - [x] **P7**: Implement Pine Script private `wave.*` extensions (`work/pine/wave.go`, `scripts.go`) + 5 example `.pine` files + `cmd/pinecheck` & `wave_test.go` (`60 ./pine` w/ `-race`, `5 cmd/pinecheck`, `18 root Wave/English/Script` passed)
-- [ ] **P8**: Implement independent Chan + Wave confluence (`wave_confluence.go`) + `wave_confluence_test.go`
+- [x] **P8**: Implement independent Chan + Wave confluence (`wave_confluence.go`) + `wave_confluence_test.go` (`65 Confluence/Chan/Wave/English + 62 lang/pine` passed)
 - [ ] **P9**: Performance benchmarks (`bench_test.go`, `wave_perf_test.go`), targeted optimization, and `BENCHMARK.md`
 - [ ] **P10**: Python/Go Golden Fixture parity suite (`parity_test.go` + `testdata/golden_*.json`)
 - [ ] **P11**: License sync (`tools/licenses.go`), real UI screenshots, complete Q0–Q8 gates, full docs (`API.md`, `DATA_SEMANTICS.md`, `PINE_EXTENSIONS.md`, `TEST_REPORT.md`, `ACCEPTANCE.md`, `KNOWN_LIMITATIONS.md`, `USER_GUIDE.md`, `REPORT.html`), root doc updates, `/deslop` & final commit

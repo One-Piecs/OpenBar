@@ -80,10 +80,6 @@ type waveSeriesState struct {
 	confluenceErr string
 }
 
-type chanWaveConfluenceResult struct {
-	Verdict string
-}
-
 func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
 	res, ok := a.activeWaveResult(s)
 	if !ok || *lo >= *hi {
