@@ -26,7 +26,7 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | `backend/scenarios.py` (`waiting`, `reference_amplitude`, `next_extensions`, `projections`, `directional_levels`, `target_guidance`, `describe_scenarios`) | 3 conditional scenarios (`follow`/`pullback`/`deep_pullback`/`extend`/`range`/`break`) + structured bilingual summaries | `work/wave/scenarios.go` (`Waiting`, `ReferenceAmplitude`, `NextExtensions`, `Projections`, `DescribeScenarios`) | `scenarios_test.go`, `parity_test.go` | done |
 | `backend/data.py` (`normalize`, `HistoryStore`) | OHLCV sanitization, dedupe, revision tracking, bounded local cache | `work/wave/calendar.go` (`NormalizeBars`), `work/wave_data.go` (`waveDataManager`) | `calendar_test.go`, `wave_data_test.go` | done |
 | `backend/providers/yahoo.py` (`merge_overnight` futures proxy) | Fabricating SPY/QQQ overnight bars from `ES=F`/`NQ=F` | **Explicitly Omitted** — OpenBar uses real Longbridge Hub / exchange feeds & reports insufficient data honestly | `wave_data_test.go` | intentional-delta |
-| `backend/main.py` (`settings`, `/api/waves/{symbol}`) | Config parameter mapping & read-only analysis state exposure | `work/wave_indicator.go`, `work/agent_api.go` (optional state extension) | `wave_ui_test.go` | pending |
+| `backend/main.py` (`settings`, `/api/waves/{symbol}`) | Config parameter mapping & read-only Go/UI state exposure | `work/wave/engine.go`, `work/wave_indicator.go`, `work/settings.go` | `wave_ui_test.go`, `engine_test.go` | done |
 
 ## 2. Frontend UI & Visualization (`frontend/`) -> OpenBar Native MyGo
 
@@ -49,3 +49,11 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | Chan + Wave Independent Confluence | `work/wave_confluence.go`, `work/wave_detail_view.go` | `wave_confluence_test.go` | done |
 | Bilingual zh-CN / en Localization | `work/lang/en.go` | `work/lang/lang_test.go`, `TestEnglishShowsNoChinese` | done |
 | Offline UI Screenshots & HTML Report | `docs/elliott-wave/screenshots/*.png`, `docs/elliott-wave/REPORT.html` | `wave_ui_test.go` | pending |
+
+## 4. Documented Intentional Deltas & Upstream Bug Fixes
+
+1. **No Futures Overnight Proxy (`backend/providers/yahoo.py:merge_overnight`)**: OpenBar never fabricates SPY/QQQ extended-hours candles using `ES=F`/`NQ=F` futures prices. Missing sessions stay explicit as data gaps (`OmittedDaily`/`Omitted4H`) or insufficient-history degradation.
+2. **Guard Against Empty `HourPrices` in `Crossed` (`backend/engine.py:39`)**: Python's `market.hour_prices.index[0][:10]` raises `IndexError` when hourly history is absent during an hourly breach scan. `work/wave/validation.go` (`Crossed`) checks `FirstHourDay()` safely without panicking.
+3. **Configurable `ATRLength` (`backend/pivots.py:detect`)**: WaveDesk hardcoded `14` inside `detect()` despite accepting an ATR period elsewhere; `work/wave/pivots.go` honors `cfg.ATRLength` everywhere (`DefaultATRLength = 14` matches WaveDesk defaults).
+4. **Daily UTC Midnight Normalization (`work/wave/calendar.go:NormalizeBars`)**: Preserves calendar dates for `00:00 UTC` daily bars alongside exchange-local session timestamps (`09:30 NY`) so date keys match both exchange feeds and synthetic daily series.
+5. **Typed UI Schema Additions (`GoldenZone`, `Scenario.Code`)**: Go explicitly exports sorted `GoldenZone` `[2]float64` (derived from `0.382`/`0.618` retracement bounds) and stable `Scenario.Code` (`normal`/`alternate`/`invalidation`) alongside WaveDesk's numeric IDs and routes.

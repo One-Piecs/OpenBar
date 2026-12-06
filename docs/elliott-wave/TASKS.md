@@ -17,15 +17,15 @@
 - [x] **P7**: Implement Pine Script private `wave.*` extensions (`work/pine/wave.go`, `scripts.go`) + 5 example `.pine` files + `cmd/pinecheck` & `wave_test.go` (`60 ./pine` w/ `-race`, `5 cmd/pinecheck`, `18 root Wave/English/Script` passed)
 - [x] **P8**: Implement independent Chan + Wave confluence (`wave_confluence.go`) + `wave_confluence_test.go` (`65 Confluence/Chan/Wave/English + 62 lang/pine` passed)
 - [x] **P9**: Performance benchmarks (`bench_test.go`, `wave_perf_test.go`), targeted optimization (`PriceSlice` binary search + `O(N)` `EvaluateSeries`), and `BENCHMARK.md` (`197 ./wave/pine/market + 7 TestWaveDataManager/Perf` w/ `-race`)
-- [ ] **P10**: Python/Go Golden Fixture parity suite (`parity_test.go` + `testdata/golden_*.json`)
+- [x] **P10**: Python/Go Golden Fixture parity suite (`parity_test.go` + `testdata/golden_*.json`: 8/8 fixtures & 32 `-race` `./wave` tests passed)
 - [ ] **P11**: License sync (`tools/licenses.go`), real UI screenshots, complete Q0–Q8 gates, full docs (`API.md`, `DATA_SEMANTICS.md`, `PINE_EXTENSIONS.md`, `TEST_REPORT.md`, `ACCEPTANCE.md`, `KNOWN_LIMITATIONS.md`, `USER_GUIDE.md`, `REPORT.html`), root doc updates, `/deslop` & final commit
 
 ## Quality Gates (Q0–Q8)
 
 - [x] **Q0**: Baseline checks (branch created, base untouched, 627 baseline tests recorded, MIT notice added)
-- [ ] **Q1**: Algorithm correctness (unit + golden parity)
-- [ ] **Q2**: Causality & zero-lookahead (prefix invariance, replay equivalence, unclosed bar invariance)
-- [ ] **Q3**: Market data & multi-timeframe (early close, DST, overnight, degradation, revision invalidation)
+- [x] **Q1**: Algorithm correctness (unit + golden parity: 8/8 Python WaveDesk fixtures bit-for-bit match)
+- [x] **Q2**: Causality & zero-lookahead (prefix invariance, replay equivalence, unclosed bar invariance)
+- [x] **Q3**: Market data & multi-timeframe (early close, DST, overnight, degradation, revision invalidation)
 - [ ] **Q4**: Native UI (rendering, Chan+Wave coexistence, themes, bilingual en/zh-CN, offscreen `ui.Tester`)
 - [ ] **Q5**: Replay & snapshot (isolation, state transitions, target/invalidation tracking, persistence)
 - [x] **Q6**: Pine Script (`wave.*` functions, history indexing, zero lookahead, `cmd/pinecheck`, regressions)
