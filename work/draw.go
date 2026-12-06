@@ -628,6 +628,8 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		bw -= px // odd, so the wick runs down its middle
 	}
 	xAt := func(i int) float32 { return plot.X + v.x(i, plot.W, n) }
+	xfAt := func(i float32) float32 { return plot.X + v.xf(i, plot.W, n) }
+	timeXAt := func(ts int64) float32 { return plot.X + dm.x(ts) }
 	// The volume takes the candles' colors, but one lost on the background
 	// (white rising candles on white) gives way to the bars' own.
 	bg := st.Background.or(k.bg)
@@ -657,7 +659,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
 		a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
-		a.drawOverlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
+		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
 		drawCompares(p, cmps, xAt, y, from, to)
 		if showLine {
 			dash(p, plot.X, mid(y(last.C)), plot.X+plot.W, mid(y(last.C)), px, lastCol, "")

@@ -447,6 +447,7 @@ type BarWaveState struct {
 	Direction       int     `json:"direction"`
 	Phase           string  `json:"phase"`
 	Confirmed       bool    `json:"confirmed"`
+	PivotConfirmed  bool    `json:"pivot_confirmed"`
 	Invalidation    float64 `json:"invalidation"`
 	HasInvalidation bool    `json:"has_invalidation"`
 	Target1         float64 `json:"target1"`

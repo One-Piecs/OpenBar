@@ -61,6 +61,7 @@ type application struct {
 	set           settings
 	planStore     chanPlanStore
 	forecastStore chanForecastSnapshotStore
+	waveData      *waveDataManager
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
@@ -281,6 +282,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	a := &application{
 		bin: bin, yahoo: market.Yahoo{HTTP: bin.HTTP}, east: market.Eastmoney{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
+		waveData: newWaveDataManager(),
 		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
 		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },

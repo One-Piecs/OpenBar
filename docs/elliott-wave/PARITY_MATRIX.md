@@ -32,13 +32,13 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 
 | WaveDesk Source | Feature / Responsibility | Target OpenBar File & Symbol | Tests | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `frontend/app.js` (`WavePath`, `WaveMarks`) | Solid confirmed waves, dashed pending/skeleton waves, pivot dots, collision-avoided wave/parent marks | `work/wave_draw.go` (`drawWave`) | `wave_ui_test.go` | pending |
-| `frontend/app.js` (`BoundaryLabels`, `hardLines`) | Invalidation horizontal dashed lines & inherited parent vs local labels | `work/wave_draw.go` (`drawWaveBounds`) | `wave_ui_test.go` | pending |
-| `frontend/app.js` (`FibonacciRuler`) | Golden zone shading, 7 Fib lines, right-aligned de-overlapped Fib labels + leaders | `work/wave_draw.go` (`drawAutoFib`) | `wave_ui_test.go` | pending |
-| `frontend/app.js` (`futureSlots`, `paths`) | Conditional scenario dashed paths projecting onto future time axis | `work/wave_draw.go` (`drawWaveScenarios`) | `wave_ui_test.go` | pending |
+| `frontend/app.js` (`WavePath`, `WaveMarks`) | Solid confirmed waves, dashed pending/skeleton waves, pivot dots, collision-avoided wave/parent marks | `work/wave_draw.go` (`drawWave`) | `wave_ui_test.go` | done |
+| `frontend/app.js` (`BoundaryLabels`, `hardLines`) | Invalidation horizontal dashed lines & inherited parent vs local labels | `work/wave_draw.go` (`drawWaveBounds`) | `wave_ui_test.go` | done |
+| `frontend/app.js` (`FibonacciRuler`) | Golden zone shading, 7 Fib lines, right-aligned de-overlapped Fib labels + leaders | `work/wave_draw.go` (`drawWaveFibRuler`, `drawAutoFib`) | `wave_ui_test.go` | done |
+| `frontend/app.js` (`futureSlots`, `paths`) | Conditional scenario dashed paths projecting onto future time axis | `work/wave_draw.go` (`drawWaveScenarios`) | `wave_ui_test.go` | done |
 | `frontend/index.html` (`#settings`, preset buttons, params) | Sensitivity presets (Fine/Standard/Macro), ATR factors, min gap, ETF overlap, layer visibility & styles | `work/wave_indicator.go`, `work/settings.go`, `work/indicator_view.go` | `wave_ui_test.go`, `english_test.go` | pending |
 | `frontend/index.html` (`aside.rail`: hierarchy, ruler summary, 3 scenarios) | Right-side multi-degree panel, Fib summary, scenario checkboxes, insufficiency/conflict warnings | `work/wave_detail_view.go` (`watchWaveDetail`), `work/watchlist.go` | `wave_ui_test.go`, `english_test.go` | pending |
-| `frontend/app.js` (Light/Dark theme toggle) | Full Light & Dark palette adaptation | `work/wave_draw.go`, `work/wave_detail_view.go` | `wave_ui_test.go` | pending |
+| `frontend/app.js` (Light/Dark theme toggle) | Full Light & Dark palette adaptation | `work/wave_draw.go`, `work/wave_detail_view.go` | `wave_ui_test.go` | in_progress |
 
 ## 3. OpenBar-Specific Capabilities Beyond WaveDesk
 

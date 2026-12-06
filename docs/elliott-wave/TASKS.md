@@ -11,7 +11,7 @@
 - [x] **P1**: Implement `work/wave/` core (`types.go`, `config.go`, `atr.go`, `pivots.go`, `rules.go`, `validation.go`) + `engine_test.go` (`9 passed` with `-race`)
 - [x] **P2**: Implement `calendar.go`, `subdivision.go`, `multitimeframe.go`, `work/wave_data.go` + `calendar_test.go`, `wave_data_test.go` (`14 ./wave + 2 wave_data` passed with `-race`)
 - [x] **P3**: Implement `fibonacci.go`, `scenarios.go`, `engine.go` + `scenarios_test.go`, `causality_test.go` (`23 passed` in `./wave` with `-race`)
-- [ ] **P4**: Integrate native `wave` & `autofib` overlays (`wave_indicator.go`, `wave_draw.go`, `indicator.go`, `pane.go`, `draw.go`) + offscreen `ui.Tester` tests
+- [x] **P4**: Integrate native `wave` & `autofib` overlays (`wave_indicator.go`, `wave_draw.go`, `indicator.go`, `pane.go`, `draw.go`, `settings.go`) + offscreen `ui.Tester` tests (`44 Wave/Chan/English tests + 25 wave/lang tests passed`)
 - [ ] **P5**: Implement parameter management, settings/workspace persistence, right-side `wave_detail_view.go`, and `lang/en.go` bilingual support
 - [ ] **P6**: Implement causal replay isolation (`wave_replay.go`) and frozen snapshots (`wave_snapshot.go`) + `wave_causality_test.go`
 - [ ] **P7**: Implement Pine Script private `wave.*` extensions (`work/pine/wave.go`, `scripts.go`) + 5 example `.pine` files + `cmd/pinecheck` & `wave_test.go`

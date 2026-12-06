@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"candle/wave"
 )
 
 // settings are kept between runs in %APPDATA%\OpenBar\settings.json, and on
@@ -120,6 +122,131 @@ type settings struct {
 	SyncAt  time.Time `json:",omitzero"`
 	// Paper is the live paper trading's: see paper_live.go.
 	Paper paperSettings
+	// Wave stores Elliott Wave engine defaults & style preferences.
+	Wave wavePrefs `json:",omitzero"`
+}
+
+// wavePrefs stores persisted Elliott Wave parameters and layer preferences.
+type wavePrefs struct {
+	Preset             string             `json:",omitempty"`
+	ATRLength          int                `json:",omitempty"`
+	Factors            map[string]float64 `json:",omitempty"`
+	MinGap             int                `json:",omitempty"`
+	Degrees            []string           `json:",omitempty"`
+	AllowETFOverlap    bool               `json:",omitempty"`
+	RetracementRatios  []float64          `json:",omitempty"`
+	ExtensionRatios    []float64          `json:",omitempty"`
+	EnableIntradayExt  bool               `json:",omitempty"`
+	IncludeProvisional bool               `json:",omitempty"`
+	ShowParent         bool               `json:",omitempty"`
+	ShowSubwaves       bool               `json:",omitempty"`
+	ShowFibonacci      bool               `json:",omitempty"`
+	ShowScenarios      bool               `json:",omitempty"`
+	ShowDefense        bool               `json:",omitempty"`
+	LineWidth          float64            `json:",omitempty"`
+	Opacity            float64            `json:",omitempty"`
+	Initialized        bool               `json:",omitempty"`
+}
+
+func defaultWavePrefs() wavePrefs {
+	cfg := wave.DefaultConfig()
+	factors := make(map[string]float64, len(wave.StandardDegrees))
+	degrees := make([]string, len(wave.StandardDegrees))
+	for i, d := range wave.StandardDegrees {
+		factors[string(d)] = cfg.Factor(d)
+		degrees[i] = string(d)
+	}
+	return wavePrefs{
+		Preset:             string(wave.PresetStandard),
+		ATRLength:          cfg.ATRLength,
+		Factors:            factors,
+		MinGap:             cfg.MinGap,
+		Degrees:            degrees,
+		RetracementRatios:  slices.Clone(cfg.RetracementRatios),
+		ExtensionRatios:    slices.Clone(cfg.ExtensionRatios),
+		IncludeProvisional: true,
+		ShowParent:         true,
+		ShowSubwaves:       true,
+		ShowFibonacci:      true,
+		ShowScenarios:      true,
+		ShowDefense:        true,
+		LineWidth:          1.6,
+		Opacity:            0.85,
+		Initialized:        true,
+	}
+}
+
+func (p *wavePrefs) fix() {
+	if !p.Initialized && p.Preset == "" && p.ATRLength == 0 && len(p.Factors) == 0 {
+		*p = defaultWavePrefs()
+		return
+	}
+	p.Initialized = true
+	def := defaultWavePrefs()
+	if p.ATRLength < 2 || p.ATRLength > 200 {
+		p.ATRLength = def.ATRLength
+	}
+	if p.MinGap < 1 || p.MinGap > 20 {
+		p.MinGap = def.MinGap
+	}
+	if p.Factors == nil {
+		p.Factors = def.Factors
+	} else {
+		for k, v := range def.Factors {
+			if cur, ok := p.Factors[k]; !ok || cur < 0.2 || cur > 8.0 {
+				p.Factors[k] = v
+			}
+		}
+	}
+	if len(p.Degrees) == 0 {
+		p.Degrees = def.Degrees
+	}
+	if len(p.RetracementRatios) == 0 {
+		p.RetracementRatios = def.RetracementRatios
+	}
+	if len(p.ExtensionRatios) == 0 {
+		p.ExtensionRatios = def.ExtensionRatios
+	}
+	if p.LineWidth < 0.8 || p.LineWidth > 5.0 {
+		p.LineWidth = def.LineWidth
+	}
+	if p.Opacity < 0.2 || p.Opacity > 1.0 {
+		p.Opacity = def.Opacity
+	}
+}
+
+func (p wavePrefs) toWaveConfig() wave.Config {
+	cfg := wave.ConfigForPreset(wave.Preset(p.Preset))
+	if p.ATRLength >= 2 {
+		cfg.ATRLength = p.ATRLength
+	}
+	if p.MinGap >= 1 {
+		cfg.MinGap = p.MinGap
+	}
+	if len(p.Factors) > 0 {
+		for k, v := range p.Factors {
+			if v >= 0.2 && v <= 8.0 {
+				cfg.Factors[wave.Degree(k)] = v
+			}
+		}
+	}
+	if len(p.Degrees) > 0 {
+		degs := make([]wave.Degree, 0, len(p.Degrees))
+		for _, s := range p.Degrees {
+			degs = append(degs, wave.Degree(s))
+		}
+		cfg.Degrees = degs
+	}
+	cfg.AllowETFOverlap = p.AllowETFOverlap
+	if len(p.RetracementRatios) > 0 {
+		cfg.RetracementRatios = slices.Clone(p.RetracementRatios)
+	}
+	if len(p.ExtensionRatios) > 0 {
+		cfg.ExtensionRatios = slices.Clone(p.ExtensionRatios)
+	}
+	cfg.EnableIntradayExt = p.EnableIntradayExt
+	cfg.IncludeProvisional = p.IncludeProvisional
+	return cfg.Validate()
 }
 
 // chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
@@ -159,6 +286,7 @@ func defaultSettings() settings {
 		FavY:         0.01,
 		FavIntervals: slices.Clone(defaultFavIntervals),
 		Paper:        paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
+		Wave:         defaultWavePrefs(),
 	}
 }
 
@@ -248,6 +376,7 @@ func parseSettings(data []byte) settings {
 		s.LocalAPIPort = defaultLocalAPIPort
 	}
 	s.Paper.Acct.fix()
+	s.Wave.fix()
 	fixKept(&s)
 	return s
 }

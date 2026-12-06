@@ -192,8 +192,8 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 
 		var det *Detection
 		if parent == nil {
-			if skip, nextLvl, msg, hint := checkRootInsufficiency(level, closed, Detect(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr)); skip {
-				d := Detect(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr)
+			d := Detect(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr)
+			if skip, nextLvl, msg, hint := checkRootInsufficiency(level, closed, d); skip {
 				top = nextLvl
 				row.Skipped = true
 				row.Message = msg
@@ -757,10 +757,6 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		}
 	}
 
-	var recentHighs, recentLows []float64
-	_ = recentHighs
-	_ = recentLows
-
 	for i, rb := range bars {
 		isForming := !lastClosed && i == len(bars)-1
 		ct := rb.CloseTime
@@ -773,8 +769,12 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			Open: rb.Open, High: rb.High, Low: rb.Low, Close: rb.Close, Volume: rb.Volume,
 			HighOn: lbl, LowOn: lbl, HighTime: rb.Time, LowTime: rb.Time, IsForming: isForming,
 		}
-		if len(parentBars) > 0 && !isForming {
-			stepParentUpTo(ct)
+		if len(parentBars) > 0 {
+			parentCutoff := ct
+			if isForming {
+				parentCutoff = rb.Time
+			}
+			stepParentUpTo(parentCutoff)
 		}
 
 		confirmedThisBar := false
@@ -795,7 +795,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		}
 
 		st := BarWaveState{
-			Confirmed:       confirmedThisBar,
+			PivotConfirmed:  confirmedThisBar,
 			ParentDirection: lastParentDir,
 			HasParentDir:    hasParentDir,
 			Status:          "insufficient",
@@ -847,6 +847,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 				if bnd.Breached(rb.Low, rb.High) {
 					st.Status = "invalidated"
 				}
+				st.Confirmed = st.Status == "active"
 
 				base := c.Points[len(c.Points)-1].Price
 				df := float64(d)

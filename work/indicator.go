@@ -159,6 +159,8 @@ var indKinds = []indKind{
 		params: []paramDef{pnum("均线周期", 20, 0, 500, 1)},
 		plots:  []plotDef{{name: "成交量", color: barUp, down: barDown, style: plotVolume}, line("均线|线", "#2962ff")}, calc: calcVOL},
 	chanIndicator,
+	waveIndicator,
+	autoFibIndicator,
 	{key: "vpvr", short: "VPVR", name: "成交量分布", alias: "Volume Profile POC VAH VAL 筹码分布", decimals: -1, category: "成交量",
 		params: []paramDef{
 			pnum("行数", 24, 10, 120, 1),
@@ -507,6 +509,7 @@ type series struct {
 	planOld                  bool
 	planReplay               bool
 	calibration              chanCalibration
+	wave                     *waveSeriesState
 	kind, src                string
 	params                   []float64
 	script                   *pine.Script // the script it was worked out by, for a script's kind
@@ -534,6 +537,10 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 	if k.key == "chan" {
 		s.structure = analyzeChan(bars, params[0] != 0)
 		s.bias = assessChan(bars, s.structure)
+		s.remember(k, params, src, bars, gen, from)
+		return
+	}
+	if k.key == "wave" || k.key == "autofib" {
 		s.remember(k, params, src, bars, gen, from)
 		return
 	}
