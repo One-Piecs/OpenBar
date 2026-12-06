@@ -3,6 +3,7 @@ package wave
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 func downWave5Count() Count {
@@ -70,6 +71,27 @@ func TestScaleModeChangesConfigHash(t *testing.T) {
 	b.ScaleMode = ScaleLog
 	if a.Hash() == b.Hash() {
 		t.Fatal("scale mode must affect the config hash")
+	}
+}
+
+func TestScaleFixedModesIgnoreFutureInvalidBars(t *testing.T) {
+	bars := syntheticSeriesBars(120, time.Hour)
+	for _, mode := range []ScaleMode{ScaleLinear, ScaleLog} {
+		t.Run(string(mode), func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.ScaleMode = mode
+			base := EvaluateSeries(bars, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+			mutated := append([]RawBar(nil), bars...)
+			mutated[90].Low = 0
+			mutated[91].High = math.NaN()
+			mutated[92].Close = math.Inf(1)
+			after := EvaluateSeries(mutated, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+			for i := 0; i < 90; i++ {
+				if base[i] != after[i] {
+					t.Fatalf("future invalid bar changed fixed %s state at %d", mode, i)
+				}
+			}
+		})
 	}
 }
 

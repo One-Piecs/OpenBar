@@ -38,6 +38,14 @@ func TestEvaluateSeriesZeroLookaheadAndFutureMutationInvariance(t *testing.T) {
 	bars := syntheticSeriesBars(240, time.Hour)
 	parent := syntheticSeriesBars(40, 4*time.Hour)
 	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	// The post-cutoff prices cross the 10x Auto threshold. Earlier state must stay fixed.
+	for i := 121; i < len(bars); i++ {
+		bars[i].Open *= 20
+		bars[i].High *= 20
+		bars[i].Low *= 20
+		bars[i].Close *= 20
+	}
 
 	full := EvaluateSeries(bars, parent, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
 
@@ -70,6 +78,115 @@ func TestEvaluateSeriesZeroLookaheadAndFutureMutationInvariance(t *testing.T) {
 	prefix := EvaluateSeries(bars[:cutoff+1], parent, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
 	if prefix[cutoff] != full[cutoff] {
 		t.Fatalf("prefix replay[%d] != full[%d]: prefix=%+v full=%+v", cutoff, cutoff, prefix[cutoff], full[cutoff])
+	}
+}
+
+func TestScaleAutoHistoricalAsOf(t *testing.T) {
+	daily := listingHistory(t, "2026-06-01", "2026-12-03", 14)
+	obs := time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC)
+	asOf := time.Date(2026, 10, 15, 21, 0, 0, 0, time.UTC)
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	base, err := Analyze(AnalysisInput{Symbol: "SPY", AssetType: "ETF", Calendar: "XNYS", ObservedAt: obs, AsOf: asOf, Daily: daily}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated := append([]RawBar(nil), daily...)
+	for i := range mutated {
+		if time.UnixMilli(mutated[i].Time).UTC().After(asOf) {
+			mutated[i].High *= 100
+			mutated[i].Low *= 100
+			mutated[i].Close *= 100
+		}
+	}
+	after, err := Analyze(AnalysisInput{Symbol: "SPY", AssetType: "ETF", Calendar: "XNYS", ObservedAt: obs, AsOf: asOf, Daily: mutated}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.ScaleUsed != after.ScaleUsed || base.PriceSpanRatio != after.PriceSpanRatio || base.Chain != after.Chain {
+		t.Fatalf("future daily bars changed historical Auto analysis: base=(%s %.3f %s) after=(%s %.3f %s)", base.ScaleUsed, base.PriceSpanRatio, base.Chain, after.ScaleUsed, after.PriceSpanRatio, after.Chain)
+	}
+}
+
+func TestScaleAutoPrefixInvariant(t *testing.T) {
+	bars := syntheticSeriesBars(180, time.Hour)
+	for i := 120; i < len(bars); i++ {
+		bars[i].Low *= 0.05
+	}
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	full := EvaluateSeries(bars, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	for cutoff := 20; cutoff < len(bars); cutoff += 17 {
+		prefix := EvaluateSeries(bars[:cutoff+1], nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+		if full[cutoff] != prefix[cutoff] {
+			t.Fatalf("Auto state differs at prefix %d: full=%+v prefix=%+v", cutoff, full[cutoff], prefix[cutoff])
+		}
+	}
+}
+
+func TestScaleAutoFutureMutationInvariant(t *testing.T) {
+	bars := syntheticSeriesBars(160, time.Hour)
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	base := EvaluateSeries(bars, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	mutated := append([]RawBar(nil), bars...)
+	for i := 90; i < len(mutated); i++ {
+		mutated[i].Low *= 0.01
+		mutated[i].High *= 40
+		mutated[i].Close *= 8
+	}
+	after := EvaluateSeries(mutated, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	for i := 0; i < 90; i++ {
+		if base[i] != after[i] {
+			t.Fatalf("future mutation changed Auto state at %d: base=%+v after=%+v", i, base[i], after[i])
+		}
+	}
+}
+
+func TestScaleAutoThresholdCrossing(t *testing.T) {
+	bars := syntheticSeriesBars(80, time.Hour)
+	bars[60].Low = 1
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	states := EvaluateSeries(bars, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	if states[59].EffectiveScale != ScaleLinear || states[59].ScaleTransition {
+		t.Fatalf("before threshold expected stable linear mode, got %+v", states[59])
+	}
+	if states[60].EffectiveScale != ScaleLog || !states[60].ScaleTransition {
+		t.Fatalf("threshold bar must record log transition, got %+v", states[60])
+	}
+}
+
+func TestScaleAutoFormingBarIsolation(t *testing.T) {
+	bars := syntheticSeriesBars(80, time.Hour)
+	forming := bars[len(bars)-1]
+	forming.Low = 0.1
+	forming.High = 10_000
+	forming.Close = 100
+	bars[len(bars)-1] = forming
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	states := EvaluateSeries(bars, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", false)
+	if states[len(states)-1].EffectiveScale != ScaleLinear {
+		t.Fatalf("forming bar changed its own scale to %s", states[len(states)-1].EffectiveScale)
+	}
+}
+
+func TestScaleModeTransitionSnapshot(t *testing.T) {
+	bars := syntheticSeriesBars(90, time.Hour)
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	before := EvaluateSeries(bars[:60], nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	withTransition := append([]RawBar(nil), bars...)
+	withTransition[60].Low = 1
+	after := EvaluateSeries(withTransition, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	for i := range before {
+		if before[i] != after[i] {
+			t.Fatalf("scale transition rewrote frozen historical state at %d: before=%+v after=%+v", i, before[i], after[i])
+		}
+	}
+	if !after[60].ScaleTransition || after[60].EffectiveScale != ScaleLog {
+		t.Fatalf("transition event missing effective scale: %+v", after[60])
 	}
 }
 

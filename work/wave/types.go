@@ -4,7 +4,7 @@
 package wave
 
 // AlgorithmVersion identifies the structural counting and scenario ruleset.
-const AlgorithmVersion = "wave-v1"
+const AlgorithmVersion = "wave-v2-causal-auto-scale"
 
 // Degree represents an analysis timeframe degree in top-down Elliott Wave ordering.
 type Degree string
@@ -139,10 +139,10 @@ type Swing struct {
 
 // Detection holds causal ATR pivot detection outputs for one series.
 type Detection struct {
-	Pivots []Pivot `json:"pivots"`
+	Pivots  []Pivot `json:"pivots"`
 	Pending *Swing  `json:"pending,omitempty"`
-	ATR    float64 `json:"atr,omitempty"`
-	HasATR bool    `json:"has_atr"`
+	ATR     float64 `json:"atr,omitempty"`
+	HasATR  bool    `json:"has_atr"`
 }
 
 // Boundary encodes an auditable invalidation threshold for an active wave leg.
@@ -445,30 +445,32 @@ type AnalysisResult struct {
 
 // BarWaveState is the per-bar causal wave state exported for Pine Script and backtesting.
 type BarWaveState struct {
-	Ready           bool    `json:"ready"`
-	Direction       int     `json:"direction"`
-	Phase           string  `json:"phase"`
-	Confirmed       bool    `json:"confirmed"`
-	PivotConfirmed  bool    `json:"pivot_confirmed"`
-	Invalidation    float64 `json:"invalidation"`
-	HasInvalidation bool    `json:"has_invalidation"`
-	Target1         float64 `json:"target1"`
-	HasTarget1      bool    `json:"has_target1"`
-	Target2         float64 `json:"target2"`
-	HasTarget2      bool    `json:"has_target2"`
-	Target3         float64 `json:"target3"`
-	HasTarget3      bool    `json:"has_target3"`
-	Fib236          float64 `json:"fib_236"`
-	Fib382          float64 `json:"fib_382"`
-	Fib500          float64 `json:"fib_500"`
-	Fib618          float64 `json:"fib_618"`
-	Fib786          float64 `json:"fib_786"`
-	Fib1272         float64 `json:"fib_1272"`
-	Fib1618         float64 `json:"fib_1618"`
-	HasFib          bool    `json:"has_fib"`
-	FibStart        float64 `json:"fib_start"`
-	FibEnd          float64 `json:"fib_end"`
-	ParentDirection int     `json:"parent_direction"`
-	HasParentDir    bool    `json:"has_parent_direction"`
-	Status          string  `json:"status"`
+	Ready           bool      `json:"ready"`
+	Direction       int       `json:"direction"`
+	Phase           string    `json:"phase"`
+	Confirmed       bool      `json:"confirmed"`
+	PivotConfirmed  bool      `json:"pivot_confirmed"`
+	Invalidation    float64   `json:"invalidation"`
+	HasInvalidation bool      `json:"has_invalidation"`
+	Target1         float64   `json:"target1"`
+	HasTarget1      bool      `json:"has_target1"`
+	Target2         float64   `json:"target2"`
+	HasTarget2      bool      `json:"has_target2"`
+	Target3         float64   `json:"target3"`
+	HasTarget3      bool      `json:"has_target3"`
+	Fib236          float64   `json:"fib_236"`
+	Fib382          float64   `json:"fib_382"`
+	Fib500          float64   `json:"fib_500"`
+	Fib618          float64   `json:"fib_618"`
+	Fib786          float64   `json:"fib_786"`
+	Fib1272         float64   `json:"fib_1272"`
+	Fib1618         float64   `json:"fib_1618"`
+	HasFib          bool      `json:"has_fib"`
+	FibStart        float64   `json:"fib_start"`
+	FibEnd          float64   `json:"fib_end"`
+	ParentDirection int       `json:"parent_direction"`
+	HasParentDir    bool      `json:"has_parent_direction"`
+	Status          string    `json:"status"`
+	EffectiveScale  ScaleMode `json:"effective_scale,omitempty"`
+	ScaleTransition bool      `json:"scale_transition,omitempty"`
 }

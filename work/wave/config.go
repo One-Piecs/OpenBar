@@ -27,7 +27,7 @@ const (
 	ScaleLog    ScaleMode = "log"
 	ScaleAuto   ScaleMode = "auto"
 
-	// AutoLogPriceRatio triggers log scaling in ScaleAuto mode when max(high)/min(low) >= 10x.
+	// AutoLogPriceRatio triggers log scaling in ScaleAuto mode when the visible prefix spans 10x.
 	AutoLogPriceRatio = 10.0
 )
 
@@ -212,40 +212,57 @@ func NormalizeScaleMode(mode string) ScaleMode {
 
 // ResolveLogScale reports whether log scaling should be used for bars and returns max/min price span ratio.
 func (c Config) ResolveLogScale(bars []RawBar) (useLog bool, spanRatio float64) {
-	spanRatio = 1
-	minPos := math.Inf(1)
-	maxPos := 0.0
-	hasNonPositive := false
+	var span autoScaleSpan
 	for _, b := range bars {
-		for _, p := range []float64{b.Low, b.High, b.Close} {
-			if p <= 0 || math.IsNaN(p) || math.IsInf(p, 0) {
-				if p <= 0 {
-					hasNonPositive = true
-				}
-				continue
-			}
-			if p < minPos {
-				minPos = p
-			}
-			if p > maxPos {
-				maxPos = p
-			}
-		}
+		span.add(b)
 	}
-	if !math.IsInf(minPos, 1) && minPos > 0 && maxPos >= minPos {
-		spanRatio = maxPos / minPos
-	}
-	if hasNonPositive {
-		return false, spanRatio
-	}
+	spanRatio = span.ratio()
 	switch NormalizeScaleMode(string(c.ScaleMode)) {
 	case ScaleLog:
 		return true, spanRatio
 	case ScaleAuto:
+		if span.hasNonPositive {
+			return false, spanRatio
+		}
 		return spanRatio >= AutoLogPriceRatio, spanRatio
 	default:
 		return false, spanRatio
 	}
+}
+
+// autoScaleSpan is the causal state needed to decide Auto scale from a visible
+// prefix without rescanning historical bars on every step.
+type autoScaleSpan struct {
+	minPositive    float64
+	maxPositive    float64
+	hasPositive    bool
+	hasNonPositive bool
+}
+
+func (s *autoScaleSpan) add(b RawBar) {
+	for _, p := range [...]float64{b.Low, b.High, b.Close} {
+		if p <= 0 {
+			s.hasNonPositive = true
+			continue
+		}
+		if math.IsNaN(p) || math.IsInf(p, 0) {
+			continue
+		}
+		if !s.hasPositive || p < s.minPositive {
+			s.minPositive = p
+		}
+		if !s.hasPositive || p > s.maxPositive {
+			s.maxPositive = p
+		}
+		s.hasPositive = true
+	}
+}
+
+func (s autoScaleSpan) ratio() float64 {
+	if !s.hasPositive || s.minPositive <= 0 {
+		return 1
+	}
+	return s.maxPositive / s.minPositive
 }
 
 // DetectPreset returns Fine/Standard/Macro when factors and minGap match, else Custom.

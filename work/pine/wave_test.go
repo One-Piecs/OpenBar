@@ -216,6 +216,31 @@ plot(nz(wave.parent_direction(), 0), "pdir")
 	}
 }
 
+func TestPineWaveAutoScaleZeroLookahead(t *testing.T) {
+	cfg := wave.DefaultConfig()
+	cfg.ScaleMode = wave.ScaleAuto
+	env := Env{Ticker: "BTCUSDT", IntervalMs: 3_600_000, Period: "60", LastClosed: true, WaveConfig: &cfg}
+	src := `//@version=6
+indicator("Auto scale causality")
+plot(wave.direction(), "direction")
+`
+	bars := waveZigZagBars(150)
+	for i := 100; i < len(bars); i++ {
+		bars[i].L *= 0.01
+	}
+	full := runWavePine(t, src, bars, env)
+	cut := 99
+	prefix := runWavePine(t, src, bars[:cut+1], env)
+	for i := 0; i <= cut; i++ {
+		if full.wave.states[i] != prefix.wave.states[i] {
+			t.Fatalf("Pine Auto state at %d changed when future threshold-crossing bars were present", i)
+		}
+	}
+	if full.wave.states[cut].EffectiveScale != wave.ScaleLinear {
+		t.Fatalf("Pine historical state used future scale: %+v", full.wave.states[cut])
+	}
+}
+
 func TestWaveBuiltinsIncrementalMatchesFull(t *testing.T) {
 	src := `//@version=6
 indicator("Wave Incremental Parity")

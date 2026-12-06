@@ -109,7 +109,17 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	}
 
 	overlap := cfg.ActiveOverlap(in.Symbol, in.AssetType)
-	useLog, spanRatio := cfg.ResolveLogScale(in.Daily)
+	// Resolve the scale from the same calendar-filtered, AsOf-bounded input used by
+	// the analysis. Raw input may contain future sessions that MarketBars excludes.
+	visibleDaily := make([]RawBar, 0, len(mb.Daily))
+	for _, row := range mb.Daily {
+		// Auto scale is selected from completed sessions only. A forming daily
+		// bar may affect the live wave state but cannot change its scale mode.
+		if mb.FinalClosedSession != "" && row.date <= mb.FinalClosedSession {
+			visibleDaily = append(visibleDaily, row.bar)
+		}
+	}
+	useLog, spanRatio := cfg.ResolveLogScale(visibleDaily)
 	scaleUsed := ScaleLinear
 	if useLog {
 		scaleUsed = ScaleLog
@@ -709,6 +719,55 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 	if len(bars) == 0 {
 		return out
 	}
+	if cfg.ScaleMode == ScaleAuto {
+		// Maintain both fixed-scale causal tracks. Select each output from the
+		// scale justified by data visible at that bar, never from the full series.
+		linearCfg, logCfg := cfg, cfg
+		linearCfg.ScaleMode = ScaleLinear
+		logCfg.ScaleMode = ScaleLog
+		linear := EvaluateSeries(bars, parentBars, linearCfg, degree, symbol, assetType, lastClosed)
+		logarithmic := EvaluateSeries(bars, parentBars, logCfg, degree, symbol, assetType, lastClosed)
+		previous := ScaleLinear
+		var span autoScaleSpan
+		pIdx := 0
+		for i := range bars {
+			forming := !lastClosed && i == len(bars)-1
+			closeAt := bars[i].CloseTime
+			if closeAt == 0 {
+				closeAt = bars[i].Time + 60_000
+			}
+			if forming {
+				closeAt = bars[i].Time
+			} else if validSeriesBar(bars[i], false) {
+				span.add(bars[i])
+			}
+			for pIdx < len(parentBars) {
+				parentClose := parentBars[pIdx].CloseTime
+				if parentClose == 0 {
+					parentClose = parentBars[pIdx].Time + 1
+				}
+				if parentClose > closeAt {
+					break
+				}
+				if validSeriesBar(parentBars[pIdx], false) {
+					span.add(parentBars[pIdx])
+				}
+				pIdx++
+			}
+			useLog := !span.hasNonPositive && span.ratio() >= AutoLogPriceRatio
+			mode := ScaleLinear
+			state := linear[i]
+			if useLog {
+				mode = ScaleLog
+				state = logarithmic[i]
+			}
+			state.EffectiveScale = mode
+			state.ScaleTransition = i > 0 && mode != previous
+			out[i] = state
+			previous = mode
+		}
+		return out
+	}
 
 	factor := cfg.Factor(degree)
 	overlap := cfg.ActiveOverlap(symbol, assetType)
@@ -732,6 +791,10 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			}
 			if pClose > cutoffMs {
 				break
+			}
+			if !validSeriesBar(pb, useLog) {
+				pIdx++
+				continue
 			}
 			lbl := UTCLabel(time.UnixMilli(pClose).UTC())
 			wb := Bar{
@@ -780,6 +843,10 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 	)
 
 	for i, rb := range bars {
+		if !validSeriesBar(rb, useLog) {
+			out[i] = BarWaveState{Status: "invalid_input", EffectiveScale: cfg.ScaleMode}
+			continue
+		}
 		isForming := !lastClosed && i == len(bars)-1
 		ct := rb.CloseTime
 		if ct == 0 {
@@ -877,6 +944,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			ParentDirection: lastParentDir,
 			HasParentDir:    hasParentDir,
 			Status:          "insufficient",
+			EffectiveScale:  cfg.ScaleMode,
 		}
 
 		if hasCachedFib {
@@ -973,6 +1041,16 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		out[i] = st
 	}
 	return out
+}
+
+func validSeriesBar(b RawBar, logScale bool) bool {
+	prices := [...]float64{b.High, b.Low, b.Close}
+	for _, p := range prices {
+		if math.IsNaN(p) || math.IsInf(p, 0) || logScale && p <= 0 {
+			return false
+		}
+	}
+	return b.Low <= b.High
 }
 
 func parentDegreeOf(d Degree) Degree {
