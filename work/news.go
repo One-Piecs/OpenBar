@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,7 +116,7 @@ func (a *application) askNews(sym string, force bool) {
 				a.news[key] = cur
 				return
 			}
-			cur.items = items
+			cur.items = sortNewsItems(items)
 			cur.loaded = true
 			cur.unsupported = false
 			cur.err = ""
@@ -208,11 +210,8 @@ func (a *application) watchNewsDetail(c *ui.Context, t *ui.Theme, k palette) {
 		limit := min(len(st.items), maxWatchNews)
 		for i := range limit {
 			item := st.items[i]
-			title := strings.TrimSpace(item.Title)
-			if title == "" {
-				title = strings.TrimSpace(item.URL)
-			}
-			tip := trimRunes(strings.TrimSpace(item.Description), 160)
+			title := newsDisplayTitle(item)
+			tip := trimRunes(collapseNewsText(item.Description), 160)
 			if tip == "" {
 				tip = title
 			}
@@ -276,6 +275,41 @@ func trimRunes(s string, max int) string {
 		n++
 	}
 	return s
+}
+
+func collapseNewsText(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func newsDisplayTitle(item market.NewsItem) string {
+	if title := collapseNewsText(item.Title); title != "" {
+		return title
+	}
+	if desc := collapseNewsText(item.Description); desc != "" {
+		return desc
+	}
+	return strings.TrimSpace(item.URL)
+}
+
+func sortNewsItems(items []market.NewsItem) []market.NewsItem {
+	out := slices.Clone(items)
+	if len(out) <= 1 {
+		return out
+	}
+	slices.SortStableFunc(out, func(a, b market.NewsItem) int {
+		aPos, bPos := a.PublishedAt > 0, b.PublishedAt > 0
+		if aPos != bPos {
+			if aPos {
+				return -1
+			}
+			return 1
+		}
+		if !aPos {
+			return 0
+		}
+		return cmp.Compare(b.PublishedAt, a.PublishedAt)
+	})
+	return out
 }
 
 func newsCanonicalLocale(langCode string) string {

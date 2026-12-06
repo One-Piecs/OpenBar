@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -266,5 +267,138 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	}
 	if !(tabR.Y < statsR.Y && statsR.Y < chanR.Y && chanR.Y < outlookR.Y) {
 		t.Fatalf("unexpected vertical order: tab=%+v stats=%+v chan=%+v outlook=%+v", tabR, statsR, chanR, outlookR)
+	}
+}
+
+func TestNewsDisplayTitleAndSort(t *testing.T) {
+	cases := []struct {
+		name string
+		item market.NewsItem
+		want string
+	}{
+		{
+			name: "title_present",
+			item: market.NewsItem{
+				Title:       "  美股开盘：\n 纳斯达克 100   跌 1.7% ",
+				Description: "正文摘要",
+				URL:         "https://longbridge.cn/news/1",
+			},
+			want: "美股开盘： 纳斯达克 100 跌 1.7%",
+		},
+		{
+			name: "flash_empty_title_uses_description",
+			item: market.NewsItem{
+				Title:       " \n\t ",
+				Description: "Anthropic 股价连涨 7 日\n 将纳入纳斯达克 100 指数",
+				URL:         "https://longbridge.cn/news/307767502",
+			},
+			want: "Anthropic 股价连涨 7 日 将纳入纳斯达克 100 指数",
+		},
+		{
+			name: "url_only_when_title_and_desc_empty",
+			item: market.NewsItem{
+				Title:       "",
+				Description: "   ",
+				URL:         " https://longbridge.cn/news/999 ",
+			},
+			want: "https://longbridge.cn/news/999",
+		},
+	}
+	for _, tc := range cases {
+		if got := newsDisplayTitle(tc.item); got != tc.want {
+			t.Errorf("%s: newsDisplayTitle() = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	orig := []market.NewsItem{
+		{ID: "no-ts-1", PublishedAt: 0},
+		{ID: "mid-a", PublishedAt: 200},
+		{ID: "no-ts-2", PublishedAt: -5},
+		{ID: "newest", PublishedAt: 300},
+		{ID: "mid-b", PublishedAt: 200},
+		{ID: "oldest", PublishedAt: 100},
+	}
+	snapshot := slices.Clone(orig)
+	sorted := sortNewsItems(orig)
+	if !slices.Equal(orig, snapshot) {
+		t.Fatalf("sortNewsItems mutated input slice: got %+v, want %+v", orig, snapshot)
+	}
+	gotIDs := make([]string, len(sorted))
+	for i, it := range sorted {
+		gotIDs[i] = it.ID
+	}
+	wantIDs := []string{"newest", "mid-a", "mid-b", "oldest", "no-ts-1", "no-ts-2"}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("sorted order = %v, want %v", gotIDs, wantIDs)
+	}
+}
+
+func TestWatchDetailNewsFlashFallbackAndOrder(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
+
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 6, 20, 30, 0, 0, loc)
+	olderTS := time.Date(2026, 12, 4, 22, 11, 0, 0, loc).Unix()
+	newerTS := time.Date(2026, 12, 5, 6, 5, 0, 0, loc).Unix()
+
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/meta":
+			fmt.Fprint(w, `{"ready":true,"status":"connected","authMode":"oauth","packages":[]}`)
+		case "/v1/news":
+			fmt.Fprintf(w, `{"items":[
+				{"id":"200","title":"较早的常规新闻标题","description":"常规摘要","url":"https://longbridge.cn/news/200","publishedAt":%d},
+				{"id":"307767502","title":"","description":"纳斯达克宣布纳入新成分股\n盘后走强","url":"https://longbridge.cn/news/307767502","publishedAt":%d}
+			]}`, olderTS, newerTS)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hubSrv.Close()
+
+	var openedURL string
+	a := yahooApp("US:GOOGL", "15m", 900_000)
+	a.set.HubURL, a.set.HubToken = hubSrv.URL, "hub-tok"
+	a.set.HubEmbeddedOff = true
+	a.syncHubConfig()
+	a.spawn = func(f func()) { f() }
+	a.set.Chart.WatchDetail = true
+	a.set.Chart.WatchDetailH = 360
+	a.newsNow = func() time.Time { return now }
+	a.openExternal = func(u string) error {
+		openedURL = u
+		return nil
+	}
+
+	lang.Set("")
+	t.Cleanup(func() { lang.Set("") })
+
+	tt := newTester(a, true)
+	click(t, tt, "资讯")
+
+	const wantFlashText = "纳斯达克宣布纳入新成分股 盘后走强"
+	if !tt.HasText(wantFlashText) {
+		t.Fatalf("missing flash description fallback text: %v", tt.Texts())
+	}
+	if tt.HasText("https://longbridge.cn/news/307767502") {
+		t.Fatalf("raw URL should not render when description is available: %v", tt.Texts())
+	}
+
+	rNew, ok := tt.Find(wantFlashText)
+	if !ok {
+		t.Fatalf("missing new flash item bounds: %v", tt.Texts())
+	}
+	rOld, ok := tt.Find("较早的常规新闻标题")
+	if !ok {
+		t.Fatalf("missing older regular news item bounds: %v", tt.Texts())
+	}
+	if !(rNew.Y < rOld.Y) {
+		t.Fatalf("expected newer flash news above older item: new=%+v old=%+v", rNew, rOld)
+	}
+
+	click(t, tt, wantFlashText)
+	if openedURL != "https://longbridge.cn/zh-CN/news/307767502" {
+		t.Fatalf("openedURL = %q, want https://longbridge.cn/zh-CN/news/307767502", openedURL)
 	}
 }
