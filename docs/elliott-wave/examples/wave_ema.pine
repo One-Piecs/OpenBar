@@ -1,0 +1,14 @@
+//@version=6
+indicator("Wave + EMA Trend", overlay=true)
+emaFast = ta.ema(close, 21)
+emaSlow = ta.ema(close, 55)
+ready = wave.ready()
+dir = wave.direction()
+phase = wave.phase()
+alignedUp = ready and dir == 1 and emaFast > emaSlow and (phase == "3" or phase == "5" or phase == "1")
+alignedDn = ready and dir == -1 and emaFast < emaSlow
+plot(emaFast, "EMA21", color=color.teal)
+plot(emaSlow, "EMA55", color=color.orange)
+plot(wave.invalidation(), "Wave Defense", color=color.red, style=plot.style_stepline)
+plotshape(alignedUp and not alignedUp[1], "Wave EMA Long", style=shape.triangleup, location=location.belowbar, color=color.green)
+plotshape(alignedDn and not alignedDn[1], "Wave EMA Short", style=shape.triangledown, location=location.abovebar, color=color.red)

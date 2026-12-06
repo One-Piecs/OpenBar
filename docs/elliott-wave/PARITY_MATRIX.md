@@ -45,7 +45,7 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | Capability | OpenBar File & Symbol | Tests | Status |
 | :--- | :--- | :--- | :--- |
 | Causal Replay & Frozen Wave Snapshots (`wave_snapshots.json`) | `work/wave_snapshot.go`, `work/wave_replay.go`, `work/replay.go` | `wave_causality_test.go` | done |
-| OpenBar Private Pine Extensions (`wave.*`) | `work/pine/wave.go`, `work/pine/run.go`, `work/scripts.go` | `work/pine/wave_test.go`, `cmd/pinecheck` | pending |
+| OpenBar Private Pine Extensions (`wave.*`) | `work/pine/wave.go`, `work/pine/run.go`, `work/scripts.go` | `work/pine/wave_test.go`, `cmd/pinecheck` | done |
 | Chan + Wave Independent Confluence | `work/wave_confluence.go`, `work/wave_detail_view.go` | `wave_confluence_test.go` | pending |
 | Bilingual zh-CN / en Localization | `work/lang/en.go` | `work/lang/lang_test.go`, `TestEnglishShowsNoChinese` | done |
 | Offline UI Screenshots & HTML Report | `docs/elliott-wave/screenshots/*.png`, `docs/elliott-wave/REPORT.html` | `wave_ui_test.go` | pending |

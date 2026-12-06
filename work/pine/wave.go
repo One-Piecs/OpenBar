@@ -1,0 +1,375 @@
+package pine
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"candle/wave"
+)
+
+type waveRun struct {
+	seq    uint64
+	states []wave.BarWaveState
+}
+
+func initWaveBuiltins() {
+	boolState := func(fn func(wave.BarWaveState) bool) *bfn {
+		return &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+			out := numX(func(m *Machine) float64 {
+				st, ok := waveStateAt(m, 0)
+				return boolF(ok && fn(st))
+			})
+			out.lit = "bool"
+			out.hist = func(m *Machine, k int) float64 {
+				if k > m.i {
+					return nan
+				}
+				st, ok := waveStateAt(m, k)
+				return boolF(ok && fn(st))
+			}
+			return out, nil
+		}}
+	}
+
+	numState := func(fn func(wave.BarWaveState) float64) *bfn {
+		return &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+			out := numX(func(m *Machine) float64 {
+				st, ok := waveStateAt(m, 0)
+				if !ok {
+					return nan
+				}
+				return fn(st)
+			})
+			out.hist = func(m *Machine, k int) float64 {
+				st, ok := waveStateAt(m, k)
+				if !ok {
+					return nan
+				}
+				return fn(st)
+			}
+			return out, nil
+		}}
+	}
+
+	builtinFuncs["wave.ready"] = boolState(func(st wave.BarWaveState) bool {
+		return st.Ready
+	})
+
+	builtinFuncs["wave.confirmed"] = boolState(func(st wave.BarWaveState) bool {
+		return st.Ready && st.Confirmed
+	})
+
+	builtinFuncs["wave.direction"] = numState(func(st wave.BarWaveState) float64 {
+		if !st.Ready || st.Direction == 0 {
+			return nan
+		}
+		return float64(st.Direction)
+	})
+
+	builtinFuncs["wave.parent_direction"] = numState(func(st wave.BarWaveState) float64 {
+		if !st.HasParentDir || st.ParentDirection == 0 {
+			return nan
+		}
+		return float64(st.ParentDirection)
+	})
+
+	builtinFuncs["wave.invalidation"] = numState(func(st wave.BarWaveState) float64 {
+		if !st.Ready || !st.HasInvalidation {
+			return nan
+		}
+		return st.Invalidation
+	})
+
+	builtinFuncs["wave.phase"] = &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+		return cx{k: kStr, s: func(m *Machine) string {
+			st, ok := waveStateAt(m, 0)
+			if !ok || !st.Ready {
+				return ""
+			}
+			return st.Phase
+		}}, nil
+	}}
+
+	builtinFuncs["wave.target"] = &bfn{params: []string{"n"}, compile: func(_ *compiler, a []cx, x *callX) (cx, error) {
+		if given(a[0]) && a[0].k != kFloat {
+			return cx{}, errAt(a[0].tok, "%s 的参数 n 要是数值", x.fn)
+		}
+		arg := or(a[0], 1)
+		out := numX(func(m *Machine) float64 {
+			st, ok := waveStateAt(m, 0)
+			if !ok || !st.Ready {
+				return nan
+			}
+			return waveTargetValue(st, length(arg.f(m)))
+		})
+		if arg.konst {
+			idx := length(arg.kv)
+			out.hist = func(m *Machine, k int) float64 {
+				st, ok := waveStateAt(m, k)
+				if !ok || !st.Ready {
+					return nan
+				}
+				return waveTargetValue(st, idx)
+			}
+		}
+		return out, nil
+	}}
+
+	builtinFuncs["wave.fib"] = &bfn{params: []string{"ratio"}, compile: func(_ *compiler, a []cx, x *callX) (cx, error) {
+		if err := need(x, a, []string{"ratio"}, "ratio"); err != nil {
+			return cx{}, err
+		}
+		arg := a[0]
+		out := numX(func(m *Machine) float64 {
+			st, ok := waveStateAt(m, 0)
+			if !ok {
+				return nan
+			}
+			return waveFibValue(st, arg.f(m))
+		})
+		if arg.konst {
+			r := arg.kv
+			out.hist = func(m *Machine, k int) float64 {
+				st, ok := waveStateAt(m, k)
+				if !ok {
+					return nan
+				}
+				return waveFibValue(st, r)
+			}
+		}
+		return out, nil
+	}}
+}
+
+func waveTargetValue(st wave.BarWaveState, n int) float64 {
+	switch n {
+	case 1:
+		if st.HasTarget1 {
+			return st.Target1
+		}
+	case 2:
+		if st.HasTarget2 {
+			return st.Target2
+		}
+	case 3:
+		if st.HasTarget3 {
+			return st.Target3
+		}
+	}
+	return nan
+}
+
+func waveFibValue(st wave.BarWaveState, ratio float64) float64 {
+	if !st.HasFib || math.IsNaN(ratio) || math.IsInf(ratio, 0) || ratio < 0 {
+		return nan
+	}
+	switch {
+	case math.Abs(ratio-0.236) < 1e-4:
+		return st.Fib236
+	case math.Abs(ratio-0.382) < 1e-4:
+		return st.Fib382
+	case math.Abs(ratio-0.500) < 1e-4:
+		return st.Fib500
+	case math.Abs(ratio-0.618) < 1e-4:
+		return st.Fib618
+	case math.Abs(ratio-0.786) < 1e-4:
+		return st.Fib786
+	case math.Abs(ratio-1.272) < 1e-4:
+		return st.Fib1272
+	case math.Abs(ratio-1.618) < 1e-4:
+		return st.Fib1618
+	}
+	delta := st.FibEnd - st.FibStart
+	if delta == 0 {
+		return nan
+	}
+	var price float64
+	if ratio < 1 {
+		price = st.FibEnd - delta*ratio
+	} else {
+		price = st.FibStart + delta*ratio
+	}
+	if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return nan
+	}
+	return price
+}
+
+func waveStateAt(m *Machine, back int) (wave.BarWaveState, bool) {
+	if back < 0 || back > m.i || m.i >= len(m.bars) {
+		return wave.BarWaveState{}, false
+	}
+	wr := ensureWaveRun(m)
+	idx := m.i - back
+	if idx < 0 || idx >= len(wr.states) {
+		return wave.BarWaveState{}, false
+	}
+	return wr.states[idx], true
+}
+
+func ensureWaveRun(m *Machine) *waveRun {
+	if m.wave != nil && m.wave.seq == m.waveRunSeq && len(m.wave.states) == len(m.bars) {
+		return m.wave
+	}
+	cfg := wave.DefaultConfig()
+	if m.env.WaveConfig != nil {
+		cfg = *m.env.WaveConfig
+	}
+	cfg = cfg.Validate()
+
+	degree, spanMs := pineWaveDegree(m.env.Period, m.env.IntervalMs)
+	rawBars := make([]wave.RawBar, len(m.bars))
+	for i, b := range m.bars {
+		rawBars[i] = wave.RawBar{
+			Time:      b.T,
+			CloseTime: b.T + spanMs,
+			Open:      b.O,
+			High:      b.H,
+			Low:       b.L,
+			Close:     b.C,
+			Volume:    b.V,
+		}
+	}
+
+	loc := m.env.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	cal := wave.LookupCalendar(wave.CalendarForSymbol(m.env.Ticker))
+	parentBars := buildCausalPineParentBars(m, rawBars, degree, loc, cal.Supports24H)
+
+	states := wave.EvaluateSeries(rawBars, parentBars, cfg, degree, m.env.Ticker, "", m.env.LastClosed)
+	m.wave = &waveRun{seq: m.waveRunSeq, states: states}
+	return m.wave
+}
+
+func pineWaveDegree(period string, intervalMs int64) (wave.Degree, int64) {
+	switch strings.TrimSpace(period) {
+	case "3M", "3mth":
+		return wave.Degree3M, 90 * 86_400_000
+	case "1M", "M":
+		return wave.Degree1M, 30 * 86_400_000
+	case "1W", "W", "1w":
+		return wave.Degree1W, 7 * 86_400_000
+	case "1D", "D", "1d":
+		return wave.Degree1D, 86_400_000
+	case "240", "4H", "4h":
+		return wave.Degree4H, 4 * 3_600_000
+	case "60", "1H", "1h":
+		return wave.Degree1H, 3_600_000
+	case "30", "30m", "30M":
+		return wave.Degree30m, 30 * 60_000
+	case "15", "15m", "15M":
+		return wave.Degree15m, 15 * 60_000
+	case "5", "5m", "5M":
+		return wave.Degree5m, 5 * 60_000
+	case "1", "1m":
+		return wave.Degree1m, 60_000
+	}
+	span := intervalMs
+	if span <= 0 {
+		span = 86_400_000
+	}
+	switch {
+	case intervalMs >= 85*86_400_000:
+		return wave.Degree3M, span
+	case intervalMs >= 28*86_400_000:
+		return wave.Degree1M, span
+	case intervalMs >= 6*86_400_000:
+		return wave.Degree1W, span
+	case intervalMs >= 20*3_600_000:
+		return wave.Degree1D, span
+	case intervalMs >= 3*3_600_000:
+		return wave.Degree4H, span
+	case intervalMs >= 50*60_000:
+		return wave.Degree1H, span
+	case intervalMs >= 25*60_000:
+		return wave.Degree30m, span
+	case intervalMs >= 12*60_000:
+		return wave.Degree15m, span
+	case intervalMs >= 4*60_000:
+		return wave.Degree5m, span
+	case intervalMs > 0:
+		return wave.Degree1m, span
+	default:
+		return wave.Degree1D, span
+	}
+}
+
+func pineParentTF(deg wave.Degree) string {
+	switch deg {
+	case wave.Degree1m, wave.Degree5m, wave.Degree15m, wave.Degree30m:
+		return "60"
+	case wave.Degree1H:
+		return "240"
+	case wave.Degree4H:
+		return "D"
+	case wave.Degree1D:
+		return "W"
+	case wave.Degree1W:
+		return "M"
+	case wave.Degree1M:
+		return "3M"
+	default:
+		return ""
+	}
+}
+
+func pineParentCloseTime(tf string, bucketStart, sampleOpen int64, m *Machine, loc *time.Location, cal24 bool) int64 {
+	switch tf {
+	case "60":
+		return bucketStart + 3_600_000
+	case "240":
+		return bucketStart + 4*3_600_000
+	case "D":
+		return m.dayOf(sampleOpen) + 86_400_000
+	case "W":
+		days := 5
+		if cal24 {
+			days = 7
+		}
+		return time.UnixMilli(bucketStart).In(loc).AddDate(0, 0, days).UnixMilli()
+	case "M":
+		return time.UnixMilli(bucketStart).In(loc).AddDate(0, 1, 0).UnixMilli()
+	case "3M":
+		return time.UnixMilli(bucketStart).In(loc).AddDate(0, 3, 0).UnixMilli()
+	default:
+		return sampleOpen + 86_400_000
+	}
+}
+
+func buildCausalPineParentBars(m *Machine, bars []wave.RawBar, deg wave.Degree, loc *time.Location, cal24 bool) []wave.RawBar {
+	tf := pineParentTF(deg)
+	if tf == "" || len(bars) == 0 {
+		return nil
+	}
+	var out []wave.RawBar
+	var prevKey int64
+	for i, rb := range bars {
+		key := m.periodOf(tf, rb.Time)
+		if i == 0 || key != prevKey {
+			prevKey = key
+			out = append(out, wave.RawBar{
+				Time:      key,
+				CloseTime: pineParentCloseTime(tf, key, rb.Time, m, loc, cal24),
+				Open:      rb.Open,
+				High:      rb.High,
+				Low:       rb.Low,
+				Close:     rb.Close,
+				Volume:    rb.Volume,
+			})
+			continue
+		}
+		last := &out[len(out)-1]
+		if rb.High > last.High {
+			last.High = rb.High
+		}
+		if rb.Low < last.Low {
+			last.Low = rb.Low
+		}
+		last.Close = rb.Close
+		last.Volume += rb.Volume
+	}
+	return out
+}

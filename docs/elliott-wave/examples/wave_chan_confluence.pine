@@ -1,0 +1,13 @@
+//@version=6
+indicator("Wave Multi-Degree Confluence", overlay=true)
+ema50 = ta.ema(close, 50)
+dir = wave.direction()
+pdir = wave.parent_direction()
+conf = wave.confirmed()
+fib618 = wave.fib(0.618)
+t1 = wave.target(1)
+aligned = wave.ready() and dir == pdir and conf and ((dir == 1 and close > ema50) or (dir == -1 and close < ema50))
+plot(t1, "Primary Target", color=color.teal)
+plot(wave.invalidation(), "Defense Line", color=color.red)
+plot(fib618, "Golden Ratio", color=color.yellow)
+plotshape(aligned and not aligned[1], "MTF Confluence", style=shape.circle, location=location.belowbar, color=color.lime)
