@@ -322,6 +322,7 @@ func TestWaveSnapshotRejectsStaleResult(t *testing.T) {
 	dir := t.TempDir()
 	a := testAppFrom(defaultSettings())
 	a.file = filepath.Join(dir, "settings.json")
+	defer a.close()
 	indKind, _ := kindOf("wave")
 	a.addIndicator(indKind)
 	ind := a.findIndicatorByKind("wave")

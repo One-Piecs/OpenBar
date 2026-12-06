@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -43,11 +44,13 @@ type waveSnapshot struct {
 	AlgorithmVersion string                `json:"algorithm_version"`
 	ConfigHash       string                `json:"config_hash"`
 	DataRevision     string                `json:"data_revision"`
+	DataProvenance   string                `json:"data_provenance,omitempty"`
 	SourceMode       string                `json:"source_mode,omitempty"` // "local" or "full"
 	Degree           wave.Degree           `json:"degree"`
 	Direction        int                   `json:"direction"`
 	Phase            string                `json:"phase"`
 	Status           string                `json:"status"` // "active", "target_hit", "invalidated", "revised", "superseded"
+	Ambiguous        bool                  `json:"ambiguous,omitempty"`
 	DefensePrice     float64               `json:"defense_price"`
 	DefenseBreach    string                `json:"defense_breach"` // "below" or "above"
 	Scenarios        [3]waveFrozenScenario `json:"scenarios"`
@@ -100,7 +103,8 @@ func newWaveSnapshot(res wave.AnalysisResult, row *wave.LevelResult, tf, mkt, se
 	if row == nil || row.Active == nil || len(bars) == 0 || asOfMs <= 0 {
 		return waveSnapshot{}, false
 	}
-	if row.Status != "active" && row.Status != "provisional" {
+	// Only confirmed "active" setups freeze into snapshots; provisional counts must wait confirmation.
+	if row.Status != "active" {
 		return waveSnapshot{}, false
 	}
 	var scens [3]waveFrozenScenario
@@ -129,6 +133,7 @@ func newWaveSnapshot(res wave.AnalysisResult, row *wave.LevelResult, tf, mkt, se
 		AlgorithmVersion: res.AlgorithmVersion,
 		ConfigHash:       res.ConfigHash,
 		DataRevision:     res.DataRevision,
+		DataProvenance:   res.DataProvenance,
 		SourceMode:       sourceMode,
 		Degree:           row.Level,
 		Direction:        row.Active.Direction,
@@ -167,6 +172,7 @@ func (s *waveSnapshot) advance(b market.Bar, closeMs int64) {
 	switch {
 	case breached && hitTarget:
 		s.Status = "invalidated"
+		s.Ambiguous = true
 		s.EndReason = "defense-target-same-bar"
 		s.EndedAt = closeMs
 		s.InvalidatedAt = closeMs
@@ -253,6 +259,7 @@ type waveSnapshotStore struct {
 }
 
 func (s *waveSnapshotStore) load(path string) {
+	waitSnapshotWrites(path)
 	if s.loaded && s.path == path {
 		return
 	}
@@ -312,7 +319,7 @@ func (s *waveSnapshotStore) load(path string) {
 	}
 }
 
-func (s *waveSnapshotStore) put(key string, snap waveSnapshot, archived *waveSnapshot) error {
+func (s *waveSnapshotStore) preparePut(key string, snap waveSnapshot, archived *waveSnapshot) waveSnapshotFile {
 	if s.entries == nil {
 		s.entries = map[string]waveSnapshot{}
 	}
@@ -326,36 +333,128 @@ func (s *waveSnapshotStore) put(key string, snap waveSnapshot, archived *waveSna
 		}
 		s.history[key] = hist
 	}
-	s.entries[key] = snap
 	s.order = slices.DeleteFunc(s.order, func(k string) bool { return k == key })
-	s.order = append(s.order, key)
+	if snap.Status == "" {
+		delete(s.entries, key)
+	} else {
+		s.entries[key] = snap
+		s.order = append(s.order, key)
+	}
 	for len(s.order) > waveSnapshotMaxEntries {
 		evict := s.order[0]
 		s.order = s.order[1:]
 		delete(s.entries, evict)
 		delete(s.history, evict)
 	}
-	return s.save()
+	return waveSnapshotFile{
+		Version: waveSnapshotVersion,
+		Order:   slices.Clone(s.order),
+		Entries: copyWaveSnapshotMap(s.entries),
+		History: copyWaveSnapshotHistMap(s.history),
+	}
 }
 
-func (s *waveSnapshotStore) save() error {
+func (s *waveSnapshotStore) put(key string, snap waveSnapshot, archived *waveSnapshot) error {
+	payload := s.preparePut(key, snap, archived)
+	return writeWaveSnapshotFile(s.path, payload)
+}
+
+func (s *waveSnapshotStore) putAsync(key string, snap waveSnapshot, archived *waveSnapshot, onErr func(error)) {
+	payload := s.preparePut(key, snap, archived)
 	if s.path == "" {
+		return
+	}
+	path := s.path
+	enqueueSnapshotWrite(path, payload, onErr)
+}
+
+func copyWaveSnapshotMap(in map[string]waveSnapshot) map[string]waveSnapshot {
+	out := make(map[string]waveSnapshot, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func copyWaveSnapshotHistMap(in map[string][]waveSnapshot) map[string][]waveSnapshot {
+	out := make(map[string][]waveSnapshot, len(in))
+	for k, v := range in {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
+var snapshotCoordMu sync.Mutex
+var snapshotCoords = map[string]*snapshotWriteCoord{}
+
+type snapshotWriteCoord struct {
+	mu       sync.Mutex
+	wg       sync.WaitGroup
+	nextSeq  uint64
+	wroteSeq uint64
+}
+
+func coordForSnapshotPath(path string) *snapshotWriteCoord {
+	snapshotCoordMu.Lock()
+	defer snapshotCoordMu.Unlock()
+	c := snapshotCoords[path]
+	if c == nil {
+		c = &snapshotWriteCoord{}
+		snapshotCoords[path] = c
+	}
+	return c
+}
+
+func enqueueSnapshotWrite(path string, payload waveSnapshotFile, onErr func(error)) {
+	snapshotCoordMu.Lock()
+	c := snapshotCoords[path]
+	if c == nil {
+		c = &snapshotWriteCoord{}
+		snapshotCoords[path] = c
+	}
+	c.nextSeq++
+	seq := c.nextSeq
+	snapshotCoordMu.Unlock()
+
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if seq <= c.wroteSeq {
+			return
+		}
+		c.wroteSeq = seq
+		if err := writeWaveSnapshotFile(path, payload); err != nil && onErr != nil {
+			onErr(err)
+		}
+	}()
+}
+
+func waitSnapshotWrites(path string) {
+	if path == "" {
+		return
+	}
+	snapshotCoordMu.Lock()
+	c := snapshotCoords[path]
+	snapshotCoordMu.Unlock()
+	if c != nil {
+		c.wg.Wait()
+	}
+}
+
+func writeWaveSnapshotFile(path string, payload waveSnapshotFile) error {
+	if path == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
-	}
-	payload := waveSnapshotFile{
-		Version: waveSnapshotVersion,
-		Order:   s.order,
-		Entries: s.entries,
-		History: s.history,
 	}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), "wave_snapshots_*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "wave_snapshots_*.tmp")
 	if err != nil {
 		return err
 	}
@@ -369,7 +468,16 @@ func (s *waveSnapshotStore) save() error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), s.path)
+	return os.Rename(tmp.Name(), path)
+}
+
+func (s *waveSnapshotStore) save() error {
+	return writeWaveSnapshotFile(s.path, waveSnapshotFile{
+		Version: waveSnapshotVersion,
+		Order:   s.order,
+		Entries: s.entries,
+		History: s.history,
+	})
 }
 
 func (a *application) waveSnapshotsPath() string {
@@ -417,7 +525,11 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 		}
 		s.wave.replayThru = bars[len(bars)-1].T
 		s.wave.usedReplay = true
-		syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, sourceMode, bars, ivMs, asOf.UnixMilli(), s.wave.replay, s.wave.replayHist, nil)
+		effAsOfMs := res.AsOfMs
+		if effAsOfMs <= 0 {
+			effAsOfMs = asOf.UnixMilli()
+		}
+		syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, sourceMode, bars, ivMs, effAsOfMs, s.wave.replay, s.wave.replayHist, nil)
 		if snap, exists := s.wave.replay[key]; exists {
 			cp := snap
 			s.wave.snapshot = &cp
@@ -434,15 +546,21 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 		return
 	}
 	s.wave.snapshotErr = ""
-	syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, sourceMode, bars, ivMs, asOf.UnixMilli(),
+	effAsOfMs := res.AsOfMs
+	if effAsOfMs <= 0 {
+		effAsOfMs = asOf.UnixMilli()
+	}
+	syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, sourceMode, bars, ivMs, effAsOfMs,
 		a.waveSnapshots.entries, a.waveSnapshots.history, func(next waveSnapshot, archived *waveSnapshot) {
-			if err := a.waveSnapshots.put(key, next, archived); err != nil {
-				s.wave.snapshotErr = err.Error()
-			}
+			a.waveSnapshots.putAsync(key, next, archived, nil)
 		})
 	if snap, exists := a.waveSnapshots.entries[key]; exists {
 		cp := snap
 		s.wave.snapshot = &cp
+		s.wave.snapshotKey = key
+		s.wave.snapshotHist = slices.Clone(a.waveSnapshots.history[key])
+	} else {
+		s.wave.snapshot = nil
 		s.wave.snapshotKey = key
 		s.wave.snapshotHist = slices.Clone(a.waveSnapshots.history[key])
 	}
@@ -479,14 +597,33 @@ func syncSnapshotBook(
 					prev.EndedAt = asOfMs
 				}
 				archived = &prev
-				history[key] = append(history[key], prev)
-				if len(history[key]) > waveSnapshotMaxHistory {
-					history[key] = history[key][len(history[key])-waveSnapshotMaxHistory:]
+				if persist == nil {
+					history[key] = append(history[key], prev)
+					if len(history[key]) > waveSnapshotMaxHistory {
+						history[key] = history[key][len(history[key])-waveSnapshotMaxHistory:]
+					}
 				}
 			}
 			snap = next
 			exists = true
 			changed = true
+		} else if localSuperseded {
+			prev := snap
+			prev.Status = "superseded"
+			prev.EndReason = "full-mtf-ready"
+			prev.EndedAt = asOfMs
+			archived = &prev
+			delete(entries, key)
+			if persist == nil {
+				history[key] = append(history[key], prev)
+				if len(history[key]) > waveSnapshotMaxHistory {
+					history[key] = history[key][len(history[key])-waveSnapshotMaxHistory:]
+				}
+			} else {
+				persist(waveSnapshot{}, archived)
+			}
+			exists = false
+			changed = false
 		}
 	}
 	if exists && changed {

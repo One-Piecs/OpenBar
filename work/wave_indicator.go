@@ -124,6 +124,9 @@ type waveSeriesState struct {
 	replayThru       int64
 	hasConfluence    bool
 	confluenceErr    string
+	confluenceKey    string
+	confluenceRes    chanWaveConfluenceResult
+	hasConfluenceRes bool
 }
 
 // waveAnalysisRequest freezes the chart and replay identity for one MTF request.
@@ -598,33 +601,29 @@ func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
 }
 
 func chartWaveDegree(interval string) wave.Degree {
-	switch strings.ToLower(strings.TrimSpace(interval)) {
-	case "3m":
+	switch strings.TrimSpace(interval) {
+	case "3M", "quarter":
 		return wave.Degree3M
-	case "1m":
-		return wave.Degree1m
-	case "5m":
-		return wave.Degree5m
-	case "15m":
-		return wave.Degree15m
-	case "30m":
-		return wave.Degree30m
-	case "1h":
-		return wave.Degree1H
-	case "4h":
-		return wave.Degree4H
-	case "1d":
-		return wave.Degree1D
-	case "1w":
+	case "1M", "M", "1mth", "month":
+		return wave.Degree1M
+	case "1w", "1W", "W":
 		return wave.Degree1W
-	default:
-		if interval == "1M" {
-			return wave.Degree1M
-		}
-		if interval == "3M" {
-			return wave.Degree3M
-		}
+	case "1d", "1D", "D":
 		return wave.Degree1D
+	case "4h", "4H", "240":
+		return wave.Degree4H
+	case "1h", "1H", "60":
+		return wave.Degree1H
+	case "30m", "30":
+		return wave.Degree30m
+	case "15m", "15":
+		return wave.Degree15m
+	case "5m", "5":
+		return wave.Degree5m
+	case "1m", "1":
+		return wave.Degree1m
+	default:
+		return ""
 	}
 }
 
@@ -635,8 +634,10 @@ func (a *application) selectedWaveDegree(res wave.AnalysisResult) wave.Degree {
 		}
 	}
 	pref := chartWaveDegree(a.interval)
-	if row, ok := res.Levels[pref]; ok && row != nil && !row.Skipped && len(row.Bars) > 0 {
-		return pref
+	if pref != "" {
+		if row, ok := res.Levels[pref]; ok && row != nil && !row.Skipped && len(row.Bars) > 0 {
+			return pref
+		}
 	}
 	for i := len(res.Order) - 1; i >= 0; i-- {
 		d := res.Order[i]
@@ -644,11 +645,18 @@ func (a *application) selectedWaveDegree(res wave.AnalysisResult) wave.Degree {
 			return d
 		}
 	}
-	return pref
+	if pref != "" {
+		return pref
+	}
+	return wave.Degree1D
 }
 
 func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj string, cfg wave.Config, observedAt, asOf time.Time) (wave.AnalysisResult, bool) {
 	if len(rawClosed) == 0 {
+		return wave.AnalysisResult{}, false
+	}
+	deg := chartWaveDegree(interval)
+	if deg == "" || (!slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt) {
 		return wave.AnalysisResult{}, false
 	}
 	iv, ok := intervalOf(interval)
@@ -657,6 +665,10 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		ivMs = 3_600_000
 	}
 	calName := wave.CalendarForSymbol(symbol)
+	cal := wave.LookupCalendar(calName)
+	if cal.Name == "UNSUPPORTED" {
+		return wave.AnalysisResult{}, false
+	}
 	rawBars := marketBarsToWaveRawForSession(rawClosed, ivMs, "chart", calName, session, interval)
 
 	if waveIntervalIsDaily(interval) && !cfg.EnableIntradayExt {
@@ -674,30 +686,29 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		}
 	}
 
-	// Build fast immediate local chart-degree view for intraday charts before async daily/MTF finishes.
-	deg := chartWaveDegree(interval)
-	if !slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt {
-		deg = wave.Degree1H
-	}
-	states := wave.EvaluateSeries(rawBars, nil, cfg, deg, symbol, "", true)
-	cal := wave.LookupCalendar(calName)
 	loc := cal.Loc
-	if loc == nil || cal.Name == "UNSUPPORTED" {
+	if loc == nil {
 		loc = time.UTC
 		if in, found := market.InstrumentOf(symbol); found && in.Loc != nil {
 			loc = in.Loc
 		}
 	}
 	wbars := make([]wave.Bar, 0, len(rawClosed))
-	for _, b := range rawClosed {
+	rawValid := make([]wave.RawBar, 0, len(rawClosed))
+	for i, b := range rawClosed {
 		ct, closeOK := ivMsToWaveCloseForSession(calName, session, interval, b.T)
 		if !closeOK {
 			continue
 		}
 		lbl := wave.UTCLabel(time.UnixMilli(ct).UTC())
 		if ivMs >= 86_400_000 {
-			lbl = time.UnixMilli(b.T).In(loc).Format("2006-01-02")
+			if b.T%86_400_000 == 0 {
+				lbl = time.UnixMilli(b.T).UTC().Format("2006-01-02")
+			} else {
+				lbl = time.UnixMilli(b.T).In(loc).Format("2006-01-02")
+			}
 		}
+		rawValid = append(rawValid, rawBars[i])
 		wbars = append(wbars, wave.Bar{
 			Time: b.T, CloseTime: ct, Label: lbl, PeriodEnd: lbl,
 			Open: b.O, High: b.H, Low: b.L, Close: b.C, Volume: b.V,
@@ -707,12 +718,13 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 	if len(wbars) == 0 {
 		return wave.AnalysisResult{}, false
 	}
-	atrMap := wave.WilderATR(wbars, cfg.ATRLength)
-	det := wave.Detect(wbars, cfg.Factor(deg), cfg.MinGap, cfg.ATRLength, nil, atrMap)
-	times := make([]string, len(wbars))
-	for i, b := range wbars {
-		times[i] = b.Label
+	useLog, spanRatio := cfg.ResolveLogScale(rawValid)
+	scaleUsed := wave.ScaleLinear
+	if useLog {
+		scaleUsed = wave.ScaleLog
 	}
+	atrMap := wave.WilderATRWithScale(wbars, cfg.ATRLength, useLog)
+	det := wave.DetectWithScale(wbars, cfg.Factor(deg), cfg.MinGap, cfg.ATRLength, nil, atrMap, useLog)
 	path := make([]wave.ChartPoint, len(det.Pivots))
 	for i, p := range det.Pivots {
 		path[i] = wave.ChartPoint{Time: p.Time, Date: p.Time, EventTime: p.EventTime, Value: p.Price, State: "counted", AvailableSince: p.ConfirmedAt}
@@ -728,22 +740,53 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 	var active *wave.ActiveWave
 	var marks []wave.WaveMark
 	var bounds []wave.Boundary
+	var breach *wave.BreachInfo
 	var fib *wave.FibRuler
 	var scens []wave.Scenario
 	status := "insufficient"
 	msg := lang.T("还没出现幅度足够大的反转，先等收盘确认。")
 
 	overlap := cfg.ActiveOverlap(symbol, "")
-	opts := wave.RootCandidates(det.Pivots, overlap, nil)
+	opts := wave.RootCandidatesWithScale(det.Pivots, overlap, useLog, nil)
 	var cnt *wave.Count
 	if len(opts) > 0 {
-		c := opts[0]
+		pickedIdx := -1
+		for i, cand := range opts {
+			if cand.Violation != "" {
+				continue
+			}
+			candBounds := wave.BoundsForWithScale(cand, deg, overlap, useLog)
+			candOrig := cand.Points[len(cand.Points)-1]
+			candBreached := false
+			for _, b := range wbars {
+				if b.Time <= candOrig.EventTime {
+					continue
+				}
+				for _, bnd := range candBounds {
+					if bnd.Breached(b.Low, b.High) {
+						candBreached = true
+						break
+					}
+				}
+				if candBreached {
+					break
+				}
+			}
+			if !candBreached {
+				pickedIdx = i
+				break
+			}
+		}
+		if pickedIdx < 0 {
+			pickedIdx = 0
+		}
+		c := opts[pickedIdx]
 		if c.Done() == len(c.Labels) && len(det.Pivots) > 0 && c.Points[len(c.Points)-1] == det.Pivots[len(det.Pivots)-1] {
 			nextLbls := wave.ImpulseLabels
 			if slices.Equal(c.Labels, wave.ImpulseLabels) {
 				nextLbls = wave.CorrectionLabels
 			}
-			c = wave.ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLbls, overlap)
+			c = wave.ReadCountWithScale(c.Points[len(c.Points)-1:], -c.Direction, nextLbls, overlap, useLog)
 		}
 		cnt = &c
 		for i := 0; i < len(c.Labels) && i+1 < len(c.Points); i++ {
@@ -760,7 +803,7 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 			if c.Done()%2 != 0 {
 				d = -d
 			}
-			bounds = wave.BoundsFor(c, deg, overlap)
+			bounds = wave.BoundsForWithScale(c, deg, overlap, useLog)
 			orig := c.Points[len(c.Points)-1]
 			active = &wave.ActiveWave{
 				Level:            deg,
@@ -773,22 +816,46 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 				AvailableSince:   orig.ConfirmedAt,
 				Invalidation:     bounds[0],
 			}
-			status = "active"
-			msg = "这段还在走，等收盘后确认下一次转折。"
-			if c.Done() == 0 {
+			for _, b := range wbars {
+				if b.Time <= orig.EventTime {
+					continue
+				}
+				for _, bnd := range bounds {
+					if bnd.Breached(b.Low, b.High) {
+						breach = &wave.BreachInfo{
+							Boundary: bnd, Date: b.Label, BreachTime: b.CloseTime,
+						}
+						break
+					}
+				}
+				if breach != nil {
+					break
+				}
+			}
+			switch {
+			case c.Violation != "":
+				status = "conflict"
+				msg = c.Violation
+			case breach != nil:
+				status = "invalidated"
+				msg = fmt.Sprintf("%s 已破位防守价 %.2f，这段走势要重看。", breach.Date, breach.Price)
+			case c.Done() == 0:
 				status = "provisional"
 				msg = "目前先看这个起点，等下一次转折来确认。"
+			default:
+				status = "active"
+				msg = "这段还在走，等收盘后确认下一次转折。"
 			}
 		}
 	}
 
 	if len(det.Pivots) >= 2 {
 		pA, pB := det.Pivots[len(det.Pivots)-2], det.Pivots[len(det.Pivots)-1]
-		fib = wave.BuildRuler(
+		fib = wave.BuildRulerWithScale(
 			wave.FibPoint{Time: pA.Time, Price: pA.Price, ChartTime: pA.Time},
 			wave.FibPoint{Time: pB.Time, Price: pB.Price, ChartTime: pB.Time},
 			wbars[len(wbars)-1].Close, "confirmed_swing", true, pB.ConfirmedAt,
-			cfg.RetracementRatios, cfg.ExtensionRatios,
+			cfg.RetracementRatios, cfg.ExtensionRatios, useLog,
 		)
 	}
 
@@ -809,7 +876,11 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 				obsExt = wbars[i].Low
 			}
 		}
-		scens = wave.Projections(wbars[len(wbars)-1].Label, wbars[len(wbars)-1].Close, futureDates, *cnt, active, bounds, atrPtr, nil, nil, "", &obsExt, det.Pivots, "", active.AvailableSince)
+		conflictMsg := ""
+		if cnt != nil {
+			conflictMsg = cnt.Violation
+		}
+		scens = wave.ProjectionsWithScale(wbars[len(wbars)-1].Label, wbars[len(wbars)-1].Close, futureDates, *cnt, active, bounds, atrPtr, nil, breach, conflictMsg, &obsExt, det.Pivots, "", active.AvailableSince, useLog)
 	} else {
 		scens = wave.Waiting(msg, "")
 	}
@@ -829,6 +900,7 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		WaveMarks:     marks,
 		Active:        active,
 		Constraints:   bounds,
+		Breach:        breach,
 		Scenarios:     scens,
 		FutureDates:   futureDates,
 		ATR14:         atrPtr,
@@ -836,7 +908,6 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 	}
 	wave.DescribeScenarios(row, fib, nil)
 
-	_ = states
 	provenance := "live_observed"
 	if asOf.Before(observedAt) {
 		provenance = "replay_reconstructed"
@@ -861,6 +932,9 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		HighestLevel:     deg,
 		Levels:           map[wave.Degree]*wave.LevelResult{deg: row},
 		Order:            []wave.Degree{deg},
+		ScaleUsed:        scaleUsed,
+		ScaleModeVersion: wave.AlgorithmVersion,
+		PriceSpanRatio:   spanRatio,
 		Factors:          cfg.Factors,
 		MinGap:           cfg.MinGap,
 		ATRLength:        cfg.ATRLength,
@@ -1327,6 +1401,9 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 		return env, envKey + "|full=empty"
 	}
 	cfg, deg, fullKey, chartRaw := a.waveFullEnvMeta(a.symbol, a.interval, bars, env)
+	if deg == "" || (!slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt) {
+		return env, envKey + "|full=unsupported"
+	}
 	reqKey := fmt.Sprintf("%d|%s|%s|%s|%s|%d|%t|%d|%s",
 		a.gen, a.symbol, a.interval, fullKey.Session, fullKey.ConfigHash, fullKey.ReplayAt, fullKey.LastClosed, len(bars), fullKey.DataRev)
 
@@ -1416,6 +1493,9 @@ func (a *application) attachWaveAlertFullEnv(sym, ivKey string, bars []market.Ba
 		return env, envKey + "|full=unavailable"
 	}
 	cfg, deg, fullKey, chartRaw := a.waveFullEnvMeta(sym, ivKey, bars, env)
+	if deg == "" || (!slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt) {
+		return env, envKey + "|full=unsupported"
+	}
 	fullKey.ReplayAt = 0
 	if ent, ok := a.waveData.getCachedFullSeries(fullKey); ok {
 		if ent.err == "" && waveFullTimesAlign(ent.times, bars) {

@@ -363,6 +363,7 @@ func (a *application) close() {
 	if a.waveData != nil {
 		a.waveData.close()
 	}
+	waitSnapshotWrites(a.waveSnapshotsPath())
 	if a.embeddedHub != nil {
 		_ = a.embeddedHub.Close()
 	}

@@ -416,6 +416,7 @@ func TestWaveReplaySnapshotSkipsShortPeerHistoryAndFullSupersedesLocal(t *testin
 	dir := t.TempDir()
 	a := testAppFrom(defaultSettings())
 	a.file = filepath.Join(dir, "settings.json")
+	defer a.close()
 	// Build deterministic daily (300d) and hourly (1400h) bars aligned to the recent window
 	// with a clear swing inside the hourly window so both local fallback and full MTF 1H produce active snapshots.
 	nowAnchor := time.Now().Add(-4*time.Hour).UnixMilli()/3_600_000*3_600_000 - 3_600_000

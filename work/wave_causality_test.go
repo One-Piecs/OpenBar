@@ -15,6 +15,7 @@ func TestWaveSnapshotPersistenceTargetInvalidationAndRevision(t *testing.T) {
 	path := filepath.Join(dir, "settings.json")
 	a := testAppFrom(defaultSettings())
 	a.file = path
+	defer a.close()
 	wk, _ := kindOf("wave")
 	a.addIndicator(wk)
 	ind := a.findIndicatorByKind("wave")
@@ -39,6 +40,7 @@ func TestWaveSnapshotPersistenceTargetInvalidationAndRevision(t *testing.T) {
 	// Simulate application restart: new application loading from the same settings path at current time.
 	b := testAppFrom(defaultSettings())
 	b.file = path
+	defer b.close()
 	b.addIndicator(wk)
 	indB := b.findIndicatorByKind("wave")
 	b.bars = append([]market.Bar(nil), bars...)

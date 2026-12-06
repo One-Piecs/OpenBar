@@ -103,9 +103,18 @@ func evaluateChanWaveConfluence(bars []market.Bar, symbol, interval string, chan
 	cal := wave.LookupCalendar(wave.CalendarForSymbol(symbol))
 	var waveRow *wave.LevelResult
 	if waveRes != nil {
-		waveRow = waveRes.Levels[waveDeg]
-		if waveRow == nil && waveRes.HighestLevel != "" {
-			waveRow = waveRes.Levels[waveRes.HighestLevel]
+		validRes := true
+		if waveRes.Symbol != "" && symbol != "" && waveRes.Symbol != symbol {
+			validRes = false
+		}
+		if waveRes.AsOfMs > 0 && len(bars) > 0 && waveRes.AsOfMs < bars[len(bars)-1].T {
+			validRes = false
+		}
+		if validRes {
+			waveRow = waveRes.Levels[waveDeg]
+			if waveRow == nil && waveRes.HighestLevel != "" {
+				waveRow = waveRes.Levels[waveRes.HighestLevel]
+			}
 		}
 	}
 
@@ -206,8 +215,10 @@ func evaluateChanWaveConfluence(bars []market.Bar, symbol, interval string, chan
 			})
 		}
 
-		// 4. Fibonacci golden zone / extension alignment.
-		if fib := waveRow.Fibonacci; fib != nil && fib.Direction != 0 {
+		// 4. Fibonacci golden zone / extension alignment (ignore unconfirmed observed_parent fib or invalidated structure).
+		if fib := waveRow.Fibonacci; fib != nil && fib.Direction != 0 &&
+			waveRow.Status != "invalidated" && waveRow.Status != "conflict" &&
+			!(fib.Source == "observed_parent" && !fib.Confirmed) {
 			fibDir := fib.Direction
 			strength := 0.5
 			if fib.Position.State == "above" && fib.Direction > 0 || fib.Position.State == "below" && fib.Direction < 0 {
@@ -533,7 +544,40 @@ func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 	}
 	chanS, _ := a.findVisibleChanSeries()
 	bars := a.splitWaveClosedBars()
-	cw := evaluateChanWaveConfluence(bars, a.symbol, a.interval, chanS, wavePtr, waveDeg, nil)
+	var lastT int64
+	var lastC float64
+	if len(bars) > 0 {
+		lastT = bars[len(bars)-1].T
+		lastC = bars[len(bars)-1].C
+	}
+	var waveRev, waveCfgHash string
+	var waveAsOf int64
+	if hasWaveRes {
+		waveRev = res.DataRevision
+		waveCfgHash = res.ConfigHash
+		waveAsOf = res.AsOfMs
+	}
+	var chanSamples, chanPens, chanLong int
+	var chanBreak bool
+	if chanS != nil {
+		chanSamples = chanS.bias.Samples
+		chanPens = len(chanS.structure.segmentZones)
+		chanLong = chanS.bias.Long
+		chanBreak = chanS.breakout.Found
+	}
+	cwKey := fmt.Sprintf("%s|%s|%d|%d|%.8g|%d|%d|%d|%t|%s|%s|%d|%s",
+		a.symbol, a.interval, len(bars), lastT, lastC, chanSamples, chanPens, chanLong, chanBreak, waveRev, waveCfgHash, waveAsOf, waveDeg)
+	var cw chanWaveConfluenceResult
+	if s != nil && s.wave != nil && s.wave.hasConfluenceRes && s.wave.confluenceKey == cwKey {
+		cw = s.wave.confluenceRes
+	} else {
+		cw = evaluateChanWaveConfluence(bars, a.symbol, a.interval, chanS, wavePtr, waveDeg, nil)
+		if s != nil && s.wave != nil {
+			s.wave.confluenceKey = cwKey
+			s.wave.confluenceRes = cw
+			s.wave.hasConfluenceRes = true
+		}
+	}
 
 	if s != nil && s.wave != nil {
 		s.wave.hasConfluence = cw.Status == "ready"

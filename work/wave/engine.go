@@ -178,7 +178,8 @@ func analyzeFromMarketBarsWithCounts(mb *MarketBars, in AnalysisInput, cfg Confi
 
 		var upstream *ParentContext
 		var inherited []Boundary
-		if parent != nil && parent.Active != nil {
+		if parent != nil && parent.Active != nil &&
+			parent.Status != "invalidated" && parent.Status != "conflict" && parent.Status != "blocked" {
 			pa := parent.Active
 			upstream = &ParentContext{
 				Level:              pa.Level,
@@ -229,6 +230,14 @@ func analyzeFromMarketBarsWithCounts(mb *MarketBars, in AnalysisInput, cfg Confi
 			row.FocusTime = upstream.ChartTime
 		}
 		levels[level] = row
+		if parent != nil && (parent.Status == "invalidated" || parent.Status == "conflict" || parent.Status == "blocked") {
+			row.Status = "blocked"
+			row.ATR14 = lastATRValue(bars, atr)
+			row.Message = fmt.Sprintf("%s已失效或待重数，暂不从失效父级继续细分。", parent.Level.NameCN())
+			row.Scenarios = Waiting(row.Message, "")
+			parent = row
+			continue
+		}
 
 		var det *Detection
 		if parent == nil {
@@ -241,10 +250,8 @@ func analyzeFromMarketBarsWithCounts(mb *MarketBars, in AnalysisInput, cfg Confi
 				row.ATR14 = lastATRValue(bars, atr)
 				row.Scenarios = Waiting(msg, hint)
 				continue
-			} else {
-				d := DetectWithScale(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr, useLog)
-				det = &d
 			}
+			det = &d
 		}
 
 		if level == Degree1D && closed < 20 {
@@ -720,30 +727,118 @@ func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent
 		}
 	}
 	det := DetectWithScale(bars, cfg.Factor(degree), cfg.MinGap, cfg.ATRLength, seed, atr, logScale)
+	row.ClosedBars = len(bars)
 	row.PivotCount = len(det.Pivots)
 	row.Pivots = det.Pivots
 	row.ATR14 = lastATRValue(bars, atr)
 	row.Pending = det.Pending
+	times := make([]string, len(bars))
+	for i, b := range bars {
+		times[i] = b.Label
+	}
+	path := make([]ChartPoint, len(det.Pivots))
+	for i, p := range det.Pivots {
+		path[i] = ChartPoint{Time: p.Time, Date: p.Time, EventTime: p.EventTime, Value: p.Price, State: "counted", AvailableSince: p.ConfirmedAt}
+	}
+	row.ConfirmedPath = path
+	if det.Pending != nil && len(path) > 0 && det.Pending.Time > det.Pivots[len(det.Pivots)-1].Time {
+		row.PendingPath = []ChartPoint{
+			path[len(path)-1],
+			{Time: det.Pending.Time, Date: det.Pending.Time, EventTime: det.Pending.EventTime, Value: det.Pending.Price},
+		}
+	}
+
 	var cnt *Count
-	if parent != nil && parent.Active != nil {
+	if parent != nil && parent.Active != nil && parent.Status != "invalidated" && parent.Status != "conflict" && parent.Status != "blocked" {
 		c := ReadCountWithScale(det.Pivots, parent.Active.Direction, parent.Active.ExpectedStructure, overlap, logScale)
 		cnt = &c
 	} else {
 		opts := RootCandidatesWithScale(det.Pivots, overlap, logScale, nil)
 		if len(opts) > 0 {
-			cnt = &opts[0]
+			pickedIdx := -1
+			for i, cand := range opts {
+				if cand.Violation != "" {
+					continue
+				}
+				candBounds := BoundsForWithScale(cand, degree, overlap, logScale)
+				candOrig := cand.Points[len(cand.Points)-1]
+				candBreached := false
+				for _, b := range bars {
+					if b.Time <= candOrig.EventTime {
+						continue
+					}
+					for _, bnd := range candBounds {
+						if bnd.Breached(b.Low, b.High) {
+							candBreached = true
+							break
+						}
+					}
+					if candBreached {
+						break
+					}
+				}
+				if !candBreached {
+					pickedIdx = i
+					break
+				}
+			}
+			if pickedIdx < 0 {
+				pickedIdx = 0
+			}
+			c := opts[pickedIdx]
+			if c.Done() == len(c.Labels) && len(det.Pivots) > 0 && c.Points[len(c.Points)-1] == det.Pivots[len(det.Pivots)-1] {
+				nextLbls := ImpulseLabels
+				if slices.Equal(c.Labels, ImpulseLabels) {
+					nextLbls = CorrectionLabels
+				}
+				c = ReadCountWithScale(c.Points[len(c.Points)-1:], -c.Direction, nextLbls, overlap, logScale)
+			}
+			cnt = &c
 		}
+	}
+	if len(det.Pivots) >= 2 {
+		pA, pB := det.Pivots[len(det.Pivots)-2], det.Pivots[len(det.Pivots)-1]
+		row.Fibonacci = BuildRulerWithScale(
+			FibPoint{Time: pA.Time, Price: pA.Price, ChartTime: pA.Time},
+			FibPoint{Time: pB.Time, Price: pB.Price, ChartTime: pB.Time},
+			bars[len(bars)-1].Close, "confirmed_swing", true, pB.ConfirmedAt,
+			cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
+		)
 	}
 	if cnt == nil || len(cnt.Points) == 0 {
 		row.Message = "还没出现幅度足够大的反转，先等收盘确认。"
 		return row
 	}
+	marks := make([]WaveMark, 0, len(cnt.Labels))
+	for i := 0; i < len(cnt.Labels) && i+1 < len(cnt.Points); i++ {
+		pt := cnt.Points[i+1]
+		marks = append(marks, WaveMark{
+			ChartPoint:     ChartPoint{Time: pt.Time, Date: pt.Time, EventTime: pt.EventTime, Value: pt.Price},
+			Label:          cnt.Labels[i],
+			Kind:           pt.Kind,
+			AvailableSince: pt.ConfirmedAt,
+		})
+	}
+	row.WaveMarks = marks
+	if cnt.Done() == len(cnt.Labels) && cnt.Violation == "" {
+		row.Status = "complete"
+		row.CompletedStructure = slices.Clone(cnt.Labels)
+		return row
+	}
+	if cnt.Done() == len(cnt.Labels) {
+		row.Status = "conflict"
+		row.Message = cnt.Violation
+		row.Scenarios = Waiting(cnt.Violation, "")
+		return row
+	}
+
 	idx := min(cnt.Done(), len(cnt.Labels)-1)
 	dir := cnt.Direction
 	if idx%2 != 0 {
 		dir = -dir
 	}
-	row.Status = "active"
+	bounds := BoundsForWithScale(*cnt, degree, overlap, logScale)
+	row.Constraints = bounds
 	row.Structure = slices.Clone(cnt.Labels)
 	origin := cnt.Points[len(cnt.Points)-1]
 	row.Active = &ActiveWave{
@@ -755,8 +850,57 @@ func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent
 		AnchorStartPrice: origin.Price,
 		ChartTime:        origin.Time,
 		AvailableSince:   origin.ConfirmedAt,
-		Invalidation:     ActiveBoundaryWithScale(*cnt, degree, overlap, logScale),
+		Invalidation:     bounds[0],
 	}
+	var breach *BreachInfo
+	obsExt := bars[len(bars)-1].Close
+	for _, b := range bars {
+		if b.Time <= origin.EventTime {
+			continue
+		}
+		if dir > 0 && b.High > obsExt {
+			obsExt = b.High
+		}
+		if dir <= 0 && b.Low < obsExt {
+			obsExt = b.Low
+		}
+		if breach == nil {
+			for _, bnd := range bounds {
+				if bnd.Breached(b.Low, b.High) {
+					breach = &BreachInfo{
+						Boundary: bnd, Date: b.Label, BreachTime: b.CloseTime,
+					}
+					break
+				}
+			}
+		}
+	}
+	row.Breach = breach
+	switch {
+	case cnt.Violation != "":
+		row.Status = "conflict"
+		row.Message = cnt.Violation
+	case breach != nil:
+		row.Status = "invalidated"
+		row.Message = fmt.Sprintf("%s 已破位防守价 %.2f，这段走势要重看。", breach.Date, breach.Price)
+	case cnt.Done() == 0:
+		row.Status = "provisional"
+		row.Message = "目前先看这个起点，等下一次转折来确认。"
+	default:
+		row.Status = "active"
+		row.Message = "这段还在走，等收盘后确认下一次转折。"
+	}
+	stepMs := fallbackSpanMs(degree)
+	future := make([]string, 12)
+	for i := range future {
+		future[i] = UTCLabel(time.UnixMilli(bars[len(bars)-1].CloseTime + int64(i+1)*stepMs).UTC())
+	}
+	row.FutureDates = future
+	row.Scenarios = ProjectionsWithScale(
+		bars[len(bars)-1].Label, bars[len(bars)-1].Close, future, *cnt, row.Active, bounds,
+		row.ATR14, row.Parent, breach, cnt.Violation, &obsExt, det.Pivots, "", row.Active.AvailableSince, logScale,
+	)
+	DescribeScenarios(row, row.Fibonacci, parent)
 	return row
 }
 
