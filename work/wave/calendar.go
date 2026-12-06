@@ -1048,22 +1048,26 @@ func (m *MarketBars) FirstHourDay() (string, bool) {
 // mirroring WaveDesk MarketBars.price_slice for causal validation and excursion measurements.
 func (m *MarketBars) PriceSlice(level Degree, start, end string, closedOnly bool) []PriceBar {
 	if !level.IsHourly() {
-		var out []PriceBar
-		skippedFirst := false
-		for _, r := range m.Daily {
-			if r.date < start {
-				continue
+		lo := sort.Search(len(m.Daily), func(i int) bool { return m.Daily[i].date >= start })
+		if lo >= len(m.Daily) || (end != "" && m.Daily[lo].date > end) {
+			return nil
+		}
+		lo++ // Python price_slice: subset.iloc[1:]
+		hi := len(m.Daily)
+		if end != "" {
+			hi = lo + sort.Search(len(m.Daily)-lo, func(i int) bool { return m.Daily[lo+i].date > end })
+		}
+		if closedOnly && m.FinalClosedSession != "" && hi > lo {
+			cutoff := lo + sort.Search(hi-lo, func(i int) bool { return m.Daily[lo+i].date > m.FinalClosedSession })
+			if cutoff < hi {
+				hi = cutoff
 			}
-			if end != "" && r.date > end {
-				break
-			}
-			if !skippedFirst {
-				skippedFirst = true
-				continue // Python price_slice: subset.iloc[1:]
-			}
-			if closedOnly && m.FinalClosedSession != "" && r.date > m.FinalClosedSession {
-				break
-			}
+		}
+		if lo >= hi {
+			return nil
+		}
+		out := make([]PriceBar, 0, hi-lo)
+		for _, r := range m.Daily[lo:hi] {
 			out = append(out, PriceBar{
 				Time: r.date, TimeMs: r.bar.Time, Open: r.bar.Open, High: r.bar.High, Low: r.bar.Low, Close: r.bar.Close, Volume: r.bar.Volume,
 			})
@@ -1086,13 +1090,12 @@ func (m *MarketBars) PriceSlice(level Degree, start, end string, closedOnly bool
 	if end == "" || latest < end {
 		end = latest
 	}
-	var out []PriceBar
-	for _, hp := range m.HourPrices {
-		if hp.Time > start && hp.Time <= end {
-			out = append(out, hp)
-		}
+	lo := sort.Search(len(m.HourPrices), func(i int) bool { return m.HourPrices[i].Time > start })
+	hi := lo + sort.Search(len(m.HourPrices)-lo, func(i int) bool { return m.HourPrices[lo+i].Time > end })
+	if lo >= hi {
+		return nil
 	}
-	return out
+	return m.HourPrices[lo:hi:hi]
 }
 
 // FutureDates computes count future trading timestamps after lastBar using the exchange calendar.

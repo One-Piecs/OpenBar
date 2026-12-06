@@ -56,15 +56,12 @@ func ReferenceAmplitude(count Count, direction int, atr *float64, progress, pric
 		return math.Abs(points[i].Price - points[i-1].Price), "completed_impulse"
 	}
 	lastTime := points[len(points)-1].Time
-	var prior []Pivot
-	for _, p := range pivots {
-		if p.Time <= lastTime {
-			prior = append(prior, p)
-		}
-	}
 	swing := points[max(0, len(points)-2):]
-	if len(prior) >= 2 {
-		swing = prior[len(prior)-2:]
+	for j := len(pivots) - 1; j >= 1; j-- {
+		if pivots[j].Time <= lastTime {
+			swing = pivots[j-1 : j+1]
+			break
+		}
 	}
 	if len(swing) < 2 {
 		return price * 0.002, "confirmed_swing"

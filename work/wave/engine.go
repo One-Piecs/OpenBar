@@ -732,30 +732,44 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 				HighOn: lbl, LowOn: lbl, HighTime: pb.Time, LowTime: pb.Time,
 			}
 			v, ok := parentATR.Update(wb)
-			parentDet.StepClosed(wb, v, ok)
-			snap := parentDet.Snapshot()
-			opts := RootCandidates(snap.Pivots, overlap, nil)
-			if len(opts) > 0 {
-				c := opts[0]
-				if c.Done() == len(c.Labels) && len(snap.Pivots) > 0 && c.Points[len(c.Points)-1] == snap.Pivots[len(snap.Pivots)-1] {
-					nextLabels := ImpulseLabels
-					if slices.Equal(c.Labels, ImpulseLabels) {
-						nextLabels = CorrectionLabels
+			if parentDet.StepClosed(wb, v, ok) {
+				pivots := parentDet.pivots
+				opts := RootCandidates(pivots, overlap, nil)
+				if len(opts) > 0 {
+					c := opts[0]
+					if c.Done() == len(c.Labels) && len(pivots) > 0 && c.Points[len(c.Points)-1] == pivots[len(pivots)-1] {
+						nextLabels := ImpulseLabels
+						if slices.Equal(c.Labels, ImpulseLabels) {
+							nextLabels = CorrectionLabels
+						}
+						c = ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap)
 					}
-					c = ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap)
-				}
-				if c.Done() < len(c.Labels) {
-					d := c.Direction
-					if c.Done()%2 != 0 {
-						d = -d
+					if c.Done() < len(c.Labels) {
+						d := c.Direction
+						if c.Done()%2 != 0 {
+							d = -d
+						}
+						lastParentDir = d
+						hasParentDir = true
 					}
-					lastParentDir = d
-					hasParentDir = true
 				}
 			}
 			pIdx++
 		}
 	}
+
+	var (
+		cachedCountCount = -1
+		hasCachedCount   bool
+		cachedCount      Count
+		cachedDir        int
+		cachedPhase      string
+		cachedBnd        Boundary
+		hasCachedFib     bool
+		cachedFibStart   float64
+		cachedFibEnd     float64
+		cachedFibVals    [7]float64
+	)
 
 	for i, rb := range bars {
 		isForming := !lastClosed && i == len(bars)-1
@@ -787,11 +801,52 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			curATR, hasATR = atrState.Value()
 		}
 
-		var snap Detection
-		if isForming {
-			snap = det.Snapshot(wb)
-		} else {
-			snap = det.Snapshot()
+		pivots := det.pivots
+		if len(pivots) != cachedCountCount {
+			cachedCountCount = len(pivots)
+			hasCachedFib = false
+			if len(pivots) >= 2 {
+				pA, pB := pivots[len(pivots)-2], pivots[len(pivots)-1]
+				delta := pB.Price - pA.Price
+				if delta != 0 {
+					hasCachedFib = true
+					cachedFibStart = pA.Price
+					cachedFibEnd = pB.Price
+					cachedFibVals = [7]float64{
+						pB.Price - delta*0.236,
+						pB.Price - delta*0.382,
+						pB.Price - delta*0.500,
+						pB.Price - delta*0.618,
+						pB.Price - delta*0.786,
+						pA.Price + delta*1.272,
+						pA.Price + delta*1.618,
+					}
+				}
+			}
+
+			hasCachedCount = false
+			opts := RootCandidates(pivots, overlap, nil)
+			if len(opts) > 0 {
+				c := opts[0]
+				if c.Done() == len(c.Labels) && len(pivots) > 0 && c.Points[len(c.Points)-1] == pivots[len(pivots)-1] {
+					nextLabels := ImpulseLabels
+					if slices.Equal(c.Labels, ImpulseLabels) {
+						nextLabels = CorrectionLabels
+					}
+					c = ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap)
+				}
+				if c.Done() < len(c.Labels) {
+					d := c.Direction
+					if c.Done()%2 != 0 {
+						d = -d
+					}
+					hasCachedCount = true
+					cachedCount = c
+					cachedDir = d
+					cachedPhase = c.Labels[c.Done()]
+					cachedBnd = ActiveBoundary(c, degree, overlap)
+				}
+			}
 		}
 
 		st := BarWaveState{
@@ -801,95 +856,74 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			Status:          "insufficient",
 		}
 
-		if len(snap.Pivots) >= 2 {
-			// Build Fibonacci ruler from last two confirmed pivots.
-			pA, pB := snap.Pivots[len(snap.Pivots)-2], snap.Pivots[len(snap.Pivots)-1]
-			delta := pB.Price - pA.Price
-			if delta != 0 {
-				st.HasFib = true
-				st.FibStart = pA.Price
-				st.FibEnd = pB.Price
-				st.Fib236 = pB.Price - delta*0.236
-				st.Fib382 = pB.Price - delta*0.382
-				st.Fib500 = pB.Price - delta*0.500
-				st.Fib618 = pB.Price - delta*0.618
-				st.Fib786 = pB.Price - delta*0.786
-				st.Fib1272 = pA.Price + delta*1.272
-				st.Fib1618 = pA.Price + delta*1.618
-			}
+		if hasCachedFib {
+			st.HasFib = true
+			st.FibStart = cachedFibStart
+			st.FibEnd = cachedFibEnd
+			st.Fib236 = cachedFibVals[0]
+			st.Fib382 = cachedFibVals[1]
+			st.Fib500 = cachedFibVals[2]
+			st.Fib618 = cachedFibVals[3]
+			st.Fib786 = cachedFibVals[4]
+			st.Fib1272 = cachedFibVals[5]
+			st.Fib1618 = cachedFibVals[6]
 		}
 
-		opts := RootCandidates(snap.Pivots, overlap, nil)
-		if len(opts) > 0 {
-			c := opts[0]
-			if c.Done() == len(c.Labels) && len(snap.Pivots) > 0 && c.Points[len(c.Points)-1] == snap.Pivots[len(snap.Pivots)-1] {
-				nextLabels := ImpulseLabels
-				if slices.Equal(c.Labels, ImpulseLabels) {
-					nextLabels = CorrectionLabels
-				}
-				c = ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap)
+		if hasCachedCount {
+			st.Ready = true
+			st.Direction = cachedDir
+			st.Phase = cachedPhase
+			st.Invalidation = cachedBnd.Price
+			st.HasInvalidation = true
+			st.Status = "active"
+			if cachedCount.Done() == 0 {
+				st.Status = "provisional"
 			}
-			if c.Done() < len(c.Labels) {
-				d := c.Direction
-				if c.Done()%2 != 0 {
-					d = -d
-				}
-				bnd := ActiveBoundary(c, degree, overlap)
-				st.Ready = true
-				st.Direction = d
-				st.Phase = c.Labels[c.Done()]
-				st.Invalidation = bnd.Price
-				st.HasInvalidation = true
-				st.Status = "active"
-				if c.Done() == 0 {
-					st.Status = "provisional"
-				}
-				if bnd.Breached(rb.Low, rb.High) {
-					st.Status = "invalidated"
-				}
-				st.Confirmed = st.Status == "active"
+			if cachedBnd.Breached(rb.Low, rb.High) {
+				st.Status = "invalidated"
+			}
+			st.Confirmed = st.Status == "active"
 
-				base := c.Points[len(c.Points)-1].Price
-				df := float64(d)
-				progress := max(0, df*(rb.Close-base))
-				var atrPtr *float64
-				if hasATR {
-					v := curATR
-					atrPtr = &v
+			base := cachedCount.Points[len(cachedCount.Points)-1].Price
+			df := float64(cachedDir)
+			progress := max(0, df*(rb.Close-base))
+			var atrPtr *float64
+			if hasATR {
+				v := curATR
+				atrPtr = &v
+			}
+			amp, _ := ReferenceAmplitude(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots)
+			amp = max(amp, rb.Close*0.002)
+			if st.Phase == "2" || st.Phase == "4" || st.Phase == "B" {
+				t1 := base + df*amp*0.382
+				t2 := base + df*amp*0.500
+				t3 := base + df*amp*0.618
+				if t1 > 0 {
+					st.Target1, st.HasTarget1 = t1, true
 				}
-				amp, _ := ReferenceAmplitude(c, d, atrPtr, progress, rb.Close, snap.Pivots)
-				amp = max(amp, rb.Close*0.002)
-				if st.Phase == "2" || st.Phase == "4" || st.Phase == "B" {
-					t1 := base + df*amp*0.382
-					t2 := base + df*amp*0.500
-					t3 := base + df*amp*0.618
-					if t1 > 0 {
-						st.Target1, st.HasTarget1 = t1, true
-					}
-					if t2 > 0 {
-						st.Target2, st.HasTarget2 = t2, true
-					}
-					if t3 > 0 {
-						st.Target3, st.HasTarget3 = t3, true
-					}
-				} else {
-					initRatio := 1.0
-					if slices.Equal(c.Labels, CorrectionLabels) {
-						initRatio = 0.618
-					}
-					ratios := NextExtensions(progress, amp, initRatio)
-					t1 := base + df*amp*ratios[0]
-					t2 := base + df*amp*ratios[1]
-					t3 := base + df*amp*ratios[2]
-					if t1 > 0 && !math.IsNaN(t1) {
-						st.Target1, st.HasTarget1 = t1, true
-					}
-					if t2 > 0 && !math.IsNaN(t2) {
-						st.Target2, st.HasTarget2 = t2, true
-					}
-					if t3 > 0 && !math.IsNaN(t3) {
-						st.Target3, st.HasTarget3 = t3, true
-					}
+				if t2 > 0 {
+					st.Target2, st.HasTarget2 = t2, true
+				}
+				if t3 > 0 {
+					st.Target3, st.HasTarget3 = t3, true
+				}
+			} else {
+				initRatio := 1.0
+				if slices.Equal(cachedCount.Labels, CorrectionLabels) {
+					initRatio = 0.618
+				}
+				ratios := NextExtensions(progress, amp, initRatio)
+				t1 := base + df*amp*ratios[0]
+				t2 := base + df*amp*ratios[1]
+				t3 := base + df*amp*ratios[2]
+				if t1 > 0 && !math.IsNaN(t1) {
+					st.Target1, st.HasTarget1 = t1, true
+				}
+				if t2 > 0 && !math.IsNaN(t2) {
+					st.Target2, st.HasTarget2 = t2, true
+				}
+				if t3 > 0 && !math.IsNaN(t3) {
+					st.Target3, st.HasTarget3 = t3, true
 				}
 			}
 		}

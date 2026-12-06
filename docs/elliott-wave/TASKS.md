@@ -16,7 +16,7 @@
 - [x] **P6**: Implement causal replay isolation (`wave_replay.go`) and frozen snapshots (`wave_snapshot.go`) + `wave_causality_test.go` (`23 ./wave + 15 Wave/English + 2 lang passed` with `-race`)
 - [x] **P7**: Implement Pine Script private `wave.*` extensions (`work/pine/wave.go`, `scripts.go`) + 5 example `.pine` files + `cmd/pinecheck` & `wave_test.go` (`60 ./pine` w/ `-race`, `5 cmd/pinecheck`, `18 root Wave/English/Script` passed)
 - [x] **P8**: Implement independent Chan + Wave confluence (`wave_confluence.go`) + `wave_confluence_test.go` (`65 Confluence/Chan/Wave/English + 62 lang/pine` passed)
-- [ ] **P9**: Performance benchmarks (`bench_test.go`, `wave_perf_test.go`), targeted optimization, and `BENCHMARK.md`
+- [x] **P9**: Performance benchmarks (`bench_test.go`, `wave_perf_test.go`), targeted optimization (`PriceSlice` binary search + `O(N)` `EvaluateSeries`), and `BENCHMARK.md` (`197 ./wave/pine/market + 7 TestWaveDataManager/Perf` w/ `-race`)
 - [ ] **P10**: Python/Go Golden Fixture parity suite (`parity_test.go` + `testdata/golden_*.json`)
 - [ ] **P11**: License sync (`tools/licenses.go`), real UI screenshots, complete Q0–Q8 gates, full docs (`API.md`, `DATA_SEMANTICS.md`, `PINE_EXTENSIONS.md`, `TEST_REPORT.md`, `ACCEPTANCE.md`, `KNOWN_LIMITATIONS.md`, `USER_GUIDE.md`, `REPORT.html`), root doc updates, `/deslop` & final commit
 
@@ -29,5 +29,5 @@
 - [ ] **Q4**: Native UI (rendering, Chan+Wave coexistence, themes, bilingual en/zh-CN, offscreen `ui.Tester`)
 - [ ] **Q5**: Replay & snapshot (isolation, state transitions, target/invalidation tracking, persistence)
 - [x] **Q6**: Pine Script (`wave.*` functions, history indexing, zero lookahead, `cmd/pinecheck`, regressions)
-- [ ] **Q7**: Performance & concurrency (1k–100k benchmarks, race detector, bounded caches, cancellation)
+- [x] **Q7**: Performance & concurrency (1k–100k benchmarks, race detector, bounded caches, cancellation)
 - [ ] **Q8**: Build & release compatibility (`go test`, `go vet`, `-race`, `darwin/arm64`, `windows/amd64`, `./lang`, licenses)
