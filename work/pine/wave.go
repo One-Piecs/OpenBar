@@ -219,15 +219,33 @@ func ensureWaveRun(m *Machine) *waveRun {
 	cfg = cfg.Validate()
 
 	degree, spanMs := pineWaveDegree(m.env.Period, m.env.IntervalMs)
+	calendarName := strings.TrimSpace(m.env.Calendar)
+	if calendarName == "" {
+		calendarName = wave.CalendarForSymbol(m.env.Ticker)
+	}
+	intervalKey := strings.TrimSpace(m.env.WaveInterval)
+	if intervalKey == "" {
+		intervalKey = pineWaveInterval(m.env.Period, degree)
+	}
 	rawBars := make([]wave.RawBar, len(m.bars))
 	for i, b := range m.bars {
+		closeMs := b.T + spanMs
+		if resolved, ok := wave.ResolveBarCloseTime(calendarName, intervalKey, time.UnixMilli(b.T)); ok {
+			closeMs = resolved.UnixMilli()
+		} else if m.env.WaveInterval != "" || m.env.Calendar != "" {
+			closeMs = 0
+		}
+		open, high, low, close := b.O, b.H, b.L, b.C
+		if closeMs == 0 && (m.env.WaveInterval != "" || m.env.Calendar != "") {
+			open, high, low, close = math.NaN(), math.NaN(), math.NaN(), math.NaN()
+		}
 		rawBars[i] = wave.RawBar{
 			Time:      b.T,
-			CloseTime: b.T + spanMs,
-			Open:      b.O,
-			High:      b.H,
-			Low:       b.L,
-			Close:     b.C,
+			CloseTime: closeMs,
+			Open:      open,
+			High:      high,
+			Low:       low,
+			Close:     close,
 			Volume:    b.V,
 		}
 	}
@@ -236,12 +254,39 @@ func ensureWaveRun(m *Machine) *waveRun {
 	if loc == nil {
 		loc = time.UTC
 	}
-	cal := wave.LookupCalendar(wave.CalendarForSymbol(m.env.Ticker))
+	cal := wave.LookupCalendar(calendarName)
 	parentBars := buildCausalPineParentBars(m, rawBars, degree, loc, cal.Supports24H)
 
 	states := wave.EvaluateSeries(rawBars, parentBars, cfg, degree, m.env.Ticker, "", m.env.LastClosed)
 	m.wave = &waveRun{seq: m.waveRunSeq, states: states}
 	return m.wave
+}
+
+func pineWaveInterval(period string, degree wave.Degree) string {
+	switch strings.TrimSpace(period) {
+	case "1", "1m":
+		return "1m"
+	case "5", "5m":
+		return "5m"
+	case "15", "15m":
+		return "15m"
+	case "30", "30m":
+		return "30m"
+	case "60", "1H", "1h":
+		return "1h"
+	case "240", "4H", "4h":
+		return "4h"
+	case "D", "1D", "1d":
+		return "1d"
+	case "W", "1W", "1w":
+		return "1w"
+	case "M", "1M":
+		return "1M"
+	case "3M":
+		return "3M"
+	default:
+		return string(degree)
+	}
 }
 
 func pineWaveDegree(period string, intervalMs int64) (wave.Degree, int64) {
@@ -317,6 +362,31 @@ func pineParentTF(deg wave.Degree) string {
 }
 
 func pineParentCloseTime(tf string, bucketStart, sampleOpen int64, m *Machine, loc *time.Location, cal24 bool) int64 {
+	calName := strings.TrimSpace(m.env.Calendar)
+	if calName == "" {
+		calName = wave.CalendarForSymbol(m.env.Ticker)
+	}
+	interval := tf
+	switch tf {
+	case "D":
+		interval = "1d"
+	case "W":
+		interval = "1w"
+	case "M":
+		interval = "1M"
+	case "3M":
+		interval = "3M"
+	case "60":
+		interval = "1h"
+	case "240":
+		interval = "4h"
+	}
+	if closeAt, ok := wave.ResolveBarCloseTime(calName, interval, time.UnixMilli(bucketStart)); ok {
+		return closeAt.UnixMilli()
+	}
+	if m.env.WaveInterval != "" || m.env.Calendar != "" {
+		return 0
+	}
 	switch tf {
 	case "60":
 		return bucketStart + 3_600_000
@@ -346,13 +416,22 @@ func buildCausalPineParentBars(m *Machine, bars []wave.RawBar, deg wave.Degree, 
 	}
 	var out []wave.RawBar
 	var prevKey int64
+	invalidPeriods := make(map[int64]bool)
 	for i, rb := range bars {
 		key := m.periodOf(tf, rb.Time)
+		if invalidPeriods[key] {
+			continue
+		}
 		if i == 0 || key != prevKey {
 			prevKey = key
+			closeTime := pineParentCloseTime(tf, key, rb.Time, m, loc, cal24)
+			if closeTime == 0 {
+				invalidPeriods[key] = true
+				continue
+			}
 			out = append(out, wave.RawBar{
 				Time:      key,
-				CloseTime: pineParentCloseTime(tf, key, rb.Time, m, loc, cal24),
+				CloseTime: closeTime,
 				Open:      rb.Open,
 				High:      rb.High,
 				Low:       rb.Low,

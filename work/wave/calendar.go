@@ -17,7 +17,7 @@ import (
 var ErrNoDailyBars = errors.New("所选交易日历下没有可用日线。")
 
 // CalendarVersion must change whenever supported calendar rules or coverage change.
-const CalendarVersion = "openbar-calendar-v1"
+const CalendarVersion = "openbar-calendar-v2"
 
 var (
 	locNY  = mustLoadLoc("America/New_York")
@@ -289,6 +289,131 @@ func (c CalendarSpec) SessionWindowFor(date time.Time) (SessionWindow, bool) {
 		closeT := time.Date(y, m, d, closeHour, 0, 0, 0, c.Loc).UTC()
 		return SessionWindow{Date: label, Open: open, Close: closeT}, true
 	}
+}
+
+// ResolveBarCloseTime derives the earliest completion time for a standard
+// calendar bar. It returns false when the bar's session or interval is not
+// represented by OpenBar's calendar model; callers must keep such data
+// unavailable instead of guessing from a fixed duration.
+func ResolveBarCloseTime(calendarName, interval string, open time.Time) (time.Time, bool) {
+	cal := LookupCalendar(calendarName)
+	open = open.UTC()
+	key := strings.TrimSpace(interval)
+
+	if cal.Supports24H {
+		if span, ok := fixedWaveInterval(key); ok {
+			if span == 0 { // calendar periods
+				return resolveCalendarPeriodClose(cal, key, open)
+			}
+			return open.Add(span), true
+		}
+		return time.Time{}, false
+	}
+
+	if key == "1d" || key == "d" || key == "day" {
+		local := time.Date(open.Year(), open.Month(), open.Day(), 12, 0, 0, 0, cal.Loc)
+		w, ok := cal.SessionWindowFor(local)
+		if !ok {
+			return time.Time{}, false
+		}
+		return w.Close, true
+	}
+	if span, ok := fixedWaveInterval(key); ok && span > 0 {
+		local := open.In(cal.Loc)
+		w, ok := cal.SessionWindowFor(local)
+		if !ok || open.Before(w.Open) || !open.Before(w.Close) {
+			return time.Time{}, false
+		}
+		return addTradingDuration(w, open, span)
+	}
+	return resolveCalendarPeriodClose(cal, key, open)
+}
+
+func fixedWaveInterval(key string) (time.Duration, bool) {
+	switch key {
+	case "1m":
+		return time.Minute, true
+	case "5m":
+		return 5 * time.Minute, true
+	case "15m":
+		return 15 * time.Minute, true
+	case "30m":
+		return 30 * time.Minute, true
+	case "1h", "60":
+		return time.Hour, true
+	case "4h", "240":
+		return 4 * time.Hour, true
+	case "1d", "d", "day", "1w", "w", "week", "1M", "1mth", "month", "3M", "3mth", "quarter":
+		return 0, true
+	}
+	if len(key) > 1 {
+		n, err := strconv.Atoi(key[:len(key)-1])
+		if err == nil && n > 0 {
+			switch key[len(key)-1] {
+			case 'm':
+				return time.Duration(n) * time.Minute, true
+			case 'h':
+				return time.Duration(n) * time.Hour, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func addTradingDuration(w SessionWindow, open time.Time, span time.Duration) (time.Time, bool) {
+	if !w.HasBreak {
+		end := open.Add(span)
+		if end.After(w.Close) {
+			end = w.Close
+		}
+		return end, end.After(open)
+	}
+	remaining := span
+	if open.Before(w.BreakStart) {
+		beforeBreak := w.BreakStart.Sub(open)
+		if remaining <= beforeBreak {
+			return open.Add(remaining), true
+		}
+		remaining -= beforeBreak
+		open = w.BreakEnd
+	} else if open.Before(w.BreakEnd) {
+		open = w.BreakEnd
+	}
+	end := open.Add(remaining)
+	if end.After(w.Close) {
+		end = w.Close
+	}
+	return end, end.After(open)
+}
+
+func resolveCalendarPeriodClose(cal CalendarSpec, key string, open time.Time) (time.Time, bool) {
+	local := time.Date(open.Year(), open.Month(), open.Day(), 12, 0, 0, 0, cal.Loc)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, cal.Loc)
+	var end time.Time
+	switch key {
+	case "1d", "d", "day":
+		end = start
+	case "1w", "w", "week":
+		last := time.Friday
+		if cal.Supports24H {
+			last = time.Sunday
+		}
+		offset := (int(last) - int(start.Weekday()) + 7) % 7
+		end = start.AddDate(0, 0, offset)
+	case "1M", "1mth", "month":
+		end = time.Date(start.Year(), start.Month()+1, 0, 0, 0, 0, 0, cal.Loc)
+	case "3M", "3mth", "quarter":
+		month := ((int(start.Month())-1)/3 + 1) * 3
+		end = time.Date(start.Year(), time.Month(month)+1, 0, 0, 0, 0, 0, cal.Loc)
+	default:
+		return time.Time{}, false
+	}
+	for day := end; !day.Before(start); day = day.AddDate(0, 0, -1) {
+		if w, ok := cal.SessionWindowFor(day); ok {
+			return w.Close, true
+		}
+	}
+	return time.Time{}, false
 }
 
 type slotPair struct {

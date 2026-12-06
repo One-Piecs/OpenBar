@@ -6,6 +6,41 @@ import (
 	"time"
 )
 
+func TestResolveBarCloseTimeSessionAndCalendarBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		calendar, interval, open, want string
+	}{
+		{"XSHG", "1h", "2024-06-03T11:00:00+08:00", "2024-06-03T13:30:00+08:00"},
+		{"XHKG", "1h", "2024-06-03T11:00:00+08:00", "2024-06-03T12:00:00+08:00"},
+		{"XNYS", "1w", "2024-11-25T00:00:00Z", "2024-11-29T13:00:00-05:00"},
+		{"XNYS", "1M", "2024-02-01T00:00:00Z", "2024-02-29T16:00:00-05:00"},
+		{"24/7", "1d", "2024-02-29T00:00:00Z", "2024-03-01T00:00:00Z"},
+		{"24/7", "1w", "2024-02-26T00:00:00Z", "2024-03-04T00:00:00Z"},
+	} {
+		t.Run(tc.calendar+"/"+tc.interval, func(t *testing.T) {
+			open, err := time.Parse(time.RFC3339, tc.open)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := time.Parse(time.RFC3339, tc.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := ResolveBarCloseTime(tc.calendar, tc.interval, open)
+			if !ok || !got.Equal(want) {
+				t.Fatalf("close = %s, ok=%t; want %s", got, ok, want)
+			}
+		})
+	}
+}
+
+func TestResolveBarCloseTimeRejectsUnknownRegularSession(t *testing.T) {
+	open, _ := time.Parse(time.RFC3339, "2024-06-03T20:00:00Z")
+	if got, ok := ResolveBarCloseTime("XNYS", "1h", open); ok {
+		t.Fatalf("after-hours regular bar unexpectedly resolved to %s", got)
+	}
+}
+
 func buildMarketDF(t *testing.T, start, finish string, values []float64) []RawBar {
 	t.Helper()
 	cal := LookupCalendar("XNYS")
@@ -138,9 +173,9 @@ func TestNormalizeSanitizesDuplicatesOutOfOrderAndBadOHLCV(t *testing.T) {
 	raw := []RawBar{
 		{Time: t1, Open: 101, High: 103, Low: 100, Close: 102, Volume: 10},
 		{Time: t0, Open: 100, High: 102, Low: 99, Close: 101, Volume: 10},
-		{Time: t1, Open: 101, High: 104, Low: 100, Close: 103, Volume: -5},         // duplicate + negative vol
+		{Time: t1, Open: 101, High: 104, Low: 100, Close: 103, Volume: -5},        // duplicate + negative vol
 		{Time: t1 + 86_400_000, Open: math.NaN(), High: 100, Low: 99, Close: 100}, // NaN dropped
-		{Time: t1 + 2*86_400_000, Open: 100, High: 95, Low: 101, Close: 100},     // inverted H/L dropped
+		{Time: t1 + 2*86_400_000, Open: 100, High: 95, Low: 101, Close: 100},      // inverted H/L dropped
 	}
 	out, q := NormalizeBars(raw, false, time.UTC)
 	if len(out) != 2 {

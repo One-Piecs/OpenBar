@@ -197,10 +197,18 @@ func (m *waveDataManager) putCachedAnalysis(k waveAnalysisKey, res wave.Analysis
 }
 
 func marketBarsToWaveRaw(bars []market.Bar, ivMs int64, source string) []wave.RawBar {
+	return marketBarsToWaveRawFor(bars, ivMs, source, "", "")
+}
+
+func marketBarsToWaveRawFor(bars []market.Bar, ivMs int64, source, calendarName, intervalKey string) []wave.RawBar {
 	out := make([]wave.RawBar, len(bars))
 	for i, b := range bars {
 		closeT := int64(0)
-		if ivMs > 0 {
+		if calendarName != "" && intervalKey != "" {
+			if closeAt, ok := wave.ResolveBarCloseTime(calendarName, intervalKey, time.UnixMilli(b.T)); ok {
+				closeT = closeAt.UnixMilli()
+			}
+		} else if ivMs > 0 {
 			closeT = b.T + ivMs
 		}
 		out[i] = wave.RawBar{
@@ -346,7 +354,7 @@ func (m *waveDataManager) fetchAndCacheBars(
 		m.mu.Unlock()
 		return call.entry
 	}
-	raw := marketBarsToWaveRaw(bars, ivMs, "feed")
+	raw := marketBarsToWaveRawFor(bars, ivMs, "feed", wave.CalendarForSymbol(key.Symbol), key.Interval)
 	ent := waveBarEntry{bars: raw, observedAt: now}
 	call.entry = ent
 

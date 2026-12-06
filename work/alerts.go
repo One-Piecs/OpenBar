@@ -19,6 +19,7 @@ import (
 	"candle/lang"
 	"candle/market"
 	"candle/pine"
+	"candle/wave"
 )
 
 // A priceAlert watches a market's price cross Price, or an indicator's
@@ -376,7 +377,7 @@ func (a *application) canAlertIndicator(kind *indKind) bool {
 
 func (a *application) indEnvFor(sym, ivKey string, bars []market.Bar, closed bool) (pine.Env, string) {
 	iv, _ := intervalOf(ivKey)
-	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), Loc: time.UTC,
+	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Loc: time.UTC,
 		DayOf: midnights(time.UTC), LastClosed: closed}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork

@@ -370,9 +370,9 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		ivMs = 3_600_000
 	}
 	calName := wave.CalendarForSymbol(symbol)
-	rawBars := marketBarsToWaveRaw(rawClosed, ivMs, "chart")
+	rawBars := marketBarsToWaveRawFor(rawClosed, ivMs, "chart", calName, interval)
 
-	if ivMs >= 86_400_000 && !cfg.EnableIntradayExt {
+	if waveIntervalIsDaily(interval) && !cfg.EnableIntradayExt {
 		res, err := wave.Analyze(wave.AnalysisInput{
 			Symbol:     symbol,
 			Calendar:   calName,
@@ -399,7 +399,10 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 	}
 	wbars := make([]wave.Bar, len(rawClosed))
 	for i, b := range rawClosed {
-		ct := b.T + ivMs
+		ct, closeOK := ivMsToWaveClose(calName, interval, b.T)
+		if !closeOK {
+			continue
+		}
 		lbl := wave.UTCLabel(time.UnixMilli(ct).UTC())
 		if ivMs >= 86_400_000 {
 			lbl = time.UnixMilli(b.T).In(loc).Format("2006-01-02")
@@ -579,6 +582,10 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 	return res, true
 }
 
+func waveIntervalIsDaily(interval string) bool {
+	return interval == "1d"
+}
+
 // syncWaveSeries ensures raw-OHLC Elliott Wave state is updated locally (sync)
 // and launches bounded deduplicated multi-timeframe analysis asynchronously.
 func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []market.Bar) {
@@ -736,8 +743,8 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
 		// fetch deeper history unless the snapshot is already deep.
 		if len(existingDaily) >= 2000 {
-			dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
-			dailyObs = asOf
+			dailyRaw = marketBarsToWaveRawFor(existingDaily, 86_400_000, "sharedFeed", wave.CalendarForSymbol(symbol), "1d")
+			dailyObs = now
 		} else {
 			dKey := waveBarKey{Symbol: symbol, Interval: "1d", Session: session, Adjustment: adj, ReplayAt: replayAt}
 			endMs := int64(0)
@@ -749,20 +756,20 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 				dailyRaw = ent.bars
 				dailyObs = ent.observedAt
 			} else if len(existingDaily) > 0 {
-				dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
-				dailyObs = asOf
+				dailyRaw = marketBarsToWaveRawFor(existingDaily, 86_400_000, "sharedFeed", wave.CalendarForSymbol(symbol), "1d")
+				dailyObs = now
 			} else if request.Interval == "1d" {
-				dailyRaw = marketBarsToWaveRaw(closedCopy, 86_400_000, "chart")
-				dailyObs = asOf
+				dailyRaw = marketBarsToWaveRawFor(closedCopy, 86_400_000, "chart", wave.CalendarForSymbol(symbol), "1d")
+				dailyObs = now
 			}
 		}
 
 		if len(existingHourly) > 0 {
-			hourlyRaw = marketBarsToWaveRaw(existingHourly, 3_600_000, "sharedFeed")
-			hourlyObs = asOf
+			hourlyRaw = marketBarsToWaveRawFor(existingHourly, 3_600_000, "sharedFeed", wave.CalendarForSymbol(symbol), "1h")
+			hourlyObs = now
 		} else if a.interval == "1h" {
-			hourlyRaw = marketBarsToWaveRaw(closedCopy, 3_600_000, "chart")
-			hourlyObs = asOf
+			hourlyRaw = marketBarsToWaveRawFor(closedCopy, 3_600_000, "chart", wave.CalendarForSymbol(symbol), "1h")
+			hourlyObs = now
 		} else {
 			hKey := waveBarKey{Symbol: symbol, Interval: "1h", Session: session, Adjustment: adj, ReplayAt: replayAt}
 			endMs := int64(0)
@@ -783,8 +790,6 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		if replaying {
 			dailyRaw = filterRawUpTo(dailyRaw, replayAt)
 			hourlyRaw = filterRawUpTo(hourlyRaw, replayAt)
-			dailyObs = asOf
-			hourlyObs = asOf
 		}
 		cacheKey.DataRev = wave.ComputeAnalysisRevision(
 			wave.ComputeDataRevision(dailyRaw, hourlyRaw), request.DataSource,
@@ -827,11 +832,19 @@ func filterRawUpTo(bars []wave.RawBar, cutoffMs int64) []wave.RawBar {
 	for _, b := range bars {
 		ct := b.CloseTime
 		if ct == 0 {
-			ct = b.Time
+			continue
 		}
 		if ct <= cutoffMs {
 			out = append(out, b)
 		}
 	}
 	return out
+}
+
+func ivMsToWaveClose(calendarName, interval string, openMs int64) (int64, bool) {
+	closeAt, ok := wave.ResolveBarCloseTime(calendarName, interval, time.UnixMilli(openMs))
+	if !ok {
+		return 0, false
+	}
+	return closeAt.UnixMilli(), true
 }

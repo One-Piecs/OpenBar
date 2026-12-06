@@ -172,7 +172,7 @@ func loadLoc(name string) *time.Location {
 // which starts a pair's day at midnight UTC.
 func (a *application) pineEnv() (pine.Env, string) {
 	iv, _ := intervalOf(a.interval)
-	env := pine.Env{Tick: a.tick(a.symbol), Ticker: a.symbol, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), Loc: time.UTC,
+	env := pine.Env{Tick: a.tick(a.symbol), Ticker: a.symbol, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: a.interval, Calendar: wave.CalendarForSymbol(a.symbol), Loc: time.UTC,
 		DayOf: midnights(time.UTC)}
 	if in, ok := market.InstrumentOf(a.symbol); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
