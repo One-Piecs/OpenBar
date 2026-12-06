@@ -29,6 +29,9 @@ type settings struct {
 	// FuturesRTH shows futures' intraday bars in the regular trading hours
 	// only (RTH), not the whole electronic session (ETH).
 	FuturesRTH bool `json:",omitempty"`
+	// StocksETH shows US stocks' intraday bars with the pre-market and the
+	// after-hours (ETH), not the regular hours only (RTH).
+	StocksETH bool
 	// TqUser and TqPass are the 快期 account China's futures come with,
 	// kept as they are typed, as the rest of the file.
 	TqUser, TqPass string `json:",omitempty"`
@@ -66,6 +69,9 @@ type settings struct {
 	NotesAll     bool    `json:",omitempty"`
 	AlertsEvery  bool    `json:",omitempty"`
 	ReplaySpeed  float64 `json:",omitempty"`
+	// WatchCols are the watchlist's columns of numbers as set from its
+	// header, nil as they start: see watchcols.go.
+	WatchCols []watchColPref `json:",omitempty"`
 	// FavTools are the drawing tools on the bar of favorites, which floats
 	// over the chart, its top left FavX and FavY of the way across and down
 	// it; FavBar shows it.
@@ -106,6 +112,14 @@ type settings struct {
 	// AI / agent control and snapshots: see agent_api.go. Strictly opt-in.
 	LocalAPI     bool `json:",omitempty"`
 	LocalAPIPort int  `json:",omitempty"`
+	// SyncDir is the folder, as one iCloud Drive, OneDrive or Dropbox
+	// syncs, through which this machine shares its setup with others;
+	// SyncAt the stamp of the bundle there it last wrote or took: see
+	// bundle.go.
+	SyncDir string    `json:",omitempty"`
+	SyncAt  time.Time `json:",omitzero"`
+	// Paper is the live paper trading's: see paper_live.go.
+	Paper paperSettings
 }
 
 // chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
@@ -138,11 +152,13 @@ func defaultSettings() settings {
 		Chart:        defaultStyle(),
 		Magnet:       true,
 		AutoUpdate:   true,
+		StocksETH:    true,
 		FavTools:     []string{"trend", "hline", "rect", "fib", "long", "short"},
 		FavBar:       true,
 		FavX:         1,
 		FavY:         0.01,
 		FavIntervals: slices.Clone(defaultFavIntervals),
+		Paper:        paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
 	}
 }
 
@@ -173,13 +189,18 @@ func appDir(base string) string {
 }
 
 // loadSettings reads the file; what is missing or damaged keeps its default.
-// A file from before the layouts has the one chart.
 func loadSettings(file string) settings {
+	data, _ := os.ReadFile(file)
+	return parseSettings(data)
+}
+
+// parseSettings are the settings data holds, as a settings file or a
+// bundle has them; what is missing or damaged keeps its default. Data from
+// before the layouts has the one chart.
+func parseSettings(data []byte) settings {
 	saved := savedSettings{settings: defaultSettings()}
 	saved.Charts = nil
-	if data, err := os.ReadFile(file); err == nil {
-		json.Unmarshal(data, &saved)
-	}
+	json.Unmarshal(data, &saved)
 	s := saved.settings
 	if len(s.Charts) == 0 {
 		s.Charts = []chartSettings{{Symbol: saved.Symbol, Interval: saved.Interval, Indicators: saved.Indicators}}
@@ -226,6 +247,7 @@ func loadSettings(file string) settings {
 	if s.LocalAPIPort != 0 && (s.LocalAPIPort < 1 || s.LocalAPIPort > 65535) {
 		s.LocalAPIPort = defaultLocalAPIPort
 	}
+	s.Paper.Acct.fix()
 	fixKept(&s)
 	return s
 }
@@ -278,13 +300,23 @@ func saveSettings(file string, s settings) error {
 	if err != nil {
 		return err
 	}
+	return writeAtomic(file, data)
+}
+
+// writeAtomic writes data beside file and renames it over file, tried a few
+// times as saveSettings says.
+func writeAtomic(file string, data []byte) error {
 	tmp := file + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
 	for wait := 10 * time.Millisecond; ; wait *= 2 {
 		err := os.Rename(tmp, file)
-		if err == nil || wait > 80*time.Millisecond {
+		if err == nil {
+			return nil
+		}
+		if wait > 80*time.Millisecond {
+			os.Remove(tmp)
 			return err
 		}
 		time.Sleep(wait)

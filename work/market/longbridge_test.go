@@ -758,3 +758,166 @@ func TestLongbridgeSnapshotInvalidatesPreviousClose(t *testing.T) {
 		})
 	}
 }
+
+func TestLongbridgeUSSessionMode(t *testing.T) {
+	var mu sync.Mutex
+	var klineSessions []string
+	var wsSessions []any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/kline", "/v1/kline/history":
+			mu.Lock()
+			klineSessions = append(klineSessions, r.URL.Path+" session="+r.URL.Query().Get("session"))
+			mu.Unlock()
+			fmt.Fprint(w, `{"candles":[{"time":1796299200,"open":100,"high":101,"low":99,"close":100.5,"volume":10,"session":"Intraday"}]}`)
+		case "/v1/stream":
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var req map[string]any
+			if wsjson.Read(r.Context(), c, &req) != nil {
+				return
+			}
+			mu.Lock()
+			wsSessions = append(wsSessions, req["session"])
+			mu.Unlock()
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "candlesticks_snapshot",
+				"candlesticks": []map[string]any{
+					{"time": 1796299200, "open": 100, "high": 101, "low": 99, "close": 100.5, "volume": 10},
+				},
+			})
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+
+	for _, mode := range []string{"intraday", "all"} {
+		h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}, Session: mode}
+		if _, err := h.Klines(t.Context(), "US:AAPL", "15m", 0, 10); err != nil {
+			t.Fatalf("%s latest klines: %v", mode, err)
+		}
+		if _, err := h.Klines(t.Context(), "US:AAPL", "15m", 1796300000000, 10); err != nil {
+			t.Fatalf("%s history klines: %v", mode, err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		_ = h.hubStream(ctx, "US:AAPL", "15m", func(Bar, bool, int64) { cancel() })
+		cancel()
+	}
+
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}, Session: "intraday"}
+	if _, err := h.Klines(t.Context(), "US:AAPL", "1d", 0, 10); err != nil {
+		t.Fatalf("daily klines: %v", err)
+	}
+	if _, err := h.Klines(t.Context(), "HKEX:00700", "15m", 0, 10); err != nil {
+		t.Fatalf("hk intraday klines: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	_ = h.hubStream(ctx, "HKEX:00700", "15m", func(Bar, bool, int64) { cancel() })
+	cancel()
+
+	wantKlines := []string{
+		"/v1/kline session=intraday",
+		"/v1/kline/history session=intraday",
+		"/v1/kline session=all",
+		"/v1/kline/history session=all",
+		"/v1/kline session=",
+		"/v1/kline session=",
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(klineSessions) != len(wantKlines) {
+		t.Fatalf("kline requests = %v, want %v", klineSessions, wantKlines)
+	}
+	for i, want := range wantKlines {
+		if klineSessions[i] != want {
+			t.Fatalf("kline request %d = %q, want %q", i, klineSessions[i], want)
+		}
+	}
+	if len(wsSessions) != 3 || wsSessions[0] != "intraday" || wsSessions[1] != "all" || wsSessions[2] != nil {
+		t.Fatalf("ws session params = %v, want [intraday all <nil>]", wsSessions)
+	}
+}
+
+type extTestFallback struct {
+	hubFallback
+	ext    ExtQuote
+	extOK  bool
+	extErr error
+	called atomic.Int32
+}
+
+func (f *extTestFallback) Extended(context.Context, string) (ExtQuote, bool, error) {
+	f.called.Add(1)
+	return f.ext, f.extOK, f.extErr
+}
+
+func TestLongbridgeExtendedQuote(t *testing.T) {
+	var body string
+	var status int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if status != 0 && status != http.StatusOK {
+			http.Error(w, "fail", status)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+
+	fb := &extTestFallback{ext: ExtQuote{Session: SessionPost, Price: 199, Base: 195, At: 5000}, extOK: true}
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: fb}
+
+	// 1. Non-US symbol returns ok=false without querying hub or fallback.
+	if q, ok, err := h.Extended(t.Context(), "HKEX:00700"); err != nil || ok || q != (ExtQuote{}) {
+		t.Fatalf("non-US extended = %+v ok=%v err=%v", q, ok, err)
+	}
+
+	// 2. Regular session newer or equal to all extended quotes -> ok=false.
+	status = http.StatusOK
+	body = `{"quotes":[{"symbol":"AAPL.US","time":1000,"lastDone":200,"prevClose":198,"preMarketQuote":{"time":900,"lastDone":199},"postMarketQuote":{"time":1000,"lastDone":201}}]}`
+	if q, ok, err := h.Extended(t.Context(), "US:AAPL"); err != nil || ok || q != (ExtQuote{}) {
+		t.Fatalf("regular session should yield ok=false, got %+v ok=%v err=%v", q, ok, err)
+	}
+
+	// 3. Selects pre, post, or overnight by newest timestamp > q.Time with Base = *q.Last.
+	for _, tc := range []struct {
+		name    string
+		json    string
+		session Session
+		price   float64
+		at      int64
+	}{
+		{
+			name:    "pre",
+			json:    `{"quotes":[{"symbol":"AAPL.US","time":1000,"lastDone":200,"prevClose":195,"preMarketQuote":{"time":1100,"lastDone":203.5}}]}`,
+			session: SessionPre, price: 203.5, at: 1100_000,
+		},
+		{
+			name:    "post",
+			json:    `{"quotes":[{"symbol":"AAPL.US","time":1000,"lastDone":200,"prevClose":195,"preMarketQuote":{"time":900,"lastDone":199},"postMarketQuote":{"time":1200,"lastDone":204.25}}]}`,
+			session: SessionPost, price: 204.25, at: 1200_000,
+		},
+		{
+			name:    "overnight",
+			json:    `{"quotes":[{"symbol":"AAPL.US","time":1000,"lastDone":200,"prevClose":195,"postMarketQuote":{"time":1200,"lastDone":204.25},"overnightQuote":{"time":1300,"lastDone":205.5}}]}`,
+			session: SessionOvernight, price: 205.5, at: 1300_000,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body = tc.json
+			q, ok, err := h.Extended(t.Context(), "US:AAPL")
+			if err != nil || !ok || q.Session != tc.session || q.Price != tc.price || q.Base != 200 || q.At != tc.at {
+				t.Fatalf("got %+v ok=%v err=%v", q, ok, err)
+			}
+		})
+	}
+
+	// 4. Falls back to Yahoo Extended on hub error.
+	status = http.StatusBadGateway
+	q, ok, err := h.Extended(t.Context(), "US:AAPL")
+	if err != nil || !ok || q != fb.ext || fb.called.Load() != 1 {
+		t.Fatalf("fallback got %+v ok=%v err=%v calls=%d", q, ok, err, fb.called.Load())
+	}
+}

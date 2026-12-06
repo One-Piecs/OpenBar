@@ -26,6 +26,7 @@ var (
 	scaleIcon  = svg("<path d='M2.5 2v11.5H14'/><path d='m5 10 3-3 2 2 3.5-4.5'/>")
 	canvasIcon = svg("<path d='m10.5 2.5 3 3-8 8h-3v-3z'/><path d='m9 4 3 3'/>")
 	dataIcon   = svg("<path d='M3 4.5c0-1.2 2.5-2 5-2s5 .8 5 2-2.5 2-5 2-5-.8-5-2z'/><path d='M3 4.5v3c0 1.2 2.5 2 5 2s5-.8 5-2v-3'/><path d='M3 7.5v3c0 1.2 2.5 2 5 2s5-.8 5-2v-3'/>")
+	syncIcon   = svg("<path d='M13 6.5A5 5 0 0 0 3.6 5M3 9.5A5 5 0 0 0 12.4 11'/><path d='M3.5 2.5V5H6M12.5 13.5V11H10'/>")
 	aboutIcon  = svg("<circle cx='8' cy='8' r='6'/><path d='M8 7.3v3.9'/><circle cx='8' cy='5.1' r='.5' fill='currentColor'/>")
 )
 
@@ -39,6 +40,7 @@ var settingsPages = []struct {
 	{"坐标", scaleIcon, (*application).scalesPage},
 	{"版面", canvasIcon, (*application).canvasPage},
 	{"数据源", dataIcon, (*application).dataPage},
+	{"同步", syncIcon, (*application).syncPage},
 	{"关于", aboutIcon, (*application).aboutPage},
 }
 
@@ -147,6 +149,7 @@ func (a *application) closeSettings(keep bool) {
 			}
 		}
 		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
+			clear(a.ext)
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
@@ -164,6 +167,7 @@ func (a *application) closeSettings(keep bool) {
 		a.set.HubEmbeddedOff, a.set.HubRegion = a.beforeHub.embeddedOff, a.beforeHub.region
 		a.syncHubConfig()
 		if a.hubAuthChanged {
+			clear(a.ext)
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
@@ -429,7 +433,7 @@ func (a *application) settingsDialog(c *ui.Context, t *ui.Theme, k palette) {
 		return
 	}
 	_, wh := c.Size()
-	ui.DialogBase(c.Key("settings"), &a.dialog, func(backdrop, panel ui.Element) {
+	dialogBase(c.Key("settings"), &a.dialog, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(720).Height(min(680, wh-48)).Radius(10).Background(k.bg).Border(1, k.line).
 			Shadow(0, 12, 40, 0, ui.RGBA(0, 0, 0, 0.35)).Label(lang.T("图表设置"))
@@ -860,4 +864,70 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		ui.Text(c, "POST /api/chart · /api/alert · /api/drawing · /api/notes").
 			FontSize(11.5).FontFeatures("tnum").TextColor(t.TextMuted)
 	})
+}
+
+// syncPage carries the setup to other machines: in a file exported and
+// imported, or through a folder they all sync.
+func (a *application) syncPage(c *ui.Context, t *ui.Theme, k palette) {
+	note := func(s string, col ui.Color) {
+		ui.Text(c, s).FontSize(12).TextColor(col).MaxWidth(440).Padding(0, 0, 8, 0)
+	}
+	section(c, t, "配置文件")
+	note(lang.T("自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。快期账号、Longbridge Hub 配置与令牌和本地接口留在这台电脑上。"), t.TextMuted)
+	ui.Row(c).Gap(8).Children(func() {
+		if ui.Button(c, lang.T("导出配置…")).Clicked() {
+			a.later = append(a.later, a.exportBundle)
+		}
+		if ui.Button(c, lang.T("导入配置…")).Clicked() {
+			a.later = append(a.later, a.importBundle)
+		}
+	})
+
+	section(c, t, "同步文件夹")
+	note(lang.T("每台电脑都选同一个由 iCloud 云盘、OneDrive、Dropbox 或 Syncthing 同步的文件夹：一台改了设置，别的电脑几秒后跟着变。不用账号，也不经过服务器。"), t.TextMuted)
+	row(c, "文件夹", func() {
+		dir := a.set.SyncDir
+		if dir == "" {
+			dir = lang.T("未设置")
+		}
+		ui.Text(c, dir).FontSize(12.5).TextColor(t.Text).Grow(1).MinWidth(0).SingleLine().Tooltip(dir)
+		if ui.Button(c, lang.T("选择…")).Label(lang.T("选择同步文件夹")).Clicked() && a.syncer.pickDir != nil {
+			a.later = append(a.later, func() {
+				switch dir, err := a.syncer.pickDir(); {
+				case err != nil:
+					a.syncer.err = err.Error()
+				case dir != "":
+					a.chooseSyncDir(dir)
+				}
+			})
+		}
+		if a.set.SyncDir != "" && ui.Button(c, lang.T("停止同步")).Clicked() {
+			a.later = append(a.later, a.stopSync)
+		}
+	})
+	if o := a.syncer.offer; o != nil {
+		ui.Column(c).FillWidth().MaxWidth(440).Margin(6, 0, 0, 0).Padding(10, 12).Gap(8).Radius(6).
+			Background(k.field).Border(1, k.line).Children(func() {
+			ui.Text(c, lang.F("这个文件夹里已经有一份 %s 存的配置。用哪一份？", o.b.Saved.Local().Format("2006-01-02 15:04"))).FontSize(12.5)
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.PrimaryButton(c, lang.T("用文件夹里的")).Clicked() {
+					a.later = append(a.later, func() { a.settleOffer(true) })
+				}
+				if ui.Button(c, lang.T("用这台电脑的")).Clicked() {
+					a.later = append(a.later, func() { a.settleOffer(false) })
+				}
+				if ui.Button(c, lang.T("取消")).Label(lang.T("不同步这个文件夹")).Clicked() {
+					a.syncer.offer = nil
+				}
+			})
+		})
+	}
+	if a.set.SyncDir != "" && !a.set.SyncAt.IsZero() {
+		row(c, "上次同步", func() {
+			ui.Text(c, a.set.SyncAt.Local().Format("2006-01-02 15:04:05")).FontSize(12.5).FontFeatures("tnum").TextColor(t.TextMuted)
+		})
+	}
+	if a.syncer.err != "" {
+		note(a.syncer.err, k.down)
+	}
 }

@@ -408,7 +408,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	s.forecastSnapshot = chanForecastSnapshot{}
 	s.forecastSnapshotKey = ""
 	s.forecastHistory = nil
-	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t", a.gen, a.symbol, a.interval, old, a.rth(), a.replay.active)
+	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active)
 	if identity != s.forecastSnapshotIdentity {
 		s.forecastSnapshotIdentity = identity
 		s.forecastPreferred = ""
@@ -454,7 +454,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	}
 	if s.forecastPreferred == "" {
 		for _, side := range []string{"long", "short"} {
-			key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.rth(), side)
+			key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), side)
 			if snap, ok := entries[key]; ok && snap.valid() {
 				s.forecastPreferred = side
 				if side == draft.Direction {
@@ -476,7 +476,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		}
 		a.chanForecastGen = a.gen
 	}
-	key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.rth(), s.forecastPreferred)
+	key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), s.forecastPreferred)
 	snap, exists := entries[key]
 	if exists && !snap.valid() {
 		exists = false
@@ -497,7 +497,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 				created = bars[len(bars)-1].T + 1
 			}
 		}
-		if next, ok := newChanForecastSnapshot(draft, s.forecastPreferred, bars, old, a.rth(), created, snap); ok {
+		if next, ok := newChanForecastSnapshot(draft, s.forecastPreferred, bars, old, a.chanRTH(), created, snap); ok {
 			if exists {
 				ended := snap
 				previous = &ended

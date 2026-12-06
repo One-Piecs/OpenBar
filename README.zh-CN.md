@@ -103,7 +103,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 在「指标 → 趋势」中添加「缠论结构」。设置中可选新笔或老笔，分别开关分型、笔、线段、两级中枢及类三买卖候选。蓝线为笔，金线为线段，虚线表示仍在发展的笔或线段。中枢显示编号、上沿 ZG 和下沿 ZD，空间不足时显示编号。结构使用已收盘 K 线计算，回放时只使用回放进度内的数据。
 
-美股日内图按 Longbridge Hub 的时段标记显示背景，盘前淡蓝、盘中使用图表底色、盘后淡金、夜盘淡紫。
+美股日内图按时段显示背景，盘前橙、盘中使用图表底色、盘后蓝，Longbridge Hub 另以淡紫区分夜盘。
 
 - **36 个按 TradingView 口径校验的内置项**：包含 8 个原生 Go 指标（MA、EMA、BOLL、MACD、RSI、KDJ、VOL 与可视范围成交量分布 **VPVR**，标出 POC、70% 价值区 VAH/VAL、涨跌量拆分与价格轴标签）和 28 个内置 Pine 脚本（覆盖均线、通道、趋势、震荡、波动、成交量，新增**聪明钱结构 SMC**、**K 线形态识别**、**RSI 背离**、**线性回归通道**含 R² 读数，以及 2 个内置策略）。支持叠加多个同类型指标与模板保存/追加。
 - **Pine Script v5/v6 与 `strategy()` 回测引擎**：支持从剪贴板导入、在自带高亮编辑器中编写，或将 `.pine` 文件放入本机 `indicators/` 文件夹实现每 1.5 秒热重载。按 <kbd>Alt+B</kbd> 打开**策略回测报告**：无未来函数（下根开盘成交）、O(1) 增量实时 tick 快照、按加仓 ID 独立平仓、双区权益与回撤曲线、点击成交明细跳转对应 K 线，内置双均线交叉策略与超级趋势策略。
@@ -125,7 +125,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.12.15） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.13.0） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -157,10 +157,10 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.12.15`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.13.0`）：
 
-- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.12.15-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.12.15-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **macOS 12 及以上（Apple 芯片）**：下载 `OpenBar-v0.13.0-macos-arm64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.13.0-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
 - **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 版面 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### 从源码编译
@@ -342,9 +342,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.12.15 --file-version 0.12.15 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.13.0 --file-version 0.13.0 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.12.15 --file-version 0.12.15 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.13.0 --file-version 0.13.0 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
@@ -367,18 +367,18 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 3. 生成或编辑 [`CHANGELOG.md`](CHANGELOG.md) 顶部的 `## <版本>` 说明：
 
    ```sh
-   openbar-release changelog 0.12.15
+   openbar-release changelog 0.13.0
    ```
 
 4. 一键测试、改版本号、提交打 tag 并发布：
 
    ```sh
    # 本机全并行签名构建 + 并发上传（私钥不出本机）
-   openbar-release cut 0.12.15 -mode local
+   openbar-release cut 0.13.0 -mode local
 
    # 或仅推送 tag，由 GitHub Actions (.github/workflows/release.yml) 双端并行构建发布
    # （需先在仓库 Secrets 配置 MYGO_UPDATER_PRIVATE_KEY）
-   openbar-release cut 0.12.15 -mode tag
+   openbar-release cut 0.13.0 -mode tag
    ```
 
 分步调用同样支持：`openbar-release bump <版本>`、`openbar-release build`、`openbar-release upload -publish`。私钥默认读取 `$HOME/Library/Application Support/mygo/update-keys/Candle/mygo-update.key`（权限 600，绝不提交到仓库），也可通过 `MYGO_UPDATER_PRIVATE_KEY` 传入；公钥配置在 `work/mygo.json` 的 `updates.publicKey`。

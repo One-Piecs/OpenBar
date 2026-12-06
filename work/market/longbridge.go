@@ -28,6 +28,8 @@ type Longbridge struct {
 	HTTP     *http.Client
 	Fallback Feed
 	Resolver *LongbridgeResolver
+	// Session selects the US intraday session mode ("intraday" or "all"); empty keeps hub default.
+	Session string
 }
 
 func normalizeHubBase(raw string) string {
@@ -366,6 +368,16 @@ func (c hubCandle) bar(in Instrument, interval string) Bar {
 	return Bar{T: t.UnixMilli(), O: c.Open, H: c.High, L: c.Low, C: c.Close, V: volume, Session: c.Session}
 }
 
+func (h Longbridge) usSession(symbol, interval string) string {
+	if h.Session == "" || !IsUSStock(symbol) {
+		return ""
+	}
+	if iv, ok := ParseInterval(interval); !ok || !iv.Intraday() {
+		return ""
+	}
+	return h.Session
+}
+
 var hubPeriods = []string{"1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h", "1d", "1w", "1M"}
 
 func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
@@ -423,6 +435,9 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
 	}
 	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(min(limit, 1000))}, "adjust": {"forward"}}
+	if s := h.usSession(symbol, interval); s != "" {
+		q.Set("session", s)
+	}
 	path := "/v1/kline"
 	if end > 0 {
 		path = "/v1/kline/history"
@@ -511,6 +526,77 @@ func (q hubQuote) latest() (hubQuote, bool) {
 		}
 	}
 	return latest, overnight
+}
+
+func (q hubQuote) extended() (ExtQuote, bool) {
+	bestTime := q.Time
+	var best *hubQuote
+	var session Session
+	for _, c := range []struct {
+		s Session
+		q *hubQuote
+	}{
+		{SessionPre, q.Pre},
+		{SessionPost, q.Post},
+		{SessionOvernight, q.Overnight},
+	} {
+		if c.q != nil && c.q.Last != nil && *c.q.Last > 0 && c.q.Time > bestTime {
+			bestTime = c.q.Time
+			best = c.q
+			session = c.s
+		}
+	}
+	if best == nil {
+		return ExtQuote{}, false
+	}
+	var base float64
+	switch {
+	case q.Last != nil && *q.Last > 0:
+		base = *q.Last
+	case best.Prev != nil && *best.Prev > 0:
+		base = *best.Prev
+	case q.Prev != nil && *q.Prev > 0:
+		base = *q.Prev
+	}
+	if base <= 0 {
+		return ExtQuote{}, false
+	}
+	return ExtQuote{Session: session, Price: *best.Last, Base: base, At: best.Time * 1000}, true
+}
+
+// Extended returns a US stock's latest pre-market, post-market, or overnight
+// quote from Longbridge Hub, falling back to Fallback when the hub fails.
+func (h Longbridge) Extended(ctx context.Context, id string) (ExtQuote, bool, error) {
+	if !IsUSStock(id) {
+		return ExtQuote{}, false, nil
+	}
+	hs, ok := hubSymbol(id)
+	if !ok {
+		return ExtQuote{}, false, nil
+	}
+	var r struct {
+		Quotes []hubQuote `json:"quotes"`
+	}
+	err := h.get(ctx, "/v1/quote", url.Values{"symbols": {hs}}, &r)
+	if err == nil {
+		for _, q := range r.Quotes {
+			if q.Symbol == hs {
+				ext, ok := q.extended()
+				return ext, ok, nil
+			}
+		}
+		return ExtQuote{}, false, nil
+	}
+	if ctx.Err() != nil {
+		return ExtQuote{}, false, ctx.Err()
+	}
+	type extFeed interface {
+		Extended(context.Context, string) (ExtQuote, bool, error)
+	}
+	if f, ok := h.Fallback.(extFeed); ok {
+		return f.Extended(ctx, id)
+	}
+	return ExtQuote{}, false, err
 }
 
 func (q hubQuote) ticker(id string) (Ticker, bool) {
@@ -730,6 +816,9 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 	}
 	in, _ := InstrumentOf(symbol)
 	req := map[string]any{"action": "subscribe_candlesticks", "symbol": hs, "period": interval}
+	if s := h.usSession(symbol, interval); s != "" {
+		req["session"] = s
+	}
 	return h.stream(ctx, req, func(msg []byte) error {
 		var v struct {
 			Type      string      `json:"type"`

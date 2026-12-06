@@ -104,10 +104,8 @@ func (a *application) vpvrRightRegions(plot ui.Rect, to int) []ui.Rect {
 
 func (a *application) chartRightOverlayRegions(cv canvas) []ui.Rect {
 	regions := a.vpvrRightRegions(cv.r, cv.to)
-	if a.replay.active {
-		if pill, ok := a.replayPill(cv.p, cv.r, cv.y, cv.k, float32(a.set.Chart.TextSize), cv.mid); ok {
-			regions = append(regions, pill.outer)
-		}
+	if pill, ok := a.paperPill(cv.p, cv.r, cv.y, cv.k, float32(a.set.Chart.TextSize), cv.mid); ok {
+		regions = append(regions, pill.outer)
 	}
 	return regions
 }

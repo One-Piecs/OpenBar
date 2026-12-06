@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -452,9 +451,6 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	if to < from {
 		return
 	}
-	if strings.HasPrefix(a.symbol, "US:") && a.intervalMs() < 86_400_000 {
-		drawSessionBands(p, plot, bars, from, to, v, n, st.Background.or(k.bg))
-	}
 	// On a percent scale prices read as the move from the first bar in sight.
 	ref := bars[from].C
 	pct := st.Scale == "percent" && ref > 0
@@ -637,6 +633,11 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	bg := st.Background.or(k.bg)
 	volUp, volDown := readable(k.up, ui.Hex(barUp), bg, ui.Hex(barUp)), readable(k.down, ui.Hex(barDown), bg, ui.Hex(barDown))
 	p.Clip(plot, 0, func() {
+		if !a.replay.picking && market.IsUSStock(a.symbol) && a.intervalMs() < 86_400_000 && hasExplicitSession(bars, from, to) {
+			drawSessionBands(p, plot, bars, from, to, v, n, bg)
+		} else {
+			a.shadeSessions(p, plot, bars, from, to, func(i int) float32 { return mid(xAt(i)) }, v.spacing)
+		}
 		for i := from; i <= to && st.Volume && maxVol > 0; {
 			xc := mid(plot.X + v.x(i, plot.W, n))
 			vol, j := bars[i].V, i
@@ -678,9 +679,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			}
 		}
 		a.drawDrawings(p, plot, dm, k, hx, hy, over)
-		if a.replay.active {
-			a.drawReplayTrades(p, plot, bars, v, from, to, y, k, size, px, mid)
-		}
+		a.drawPaper(p, plot, bars, v, from, to, y, k, size, px, mid)
 		a.drawMeasure(p, plot, dm, k)
 	})
 
@@ -693,6 +692,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	for _, v := range alerts {
 		alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), size+0.5, alertInk, 0), k)
 	}
+	a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
 	if showValue {
 		p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
 		label(p, axisX, ly, span(priceText(last.C), size+0.5, onColor(lastCol), 600), alignStart)

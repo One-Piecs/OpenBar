@@ -3,14 +3,12 @@ package main
 import (
 	"image/color"
 	"math"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
-	"candle/market"
 )
 
 func findBounds(t *testing.T, tt *ui.Tester, label string) ui.Rect {
@@ -38,8 +36,9 @@ func TestTradingDialogsScrollAtSmallHeight(t *testing.T) {
 				a.addIndicator(kind)
 				a.stratOpen = true
 			} else {
-				a.replay.sim.marketOrder(1, market.Bar{T: 1000, C: 12345}, 0)
-				a.replay.sim.marketOrder(-1, market.Bar{T: 2000, C: 13000}, 1)
+				a.cutAt(300)
+				a.replay.sim.market(1, 1, 12345, 1000)
+				a.replay.sim.market(-1, 1, 13000, 2000)
 				a.replay.sim.ReportOpen = true
 				panelLabel, tradeLabel, footerLabel = "回放交易统计", a.commaPrice(a.symbol, 12345), "重置模拟账户"
 			}
@@ -199,16 +198,11 @@ func TestStrategyTesterUI(t *testing.T) {
 		t.Fatalf("chart did not jump to trade #1 entry bar %d: centerBar=%.1f", firstTrade.EntryBar, centerBar)
 	}
 
-	// 5. Verify chart context menu exposes "策略回测报告…", and multi-strategy tab switching works.
+	// 5. Verify multi-strategy tab switching works.
 	stKind, _ := kindOf("strat_supertrend")
 	a.addIndicator(stKind)
 	tt.Frame()
 	tt.Frame()
-	tt.RightClickAt(chartLeft(a)+300, 300)
-	if !slices.Contains(tt.Menu(), "策略回测报告…") {
-		t.Fatalf("chart context menu missing 策略回测报告…: %v", tt.Menu())
-	}
-	tt.CloseMenu()
 	press(tt, ui.Alt, ui.KeyB)
 	if !a.stratOpen {
 		t.Fatal("Alt+B failed with multiple strategies")

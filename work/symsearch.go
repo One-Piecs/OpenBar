@@ -186,7 +186,7 @@ func (a *application) symbolSearch(c *ui.Context, t *ui.Theme, k palette) {
 	a.symShown = true
 	compare := a.symSearchCompare
 	_, wh := c.Size()
-	ui.DialogBase(c.Key("symbol-search"), &a.symSearch, func(backdrop, panel ui.Element) {
+	dialogBase(c.Key("symbol-search"), &a.symSearch, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
 		panelLabel := lang.T("搜索品种")
 		if compare {
@@ -282,7 +282,7 @@ func (a *application) navShortcuts(c *ui.Context) {
 
 // modalOpen is whether a dialog takes the keys.
 func (a *application) modalOpen() bool {
-	return a.dialog || a.indList || a.indDialog || a.drawDialog || a.ed != nil || a.intra != nil || a.symSearch || a.ivq.open || a.alertsOpen || a.gotoOpen || a.treeOpen || a.replay.sim.ReportOpen || a.stratOpen || a.scr.Open || a.notesOpen
+	return a.dialog || a.indList || a.indDialog || a.drawDialog || a.ed != nil || a.intra != nil || a.symSearch || a.ivq.open || a.alertsOpen || a.gotoOpen || a.treeOpen || a.replay.sim.ReportOpen || a.set.Paper.Acct.ReportOpen || a.stratOpen || a.scr.Open || a.notesOpen
 }
 
 // typing is whether text is being typed outside a dialog: in the search,

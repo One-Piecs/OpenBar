@@ -397,11 +397,18 @@ func TestChanPlanPersistenceReplayAndKeyIsolation(t *testing.T) {
 	aRTH.bars = slices.Clone(bars[:80])
 	_ = aRTH.seriesFor(&aRTH.indicators[0])
 
+	aUSRTH := newPlanTestApp(settingsFile, "US:AAPL", "1h")
+	aUSRTH.set.StocksETH = false
+	aUSRTH.indicators[0].Params[0] = 0
+	aUSRTH.bars = slices.Clone(bars[:80])
+	_ = aUSRTH.seriesFor(&aUSRTH.indicators[0])
+
 	var reader chanPlanStore
 	for _, tc := range []struct {
 		sym, iv  string
 		old, rth bool
 	}{
+		{"US:AAPL", "1h", false, true},
 		{"US:AAPL", "1h", false, false},
 		{"CME:NQ", "1h", false, false},
 		{"CME:NQ", "1h", true, false},

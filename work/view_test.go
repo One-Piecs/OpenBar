@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -342,4 +343,101 @@ func TestShots(t *testing.T) {
 	a.view.spacing = 2.5
 	tt := newTester(a, true)
 	shot(t, tt, "dark-zoomed-out")
+}
+
+// The chart's menu keeps to the chart; the tools live in the top bar's
+// 工具 and keep their shortcuts.
+func TestChartMenuLeavesToolsToTheTopBar(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	tt.RightClickAt(chartLeft(a)+300, 300)
+	menu := tt.Menu()
+	for _, gone := range []string{"盘口深度", "技术扫描器…", "策略回测报告…", "交易笔记…"} {
+		if slices.Contains(menu, gone) {
+			t.Errorf("chart menu still has %q: %v", gone, menu)
+		}
+	}
+	for _, kept := range []string{"重置图表", "对比品种…", "撤销画线", "对象树…", "导出 CSV 数据…", "设置…"} {
+		if !slices.Contains(menu, kept) {
+			t.Errorf("chart menu lost %q: %v", kept, menu)
+		}
+	}
+	tt.CloseMenu()
+
+	click(t, tt, "工具")
+	for _, want := range []string{"盘口深度", "技术扫描器", "策略回测", "交易笔记", "Alt+D", "Alt+S", "Alt+B", "Alt+N"} {
+		if !tt.HasText(want) {
+			t.Errorf("Tools popover missing %q: %v", want, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	press(tt, ui.Alt, ui.KeyD)
+	if !a.set.OrderBook {
+		t.Error("Alt+D did not open the order book")
+	}
+	for _, s := range []struct {
+		key   ui.Key
+		open  func() bool
+		close string
+	}{
+		{ui.KeyS, func() bool { return a.scr.Open }, "关闭扫描器"},
+		{ui.KeyB, func() bool { return a.stratOpen }, "关闭策略回测"},
+		{ui.KeyN, func() bool { return a.notesOpen }, "关闭笔记"},
+	} {
+		press(tt, ui.Alt, s.key)
+		if !s.open() {
+			t.Errorf("Alt+%v did not open its tool", s.key)
+			continue
+		}
+		click(t, tt, s.close)
+	}
+}
+
+// A dialog's header drags it about, within the window, the chart behind
+// it staying put; it opens centered again.
+func TestDialogHeaderDragsTheDialog(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	open := func() ui.Rect {
+		a.openNotes()
+		tt.Frame()
+		tt.Frame()
+		return findBounds(t, tt, "交易笔记")
+	}
+	within := func(v, want float32) bool { return math.Abs(float64(v-want)) < 0.5 }
+	drag := func(dx, dy float32) ui.Rect {
+		r := findBounds(t, tt, "交易笔记")
+		x, y := r.X+r.W/2, r.Y+28 // the header, beside its title
+		tt.Press(x, y)
+		tt.Move(x+dx/2, y+dy/2)
+		tt.Move(x+dx, y+dy)
+		tt.Release(x+dx, y+dy)
+		tt.Frame()
+		tt.Frame()
+		return findBounds(t, tt, "交易笔记")
+	}
+	start := open()
+	offset := a.view.offset
+	if moved := drag(-150, 60); !within(moved.X-start.X, -150) || !within(moved.Y-start.Y, 60) {
+		t.Fatalf("dialog at %v after dragging (-150, 60) from %v", moved, start)
+	}
+	if a.view.offset != offset || !a.notesOpen {
+		t.Fatalf("dragging the dialog panned the chart or closed it: offset %v→%v open %v", offset, a.view.offset, a.notesOpen)
+	}
+	click(t, tt, "关闭笔记") // its buttons go with it
+	if a.notesOpen {
+		t.Fatal("the moved dialog's close button did not close it")
+	}
+
+	if again := open(); again != start {
+		t.Fatalf("reopened at %v, want centered at %v", again, start)
+	}
+	if r := drag(-2000, -2000); r.X != 0 || r.Y != 0 || r.W == 0 {
+		t.Fatalf("dragged past the top left to %v, want held at the window's corner", r)
+	}
+	if r := drag(4000, 4000); !within(r.X+r.W, 1320) || !within(r.Y+r.H, 820) {
+		t.Fatalf("dragged past the bottom right to %v, want held in the 1320×820 window", r)
+	}
 }

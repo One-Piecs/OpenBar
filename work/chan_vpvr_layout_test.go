@@ -84,7 +84,7 @@ func TestChanReplayOverlayPreview(t *testing.T) {
 	a.chanShowPlan = true
 	a.replay.active = true
 	last := a.bars[len(a.bars)-1]
-	a.replay.sim.Pos = replayPosition{Side: 1, Qty: 1, Entry: last.C, EntryTime: last.T, EntryIdx: len(a.bars) - 1}
+	a.replay.sim.Pos = paperPosition{Side: 1, Qty: 1, Entry: last.C, Time: last.T}
 	s := a.seriesFor(&a.indicators[0])
 	s.planReady = true
 	s.plans[0] = chanPlan{

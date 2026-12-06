@@ -5,28 +5,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Session colors follow trend-workbench's light and dark chart palettes.
-func sessionColor(session string, dark bool) ui.Color {
-	if dark {
-		switch session {
-		case "Pre":
-			return ui.RGBA(132, 180, 255, 0.07)
-		case "Post":
-			return ui.RGBA(226, 183, 100, 0.08)
-		case "Overnight":
-			return ui.RGBA(200, 151, 255, 0.07)
-		}
-	} else {
-		switch session {
-		case "Pre":
-			return ui.RGBA(39, 102, 164, 0.06)
-		case "Post":
-			return ui.RGBA(144, 99, 17, 0.07)
-		case "Overnight":
-			return ui.RGBA(105, 67, 164, 0.06)
-		}
+// hubSessionColor returns the tint for a Longbridge Hub trading session label.
+func hubSessionColor(session string, dark bool) ui.Color {
+	switch session {
+	case "Pre":
+		return preColor.Alpha(0.07)
+	case "Post":
+		return postColor.Alpha(0.07)
+	case "Overnight":
+		return overnightColor.Alpha(0.07)
 	}
 	return ui.Color{}
+}
+
+func hasExplicitSession(bars []market.Bar, from, to int) bool {
+	for i := from; i <= to; i++ {
+		if bars[i].Session != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func drawSessionBands(p *ui.Painter, plot ui.Rect, bars []market.Bar, from, to int, v view, n int, background ui.Color) {
@@ -38,7 +36,7 @@ func drawSessionBands(p *ui.Painter, plot ui.Rect, bars []market.Bar, from, to i
 			for j <= to && bars[j].Session == session {
 				j++
 			}
-			color := sessionColor(session, dark)
+			color := hubSessionColor(session, dark)
 			if color.A > 0 {
 				left := plot.X + v.x(i, plot.W, n) - v.spacing/2
 				right := plot.X + v.x(j-1, plot.W, n) + v.spacing/2

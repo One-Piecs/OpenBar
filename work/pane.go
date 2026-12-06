@@ -252,7 +252,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 			canResume := s.planReady && s.planGen == a.gen && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
 			cell := a.cell
 			generation, replaying := a.gen, a.replay.active
-			rth := a.rth()
+			rth := a.chanRTH()
 			planPath := a.chanPlansPath()
 			store := &a.planStore
 			s.planBusy = true

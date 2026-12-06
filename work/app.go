@@ -128,6 +128,8 @@ type application struct {
 	found      foundCache
 	priced     map[string]time.Time // when the results' prices were asked for
 	dayOpens   map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
+	ext        map[string]extState  // US stocks' pre-market and after-hours prices, by symbol
+	paper      paperForm            // the live paper trading bar's order being made
 
 	searchIdx         int
 	searchReveal      bool
@@ -232,10 +234,10 @@ type application struct {
 
 	// 转到日期: open, the date typed, what is wrong with it, and whether
 	// its field takes the focus.
-	gotoOpen  bool
-	gotoText  string
-	gotoErr   string
-	gotoFocus bool
+	gotoOpen       bool
+	gotoText       string
+	gotoErr        string
+	gotoFocus      bool
 	plus           plusState
 	alertPrev      map[string]float64
 	indAlertPrev   map[int64]float64
@@ -262,6 +264,7 @@ type application struct {
 	saveImage     func(name string, png []byte) (string, error)
 	openExternal  func(url string) error
 	saveCSV       func(name string, data []byte) (string, error)
+	syncer        syncer
 }
 
 func newApplication(set settings, file string, bin market.Binance, post func(func())) *application {
@@ -275,31 +278,31 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	a := &application{
 		bin: bin, yahoo: market.Yahoo{HTTP: bin.HTTP}, east: market.Eastmoney{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
-		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{},
+		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{},
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
-		usFetch:       func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
-		spawn:         func(f func()) { go f() },
-		infos:         map[string]market.Symbol{},
-		quotes:        map[string]market.Ticker{},
-		picks:         map[string]*choice[string]{},
-		colors:        map[string]*choice[ui.Color]{},
-		ptTimes:       map[string]*string{},
-		feeds:         map[string]*sharedFeed{},
-		nextID:        maxDrawingID(set.Drawings),
-		alertID:       maxAlertID(set.Alerts),
-		noteID:        maxNoteID(set.Notes),
+		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
+		spawn:          func(f func()) { go f() },
+		infos:          map[string]market.Symbol{},
+		quotes:         map[string]market.Ticker{},
+		picks:          map[string]*choice[string]{},
+		colors:         map[string]*choice[ui.Color]{},
+		ptTimes:        map[string]*string{},
+		feeds:          map[string]*sharedFeed{},
+		nextID:         maxDrawingID(set.Drawings),
+		alertID:        maxAlertID(set.Alerts),
+		noteID:         maxNoteID(set.Notes),
 		alertPrev:      map[string]float64{},
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
 		indAlertSeries: map[int64]*series{},
-		notifyDesktop: func(string, string) {},
-		copyImage:     func([]byte) error { return errors.New("no clipboard") },
-		saveImage:     func(string, []byte) (string, error) { return "", nil },
-		openExternal:  func(string) error { return nil },
-		saveCSV:       func(string, []byte) (string, error) { return "", nil },
-		icons:         newIcons("", bin.Icons, bin.Icon),
-		lang:          ownLanguage(),
-		menuPrice:     math.NaN(),
+		notifyDesktop:  func(string, string) {},
+		copyImage:      func([]byte) error { return errors.New("no clipboard") },
+		saveImage:      func(string, []byte) (string, error) { return "", nil },
+		openExternal:   func(string) error { return nil },
+		saveCSV:        func(string, []byte) (string, error) { return "", nil },
+		icons:          newIcons("", bin.Icons, bin.Icon),
+		lang:           ownLanguage(),
+		menuPrice:      math.NaN(),
 	}
 	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
 	for _, cs := range set.Charts {
@@ -363,6 +366,7 @@ func (a *application) start() {
 	a.spawn(a.syncClock)
 	a.watchUpdates()
 	a.watchScripts()
+	a.watchSync()
 	if a.set.LocalAPI {
 		a.syncLocalAPI()
 	}
@@ -382,16 +386,7 @@ func (a *application) shutdown() {
 // dialog is open the chart is saved as it was: what the dialog shows is
 // 确认's to keep.
 func (a *application) save() {
-	a.set.Charts = make([]chartSettings, len(a.cells))
-	for i, c := range a.cells {
-		a.set.Charts[i] = c.saved()
-	}
-	a.set.Active = a.active
-	s := a.set
-	if a.editing {
-		s.Chart = a.before
-	}
-	if err := saveSettings(a.file, s); err != nil {
+	if err := saveSettings(a.file, a.current()); err != nil {
 		a.saveErr = err.Error()
 		if !a.saveRetry {
 			a.saveRetry = true
@@ -408,6 +403,21 @@ func (a *application) save() {
 		return
 	}
 	a.saveErr = ""
+	a.pushSoon()
+}
+
+// current are the settings to keep, the charts' as they are.
+func (a *application) current() settings {
+	a.set.Charts = make([]chartSettings, len(a.cells))
+	for i, c := range a.cells {
+		a.set.Charts[i] = c.saved()
+	}
+	a.set.Active = a.active
+	s := a.set
+	if a.editing {
+		s.Chart = a.before
+	}
+	return s
 }
 
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
@@ -525,7 +535,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
 				})
-				a.checkAlerts(sym, bar.C)
+				a.onPrice(sym, bar.C)
 				if len(liveBars) > 0 {
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
@@ -730,7 +740,7 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 			a.post(func() {
 				maps.Copy(a.quotes, batch)
 				for _, t := range batch {
-					a.checkAlerts(t.Symbol, t.Last)
+					a.onPrice(t.Symbol, t.Last)
 				}
 			})
 		}
@@ -1070,12 +1080,22 @@ func (a *application) feedOf(sym string) market.Feed {
 }
 
 // barFeed is where sym's bars come from, as the chart shows them: a
-// future's in the regular trading hours only when the settings say. It reads
-// the settings, so it is called on the main thread and the feed handed on.
+// future's in the regular trading hours only when the settings say, and a US
+// stock's with extended hours when StocksETH is enabled. It reads the
+// settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
-	if market.IsYahoo(sym) && !strings.HasPrefix(sym, "US:") {
+	if market.IsYahoo(sym) {
 		y := a.yahoo
-		y.RTH = a.set.FuturesRTH
+		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
+		if market.IsUSStock(sym) && !a.set.HubOff {
+			lb := market.NewLongbridgeWithResolver(y, a.hubResolver)
+			if a.set.StocksETH {
+				lb.Session = "all"
+			} else {
+				lb.Session = "intraday"
+			}
+			return lb
+		}
 		return y
 	}
 	return a.feedOf(sym)
@@ -1085,6 +1105,12 @@ func (a *application) barFeed(sym string) market.Feed {
 // the setting is on, and the bars are shorter than a day.
 func (a *application) rth() bool {
 	return strings.HasPrefix(a.symbol, "CME:") && a.set.FuturesRTH && a.intervalMs() < 86_400_000
+}
+
+// chanRTH is whether Chan persistence isolates this chart as RTH (CME futures
+// in RTH or US intraday stocks with StocksETH off).
+func (a *application) chanRTH() bool {
+	return a.rth() || (market.IsUSStock(a.symbol) && !a.set.StocksETH && a.intervalMs() < 86_400_000)
 }
 
 // byFeed splits names by where they come from, keeping their order: each
