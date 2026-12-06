@@ -275,8 +275,8 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				chainDisplay := res.Chain
 				if lang.English() {
 					chainDisplay = strings.NewReplacer(
-						"4 小时", "4H", "1 小时", "1H",
-						"季", "3M", "月", "1M", "周", "1W", "日", "1D", "4时", "4H", "1时", "1H",
+						"4 小时", "4H ", "1 小时", "1H ",
+						"季", "3M ", "月", "1M ", "周", "1W ", "日", "1D ", "4时", "4H ", "1时", "1H ",
 					).Replace(res.Chain)
 				}
 				ui.Text(c, chainDisplay).FontSize(11).TextColor(t.TextMuted)

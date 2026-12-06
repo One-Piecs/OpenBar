@@ -48,7 +48,7 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | OpenBar Private Pine Extensions (`wave.*`) | `work/pine/wave.go`, `work/pine/run.go`, `work/scripts.go` | `work/pine/wave_test.go`, `cmd/pinecheck` | done |
 | Chan + Wave Independent Confluence | `work/wave_confluence.go`, `work/wave_detail_view.go` | `wave_confluence_test.go` | done |
 | Bilingual zh-CN / en Localization | `work/lang/en.go` | `work/lang/lang_test.go`, `TestEnglishShowsNoChinese` | done |
-| Offline UI Screenshots & HTML Report | `docs/elliott-wave/screenshots/*.png`, `docs/elliott-wave/REPORT.html` | `wave_ui_test.go` | pending |
+| Offline UI Screenshots & HTML Report | `docs/elliott-wave/screenshots/*.png`, `docs/elliott-wave/REPORT.html` | `wave_ui_test.go` | done |
 
 ## 4. Documented Intentional Deltas & Upstream Bug Fixes
 

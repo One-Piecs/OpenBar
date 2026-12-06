@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -212,4 +213,59 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 			t.Fatalf("unexpected Chinese text in English detail panel: %q", s)
 		}
 	}
+}
+
+func TestWaveCaptureScreenshots(t *testing.T) {
+	if os.Getenv("CANDLE_SHOTS") == "" {
+		t.Skip("CANDLE_SHOTS names no folder")
+	}
+
+	newSizedTester := func(a *application, dark bool) *ui.Tester {
+		tt := ui.NewTester(a.render, 1440, 900)
+		tt.SetTitleBar(ui.TitleBar{Height: titleBarHeight, Right: 138})
+		tt.SetDark(dark)
+		tt.Frame()
+		tt.Frame()
+		return tt
+	}
+
+	// 1. Dark theme: EW + AutoFib + right-side multi-degree panel.
+	a1 := withIndicators("wave", "autofib")
+	a1.set.Chart.WatchDetailH = 600
+	tt1 := newSizedTester(a1, true)
+	shot(t, tt1, "wave_dark_overlay")
+
+	// 2. Light theme: EW + AutoFib + right-side multi-degree panel.
+	a2 := withIndicators("wave", "autofib")
+	a2.set.Chart.WatchDetailH = 600
+	tt2 := newSizedTester(a2, false)
+	shot(t, tt2, "wave_light_overlay")
+
+	// 3. Dark theme: Chan + Wave coexistence & Confluence card.
+	a3 := withIndicators("chan", "wave")
+	a3.set.Chart.WatchDetailH = 740
+	tt3 := newSizedTester(a3, true)
+	for range 8 {
+		tt3.Scroll(1320, 650, 0, 350)
+		tt3.Frame()
+	}
+	shot(t, tt3, "wave_chan_coexist")
+
+	// 4. English locale: EW + AutoFib + English right-side panel.
+	lang.Set("en")
+	a4 := withIndicators("wave", "autofib")
+	a4.set.Chart.WatchDetailH = 600
+	tt4 := newSizedTester(a4, true)
+	shot(t, tt4, "wave_english_ui")
+	lang.Set("")
+
+	// 5. Replay + frozen Wave snapshot isolation.
+	a5 := withIndicators("wave")
+	a5.set.Chart.WatchDetailH = 680
+	a5.cutAt(420)
+	a5.replayStep(2)
+	tt5 := newSizedTester(a5, true)
+	tt5.Scroll(1320, 650, 0, 720)
+	tt5.Frame()
+	shot(t, tt5, "wave_replay_snapshot")
 }

@@ -95,6 +95,10 @@ func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 		opacity = float32(ind.Params[11]) / 100.0
 	}
 	wp := wavePaletteFor(cv.k, opacity)
+	if _, hasChan := a.findVisibleChanSeries(); hasChan {
+		wp.subwave = ui.Hex("#14b8a6").Alpha(opacity)
+		wp.pending = ui.Hex("#14b8a6").Alpha(0.75 * opacity)
+	}
 	priceFmt := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
 
 	var occupied []ui.Rect
@@ -106,6 +110,8 @@ func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 			H: a.legendBox.H,
 		})
 	}
+	// Avoid overlapping top-right floating chart/drawing/Chan toolbars inside canvas bounds.
+	occupied = append(occupied, ui.Rect{X: max(cv.r.X, cv.r.X+cv.r.W-340), Y: cv.r.Y, W: 340, H: 46})
 	occupied = append(occupied, a.chartRightOverlayRegions(cv)...)
 
 	renko := a.set.Chart.Type == "renko"
@@ -236,11 +242,29 @@ func (a *application) drawWaveSubwaves(cv canvas, row *wave.LevelResult, wp wave
 		drawSegments(row.ConfirmedPath, wp.subwave, width)
 	}
 
-	marks := row.WaveMarks
+	marks := slices.Clone(row.WaveMarks)
 	if len(row.SubWaves) > 0 {
-		marks = nil
+		var subMarks []wave.WaveMark
+		seen := make(map[string]bool, len(marks))
+		for _, m := range marks {
+			seen[m.Time+"|"+m.Label] = true
+		}
 		for _, grp := range row.SubWaves {
-			marks = append(marks, grp.Marks...)
+			for _, m := range grp.Marks {
+				if m.Label == "" {
+					continue
+				}
+				k := m.Time + "|" + m.Label
+				if !seen[k] {
+					seen[k] = true
+					subMarks = append(subMarks, m)
+				}
+			}
+		}
+		if len(subMarks) > 0 && len(marks) == 0 {
+			marks = subMarks
+		} else if len(subMarks) > 0 {
+			marks = append(marks, subMarks...)
 		}
 	}
 	for _, m := range marks {
@@ -257,27 +281,28 @@ func (a *application) drawWaveSubwaves(cv canvas, row *wave.LevelResult, wp wave
 
 		sp := span(m.Label, 11, wp.subwave, 700)
 		tw, th := cv.p.MeasureText(0, sp)
+		padW, padH := tw+6, th+2
 		dirSign := float32(1)
 		if m.Kind < 0 {
 			dirSign = -1
 		}
-		offsets := [][2]float32{{0, 14}, {9, 15}, {-9, 15}, {0, 26}}
+		offsets := [][2]float32{
+			{0, 14}, {11, 14}, {-11, 14}, {16, 0}, {-16, 0}, {0, -14}, {12, -14}, {-12, -14},
+		}
 		for _, off := range offsets {
-			lx := mx + off[0] - tw/2
-			ly := my - dirSign*off[1] - th/2
-			cand := ui.Rect{X: lx - 2, Y: ly - 1, W: tw + 4, H: th + 2}
-			if cand.X < cv.r.X+2 || cand.X+cand.W > cv.r.X+cv.r.W-2 || cand.Y < cv.r.Y+2 || cand.Y+cand.H > cv.r.Y+cv.r.H-2 {
-				continue
-			}
+			lx := max(cv.r.X+4, min(mx+off[0]-tw/2, cv.r.X+cv.r.W-tw-4))
+			ly := max(cv.r.Y+4, min(my-dirSign*off[1]-th/2, cv.r.Y+cv.r.H-th-4))
+			cand := ui.Rect{X: lx - 3, Y: ly - 1, W: padW, H: padH}
 			hit := false
 			for _, o := range *occupied {
-				if rectsOverlap(cand, o, 3, 2) {
+				if rectsOverlap(cand, o, 2, 2) {
 					hit = true
 					break
 				}
 			}
 			if !hit {
 				*occupied = append(*occupied, cand)
+				cv.p.Fill(cand, cv.k.bg.Alpha(0.84), 3)
 				cv.p.RichText(lx, ly, 0, sp)
 				break
 			}
@@ -318,24 +343,44 @@ func (a *application) drawWaveScenarios(cv canvas, row *wave.LevelResult, wp wav
 			prevX, prevY = nx, ny
 		}
 		if sc.Targets != nil && prevX >= cv.r.X && prevX <= cv.r.X+cv.r.W-4 {
-			tagText := fmt.Sprintf("S%d %s", i+1, priceFmt(sc.Targets[0]))
+			endPrice := sc.Points[len(sc.Points)-1].Value
+			tagText := fmt.Sprintf("S%d %s", i+1, priceFmt(endPrice))
 			sp := span(tagText, 10, col, 600)
 			tw, th := cv.p.MeasureText(0, sp)
-			rect := ui.Rect{X: min(prevX+4, cv.r.X+cv.r.W-tw-8), Y: prevY - th/2 - 2, W: tw + 6, H: th + 4}
-			if rect.Y >= cv.r.Y+2 && rect.Y+rect.H <= cv.r.Y+cv.r.H-2 {
-				hit := false
-				for _, o := range *occupied {
-					if rectsOverlap(rect, o, 2, 2) {
-						hit = true
+			boxW, boxH := tw+6, th+4
+			minY := cv.r.Y + 48
+			boxX := min(prevX+4, cv.r.X+cv.r.W-boxW-4)
+			boxY := max(minY, min(prevY-boxH/2, cv.r.Y+cv.r.H-boxH-4))
+			rect := ui.Rect{X: boxX, Y: boxY, W: boxW, H: boxH}
+			hit := false
+			for _, o := range *occupied {
+				if rectsOverlap(rect, o, 2, 2) {
+					hit = true
+					break
+				}
+			}
+			if hit {
+				for _, dy := range []float32{boxH + 4, -(boxH + 4), (boxH + 4) * 2} {
+					cand := ui.Rect{X: boxX, Y: max(minY, min(boxY+dy, cv.r.Y+cv.r.H-boxH-4)), W: boxW, H: boxH}
+					collide := false
+					for _, o := range *occupied {
+						if rectsOverlap(cand, o, 2, 2) {
+							collide = true
+							break
+						}
+					}
+					if !collide {
+						rect = cand
+						hit = false
 						break
 					}
 				}
-				if !hit {
-					*occupied = append(*occupied, rect)
-					cv.p.Fill(rect, cv.k.bg.Alpha(0.85), 3)
-					cv.p.Stroke(rect, col.Alpha(0.75), 3, 1)
-					cv.p.RichText(rect.X+3, rect.Y+2, 0, sp)
-				}
+			}
+			if !hit {
+				*occupied = append(*occupied, rect)
+				cv.p.Fill(rect, cv.k.bg.Alpha(0.88), 3)
+				cv.p.Stroke(rect, col.Alpha(0.75), 3, 1)
+				cv.p.RichText(rect.X+3, rect.Y+2, 0, sp)
 			}
 		}
 	}
@@ -360,6 +405,10 @@ func (a *application) drawWaveFibRuler(
 	right := cv.r.X + cv.r.W - 4
 	if right <= left+10 {
 		return
+	}
+	labelRight := right
+	if _, hasChan := a.findVisibleChanSeries(); hasChan && right-148 > left+90 {
+		labelRight = right - 148 // stagger inward away from Chan plan price cards on the right edge
 	}
 
 	if showGolden && ruler.HasGoldenZone {
@@ -420,12 +469,12 @@ func (a *application) drawWaveFibRuler(
 		sp := span(txt, 10, wp.fib, 500)
 		tw, th := cv.p.MeasureText(0, sp)
 		w, h := tw+10, th+4
-		lx := right - w
+		lx := labelRight - w
 		if lx < left+8 {
 			continue
 		}
 		placed := false
-		for _, off := range []float32{0, -18, 18, -36, 36} {
+		for _, off := range []float32{0, -18, 18, -36, 36, -54, 54} {
 			cy := item.y + off
 			rect := ui.Rect{X: lx, Y: cy - h/2, W: w, H: h}
 			if rect.Y < cv.r.Y+2 || rect.Y+rect.H > cv.r.Y+cv.r.H-2 {

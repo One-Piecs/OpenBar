@@ -113,6 +113,14 @@ func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float6
 			addNear(row.Fibonacci.GoldenZone[1])
 		}
 	}
+	if ind.Kind == "wave" && (len(ind.Params) <= 7 || ind.Params[7] != 0) {
+		for i, sc := range row.Scenarios {
+			if i >= 3 || a.waveScenarioHidden[i] || !sc.Visible || len(sc.Points) == 0 {
+				continue
+			}
+			addNear(sc.Points[len(sc.Points)-1].Value)
+		}
+	}
 }
 
 func (a *application) activeWaveResult(s *series) (wave.AnalysisResult, bool) {

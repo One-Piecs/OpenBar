@@ -102,6 +102,11 @@ func main() {
 		}
 		fmt.Fprintf(&list, "%-32s %-10s %s/%s\n", m.path, m.version, m.path, only)
 	}
+	if data, err := os.ReadFile(filepath.Join("work", "wave", "LICENSE.WaveDesk")); err == nil {
+		check(os.MkdirAll(filepath.Join("licenses", "WaveDesk"), 0o755))
+		check(os.WriteFile(filepath.Join("licenses", "WaveDesk", "LICENSE"), data, 0o644))
+		fmt.Fprintf(&list, "%-32s %-10s %s\n", "github.com/3YI29/WaveDesk", "824e956", "WaveDesk/（MIT，work/wave/ 原生移植来源）")
+	}
 	check(os.WriteFile(filepath.Join("licenses", "README.txt"), []byte(list.String()), 0o644))
 	fmt.Printf("licenses/: Go and %d modules\n", len(paths))
 }

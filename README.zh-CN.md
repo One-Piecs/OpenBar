@@ -220,6 +220,7 @@ macOS 去掉 `-skip-dmg` 会一并打包 DMG；未配 Apple 开发者证书时�
 | KDJ | 9, 3, 3 | RSV 是收盘价在 9 根最高最低之间的位置；K、D 从 0 起逐级平滑（同 TradingView 社区脚本）；J = 3K − 2D |
 | VOL | 20 | 成交量和它的 20 根均量 |
 | VPVR | 24 行、70% 价值区、30% 宽 | 可视范围成交量分布：按价位分桶统计涨跌量，标出 POC 与 VAH/VAL 价值区 |
+| 艾略特波浪（EW）与自动斐波那契（AutoFib） | 标准（3M..1H，ATR 14，间隔 2） | Go 原生零未来函数 1–5 推动浪与 A–C 调整浪识别、六周期串联、三铁律验证、黄金分割标尺、三种条件走势推演、回放隔离与波浪快照、独立缠波结构共振及 Pine `wave.*` 扩展（见 [使用指南](docs/elliott-wave/USER_GUIDE.md)） |
 
 MA、EMA、BOLL、MACD、RSI 支持换源（开、高、低、收、hl2、hlc3、ohlc4），MA、EMA、BOLL 支持偏移。其余 28 个内置项（26 个指标与 2 个策略）以 Pine Script 实现（源码位于 `work/indicators`），默认值与 TradingView 一致：
 

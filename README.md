@@ -212,6 +212,7 @@ go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build -skip-dmg
 | KDJ | 9, 3, 3 | RSV over 9-bar high/low; K and D smoothed from 0 (TradingView community convention); J = 3K − 2D |
 | VOL | 20 | Volume bars with 20-bar moving average |
 | VPVR | 24 rows, 70% VA, 30% width | Visible range volume profile across price buckets with up/down split, POC, and VAH/VAL value area |
+| Elliott Wave (`EW`) & Auto Fibonacci (`AutoFib`) | Standard (3M..1H, ATR 14, Gap 2) | Native Go zero-lookahead Elliott Wave 1–5 / A–C counting, 6-degree cascade, iron rules, golden zone Fib ruler, 3 conditional scenarios, frozen replay snapshots, independent Chan-Wave confluence, and Pine `wave.*` built-ins ([docs](docs/elliott-wave/USER_GUIDE.md)) |
 
 The remaining 28 built-ins (26 indicators and 2 strategies) are written in Pine Script (`work/indicators`) with TradingView default parameters:
 - **Moving averages**: WMA (9), HMA (9), VWMA (20)
