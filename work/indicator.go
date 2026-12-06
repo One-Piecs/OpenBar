@@ -12,6 +12,7 @@ import (
 	"candle/lang"
 	"candle/market"
 	"candle/pine"
+	"candle/wave"
 )
 
 // Technical indicators, after TradingView's: MA, EMA and BOLL over the
@@ -194,16 +195,49 @@ func kindOf(key string) (*indKind, bool) {
 	return nil, false
 }
 
+const waveIndicatorConfigVersion = 2
+
+// waveIndicatorConfig stores per-indicator Elliott Wave preset selection and explicit field overrides.
+type waveIndicatorConfig struct {
+	SchemaVersion      int                     `json:",omitempty"`
+	BasePreset         wave.Preset             `json:",omitempty"`
+	Overrides          map[string]bool         `json:",omitempty"`
+	ATRLength          int                     `json:",omitempty"`
+	MinGap             int                     `json:",omitempty"`
+	ScaleMode          wave.ScaleMode          `json:",omitempty"`
+	Factors            map[wave.Degree]float64 `json:",omitempty"`
+	Degrees            []wave.Degree           `json:",omitempty"`
+	AllowETFOverlap    bool                    `json:",omitempty"`
+	RetracementRatios  []float64               `json:",omitempty"`
+	ExtensionRatios    []float64               `json:",omitempty"`
+	EnableIntradayExt  bool                    `json:",omitempty"`
+	IncludeProvisional bool                    `json:",omitempty"`
+}
+
+func cloneWaveIndicatorConfig(src *waveIndicatorConfig) *waveIndicatorConfig {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	cp.Overrides = maps.Clone(src.Overrides)
+	cp.Factors = maps.Clone(src.Factors)
+	cp.Degrees = slices.Clone(src.Degrees)
+	cp.RetracementRatios = slices.Clone(src.RetracementRatios)
+	cp.ExtensionRatios = slices.Clone(src.ExtensionRatios)
+	return &cp
+}
+
 // indicator is one on the chart, as settings.json keeps it.
 type indicator struct {
 	ID      int64
 	Kind    string
 	Params  []float64
-	Colors  []hexColor      // by plot; unset, the kind's
-	Downs   []hexColor      // by plot, a bar plot's second color
-	Widths  []float64       // by plot
-	PlotOff []bool          `json:",omitempty"` // by plot; true hides plot j
-	Hide    map[string]bool `json:",omitempty"` // script layer keys hidden
+	Wave    *waveIndicatorConfig `json:",omitempty"`
+	Colors  []hexColor           // by plot; unset, the kind's
+	Downs   []hexColor           // by plot, a bar plot's second color
+	Widths  []float64            // by plot
+	PlotOff []bool               `json:",omitempty"` // by plot; true hides plot j
+	Hide    map[string]bool      `json:",omitempty"` // script layer keys hidden
 	Hidden  bool
 	Height  float64 `json:",omitempty"` // a pane's share of the chart's height
 	Source  string  `json:",omitempty"` // a key of sources, "" the close
@@ -345,6 +379,9 @@ func (ind *indicator) fix() bool {
 	case ind.Height < 0.02 || ind.Height > 0.9 || math.IsNaN(ind.Height):
 		ind.Height = defaultPaneHeight
 	}
+	if ind.Kind == "wave" || ind.Kind == "autofib" {
+		syncAndMigrateWaveIndicator(ind)
+	}
 	return true
 }
 
@@ -373,6 +410,7 @@ func fixIndicators(list []indicator) []indicator {
 func cloneIndicator(ind indicator) indicator {
 	ind.Params, ind.Colors, ind.Downs, ind.Widths = slices.Clone(ind.Params), slices.Clone(ind.Colors), slices.Clone(ind.Downs), slices.Clone(ind.Widths)
 	ind.PlotOff, ind.Hide = slices.Clone(ind.PlotOff), maps.Clone(ind.Hide)
+	ind.Wave = cloneWaveIndicatorConfig(ind.Wave)
 	return ind
 }
 

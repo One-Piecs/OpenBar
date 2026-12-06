@@ -195,9 +195,17 @@ func (a *application) pineEnv() (pine.Env, string) {
 	var wcfg *wave.Config
 	var waveInd *indicator
 	for i := range a.indicators {
-		if a.indicators[i].Kind == "wave" {
+		if !a.indicators[i].Hidden && a.indicators[i].Kind == "wave" {
 			waveInd = &a.indicators[i]
 			break
+		}
+	}
+	if waveInd == nil {
+		for i := range a.indicators {
+			if a.indicators[i].Kind == "wave" {
+				waveInd = &a.indicators[i]
+				break
+			}
 		}
 	}
 	if waveInd != nil {

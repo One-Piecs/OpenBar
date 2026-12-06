@@ -198,9 +198,16 @@ func waveRowDiagnosticText(row *wave.LevelResult) string {
 }
 
 func (a *application) activeWaveIndicator() *indicator {
+	// Prefer an active visible "wave" indicator deterministically over "autofib".
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if !ind.Hidden && (ind.Kind == "wave" || ind.Kind == "autofib") {
+		if !ind.Hidden && ind.Kind == "wave" {
+			return ind
+		}
+	}
+	for i := range a.indicators {
+		ind := &a.indicators[i]
+		if !ind.Hidden && ind.Kind == "autofib" {
 			return ind
 		}
 	}
@@ -250,13 +257,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 							fg = k.text
 						}
 						if btn.Children(func() { ui.Text(c, lang.T(p.label)).FontSize(10.5).FontWeight(w).TextColor(fg).SingleLine() }).Clicked() {
-							ind.fix()
-							ind.Params[0] = float64(p.idx)
-							if p.idx == 1 {
-								ind.Params[2] = 1
-							} else {
-								ind.Params[2] = 2
-							}
+							switchWaveIndicatorPreset(ind, wavePresetForChoice(p.idx))
 							if s.wave != nil {
 								s.wave.syncKey = ""
 							}
@@ -294,10 +295,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						fg = k.text
 					}
 					if btn.Children(func() { ui.Text(c, lang.T(p.label)).FontSize(10.5).FontWeight(w).TextColor(fg).SingleLine() }).Clicked() {
-						ind.fix()
-						if len(ind.Params) > scaleIdx {
-							ind.Params[scaleIdx] = float64(p.idx)
-						}
+						applyWaveIndicatorParamChange(ind, scaleIdx, float64(p.idx))
 						if s.wave != nil {
 							s.wave.syncKey = ""
 						}

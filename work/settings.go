@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -224,18 +225,25 @@ func (p *wavePrefs) fix() {
 }
 
 func (p wavePrefs) toWaveConfig() wave.Config {
-	cfg := wave.ConfigForPreset(wave.Preset(p.Preset))
-	if p.ATRLength >= 2 {
-		cfg.ATRLength = p.ATRLength
+	preset := wave.Preset(p.Preset)
+	if preset == "" {
+		preset = wave.PresetStandard
 	}
-	if p.MinGap >= 1 {
-		cfg.MinGap = p.MinGap
+	std := wave.ConfigForPreset(wave.PresetStandard)
+	cfg := wave.ConfigForPreset(preset)
+	if preset == wave.PresetCustom || (p.ATRLength >= 2 && p.ATRLength != std.ATRLength) {
+		if p.ATRLength >= 2 {
+			cfg.ATRLength = p.ATRLength
+		}
 	}
-	if len(p.Factors) > 0 {
-		for k, v := range p.Factors {
-			if v >= 0.2 && v <= 8.0 {
-				cfg.Factors[wave.Degree(k)] = v
-			}
+	if preset == wave.PresetCustom || (p.MinGap >= 1 && p.MinGap != std.MinGap) {
+		if p.MinGap >= 1 {
+			cfg.MinGap = p.MinGap
+		}
+	}
+	for k, v := range p.Factors {
+		if v >= 0.2 && v <= 8.0 && (preset == wave.PresetCustom || math.Abs(v-std.Factor(wave.Degree(k))) > 1e-9) {
+			cfg.Factors[wave.Degree(k)] = v
 		}
 	}
 	if len(p.Degrees) > 0 {

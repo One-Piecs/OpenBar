@@ -1765,6 +1765,7 @@ var en = map[string]string{
 	"已确认拐点 %d 个 · 未确认：%s":          "Confirmed pivots: %d · Pending: %s",
 	"数据缺口：已跳过 %d 个日以上周期、%d 根 4H 柱": "Gaps: omitted %d daily+ periods, %d 4H bars",
 	"本地当前周期快照":                     "Local degree snapshot",
+	"恢复预设默认":                       "Reset to Preset",
 	"多周期串联已同步":                     "MTF chain synced",
 	"波浪分析加载中":                      "Loading Elliott Wave analysis",
 	"波浪结果等待更新":                     "Previous wave result is stale; waiting for update",

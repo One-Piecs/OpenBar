@@ -277,12 +277,261 @@ func wavePresetForChoice(idx int) wave.Preset {
 	}
 }
 
-func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
-	choiceIdx := 0
-	if len(ind.Params) > 0 {
-		choiceIdx = int(ind.Params[0])
+func waveChoiceForPreset(p wave.Preset) float64 {
+	switch p {
+	case wave.PresetFine:
+		return 1
+	case wave.PresetMacro:
+		return 2
+	case wave.PresetCustom:
+		return 3
+	default:
+		return 0
 	}
-	preset := wavePresetForChoice(choiceIdx)
+}
+
+func syncAndMigrateWaveIndicator(ind *indicator) {
+	if ind == nil || (ind.Kind != "wave" && ind.Kind != "autofib") {
+		return
+	}
+	isWave := ind.Kind == "wave"
+	if ind.Wave == nil || ind.Wave.SchemaVersion < waveIndicatorConfigVersion {
+		// Migrate legacy Params-only indicator records once while preserving PresetCustom.
+		choiceIdx := 0
+		if len(ind.Params) > 0 {
+			choiceIdx = int(ind.Params[0])
+		}
+		preset := wavePresetForChoice(choiceIdx)
+		baseCfg := wave.ConfigForPreset(preset)
+		wc := &waveIndicatorConfig{
+			SchemaVersion: waveIndicatorConfigVersion,
+			BasePreset:    preset,
+			Overrides:     map[string]bool{},
+		}
+		if len(ind.Params) > 1 && ind.Params[1] >= 2 {
+			atr := int(ind.Params[1])
+			if atr != baseCfg.ATRLength {
+				wc.ATRLength = atr
+				wc.Overrides["atr_length"] = true
+			}
+		}
+		if isWave {
+			if len(ind.Params) > 2 && ind.Params[2] >= 1 {
+				minGap := int(ind.Params[2])
+				// Legacy saved Fine indicators copied generic default MinGap=2 without tracking overrides.
+				if !(preset == wave.PresetFine && minGap == int(waveIndicator.params[2].def)) && minGap != baseCfg.MinGap {
+					wc.MinGap = minGap
+					wc.Overrides["min_gap"] = true
+				}
+			}
+			if len(ind.Params) > 9 && ind.Params[9] != 0 {
+				wc.AllowETFOverlap = true
+				wc.Overrides["allow_etf_overlap"] = true
+			}
+			if len(ind.Params) > 12 && int(ind.Params[12]) != 0 {
+				wc.ScaleMode = waveScaleForChoice(int(ind.Params[12]))
+				wc.Overrides["scale_mode"] = true
+			}
+		} else {
+			if len(ind.Params) > 5 && ind.Params[5] != 0 {
+				wc.AllowETFOverlap = true
+				wc.Overrides["allow_etf_overlap"] = true
+			}
+			if len(ind.Params) > 6 && int(ind.Params[6]) != 0 {
+				wc.ScaleMode = waveScaleForChoice(int(ind.Params[6]))
+				wc.Overrides["scale_mode"] = true
+			}
+		}
+		if len(wc.Overrides) == 0 {
+			wc.Overrides = nil
+		}
+		ind.Wave = wc
+	}
+
+	wc := ind.Wave
+	if wc.BasePreset == "" {
+		wc.BasePreset = wave.PresetStandard
+	}
+	baseCfg := wave.ConfigForPreset(wc.BasePreset)
+	if len(ind.Params) > 0 {
+		ind.Params[0] = waveChoiceForPreset(wc.BasePreset)
+	}
+	if len(ind.Params) > 1 {
+		atr := baseCfg.ATRLength
+		if wc.Overrides["atr_length"] && wc.ATRLength >= 2 {
+			atr = wc.ATRLength
+		}
+		ind.Params[1] = float64(atr)
+	}
+	if isWave {
+		if len(ind.Params) > 2 {
+			mg := baseCfg.MinGap
+			if wc.Overrides["min_gap"] && wc.MinGap >= 1 {
+				mg = wc.MinGap
+			}
+			ind.Params[2] = float64(mg)
+		}
+		if len(ind.Params) > 9 {
+			if wc.Overrides["allow_etf_overlap"] {
+				ind.Params[9] = map[bool]float64{true: 1, false: 0}[wc.AllowETFOverlap]
+			}
+		}
+		if len(ind.Params) > 12 {
+			if wc.Overrides["scale_mode"] {
+				ind.Params[12] = waveScaleChoice(wc.ScaleMode)
+			}
+		}
+	} else {
+		if len(ind.Params) > 5 && wc.Overrides["allow_etf_overlap"] {
+			ind.Params[5] = map[bool]float64{true: 1, false: 0}[wc.AllowETFOverlap]
+		}
+		if len(ind.Params) > 6 && wc.Overrides["scale_mode"] {
+			ind.Params[6] = waveScaleChoice(wc.ScaleMode)
+		}
+	}
+}
+
+func switchWaveIndicatorPreset(ind *indicator, preset wave.Preset) {
+	if ind == nil || (ind.Kind != "wave" && ind.Kind != "autofib") {
+		return
+	}
+	ind.fix()
+	wc := ind.Wave
+	wc.BasePreset = preset
+	// Clearing preset-derived parameter overrides lets non-overridden settings adopt the new preset.
+	delete(wc.Overrides, "atr_length")
+	delete(wc.Overrides, "min_gap")
+	delete(wc.Overrides, "factors")
+	wc.ATRLength = 0
+	wc.MinGap = 0
+	wc.Factors = nil
+	if len(wc.Overrides) == 0 {
+		wc.Overrides = nil
+	}
+	syncAndMigrateWaveIndicator(ind)
+}
+
+func resetWaveIndicatorToPreset(ind *indicator) {
+	if ind == nil || (ind.Kind != "wave" && ind.Kind != "autofib") {
+		return
+	}
+	ind.fix()
+	preset := ind.Wave.BasePreset
+	ind.Wave = &waveIndicatorConfig{
+		SchemaVersion: waveIndicatorConfigVersion,
+		BasePreset:    preset,
+	}
+	baseCfg := wave.ConfigForPreset(preset)
+	if len(ind.Params) > 9 && ind.Kind == "wave" {
+		ind.Params[9] = map[bool]float64{true: 1, false: 0}[baseCfg.AllowETFOverlap]
+	}
+	if len(ind.Params) > 12 && ind.Kind == "wave" {
+		ind.Params[12] = 0
+	}
+	if len(ind.Params) > 5 && ind.Kind == "autofib" {
+		ind.Params[5] = map[bool]float64{true: 1, false: 0}[baseCfg.AllowETFOverlap]
+	}
+	if len(ind.Params) > 6 && ind.Kind == "autofib" {
+		ind.Params[6] = 0
+	}
+	syncAndMigrateWaveIndicator(ind)
+}
+
+func applyWaveIndicatorParamChange(ind *indicator, j int, newVal float64) {
+	if ind == nil || (ind.Kind != "wave" && ind.Kind != "autofib") {
+		return
+	}
+	if ind.Wave == nil {
+		ind.fix()
+	}
+	if len(ind.Params) > j {
+		ind.Params[j] = newVal
+	}
+	if j == 0 {
+		switchWaveIndicatorPreset(ind, wavePresetForChoice(int(newVal)))
+		return
+	}
+	wc := ind.Wave
+	if wc.Overrides == nil {
+		wc.Overrides = map[string]bool{}
+	}
+	switch {
+	case j == 1:
+		wc.ATRLength = int(newVal)
+		wc.Overrides["atr_length"] = true
+	case ind.Kind == "wave" && j == 2:
+		wc.MinGap = int(newVal)
+		wc.Overrides["min_gap"] = true
+	case (ind.Kind == "wave" && j == 9) || (ind.Kind == "autofib" && j == 5):
+		wc.AllowETFOverlap = newVal != 0
+		wc.Overrides["allow_etf_overlap"] = true
+	case (ind.Kind == "wave" && j == 12) || (ind.Kind == "autofib" && j == 6):
+		wc.ScaleMode = waveScaleForChoice(int(newVal))
+		wc.Overrides["scale_mode"] = true
+	}
+}
+
+func syncDirectWaveParamEdits(ind *indicator) {
+	if ind == nil || ind.Wave == nil {
+		return
+	}
+	raw := slices.Clone(ind.Params)
+	wc := ind.Wave
+	baseCfg := wave.ConfigForPreset(wc.BasePreset)
+	expATR := baseCfg.ATRLength
+	if wc.Overrides["atr_length"] && wc.ATRLength >= 2 {
+		expATR = wc.ATRLength
+	}
+	expGap := baseCfg.MinGap
+	if wc.Overrides["min_gap"] && wc.MinGap >= 1 {
+		expGap = wc.MinGap
+	}
+	expOverlap := wc.Overrides["allow_etf_overlap"] && wc.AllowETFOverlap
+	expScale := 0
+	if wc.Overrides["scale_mode"] {
+		expScale = int(waveScaleChoice(wc.ScaleMode))
+	}
+
+	presetSwitched := len(raw) > 0 && int(raw[0]) != int(waveChoiceForPreset(wc.BasePreset))
+	if presetSwitched {
+		switchWaveIndicatorPreset(ind, wavePresetForChoice(int(raw[0])))
+	}
+	if len(raw) > 1 && int(raw[1]) != expATR && raw[1] >= 2 {
+		applyWaveIndicatorParamChange(ind, 1, raw[1])
+	}
+	if ind.Kind == "wave" && len(raw) > 2 && int(raw[2]) != expGap && raw[2] >= 1 {
+		applyWaveIndicatorParamChange(ind, 2, raw[2])
+	}
+	ovIdx, scIdx := 9, 12
+	if ind.Kind == "autofib" {
+		ovIdx, scIdx = 5, 6
+	}
+	if len(raw) > ovIdx && (raw[ovIdx] != 0) != expOverlap {
+		applyWaveIndicatorParamChange(ind, ovIdx, raw[ovIdx])
+	}
+	if len(raw) > scIdx && int(raw[scIdx]) != expScale {
+		applyWaveIndicatorParamChange(ind, scIdx, raw[scIdx])
+	}
+}
+
+// waveConfigFromIndicator resolves effective Elliott Wave config in 4 precedence layers:
+// 1) Engine defaults, 2) BasePreset table (or prefs for PresetCustom), 3) Global prefs ratios/scale,
+// 4) Per-indicator explicit overrides in ind.Wave.
+func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
+	if ind == nil {
+		return prefs.toWaveConfig()
+	}
+	copyInd := cloneIndicator(*ind)
+	if copyInd.Wave != nil && copyInd.Wave.SchemaVersion >= waveIndicatorConfigVersion {
+		syncDirectWaveParamEdits(&copyInd)
+	}
+	copyInd.fix()
+	wc := copyInd.Wave
+	preset := wave.PresetStandard
+	if wc != nil && wc.BasePreset != "" {
+		preset = wc.BasePreset
+	}
+
 	var cfg wave.Config
 	if preset == wave.PresetCustom {
 		cfg = prefs.toWaveConfig()
@@ -301,34 +550,48 @@ func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
 			}
 			cfg.Degrees = degs
 		}
+		cfg.AllowETFOverlap = prefs.AllowETFOverlap
 		cfg.EnableIntradayExt = prefs.EnableIntradayExt
+		cfg.IncludeProvisional = prefs.IncludeProvisional
+		if prefs.ScaleMode != "" {
+			cfg.ScaleMode = wave.NormalizeScaleMode(prefs.ScaleMode)
+		}
 	}
-	if len(ind.Params) > 1 && ind.Params[1] >= 2 {
-		cfg.ATRLength = int(ind.Params[1])
-	}
-	cfg.ScaleMode = wave.NormalizeScaleMode(prefs.ScaleMode)
-	if ind.Kind == "wave" {
-		if len(ind.Params) > 2 && ind.Params[2] >= 1 {
-			minGap := int(ind.Params[2])
-			// Legacy saved Fine indicators still carry the generic control's
-			// default (2). Treat that untouched value as the Fine preset value;
-			// explicit non-default values remain overrides.
-			if !(preset == wave.PresetFine && minGap == int(waveIndicator.params[2].def)) {
-				cfg.MinGap = minGap
+
+	if wc != nil {
+		if wc.Overrides["atr_length"] && wc.ATRLength >= 2 {
+			cfg.ATRLength = wc.ATRLength
+		}
+		if wc.Overrides["min_gap"] && wc.MinGap >= 1 {
+			cfg.MinGap = wc.MinGap
+		}
+		if wc.Overrides["factors"] && len(wc.Factors) > 0 {
+			for d, v := range wc.Factors {
+				if v >= 0.2 && v <= 8.0 {
+					cfg.Factors[d] = v
+				}
 			}
 		}
-		if len(ind.Params) > 9 {
-			cfg.AllowETFOverlap = ind.Params[9] != 0
+		if wc.Overrides["degrees"] && len(wc.Degrees) > 0 {
+			cfg.Degrees = slices.Clone(wc.Degrees)
 		}
-		if len(ind.Params) > 12 {
-			cfg.ScaleMode = waveScaleForChoice(int(ind.Params[12]))
+		if wc.Overrides["allow_etf_overlap"] {
+			cfg.AllowETFOverlap = wc.AllowETFOverlap
 		}
-	} else if ind.Kind == "autofib" {
-		if len(ind.Params) > 5 {
-			cfg.AllowETFOverlap = ind.Params[5] != 0
+		if wc.Overrides["retracement_ratios"] && len(wc.RetracementRatios) > 0 {
+			cfg.RetracementRatios = slices.Clone(wc.RetracementRatios)
 		}
-		if len(ind.Params) > 6 {
-			cfg.ScaleMode = waveScaleForChoice(int(ind.Params[6]))
+		if wc.Overrides["extension_ratios"] && len(wc.ExtensionRatios) > 0 {
+			cfg.ExtensionRatios = slices.Clone(wc.ExtensionRatios)
+		}
+		if wc.Overrides["enable_intraday_ext"] {
+			cfg.EnableIntradayExt = wc.EnableIntradayExt
+		}
+		if wc.Overrides["include_provisional"] {
+			cfg.IncludeProvisional = wc.IncludeProvisional
+		}
+		if wc.Overrides["scale_mode"] && wc.ScaleMode != "" {
+			cfg.ScaleMode = wave.NormalizeScaleMode(string(wc.ScaleMode))
 		}
 	}
 	return cfg.Validate()

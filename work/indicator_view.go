@@ -597,6 +597,9 @@ func (a *application) indicatorDialog(c *ui.Context, t *ui.Theme, k palette) {
 					fresh.fix()
 					*ind = fresh
 				}
+				if (ind.Kind == "wave" || ind.Kind == "autofib") && ui.Button(c, lang.T("恢复预设默认")).Clicked() {
+					resetWaveIndicatorToPreset(ind)
+				}
 				if a.canAlertIndicator(kind) && ui.Button(c, lang.T("添加警报")).Clicked() {
 					indID := ind.ID
 					a.later = append(a.later, func() { a.closeIndicator(true); a.openIndicatorAlert(indID) })
@@ -811,12 +814,27 @@ func (a *application) paramControl(c *ui.Context, kind *indKind, ind *indicator,
 	}
 	switch pd.kind {
 	case paramBool:
-		on := ind.Params[j] != 0
+		prev := ind.Params[j]
+		on := prev != 0
 		ui.Checkbox(c.Key(key), &on, name).Label(label)
-		ind.Params[j] = map[bool]float64{true: 1, false: 0}[on]
+		next := map[bool]float64{true: 1, false: 0}[on]
+		if next != prev {
+			if ind.Kind == "wave" || ind.Kind == "autofib" {
+				applyWaveIndicatorParamChange(ind, j, next)
+			} else {
+				ind.Params[j] = next
+			}
+		}
 	case paramChoice:
 		a.dropdown(c, key, pd.opts, strconv.Itoa(int(ind.Params[j])), func(v string) {
-			ind.Params[j], _ = strconv.ParseFloat(v, 64)
+			next, _ := strconv.ParseFloat(v, 64)
+			if next != ind.Params[j] {
+				if ind.Kind == "wave" || ind.Kind == "autofib" {
+					applyWaveIndicatorParamChange(ind, j, next)
+				} else {
+					ind.Params[j] = next
+				}
+			}
 		}).Width(wide).MinWidth(narrow).Label(label)
 	case paramNumChoice:
 		a.dropdown(c, key, pd.opts, strconv.FormatFloat(ind.Params[j], 'f', -1, 64), func(v string) {
@@ -828,7 +846,11 @@ func (a *application) paramControl(c *ui.Context, kind *indKind, ind *indicator,
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
 	default:
+		prev := ind.Params[j]
 		ui.NumberInput(c.Key(key), &ind.Params[j], pd.lo, pd.hi, pd.step).Width(narrow).Shrink(0).Label(label)
+		if ind.Params[j] != prev && (ind.Kind == "wave" || ind.Kind == "autofib") {
+			applyWaveIndicatorParamChange(ind, j, ind.Params[j])
+		}
 	}
 }
 
