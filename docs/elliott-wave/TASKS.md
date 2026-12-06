@@ -8,7 +8,7 @@
 ## Phase Checklist
 
 - [x] **P0**: Setup isolated worktree, record SHAs & baseline (`627 passed in 8 packages`), add WaveDesk MIT notice, create `DESIGN.md`, `PARITY_MATRIX.md`, `TASKS.md`
-- [ ] **P1**: Implement `work/wave/` core (`types.go`, `config.go`, `atr.go`, `pivots.go`, `rules.go`, `validation.go`) + `engine_test.go`
+- [x] **P1**: Implement `work/wave/` core (`types.go`, `config.go`, `atr.go`, `pivots.go`, `rules.go`, `validation.go`) + `engine_test.go` (`9 passed` with `-race`)
 - [ ] **P2**: Implement `calendar.go`, `subdivision.go`, `multitimeframe.go`, `work/wave_data.go` + `calendar_test.go`, `wave_data_test.go`
 - [ ] **P3**: Implement `fibonacci.go`, `scenarios.go`, `engine.go` + `scenarios_test.go`, `causality_test.go`
 - [ ] **P4**: Integrate native `wave` & `autofib` overlays (`wave_indicator.go`, `wave_draw.go`, `indicator.go`, `pane.go`, `draw.go`) + offscreen `ui.Tester` tests
