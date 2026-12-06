@@ -109,7 +109,11 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	if err != nil {
 		return AnalysisResult{}, err
 	}
+	res, _ := analyzeFromMarketBarsWithCounts(mb, in, cfg, asOf, obsAt, true)
+	return res, nil
+}
 
+func analyzeFromMarketBarsWithCounts(mb *MarketBars, in AnalysisInput, cfg Config, asOf, obsAt time.Time, includeFutureDates bool) (AnalysisResult, map[Degree]*Count) {
 	overlap := cfg.ActiveOverlap(in.Symbol, in.AssetType)
 	// Resolve the scale from the same calendar-filtered, AsOf-bounded input used by
 	// the analysis. Raw input may contain future sessions that MarketBars excludes.
@@ -139,6 +143,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 			}
 		}
 	}
+	intraday := len(mb.Frames[Degree1H]) > 0 || len(in.Hourly) > 0
 	order := DegreesFor(intraday || (cfg.EnableIntradayExt && len(in.IntradayExt) > 0), cfg)
 	// When EnableIntradayExt is on, keep sub-hour degrees out if no independent sub-hour feed exists.
 	var evalOrder []Degree
@@ -156,6 +161,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	levels := make(map[Degree]*LevelResult, len(order))
 	liveCounts := make(map[Degree]*Count, len(order))
 	var parent *LevelResult
+	staticDates := [12]string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}
 
 	for _, level := range evalOrder {
 		bars := mb.Frames[level]
@@ -195,7 +201,11 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 
 		var futureDates []string
 		if len(bars) > 0 {
-			futureDates = mb.FutureDates(level, bars[len(bars)-1], 12)
+			if includeFutureDates {
+				futureDates = mb.FutureDates(level, bars[len(bars)-1], 12)
+			} else {
+				futureDates = staticDates[:]
+			}
 		}
 
 		row := &LevelResult{
@@ -651,7 +661,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 		Quality:             mb.Quality,
 		HourlyCoverage:      mb.HourlyCoverage,
 		Warning:             in.Warning,
-	}, nil
+	}, liveCounts
 }
 
 func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent *LevelResult, asOf time.Time, loc *time.Location, overlap float64, logScale bool) *LevelResult {
@@ -892,7 +902,12 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		cachedCount      Count
 		cachedDir        int
 		cachedPhase      string
+		cachedBounds     []Boundary
 		cachedBnd        Boundary
+		countInvalidated bool
+		countConflict    string
+		hasObsExtreme    bool
+		obsExtreme       float64
 		hasCachedFib     bool
 		cachedFibStart   float64
 		cachedFibEnd     float64
@@ -972,6 +987,9 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			}
 
 			hasCachedCount = false
+			countInvalidated = false
+			countConflict = ""
+			hasObsExtreme = false
 			opts := RootCandidatesWithScale(pivots, overlap, useLog, nil)
 			if len(opts) > 0 {
 				c := opts[0]
@@ -991,7 +1009,34 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 					cachedCount = c
 					cachedDir = d
 					cachedPhase = c.Labels[c.Done()]
-					cachedBnd = ActiveBoundaryWithScale(c, degree, overlap, useLog)
+					cachedBounds = BoundsForWithScale(c, degree, overlap, useLog)
+					cachedBnd = cachedBounds[0]
+					countConflict = c.Violation
+					origin := c.Points[len(c.Points)-1]
+					originBarMs := origin.EventTime
+					if originBarMs == 0 {
+						originBarMs = ParseLabelMs(origin.Time, time.UTC)
+					}
+					for j := 0; j < i; j++ {
+						pb := bars[j]
+						if pb.Time <= originBarMs || !validSeriesBar(pb, useLog) {
+							continue
+						}
+						for _, bnd := range cachedBounds {
+							if bnd.Breached(pb.Low, pb.High) {
+								countInvalidated = true
+								break
+							}
+						}
+						if d > 0 && (!hasObsExtreme || pb.High > obsExtreme) {
+							obsExtreme = pb.High
+							hasObsExtreme = true
+						}
+						if d <= 0 && (!hasObsExtreme || pb.Low < obsExtreme) {
+							obsExtreme = pb.Low
+							hasObsExtreme = true
+						}
+					}
 				}
 			}
 		}
@@ -1024,74 +1069,114 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			st.Phase = cachedPhase
 			st.Invalidation = cachedBnd.Price
 			st.HasInvalidation = true
-			st.Status = "active"
-			if cachedCount.Done() == 0 {
-				st.Status = "provisional"
+			if cachedDir > 0 && (!hasObsExtreme || rb.High > obsExtreme) {
+				obsExtreme = rb.High
+				hasObsExtreme = true
 			}
-			if cachedBnd.Breached(rb.Low, rb.High) {
+			if cachedDir <= 0 && (!hasObsExtreme || rb.Low < obsExtreme) {
+				obsExtreme = rb.Low
+				hasObsExtreme = true
+			}
+			if !countInvalidated {
+				for _, bnd := range cachedBounds {
+					if bnd.Breached(rb.Low, rb.High) {
+						countInvalidated = true
+						break
+					}
+				}
+			}
+			switch {
+			case countConflict != "":
+				st.Status = "conflict"
+			case countInvalidated:
 				st.Status = "invalidated"
+			case cachedCount.Done() == 0:
+				st.Status = "provisional"
+			default:
+				st.Status = "active"
 			}
 			st.Confirmed = st.Status == "active"
 
-			base := cachedCount.Points[len(cachedCount.Points)-1].Price
-			df := float64(cachedDir)
-			var progress, amp float64
-			useLogSeries := useLog && rb.Close > 0 && base > 0
-			projectSeries := func(offset float64) float64 {
-				if useLogSeries {
-					if offset > 20 {
-						offset = 20
-					} else if offset < -20 {
-						offset = -20
+			if st.Status == "active" || st.Status == "provisional" {
+				base := cachedCount.Points[len(cachedCount.Points)-1].Price
+				df := float64(cachedDir)
+				extPrice := rb.Close
+				if hasObsExtreme {
+					extPrice = obsExtreme
+				}
+				var progress, amp float64
+				useLogSeries := useLog && rb.Close > 0 && base > 0 && extPrice > 0
+				projectSeries := func(offset float64) float64 {
+					if useLogSeries {
+						if offset > 20 {
+							offset = 20
+						} else if offset < -20 {
+							offset = -20
+						}
+						return base * math.Exp(offset)
 					}
-					return base * math.Exp(offset)
+					return base + offset
 				}
-				return base + offset
-			}
-			var atrPtr *float64
-			if hasATR {
-				v := curATR
-				atrPtr = &v
-			}
-			if useLogSeries {
-				progress = max(0, df*(math.Log(rb.Close)-math.Log(base)))
-				amp, _ = ReferenceAmplitudeWithScale(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots, true)
-				amp = max(amp, 0.002)
-			} else {
-				progress = max(0, df*(rb.Close-base))
-				amp, _ = ReferenceAmplitudeWithScale(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots, false)
-				amp = max(amp, rb.Close*0.002)
-			}
-			if st.Phase == "2" || st.Phase == "4" || st.Phase == "B" {
-				t1 := projectSeries(df * amp * 0.382)
-				t2 := projectSeries(df * amp * 0.500)
-				t3 := projectSeries(df * amp * 0.618)
-				if t1 > 0 {
-					st.Target1, st.HasTarget1 = t1, true
+				var atrPtr *float64
+				if hasATR {
+					v := curATR
+					atrPtr = &v
 				}
-				if t2 > 0 {
-					st.Target2, st.HasTarget2 = t2, true
+				if useLogSeries {
+					progress = max(0, df*(math.Log(rb.Close)-math.Log(base)), df*(math.Log(extPrice)-math.Log(base)))
+					amp, _ = ReferenceAmplitudeWithScale(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots, true)
+					amp = max(amp, 0.002)
+				} else {
+					progress = max(0, df*(rb.Close-base), df*(extPrice-base))
+					amp, _ = ReferenceAmplitudeWithScale(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots, false)
+					amp = max(amp, rb.Close*0.002)
 				}
-				if t3 > 0 {
-					st.Target3, st.HasTarget3 = t3, true
+				lowCap := 0.0
+				highCap := math.Inf(1)
+				for _, bnd := range cachedBounds {
+					if bnd.Breach == "below" && bnd.Price > lowCap {
+						lowCap = bnd.Price
+					}
+					if bnd.Breach == "above" && bnd.Price < highCap {
+						highCap = bnd.Price
+					}
 				}
-			} else {
-				initRatio := 1.0
-				if slices.Equal(cachedCount.Labels, CorrectionLabels) {
-					initRatio = 0.618
+				clipTarget := func(v float64) float64 {
+					return min(highCap, max(lowCap, v))
 				}
-				ratios := NextExtensions(progress, amp, initRatio)
-				t1 := projectSeries(df * amp * ratios[0])
-				t2 := projectSeries(df * amp * ratios[1])
-				t3 := projectSeries(df * amp * ratios[2])
-				if t1 > 0 && !math.IsNaN(t1) {
-					st.Target1, st.HasTarget1 = t1, true
-				}
-				if t2 > 0 && !math.IsNaN(t2) {
-					st.Target2, st.HasTarget2 = t2, true
-				}
-				if t3 > 0 && !math.IsNaN(t3) {
-					st.Target3, st.HasTarget3 = t3, true
+				if lowCap <= rb.Close && rb.Close <= highCap && lowCap < highCap {
+					if st.Phase == "2" || st.Phase == "4" || st.Phase == "B" {
+						t1 := clipTarget(projectSeries(df * amp * 0.382))
+						t2 := clipTarget(projectSeries(df * amp * 0.500))
+						t3 := clipTarget(projectSeries(df * amp * 0.618))
+						if t1 > 0 {
+							st.Target1, st.HasTarget1 = t1, true
+						}
+						if t2 > 0 {
+							st.Target2, st.HasTarget2 = t2, true
+						}
+						if t3 > 0 {
+							st.Target3, st.HasTarget3 = t3, true
+						}
+					} else {
+						initRatio := 1.0
+						if slices.Equal(cachedCount.Labels, CorrectionLabels) {
+							initRatio = 0.618
+						}
+						ratios := NextExtensions(progress, amp, initRatio)
+						t1 := clipTarget(projectSeries(df * amp * ratios[0]))
+						t2 := clipTarget(projectSeries(df * amp * ratios[1]))
+						t3 := clipTarget(projectSeries(df * amp * ratios[2]))
+						if t1 > 0 && !math.IsNaN(t1) {
+							st.Target1, st.HasTarget1 = t1, true
+						}
+						if t2 > 0 && !math.IsNaN(t2) {
+							st.Target2, st.HasTarget2 = t2, true
+						}
+						if t3 > 0 && !math.IsNaN(t3) {
+							st.Target3, st.HasTarget3 = t3, true
+						}
+					}
 				}
 			}
 		}

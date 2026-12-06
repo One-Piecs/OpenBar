@@ -377,7 +377,8 @@ func (a *application) canAlertIndicator(kind *indKind) bool {
 
 func (a *application) indEnvFor(sym, ivKey string, bars []market.Bar, closed bool) (pine.Env, string) {
 	iv, _ := intervalOf(ivKey)
-	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Loc: time.UTC,
+	session := waveMarketSessionTag(a, sym)
+	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Session: session, Loc: time.UTC,
 		DayOf: midnights(time.UTC), LastClosed: closed}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
@@ -388,7 +389,7 @@ func (a *application) indEnvFor(sym, ivKey string, bars []market.Bar, closed boo
 			env.Loc = chicago
 		}
 	}
-	return env, fmt.Sprint(sym, iv.ms, env.Tick, closed)
+	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed)
 }
 
 func (a *application) evalIndAlertSeries(al *priceAlert, kind *indKind, bars []market.Bar, closed bool) *series {
@@ -400,7 +401,11 @@ func (a *application) evalIndAlertSeries(al *priceAlert, kind *indKind, bars []m
 		s = &series{}
 		a.indAlertSeries[al.ID] = s
 	}
-	env, envKey := a.indEnvFor(al.Symbol, cmp.Or(al.Interval, a.interval), bars, closed)
+	ivKey := cmp.Or(al.Interval, a.interval)
+	env, envKey := a.indEnvFor(al.Symbol, ivKey, bars, closed)
+	if kind.script != nil && kind.script.UsesWave {
+		env, envKey = a.attachWaveAlertFullEnv(al.Symbol, ivKey, bars, env, envKey)
+	}
 	s.update(kind, decodeIndParams(al.IndParams), al.IndSource, bars, 1, env, envKey)
 	return s
 }

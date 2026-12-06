@@ -411,3 +411,66 @@ plot(wave.direction(), "dir")
 		}
 	}
 }
+
+func TestPineScriptUsesWaveFlag(t *testing.T) {
+	wSc, err := Compile("//@version=6\nindicator(\"w\")\nplot(wave.direction())")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !wSc.UsesWave {
+		t.Fatal("expected UsesWave=true for wave.direction script")
+	}
+	plainSc, err := Compile("//@version=6\nindicator(\"p\")\nplot(ta.sma(close, 5))")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plainSc.UsesWave {
+		t.Fatal("expected UsesWave=false for script without wave builtins")
+	}
+}
+
+func TestPineWaveFibLogCustomRatios(t *testing.T) {
+	bars := waveZigZagBars(5)
+	states := make([]wave.BarWaveState, len(bars))
+	times := make([]int64, len(bars))
+	fibStart, fibEnd := 100.0, 1000.0
+	ruler := wave.BuildRulerWithScale(
+		wave.FibPoint{Time: "2025-01-01", Price: fibStart},
+		wave.FibPoint{Time: "2025-01-02", Price: fibEnd},
+		500, "confirmed_swing", true, "2025-01-02",
+		[]float64{0.382, 0.55, 0.618}, []float64{1.618, 2.0}, true,
+	)
+	if ruler == nil {
+		t.Fatal("expected non-nil log FibRuler")
+	}
+	for i, b := range bars {
+		times[i] = b.T
+		states[i] = wave.BarWaveState{
+			Ready:          true,
+			HasFib:         true,
+			FibStart:       fibStart,
+			FibEnd:         fibEnd,
+			Fib382:         ruler.Levels[0].Price,
+			Fib618:         ruler.Levels[2].Price,
+			Fib1618:        ruler.Levels[3].Price,
+			EffectiveScale: wave.ScaleLog,
+			Status:         "active",
+		}
+	}
+	src := `//@version=6
+indicator("Log Fib Custom Ratios")
+plot(wave.fib(0.55), "r055")
+plot(wave.fib(2.0), "r200")
+`
+	m := runWavePine(t, src, bars, Env{
+		Ticker: "BTCUSDT", IntervalMs: 3_600_000, Period: "60", WaveMode: "full",
+		WaveStates: states, WaveStateTimes: times,
+	})
+	want055 := ruler.Levels[1].Price // 10^(3 - 2*0.55) = 10^1.9
+	want200 := ruler.Levels[4].Price // 10^(1 + 2*2.0) = 10^5
+	got055 := m.Plots[0][len(bars)-1]
+	got200 := m.Plots[1][len(bars)-1]
+	if math.Abs(got055-want055) > 1e-6 || math.Abs(got200-want200) > 1e-6 {
+		t.Fatalf("log custom wave.fib = (%.6f, %.6f), want (%.6f, %.6f)", got055, got200, want055, want200)
+	}
+}

@@ -17,11 +17,13 @@ type waveRun struct {
 }
 
 func initWaveBuiltins() {
-	builtinFuncs["wave.mode"] = &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+	builtinFuncs["wave.mode"] = &bfn{compile: func(c *compiler, _ []cx, _ *callX) (cx, error) {
+		c.s.UsesWave = true
 		return cx{k: kStr, s: func(m *Machine) string { return waveAnalysisMode(m) }}, nil
 	}}
 	boolState := func(fn func(wave.BarWaveState) bool) *bfn {
-		return &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+		return &bfn{compile: func(c *compiler, _ []cx, _ *callX) (cx, error) {
+			c.s.UsesWave = true
 			out := numX(func(m *Machine) float64 {
 				st, ok := waveStateAt(m, 0)
 				return boolF(ok && fn(st))
@@ -39,7 +41,8 @@ func initWaveBuiltins() {
 	}
 
 	numState := func(fn func(wave.BarWaveState) float64) *bfn {
-		return &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+		return &bfn{compile: func(c *compiler, _ []cx, _ *callX) (cx, error) {
+			c.s.UsesWave = true
 			out := numX(func(m *Machine) float64 {
 				st, ok := waveStateAt(m, 0)
 				if !ok {
@@ -87,7 +90,8 @@ func initWaveBuiltins() {
 		return st.Invalidation
 	})
 
-	builtinFuncs["wave.phase"] = &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+	builtinFuncs["wave.phase"] = &bfn{compile: func(c *compiler, _ []cx, _ *callX) (cx, error) {
+		c.s.UsesWave = true
 		return cx{k: kStr, s: func(m *Machine) string {
 			st, ok := waveStateAt(m, 0)
 			if !ok || !st.Ready {
@@ -97,7 +101,8 @@ func initWaveBuiltins() {
 		}}, nil
 	}}
 
-	builtinFuncs["wave.target"] = &bfn{params: []string{"n"}, compile: func(_ *compiler, a []cx, x *callX) (cx, error) {
+	builtinFuncs["wave.target"] = &bfn{params: []string{"n"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+		c.s.UsesWave = true
 		if given(a[0]) && a[0].k != kFloat {
 			return cx{}, errAt(a[0].tok, "%s 的参数 %s 要是数值", x.fn, "n")
 		}
@@ -122,7 +127,8 @@ func initWaveBuiltins() {
 		return out, nil
 	}}
 
-	builtinFuncs["wave.fib"] = &bfn{params: []string{"ratio"}, compile: func(_ *compiler, a []cx, x *callX) (cx, error) {
+	builtinFuncs["wave.fib"] = &bfn{params: []string{"ratio"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+		c.s.UsesWave = true
 		if err := need(x, a, []string{"ratio"}, "ratio"); err != nil {
 			return cx{}, err
 		}
@@ -191,10 +197,21 @@ func waveFibValue(st wave.BarWaveState, ratio float64) float64 {
 		return nan
 	}
 	var price float64
-	if ratio < 1 {
-		price = st.FibEnd - delta*ratio
+	if st.EffectiveScale == wave.ScaleLog && st.FibStart > 0 && st.FibEnd > 0 {
+		logStart := math.Log(st.FibStart)
+		logEnd := math.Log(st.FibEnd)
+		logDelta := logEnd - logStart
+		if ratio < 1 {
+			price = math.Exp(logEnd - logDelta*ratio)
+		} else {
+			price = math.Exp(logStart + logDelta*ratio)
+		}
 	} else {
-		price = st.FibStart + delta*ratio
+		if ratio < 1 {
+			price = st.FibEnd - delta*ratio
+		} else {
+			price = st.FibStart + delta*ratio
+		}
 	}
 	if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
 		return nan

@@ -10,6 +10,7 @@ import (
 
 	"candle/lang"
 	"candle/market"
+	"candle/pine"
 	"candle/wave"
 )
 
@@ -948,4 +949,249 @@ func waveFutureDates(calName, session, interval string, ivMs int64, lastBar wave
 		out = append(out, wave.UTCLabel(time.UnixMilli(lastMs).UTC()))
 	}
 	return out
+}
+
+func (a *application) waveFullEnvMeta(sym, ivKey string, bars []market.Bar, env pine.Env) (wave.Config, wave.Degree, waveFullSeriesKey, []wave.RawBar) {
+	cfg := wave.DefaultConfig()
+	if env.WaveConfig != nil {
+		cfg = *env.WaveConfig
+	}
+	cfg = cfg.Validate()
+	deg := chartWaveDegree(ivKey)
+	calName := wave.CalendarForSymbol(sym)
+	session := env.Session
+	if session == "" {
+		session = waveMarketSessionTag(a, sym)
+	}
+	adj := waveAdjustmentTag(a, sym)
+	dataSource := waveSourceTag(a, sym)
+	var replayAt int64
+	if a.replay.active && a.symbol == sym && len(bars) > 0 {
+		if closeAt, ok := ivMsToWaveCloseForSession(calName, session, ivKey, bars[len(bars)-1].T); ok {
+			replayAt = closeAt
+		} else {
+			replayAt = bars[len(bars)-1].T
+		}
+	}
+	iv, ok := intervalOf(ivKey)
+	ivMs := iv.ms
+	if !ok || ivMs <= 0 {
+		ivMs = 3_600_000
+	}
+	chartRaw := marketBarsToWaveRawForSession(bars, ivMs, "chart", calName, session, ivKey)
+	key := waveFullSeriesKey{
+		Symbol:          sym,
+		Interval:        ivKey,
+		Session:         session,
+		Adjustment:      adj,
+		Calendar:        calName,
+		CalendarVersion: wave.CalendarVersion,
+		DataSource:      dataSource,
+		AlgoVer:         wave.AlgorithmVersion,
+		ConfigHash:      cfg.Hash(),
+		ScaleMode:       cfg.ScaleMode,
+		DataRev:         wave.ComputeDataRevision(chartRaw, nil),
+		Extended:        session == "eth" || calName == "24/7",
+		LastClosed:      env.LastClosed,
+		ReplayAt:        replayAt,
+	}
+	return cfg, deg, key, chartRaw
+}
+
+func waveFullTimesAlign(times []int64, bars []market.Bar) bool {
+	if len(times) != len(bars) {
+		return false
+	}
+	for i, b := range bars {
+		if times[i] != b.T {
+			return false
+		}
+	}
+	return true
+}
+
+func evaluateWaveFullEntry(
+	cfg wave.Config,
+	deg wave.Degree,
+	fullKey waveFullSeriesKey,
+	chartRaw, dailyRaw, hourlyRaw []wave.RawBar,
+	now time.Time,
+	lastClosed bool,
+) waveFullSeriesEntry {
+	if len(dailyRaw) == 0 {
+		return waveFullSeriesEntry{observedAt: now, err: "wave full context has no daily bars"}
+	}
+	if fullKey.ReplayAt > 0 {
+		dailyRaw = filterRawUpTo(dailyRaw, fullKey.ReplayAt)
+		hourlyRaw = filterRawUpTo(hourlyRaw, fullKey.ReplayAt)
+	}
+	states, err := wave.EvaluateFullSeries(wave.FullSeriesInput{
+		Symbol:          fullKey.Symbol,
+		Market:          chanMarketOf(fullKey.Symbol),
+		Calendar:        fullKey.Calendar,
+		Session:         fullKey.Session,
+		Adjustment:      fullKey.Adjustment,
+		DataSource:      fullKey.DataSource,
+		CalendarVersion: fullKey.CalendarVersion,
+		Degree:          deg,
+		Daily:           dailyRaw,
+		Hourly:          hourlyRaw,
+		ChartBars:       chartRaw,
+		ObservedAt:      now,
+		ExtendedHourly:  fullKey.Extended,
+		LastClosed:      lastClosed,
+	}, cfg)
+	if err != nil {
+		return waveFullSeriesEntry{observedAt: now, err: err.Error()}
+	}
+	times := make([]int64, len(chartRaw))
+	for i, b := range chartRaw {
+		times[i] = b.Time
+	}
+	return waveFullSeriesEntry{states: states, times: times, observedAt: now}
+}
+
+// attachWaveFullEnv supplies aligned causal Full wave states to chart Pine scripts using wave.*.
+// When MTF bars are absent or failed, it keeps WaveMode="full" with empty states (fail-closed "unavailable").
+func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar, env pine.Env, envKey string) (pine.Env, string) {
+	if k == nil || k.script == nil || !k.script.UsesWave {
+		return env, envKey
+	}
+	env.WaveMode = "full"
+	env.WaveStates = nil
+	env.WaveStateTimes = nil
+	if len(bars) == 0 {
+		return env, envKey + "|full=empty"
+	}
+	cfg, deg, fullKey, chartRaw := a.waveFullEnvMeta(a.symbol, a.interval, bars, env)
+	reqKey := fmt.Sprintf("%d|%s|%s|%s|%s|%d|%t|%d|%s",
+		a.gen, a.symbol, a.interval, fullKey.Session, fullKey.ConfigHash, fullKey.ReplayAt, fullKey.LastClosed, len(bars), fullKey.DataRev)
+
+	if ent, ok := a.waveData.getCachedFullSeries(fullKey); ok {
+		if ent.err == "" && waveFullTimesAlign(ent.times, bars) {
+			env.WaveStates = ent.states
+			env.WaveStateTimes = ent.times
+			return env, envKey + "|full=" + fullKey.DataRev
+		}
+		if ent.err != "" {
+			return env, envKey + "|fullerr=" + ent.err
+		}
+	}
+
+	if s == nil || (s.pineWaveBusy && s.pineWaveKey == reqKey) {
+		return env, envKey + "|full=loading"
+	}
+	s.pineWaveBusy = true
+	s.pineWaveKey = reqKey
+
+	now := time.Now().Add(time.Duration(a.clock) * time.Millisecond)
+	existingDaily, _ := a.existingBarsSnapshot(a.symbol, "1d", fullKey.ReplayAt)
+	existingHourly, _ := a.existingBarsSnapshot(a.symbol, "1h", fullKey.ReplayAt)
+	feed := a.waveFeedFor(a.symbol)
+	mgr := a.waveData
+	cell := a.cell
+	gen := a.gen
+	rGen := a.waveReplayGen
+	chartCtx := cell.ctx
+	if chartCtx == nil {
+		chartCtx = context.Background()
+	}
+	workerCtx, workerCancel := context.WithTimeout(chartCtx, 15*time.Second)
+
+	a.spawn(func() {
+		defer workerCancel()
+		var dailyRaw, hourlyRaw []wave.RawBar
+		if len(existingDaily) >= 2000 {
+			dailyRaw = marketBarsToWaveRawForSession(existingDaily, 86_400_000, "sharedFeed", fullKey.Calendar, fullKey.Session, "1d")
+		} else {
+			dKey := waveBarKey{Symbol: fullKey.Symbol, Interval: "1d", Session: fullKey.Session, Adjustment: fullKey.Adjustment, DataSource: fullKey.DataSource, ReplayAt: fullKey.ReplayAt}
+			endMs := fullKey.ReplayAt
+			ent := mgr.fetchBarsWithDedupe(workerCtx, feed, dKey, endMs, 2200, 86_400_000, time.Minute, now)
+			if ent.err == "" && len(ent.bars) > 0 {
+				dailyRaw = ent.bars
+			} else if len(existingDaily) > 0 {
+				dailyRaw = marketBarsToWaveRawForSession(existingDaily, 86_400_000, "sharedFeed", fullKey.Calendar, fullKey.Session, "1d")
+			} else if fullKey.Interval == "1d" {
+				dailyRaw = chartRaw
+			}
+		}
+
+		if len(existingHourly) > 0 {
+			hourlyRaw = marketBarsToWaveRawForSession(existingHourly, 3_600_000, "sharedFeed", fullKey.Calendar, fullKey.Session, "1h")
+		} else if fullKey.Interval == "1h" {
+			hourlyRaw = chartRaw
+		} else {
+			hKey := waveBarKey{Symbol: fullKey.Symbol, Interval: "1h", Session: fullKey.Session, Adjustment: fullKey.Adjustment, DataSource: fullKey.DataSource, ReplayAt: fullKey.ReplayAt}
+			endMs := fullKey.ReplayAt
+			ent := mgr.fetchBarsWithDedupe(workerCtx, feed, hKey, endMs, 1500, 3_600_000, 30*time.Second, now)
+			if ent.err == "" && len(ent.bars) > 0 {
+				hourlyRaw = ent.bars
+			}
+		}
+
+		ent := evaluateWaveFullEntry(cfg, deg, fullKey, chartRaw, dailyRaw, hourlyRaw, now, fullKey.LastClosed)
+		mgr.putCachedFullSeries(fullKey, ent)
+		a.post(func() {
+			a.on(cell, func() {
+				if cell.gen == gen && cell.waveReplayGen == rGen && s.pineWaveKey == reqKey {
+					s.pineWaveBusy = false
+				}
+			})
+		})
+	})
+
+	return env, envKey + "|full=loading"
+}
+
+// attachWaveAlertFullEnv enforces fail-closed Full wave mode during Pine alert evaluation
+// using cached Full series or cached MTF bars, never falling back silently to Local mode.
+func (a *application) attachWaveAlertFullEnv(sym, ivKey string, bars []market.Bar, env pine.Env, envKey string) (pine.Env, string) {
+	env.WaveMode = "full"
+	env.WaveStates = nil
+	env.WaveStateTimes = nil
+	if len(bars) == 0 || a.waveData == nil {
+		return env, envKey + "|full=unavailable"
+	}
+	cfg, deg, fullKey, chartRaw := a.waveFullEnvMeta(sym, ivKey, bars, env)
+	fullKey.ReplayAt = 0
+	if ent, ok := a.waveData.getCachedFullSeries(fullKey); ok {
+		if ent.err == "" && waveFullTimesAlign(ent.times, bars) {
+			env.WaveStates = ent.states
+			env.WaveStateTimes = ent.times
+			return env, envKey + "|full=" + fullKey.DataRev
+		}
+		if ent.err != "" {
+			return env, envKey + "|fullerr=" + ent.err
+		}
+	}
+
+	// Build synchronously only if authoritative daily (and hourly if intraday) bars are already cached in memory.
+	dKey := waveBarKey{Symbol: sym, Interval: "1d", Session: fullKey.Session, Adjustment: fullKey.Adjustment, DataSource: fullKey.DataSource}
+	hKey := waveBarKey{Symbol: sym, Interval: "1h", Session: fullKey.Session, Adjustment: fullKey.Adjustment, DataSource: fullKey.DataSource}
+	var dailyRaw, hourlyRaw []wave.RawBar
+	if dEnt, ok := a.waveData.barsLRU.get(dKey); ok && dEnt.err == "" && len(dEnt.bars) > 0 {
+		dailyRaw = dEnt.bars
+	} else if dBars, ok := a.existingBarsSnapshot(sym, "1d", 0); ok && len(dBars) > 0 {
+		dailyRaw = marketBarsToWaveRawForSession(dBars, 86_400_000, "sharedFeed", fullKey.Calendar, fullKey.Session, "1d")
+	} else if ivKey == "1d" {
+		dailyRaw = chartRaw
+	}
+	if hEnt, ok := a.waveData.barsLRU.get(hKey); ok && hEnt.err == "" && len(hEnt.bars) > 0 {
+		hourlyRaw = hEnt.bars
+	} else if hBars, ok := a.existingBarsSnapshot(sym, "1h", 0); ok && len(hBars) > 0 {
+		hourlyRaw = marketBarsToWaveRawForSession(hBars, 3_600_000, "sharedFeed", fullKey.Calendar, fullKey.Session, "1h")
+	} else if ivKey == "1h" {
+		hourlyRaw = chartRaw
+	}
+	if len(dailyRaw) == 0 {
+		return env, envKey + "|full=unavailable"
+	}
+	ent := evaluateWaveFullEntry(cfg, deg, fullKey, chartRaw, dailyRaw, hourlyRaw, time.Now(), env.LastClosed)
+	a.waveData.putCachedFullSeries(fullKey, ent)
+	if ent.err != "" || !waveFullTimesAlign(ent.times, bars) {
+		return env, envKey + "|full=unavailable"
+	}
+	env.WaveStates = ent.states
+	env.WaveStateTimes = ent.times
+	return env, envKey + "|full=" + fullKey.DataRev
 }

@@ -510,6 +510,8 @@ type series struct {
 	planReplay               bool
 	calibration              chanCalibration
 	wave                     *waveSeriesState
+	pineWaveKey              string
+	pineWaveBusy             bool
 	kind, src                string
 	params                   []float64
 	script                   *pine.Script // the script it was worked out by, for a script's kind

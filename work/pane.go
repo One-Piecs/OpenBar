@@ -243,6 +243,9 @@ func (a *application) seriesFor(ind *indicator) *series {
 	if k.key == "wave" || k.key == "autofib" {
 		bars = a.splitWaveClosedBars()
 	}
+	if k.script != nil && k.script.UsesWave {
+		env, key = a.attachWaveFullEnv(k, s, bars, env, key)
+	}
 	s.update(k, ind.Params, ind.Source, bars, a.gen, env, key)
 	if k.key == "wave" || k.key == "autofib" {
 		a.syncWaveSeries(ind, s, bars)

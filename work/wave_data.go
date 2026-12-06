@@ -40,6 +40,30 @@ type waveAnalysisKey struct {
 	ReplayAt        int64
 }
 
+type waveFullSeriesKey struct {
+	Symbol          string
+	Interval        string
+	Session         string
+	Adjustment      string
+	Calendar        string
+	CalendarVersion string
+	DataSource      string
+	AlgoVer         string
+	ConfigHash      string
+	ScaleMode       wave.ScaleMode
+	DataRev         string
+	Extended        bool
+	LastClosed      bool
+	ReplayAt        int64
+}
+
+type waveFullSeriesEntry struct {
+	states     []wave.BarWaveState
+	times      []int64
+	observedAt time.Time
+	err        string
+}
+
 type waveBarEntry struct {
 	bars       []wave.RawBar
 	observedAt time.Time
@@ -133,6 +157,7 @@ type waveDataManager struct {
 	mu             sync.Mutex
 	barsLRU        *waveLRU[waveBarKey, waveBarEntry]
 	analysisLRU    *waveLRU[waveAnalysisKey, wave.AnalysisResult]
+	fullSeriesLRU  *waveLRU[waveFullSeriesKey, waveFullSeriesEntry]
 	inflight       map[waveBarKey]*waveInflightCall
 	successAt      *waveLRU[waveBarKey, time.Time]
 	failures       *waveLRU[waveBarKey, waveFailure]
@@ -144,13 +169,14 @@ type waveDataManager struct {
 
 func newWaveDataManager() *waveDataManager {
 	return &waveDataManager{
-		barsLRU:     newWaveLRU[waveBarKey, waveBarEntry](64),
-		analysisLRU: newWaveLRU[waveAnalysisKey, wave.AnalysisResult](128),
-		inflight:    make(map[waveBarKey]*waveInflightCall),
-		successAt:   newWaveLRU[waveBarKey, time.Time](128),
-		failures:    newWaveLRU[waveBarKey, waveFailure](128),
-		epochs:      make(map[string]uint64),
-		sem:         make(chan struct{}, 4),
+		barsLRU:       newWaveLRU[waveBarKey, waveBarEntry](64),
+		analysisLRU:   newWaveLRU[waveAnalysisKey, wave.AnalysisResult](128),
+		fullSeriesLRU: newWaveLRU[waveFullSeriesKey, waveFullSeriesEntry](32),
+		inflight:      make(map[waveBarKey]*waveInflightCall),
+		successAt:     newWaveLRU[waveBarKey, time.Time](128),
+		failures:      newWaveLRU[waveBarKey, waveFailure](128),
+		epochs:        make(map[string]uint64),
+		sem:           make(chan struct{}, 4),
 	}
 }
 
@@ -169,6 +195,11 @@ func (m *waveDataManager) invalidateSymbol(symbol string) {
 	for k := range m.analysisLRU.items {
 		if k.Symbol == symbol {
 			m.analysisLRU.delete(k)
+		}
+	}
+	for k := range m.fullSeriesLRU.items {
+		if k.Symbol == symbol {
+			m.fullSeriesLRU.delete(k)
 		}
 	}
 	for k := range m.successAt.items {
@@ -200,6 +231,11 @@ func (m *waveDataManager) invalidateInterval(symbol, interval string) {
 			m.analysisLRU.delete(k)
 		}
 	}
+	for k := range m.fullSeriesLRU.items {
+		if k.Symbol == symbol {
+			m.fullSeriesLRU.delete(k)
+		}
+	}
 	for k := range m.successAt.items {
 		if k.Symbol == symbol && k.Interval == interval {
 			m.successAt.delete(k)
@@ -227,11 +263,15 @@ func (m *waveDataManager) invalidateAll() {
 	for k := range m.analysisLRU.items {
 		m.epochs[k.Symbol]++
 	}
+	for k := range m.fullSeriesLRU.items {
+		m.epochs[k.Symbol]++
+	}
 	for k := range m.inflight {
 		m.epochs[k.Symbol]++
 	}
 	m.barsLRU.clear()
 	m.analysisLRU.clear()
+	m.fullSeriesLRU.clear()
 	m.successAt.clear()
 	m.failures.clear()
 }
@@ -290,6 +330,24 @@ func (m *waveDataManager) putCachedAnalysis(k waveAnalysisKey, res wave.Analysis
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.analysisLRU.put(k, res)
+}
+
+func (m *waveDataManager) getCachedFullSeries(k waveFullSeriesKey) (waveFullSeriesEntry, bool) {
+	if m == nil {
+		return waveFullSeriesEntry{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.fullSeriesLRU.get(k)
+}
+
+func (m *waveDataManager) putCachedFullSeries(k waveFullSeriesKey, ent waveFullSeriesEntry) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fullSeriesLRU.put(k, ent)
 }
 
 func liveAnalysisBoundaryMs(calName string, dailyRaw, hourlyRaw []wave.RawBar, asOf time.Time) int64 {

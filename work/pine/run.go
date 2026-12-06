@@ -40,6 +40,7 @@ type Script struct {
 	MaxBoxes     int
 	MaxPolylines int
 	IsStrategy   bool
+	UsesWave     bool
 	Strategy     StrategyConfig
 	Warnings     []*Error // what OpenBar skips
 
