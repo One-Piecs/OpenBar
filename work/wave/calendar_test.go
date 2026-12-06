@@ -1,6 +1,7 @@
 package wave
 
 import (
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ func TestResolveBarCloseTimeSessionAndCalendarBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		calendar, interval, open, want string
 	}{
-		{"XSHG", "1h", "2024-06-03T11:00:00+08:00", "2024-06-03T13:30:00+08:00"},
+		{"XSHG", "1h", "2024-06-03T11:00:00+08:00", "2024-06-03T11:30:00+08:00"},
 		{"XHKG", "1h", "2024-06-03T11:00:00+08:00", "2024-06-03T12:00:00+08:00"},
 		{"XNYS", "1w", "2024-11-25T00:00:00Z", "2024-11-29T13:00:00-05:00"},
 		{"XNYS", "1M", "2024-02-01T00:00:00Z", "2024-02-29T16:00:00-05:00"},
@@ -223,5 +224,381 @@ func TestCompletedLegsViolationWithMarketBars(t *testing.T) {
 	code, msg := CompletedLegsViolation(mb, cnt, 0, Degree1D)
 	if code != ViolationRule1 || msg == "" {
 		t.Fatalf("expected Rule1 violation from MarketBars interior extreme, got code=%s msg=%s", code, msg)
+	}
+}
+
+func mustDateInCal(t *testing.T, dateStr string, cal CalendarSpec) time.Time {
+	t.Helper()
+	d, err := time.ParseInLocation("2006-01-02", dateStr, cal.Loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, cal.Loc)
+}
+
+func TestLookupCalendarAliasesAndMetadata(t *testing.T) {
+	if CalendarVersion != "openbar-calendar-v4-authoritative" {
+		t.Fatalf("unexpected CalendarVersion: %q", CalendarVersion)
+	}
+	for alias, want := range map[string]string{
+		"SSE":    "XSHG",
+		"XSHG":   "XSHG",
+		"SZSE":   "XSHE",
+		"XSHE":   "XSHE",
+		"HKEX":   "XHKG",
+		"XHKG":   "XHKG",
+		"NYSE":   "XNYS",
+		"NASDAQ": "XNYS",
+		"AMEX":   "XNYS",
+		"XNAS":   "XNYS",
+		"XNYS":   "XNYS",
+	} {
+		cal := LookupCalendar(alias)
+		if cal.Name != want {
+			t.Fatalf("LookupCalendar(%q).Name = %q, want %q", alias, cal.Name, want)
+		}
+		if cal.CoverageStart == "" || cal.CoverageEnd == "" || cal.Source == "" || cal.UpdatedAt == "" {
+			t.Fatalf("LookupCalendar(%q) missing metadata: %+v", alias, cal)
+		}
+	}
+}
+
+func TestWaveNYSEHolidayCalendar(t *testing.T) {
+	cal := LookupCalendar("XNYS")
+	holidays := []string{
+		"2024-01-01", "2024-01-15", "2024-02-19", "2024-03-29", "2024-05-27",
+		"2024-06-19", "2024-07-04", "2024-09-02", "2024-11-28", "2024-12-25",
+		"2025-01-01", "2025-01-09", "2025-04-18", "2025-07-04",
+		"2026-01-01", "2026-07-03", "2026-12-25",
+	}
+	for _, day := range holidays {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionClosedHoliday {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionClosedHoliday)
+		}
+		if _, ok := ResolveBarCloseTime("XNYS", "1d", d); ok {
+			t.Fatalf("expected closed day %s to reject 1d bar resolution", day)
+		}
+	}
+}
+
+func TestWaveNYSEEarlyClose(t *testing.T) {
+	cal := LookupCalendar("XNYS")
+	earlyDays := []string{"2024-07-03", "2024-11-29", "2024-12-24", "2025-07-03", "2025-11-28", "2025-12-24", "2026-11-27", "2026-12-24"}
+	for _, day := range earlyDays {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionHalfDay {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionHalfDay)
+		}
+		w, ok := cal.SessionWindowFor(d)
+		if !ok || w.Close.In(cal.Loc).Hour() != 13 {
+			t.Fatalf("%s SessionWindowFor close = %v (ok=%t), want 13:00 ET", day, w.Close.In(cal.Loc), ok)
+		}
+		bar1230 := time.Date(d.Year(), d.Month(), d.Day(), 12, 30, 0, 0, cal.Loc)
+		got, st, ok := ResolveBarCloseTimeForSession("XNYS", "rth", "1h", bar1230)
+		if !ok || st != SessionHalfDay || got.In(cal.Loc).Hour() != 13 || got.In(cal.Loc).Minute() != 0 {
+			t.Fatalf("%s 12:30 1h close = %v (st=%s ok=%t), want 13:00 ET", day, got.In(cal.Loc), st, ok)
+		}
+	}
+}
+
+func TestWaveChinaSpringFestival(t *testing.T) {
+	cal := LookupCalendar("SSE")
+	closed := []string{
+		"2024-02-09", "2024-02-12", "2024-02-13", "2024-02-14", "2024-02-15", "2024-02-16",
+		"2025-01-28", "2025-02-04",
+		"2026-02-16", "2026-02-23",
+	}
+	for _, day := range closed {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionClosedHoliday {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionClosedHoliday)
+		}
+	}
+	// Mainland makeup weekend workdays remain closed for A-share trading.
+	for _, wknd := range []string{"2024-02-04", "2024-02-18"} {
+		d := mustDateInCal(t, wknd, cal)
+		if st := cal.SessionStatus(d); st != SessionClosedWeekend {
+			t.Fatalf("makeup weekend %s status = %s, want %s", wknd, st, SessionClosedWeekend)
+		}
+	}
+	for _, openDay := range []string{"2024-02-08", "2024-02-19", "2026-02-13", "2026-02-24"} {
+		d := mustDateInCal(t, openDay, cal)
+		if st := cal.SessionStatus(d); st != SessionOpen {
+			t.Fatalf("%s status = %s, want %s", openDay, st, SessionOpen)
+		}
+	}
+}
+
+func TestWaveChinaNationalDay(t *testing.T) {
+	cal := LookupCalendar("XSHE")
+	closed := []string{
+		"2024-10-01", "2024-10-02", "2024-10-03", "2024-10-04", "2024-10-07",
+		"2025-10-01", "2025-10-08",
+		"2026-10-01", "2026-10-07",
+	}
+	for _, day := range closed {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionClosedHoliday {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionClosedHoliday)
+		}
+	}
+	for _, openDay := range []string{"2024-09-30", "2024-10-08"} {
+		d := mustDateInCal(t, openDay, cal)
+		if st := cal.SessionStatus(d); st != SessionOpen {
+			t.Fatalf("%s status = %s, want %s", openDay, st, SessionOpen)
+		}
+	}
+}
+
+func TestWaveChinaMidAutumn(t *testing.T) {
+	cal := LookupCalendar("XSHG")
+	for _, day := range []string{"2024-09-16", "2024-09-17", "2025-10-06", "2026-09-25"} {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionClosedHoliday {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionClosedHoliday)
+		}
+	}
+}
+
+func TestWaveHongKongHoliday(t *testing.T) {
+	cal := LookupCalendar("HKEX")
+	closed := []string{
+		// Pre-SWT Typhoon / Black Rainstorm full-day closures
+		"2023-07-17", "2023-09-01", "2023-09-08", "2024-09-06",
+		// Statutory HKEX holidays
+		"2024-03-29", "2024-04-01", "2024-05-15", "2024-07-01",
+		"2025-04-18", "2026-04-03", "2026-07-01",
+	}
+	for _, day := range closed {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionClosedHoliday {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionClosedHoliday)
+		}
+	}
+}
+
+func TestWaveHongKongHalfDay(t *testing.T) {
+	cal := LookupCalendar("XHKG")
+	for _, day := range []string{"2024-02-09", "2024-12-24", "2024-12-31", "2025-01-28", "2026-02-16", "2026-12-24", "2026-12-31"} {
+		d := mustDateInCal(t, day, cal)
+		if st := cal.SessionStatus(d); st != SessionHalfDay {
+			t.Fatalf("%s status = %s, want %s", day, st, SessionHalfDay)
+		}
+		w, ok := cal.SessionWindowFor(d)
+		if !ok || w.HasBreak || w.Close.In(cal.Loc).Hour() != 12 {
+			t.Fatalf("%s HKEX half-day window = %+v (ok=%t), want 12:00 HKT no break", day, w, ok)
+		}
+		morn := time.Date(d.Year(), d.Month(), d.Day(), 11, 30, 0, 0, cal.Loc)
+		got, st, ok := ResolveBarCloseTimeForSession("XHKG", "rth", "1h", morn)
+		if !ok || st != SessionHalfDay || got.In(cal.Loc).Hour() != 12 || got.In(cal.Loc).Minute() != 0 {
+			t.Fatalf("%s 11:30 1h close = %v (st=%s ok=%t), want 12:00 HKT", day, got.In(cal.Loc), st, ok)
+		}
+		aft := time.Date(d.Year(), d.Month(), d.Day(), 13, 0, 0, 0, cal.Loc)
+		if _, _, ok := ResolveBarCloseTimeForSession("XHKG", "rth", "1h", aft); ok {
+			t.Fatalf("%s afternoon bar on half day unexpectedly resolved", day)
+		}
+	}
+}
+
+func TestWaveCalendarUnknownRange(t *testing.T) {
+	cases := []struct {
+		calName, day string
+	}{
+		{"XSHG", "2019-12-31"},
+		{"XSHE", "2027-01-04"},
+		{"XHKG", "2027-01-04"},
+		{"XNYS", "1997-12-31"},
+		{"XNYS", "2028-01-03"},
+	}
+	for _, tc := range cases {
+		cal := LookupCalendar(tc.calName)
+		d := mustDateInCal(t, tc.day, cal)
+		if st := cal.SessionStatus(d); st != SessionOutOfCoverage {
+			t.Fatalf("%s %s status = %s, want %s", tc.calName, tc.day, st, SessionOutOfCoverage)
+		}
+		if _, st, ok := ResolveBarCloseTimeForSession(tc.calName, "rth", "1d", d); ok || st != SessionOutOfCoverage {
+			t.Fatalf("%s %s resolved out of coverage: st=%s ok=%t", tc.calName, tc.day, st, ok)
+		}
+	}
+	oocDay := time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
+	_, err := NewMarketBars([]RawBar{{Time: oocDay.UnixMilli(), Open: 10, High: 11, Low: 9, Close: 10.5, Volume: 100}}, nil, oocDay.Add(24*time.Hour), oocDay.Add(24*time.Hour), MarketOpts{CalendarName: "XSHG"})
+	if !errors.Is(err, ErrCalendarOutOfCoverage) {
+		t.Fatalf("expected ErrCalendarOutOfCoverage, got %v", err)
+	}
+}
+
+func TestWaveUnsupportedMarketCalendar(t *testing.T) {
+	calNames := []string{"UNKNOWN", "TSE", "UNSUPPORTED", ""}
+	for _, sym := range []string{"LSE:VOD", "TSE:7203", "CFE:VX1!"} {
+		calNames = append(calNames, CalendarForSymbol(sym))
+	}
+	d := time.Date(2024, 6, 3, 12, 0, 0, 0, time.UTC)
+	for _, calName := range calNames {
+		cal := LookupCalendar(calName)
+		if st := cal.SessionStatus(d); st != SessionUnsupported {
+			t.Fatalf("%q status = %s, want %s", calName, st, SessionUnsupported)
+		}
+		if _, st, ok := ResolveBarCloseTimeForSession(calName, "", "1d", d); ok || st != SessionUnsupported {
+			t.Fatalf("%q resolved unsupported: st=%s ok=%t", calName, st, ok)
+		}
+	}
+	obs := time.Date(2024, 6, 4, 0, 0, 0, 0, time.UTC)
+	_, err := NewMarketBars([]RawBar{{Time: time.Date(2024, 6, 3, 0, 0, 0, 0, time.UTC).UnixMilli(), Open: 10, High: 11, Low: 9, Close: 10.5}}, nil, obs, obs, MarketOpts{CalendarName: "LSE"})
+	if !errors.Is(err, ErrUnsupportedCalendar) {
+		t.Fatalf("expected ErrUnsupportedCalendar, got %v", err)
+	}
+}
+
+func TestWaveCalendarRevisionInvalidation(t *testing.T) {
+	daily := buildMarketDF(t, "2024-06-03", "2024-06-14", nil)
+	cal := LookupCalendar("XNYS")
+	asOf := time.Date(2024, 6, 12, 21, 0, 0, 0, time.UTC)
+	obs := time.Date(2024, 6, 15, 0, 0, 0, 0, time.UTC)
+
+	unclosedHourly := []RawBar{{
+		Time:  time.Date(2024, 6, 12, 15, 30, 0, 0, cal.Loc).UTC().UnixMilli(),
+		Open:  105,
+		High:  106,
+		Low:   104,
+		Close: 105.5,
+	}}
+	// At 19:00 UTC (15:00 EDT), the 15:30 ET hourly bar has not opened yet.
+	asOf15 := time.Date(2024, 6, 12, 19, 0, 0, 0, time.UTC)
+	mbBase, err := NewMarketBars(daily, nil, obs, asOf15, MarketOpts{CalendarName: "XNYS"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mbWithFuture, err := NewMarketBars(daily, unclosedHourly, obs, asOf15, MarketOpts{CalendarName: "XNYS"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mbBase.DataRevision != mbWithFuture.DataRevision {
+		t.Fatalf("post-AsOf daily/hourly bars polluted DataRevision: %q vs %q", mbBase.DataRevision, mbWithFuture.DataRevision)
+	}
+
+	// Sub-cent historical modification at visible history must invalidate DataRevision.
+	dailyEdited := append([]RawBar(nil), daily...)
+	dailyEdited[2].Close += 0.0001
+	mbEdited, err := NewMarketBars(dailyEdited, nil, obs, asOf, MarketOpts{CalendarName: "XNYS"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mbFull, err := NewMarketBars(daily, nil, obs, asOf, MarketOpts{CalendarName: "XNYS"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mbEdited.DataRevision == mbFull.DataRevision {
+		t.Fatalf("fine price edit did not invalidate DataRevision: %q", mbEdited.DataRevision)
+	}
+}
+
+func TestWaveTimeSemanticsCalendarsDSTExtendedOvernightAndQuarterly(t *testing.T) {
+	ny := LookupCalendar("XNYS").Loc
+	sh := LookupCalendar("XSHG").Loc
+	hk := LookupCalendar("XHKG").Loc
+
+	// US ETH 04:00-20:00, half-day ETH close at 17:00, overnight cross-midnight & holiday night rejection.
+	for _, tc := range []struct {
+		name, cal, sess, iv, open, want string
+		wantOK                          bool
+	}{
+		{"us eth premarket", "XNYS", "eth", "1h", "2024-06-03T04:00:00-04:00", "2024-06-03T05:00:00-04:00", true},
+		{"us eth late", "XNYS", "eth", "1h", "2024-06-03T19:00:00-04:00", "2024-06-03T20:00:00-04:00", true},
+		{"us half-day eth close", "XNYS", "eth", "1h", "2024-11-29T16:30:00-05:00", "2024-11-29T17:00:00-05:00", true},
+		{"us overnight cross-midnight", "XNYS", "overnight", "1h", "2024-06-03T23:30:00-04:00", "2024-06-04T00:30:00-04:00", true},
+		{"us overnight holiday eve reject", "XNYS", "overnight", "1h", "2024-07-03T20:00:00-04:00", "", false},
+		{"us overnight weekend reject", "XNYS", "overnight", "1h", "2024-06-07T20:00:00-04:00", "", false},
+		{"us dst spring intraday", "XNYS", "rth", "1h", "2024-03-11T09:30:00-04:00", "2024-03-11T10:30:00-04:00", true},
+		{"us dst fall intraday", "XNYS", "rth", "1h", "2024-11-04T09:30:00-05:00", "2024-11-04T10:30:00-05:00", true},
+		{"cn lunch break reject", "XSHG", "rth", "1h", "2024-06-03T11:30:00+08:00", "", false},
+		{"cn afternoon bar", "XSHG", "rth", "1h", "2024-06-03T13:00:00+08:00", "2024-06-03T14:00:00+08:00", true},
+		{"hk lunch break reject", "XHKG", "rth", "1h", "2024-06-03T12:00:00+08:00", "", false},
+		{"hk late afternoon", "XHKG", "rth", "1h", "2024-06-03T15:30:00+08:00", "2024-06-03T16:00:00+08:00", true},
+		{"cn local midnight daily non-lookahead", "XSHG", "", "1d", "2024-06-03T00:00:00+08:00", "2024-06-03T15:00:00+08:00", true},
+		{"q1 2024 good friday quarter-end", "XNYS", "", "3M", "2024-01-02T00:00:00Z", "2024-03-28T16:00:00-04:00", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			openT, err := time.Parse(time.RFC3339, tc.open)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _, ok := ResolveBarCloseTimeForSession(tc.cal, tc.sess, tc.iv, openT)
+			if ok != tc.wantOK {
+				t.Fatalf("ok=%t, want %t (got=%s)", ok, tc.wantOK, got)
+			}
+			if ok {
+				wantT, err := time.Parse(time.RFC3339, tc.want)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !got.Equal(wantT) {
+					t.Fatalf("got %s, want %s", got.In(ny), wantT)
+				}
+			}
+		})
+	}
+	_ = sh
+	_ = hk
+
+	// CN local-midnight 00:00+08:00 daily bar excluded before 15:00+08:00 during replay.
+	cnDay1 := time.Date(2024, 5, 31, 0, 0, 0, 0, sh)
+	cnDay2 := time.Date(2024, 6, 3, 0, 0, 0, 0, sh)
+	cnDaily := []RawBar{
+		{Time: cnDay1.UnixMilli(), Open: 10, High: 10.5, Low: 9.8, Close: 10.2, Volume: 100},
+		{Time: cnDay2.UnixMilli(), Open: 10.2, High: 10.8, Low: 10.1, Close: 10.7, Volume: 100},
+	}
+	obsLate := time.Date(2024, 6, 4, 0, 0, 0, 0, sh)
+	asOfMidday := time.Date(2024, 6, 3, 11, 0, 0, 0, sh)
+	mbCN, err := NewMarketBars(cnDaily, nil, obsLate, asOfMidday, MarketOpts{CalendarName: "XSHG"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mbCN.Daily[len(mbCN.Daily)-1].date; got != "2024-05-31" {
+		t.Fatalf("CN midday replay leaked unclosed 2024-06-03 bar stamped 00:00+08:00: got %s", got)
+	}
+
+	// :30-aligned extended hourly bars in loadExtendedHours + Analyze excludes future hourly bars.
+	usDaily := buildMarketDF(t, "2024-05-20", "2024-06-14", nil)
+	hStart := time.Date(2024, 6, 14, 9, 30, 0, 0, ny)
+	var usHourly []RawBar
+	for i := 0; i < 6; i++ {
+		t0 := hStart.Add(time.Duration(i) * time.Hour)
+		usHourly = append(usHourly, RawBar{
+			Time:      t0.UnixMilli(),
+			CloseTime: t0.Add(time.Hour).UnixMilli(),
+			Open:      100, High: 101, Low: 99, Close: 100.5, Volume: 10,
+		})
+	}
+	asOfUS := time.Date(2024, 6, 14, 12, 0, 0, 0, ny)
+	obsUS := time.Date(2024, 6, 15, 0, 0, 0, 0, ny)
+	mbETH, err := NewMarketBars(usDaily, usHourly, obsUS, asOfUS, MarketOpts{CalendarName: "XNYS", Extended: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mbETH.Frames[Degree1H]) != 2 {
+		t.Fatalf("expected 2 closed :30-aligned extended hourly bars before 12:00 ET, got %d", len(mbETH.Frames[Degree1H]))
+	}
+	// Mutate post-AsOf 14:30 hourly bar and verify Analyze stays byte-identical.
+	resA, err := Analyze(AnalysisInput{
+		Symbol: "US:SPY", Calendar: "XNYS", ExtendedHourly: true,
+		ObservedAt: obsUS, AsOf: asOfUS, Daily: usDaily, Hourly: usHourly,
+	}, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutHourly := append([]RawBar(nil), usHourly...)
+	mutHourly[5].High *= 5
+	mutHourly[5].Close *= 4
+	resB, err := Analyze(AnalysisInput{
+		Symbol: "US:SPY", Calendar: "XNYS", ExtendedHourly: true,
+		ObservedAt: obsUS, AsOf: asOfUS, Daily: usDaily, Hourly: mutHourly,
+	}, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resA.DataRevision != resB.DataRevision || resA.LatestClose != resB.LatestClose {
+		t.Fatalf("future hourly mutation altered Analyze result at replay AsOf: rev (%s,%s) price (%v,%v)",
+			resA.DataRevision, resB.DataRevision, resA.LatestClose, resB.LatestClose)
 	}
 }

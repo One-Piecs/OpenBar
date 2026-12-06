@@ -4,7 +4,7 @@
 package wave
 
 // AlgorithmVersion identifies the structural counting and scenario ruleset.
-const AlgorithmVersion = "wave-v4-calendar-fail-closed"
+const AlgorithmVersion = "wave-v5-unified-causal"
 
 // Degree represents an analysis timeframe degree in top-down Elliott Wave ordering.
 type Degree string

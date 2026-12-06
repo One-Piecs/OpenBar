@@ -186,6 +186,14 @@ func (s *waveSnapshot) advance(b market.Bar, closeMs int64) {
 	s.Through = b.T
 }
 
+func (s *waveSnapshot) closeMsFor(openMs, ivMs int64) int64 {
+	calName := wave.CalendarForSymbol(s.Symbol)
+	if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(calName, s.Session, s.Timeframe, time.UnixMilli(openMs)); ok {
+		return closeAt.UnixMilli()
+	}
+	return openMs + ivMs
+}
+
 func (s *waveSnapshot) resume(bars []market.Bar, ivMs int64) bool {
 	if len(bars) == 0 || s.terminal() {
 		return false
@@ -194,14 +202,14 @@ func (s *waveSnapshot) resume(bars []market.Bar, ivMs int64) bool {
 	if at < 0 {
 		s.Status = "revised"
 		s.EndReason = "history-unavailable"
-		s.EndedAt = bars[len(bars)-1].T + ivMs
+		s.EndedAt = s.closeMsFor(bars[len(bars)-1].T, ivMs)
 		return true
 	}
 	for i, j := at, len(s.Tail)-1; i >= 0 && j >= 0; i, j = i-1, j-1 {
 		if savedBarFrom(bars[i]) != s.Tail[j] {
 			s.Status = "revised"
 			s.EndReason = "history-changed"
-			s.EndedAt = bars[len(bars)-1].T + ivMs
+			s.EndedAt = s.closeMsFor(bars[len(bars)-1].T, ivMs)
 			return true
 		}
 	}
@@ -210,10 +218,10 @@ func (s *waveSnapshot) resume(bars []market.Bar, ivMs int64) bool {
 		if !chanBarValidOHLCV(bars[i]) || bars[i].T <= bars[i-1].T {
 			s.Status = "revised"
 			s.EndReason = "history-unavailable"
-			s.EndedAt = bars[i-1].T + ivMs
+			s.EndedAt = s.closeMsFor(bars[i-1].T, ivMs)
 			return true
 		}
-		s.advance(bars[i], bars[i].T+ivMs)
+		s.advance(bars[i], s.closeMsFor(bars[i].T, ivMs))
 		changed = true
 		if s.terminal() {
 			s.setCheckpoint(bars[:i+1])

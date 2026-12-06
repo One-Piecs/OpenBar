@@ -16,8 +16,11 @@ import (
 // ErrNoDailyBars is returned when no valid trading-calendar daily bars remain after filtering.
 var ErrNoDailyBars = errors.New("所选交易日历下没有可用日线。")
 
-// CalendarVersion must change whenever supported calendar rules or coverage change.
-const CalendarVersion = "openbar-calendar-v3"
+// ErrCalendarOutOfCoverage indicates historical bars fall outside verified offline exchange coverage.
+var ErrCalendarOutOfCoverage = fmt.Errorf("%w（超出日历覆盖范围）", ErrNoDailyBars)
+
+// ErrUnsupportedCalendar indicates the symbol's exchange calendar is unsupported and fails closed.
+var ErrUnsupportedCalendar = fmt.Errorf("%w（不支持的市场交易日历）", ErrNoDailyBars)
 
 var (
 	locNY  = mustLoadLoc("America/New_York")
@@ -43,11 +46,26 @@ type MarketOpts struct {
 	SupportsIntraday bool
 }
 
-// CalendarSpec describes exchange trading hours, lunch breaks, holidays, and timezone.
+// CalendarSpec describes exchange trading hours, lunch breaks, holidays, coverage, and timezone.
 type CalendarSpec struct {
-	Name        string
-	Loc         *time.Location
-	Supports24H bool
+	Name          string
+	Loc           *time.Location
+	Supports24H   bool
+	CoverageStart string
+	CoverageEnd   string
+	Source        string
+	UpdatedAt     string
+}
+
+// InCoverage reports whether YYYY-MM-DD day lies within this calendar's verified offline coverage window.
+func (c CalendarSpec) InCoverage(day string) bool {
+	if c.Supports24H || c.Name == "24/7" {
+		return true
+	}
+	if c.Name == "" || c.Name == "UNSUPPORTED" || c.CoverageStart == "" || c.CoverageEnd == "" {
+		return false
+	}
+	return day >= c.CoverageStart && day <= c.CoverageEnd
 }
 
 // LookupCalendar resolves an exchange calendar name ("XNYS", "XSHG", "XSHE", "XHKG", "24/7").
@@ -55,15 +73,17 @@ func LookupCalendar(name string) CalendarSpec {
 	key := strings.ToUpper(strings.TrimSpace(name))
 	switch key {
 	case "24/7", "24X7", "CRYPTO":
-		return CalendarSpec{Name: "24/7", Loc: locUTC, Supports24H: true}
-	case "XSHG", "XSHE", "SSE", "SZSE":
-		return CalendarSpec{Name: strings.ToUpper(strings.TrimSpace(name)), Loc: locSH}
+		return CalendarSpec{Name: "24/7", Loc: locUTC, Supports24H: true, Source: "Continuous 24/7 UTC", UpdatedAt: calendarUpdatedAt}
+	case "XSHG", "SSE":
+		return CalendarSpec{Name: "XSHG", Loc: locSH, CoverageStart: cnHkCoverageStart, CoverageEnd: cnHkCoverageEnd, Source: "SSE Official Holiday Notices (2020-2026)", UpdatedAt: calendarUpdatedAt}
+	case "XSHE", "SZSE":
+		return CalendarSpec{Name: "XSHE", Loc: locSH, CoverageStart: cnHkCoverageStart, CoverageEnd: cnHkCoverageEnd, Source: "SZSE Official Holiday Notices (2020-2026)", UpdatedAt: calendarUpdatedAt}
 	case "XHKG", "HKEX":
-		return CalendarSpec{Name: "XHKG", Loc: locHK}
-	case "XNYS", "NYSE", "NASDAQ", "AMEX":
-		return CalendarSpec{Name: "XNYS", Loc: locNY}
+		return CalendarSpec{Name: "XHKG", Loc: locHK, CoverageStart: cnHkCoverageStart, CoverageEnd: cnHkCoverageEnd, Source: "HKEX Holiday Circulars & Weather Notices (2020-2026)", UpdatedAt: calendarUpdatedAt}
+	case "XNYS", "NYSE", "NASDAQ", "AMEX", "XNAS":
+		return CalendarSpec{Name: "XNYS", Loc: locNY, CoverageStart: xnysCoverageStart, CoverageEnd: xnysCoverageEnd, Source: "NYSE/NASDAQ Official Schedules (1998-2027)", UpdatedAt: calendarUpdatedAt}
 	default:
-		return CalendarSpec{Name: "UNSUPPORTED", Loc: locUTC}
+		return CalendarSpec{Name: "UNSUPPORTED", Loc: locUTC, Source: "Unsupported Market (Fail-Closed)", UpdatedAt: calendarUpdatedAt}
 	}
 }
 
@@ -245,93 +265,241 @@ type SessionWindow struct {
 	BreakEnd   time.Time
 }
 
-// SessionWindowFor returns the trading session bounds for date (YYYY-MM-DD in cal.Loc),
-// or (_, false) if the exchange is closed on that date.
-func (c CalendarSpec) SessionWindowFor(date time.Time) (SessionWindow, bool) {
+// SessionStatus returns the authoritative status for date (in c.Loc), failing closed outside coverage.
+func (c CalendarSpec) SessionStatus(date time.Time) CalendarSessionStatus {
+	if c.Name == "" || c.Name == "UNSUPPORTED" {
+		return SessionUnsupported
+	}
+	if c.Supports24H || c.Name == "24/7" {
+		return SessionOpen
+	}
+	y, m, d := date.Year(), date.Month(), date.Day()
+	label := formatDate(y, m, d)
+	if !c.InCoverage(label) {
+		return SessionOutOfCoverage
+	}
+	wd := date.Weekday()
+	if wd == time.Saturday || wd == time.Sunday {
+		return SessionClosedWeekend
+	}
+	key := dateKey(y, m, d)
+	switch c.Name {
+	case "XSHG", "XSHE":
+		if cnEquityHolidays[key] {
+			return SessionClosedHoliday
+		}
+		return SessionOpen
+	case "XHKG":
+		if hkexHolidays[key] {
+			return SessionClosedHoliday
+		}
+		if hkexHalfDays[key] {
+			return SessionHalfDay
+		}
+		return SessionOpen
+	case "XNYS":
+		if isNYSEHoliday(date) {
+			return SessionClosedHoliday
+		}
+		if isNYSEEarlyClose(date) {
+			return SessionHalfDay
+		}
+		return SessionOpen
+	default:
+		return SessionUnsupported
+	}
+}
+
+func (c CalendarSpec) buildSessionWindow(date time.Time, status CalendarSessionStatus) SessionWindow {
 	y, m, d := date.Year(), date.Month(), date.Day()
 	label := formatDate(y, m, d)
 	switch c.Name {
 	case "24/7":
 		open := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-		return SessionWindow{Date: label, Open: open, Close: open.Add(24 * time.Hour)}, true
+		return SessionWindow{Date: label, Open: open, Close: open.Add(24 * time.Hour)}
 	case "XSHG", "XSHE":
-		wd := date.Weekday()
-		if wd == time.Saturday || wd == time.Sunday {
-			return SessionWindow{}, false
-		}
-		if (m == time.January && d == 1) || (m == time.May && d == 1) || (m == time.October && d >= 1 && d <= 3) {
-			return SessionWindow{}, false
-		}
 		open := time.Date(y, m, d, 9, 30, 0, 0, c.Loc).UTC()
 		bStart := time.Date(y, m, d, 11, 30, 0, 0, c.Loc).UTC()
 		bEnd := time.Date(y, m, d, 13, 0, 0, 0, c.Loc).UTC()
 		closeT := time.Date(y, m, d, 15, 0, 0, 0, c.Loc).UTC()
-		return SessionWindow{Date: label, Open: open, Close: closeT, HasBreak: true, BreakStart: bStart, BreakEnd: bEnd}, true
+		return SessionWindow{Date: label, Open: open, Close: closeT, HasBreak: true, BreakStart: bStart, BreakEnd: bEnd}
 	case "XHKG":
-		wd := date.Weekday()
-		if wd == time.Saturday || wd == time.Sunday {
-			return SessionWindow{}, false
-		}
-		if (m == time.January && d == 1) || (m == time.December && (d == 25 || d == 26)) {
-			return SessionWindow{}, false
-		}
 		open := time.Date(y, m, d, 9, 30, 0, 0, c.Loc).UTC()
+		if status == SessionHalfDay {
+			closeT := time.Date(y, m, d, 12, 0, 0, 0, c.Loc).UTC()
+			return SessionWindow{Date: label, Open: open, Close: closeT}
+		}
 		bStart := time.Date(y, m, d, 12, 0, 0, 0, c.Loc).UTC()
 		bEnd := time.Date(y, m, d, 13, 0, 0, 0, c.Loc).UTC()
 		closeT := time.Date(y, m, d, 16, 0, 0, 0, c.Loc).UTC()
-		return SessionWindow{Date: label, Open: open, Close: closeT, HasBreak: true, BreakStart: bStart, BreakEnd: bEnd}, true
+		return SessionWindow{Date: label, Open: open, Close: closeT, HasBreak: true, BreakStart: bStart, BreakEnd: bEnd}
 	case "XNYS":
-		if isNYSEHoliday(date) {
-			return SessionWindow{}, false
-		}
 		open := time.Date(y, m, d, 9, 30, 0, 0, c.Loc).UTC()
 		closeHour := 16
-		if isNYSEEarlyClose(date) {
+		if status == SessionHalfDay {
 			closeHour = 13
 		}
 		closeT := time.Date(y, m, d, closeHour, 0, 0, 0, c.Loc).UTC()
-		return SessionWindow{Date: label, Open: open, Close: closeT}, true
+		return SessionWindow{Date: label, Open: open, Close: closeT}
 	default:
-		return SessionWindow{}, false
+		return SessionWindow{}
 	}
 }
 
-// ResolveBarCloseTime derives the earliest completion time for a standard
+// SessionWindowFor returns the trading session bounds for date (YYYY-MM-DD in cal.Loc),
+// or (_, false) if the exchange is closed or outside verified calendar coverage.
+func (c CalendarSpec) SessionWindowFor(date time.Time) (SessionWindow, bool) {
+	status := c.SessionStatus(date)
+	if status != SessionOpen && status != SessionHalfDay {
+		return SessionWindow{}, false
+	}
+	return c.buildSessionWindow(date, status), true
+}
+
+// projectedSessionWindowFor returns forward-only projected session dates for scenario
+// future-date axes beyond CoverageEnd without relaxing historical SessionWindowFor validation.
+func (c CalendarSpec) projectedSessionWindowFor(date time.Time) (SessionWindow, bool) {
+	y, m, d := date.Year(), date.Month(), date.Day()
+	label := formatDate(y, m, d)
+	if c.InCoverage(label) {
+		return c.SessionWindowFor(date)
+	}
+	if c.Name == "" || c.Name == "UNSUPPORTED" || label <= c.CoverageEnd {
+		return SessionWindow{}, false
+	}
+	wd := date.Weekday()
+	if wd == time.Saturday || wd == time.Sunday {
+		return SessionWindow{}, false
+	}
+	if c.Name == "XNYS" {
+		if isNYSEHoliday(date) {
+			return SessionWindow{}, false
+		}
+		status := SessionOpen
+		if isNYSEEarlyClose(date) {
+			status = SessionHalfDay
+		}
+		return c.buildSessionWindow(date, status), true
+	}
+	return c.buildSessionWindow(date, SessionOpen), true
+}
+
+func isExtendedSessionTag(session string) bool {
+	switch strings.ToLower(strings.TrimSpace(session)) {
+	case "eth", "extended", "overnight", "all":
+		return true
+	default:
+		return false
+	}
+}
+
+func calendarDateForOpen(cal CalendarSpec, open time.Time) time.Time {
+	if open.UnixMilli()%86_400_000 == 0 {
+		u := open.UTC()
+		return time.Date(u.Year(), u.Month(), u.Day(), 12, 0, 0, 0, cal.Loc)
+	}
+	local := open.In(cal.Loc)
+	return time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, cal.Loc)
+}
+
+// ResolveBarCloseTime derives the earliest completion time for a standard RTH
 // calendar bar. It returns false when the bar's session or interval is not
-// represented by OpenBar's calendar model; callers must keep such data
-// unavailable instead of guessing from a fixed duration.
+// represented by OpenBar's verified calendar model.
 func ResolveBarCloseTime(calendarName, interval string, open time.Time) (time.Time, bool) {
+	t, _, ok := ResolveBarCloseTimeForSession(calendarName, "", interval, open)
+	return t, ok
+}
+
+// ResolveBarCloseTimeForSession derives the earliest completion time for a bar
+// under the specified calendar and session ("rth", "eth", "overnight", "all", "default").
+func ResolveBarCloseTimeForSession(calendarName, session, interval string, open time.Time) (time.Time, CalendarSessionStatus, bool) {
 	cal := LookupCalendar(calendarName)
+	if cal.Name == "UNSUPPORTED" {
+		return time.Time{}, SessionUnsupported, false
+	}
 	open = open.UTC()
 	key := strings.TrimSpace(interval)
 
 	if cal.Supports24H {
 		if span, ok := fixedWaveInterval(key); ok {
-			if span == 0 { // calendar periods
+			if span == 0 {
 				return resolveCalendarPeriodClose(cal, key, open)
 			}
-			return open.Add(span), true
+			return open.Add(span), SessionOpen, true
 		}
-		return time.Time{}, false
+		return time.Time{}, SessionOpen, false
 	}
 
-	if key == "1d" || key == "d" || key == "day" {
-		local := time.Date(open.Year(), open.Month(), open.Day(), 12, 0, 0, 0, cal.Loc)
-		w, ok := cal.SessionWindowFor(local)
-		if !ok {
-			return time.Time{}, false
+	if key == "1d" || key == "1D" || key == "d" || key == "day" {
+		local := calendarDateForOpen(cal, open)
+		status := cal.SessionStatus(local)
+		if status != SessionOpen && status != SessionHalfDay {
+			return time.Time{}, status, false
 		}
-		return w.Close, true
+		return cal.buildSessionWindow(local, status).Close, status, true
 	}
+
 	if span, ok := fixedWaveInterval(key); ok && span > 0 {
-		local := open.In(cal.Loc)
-		w, ok := cal.SessionWindowFor(local)
-		if !ok || open.Before(w.Open) || !open.Before(w.Close) {
-			return time.Time{}, false
+		if cal.Name == "XNYS" && isExtendedSessionTag(session) {
+			return resolveUSExtendedIntradayClose(cal, open, span)
 		}
-		return addTradingDuration(w, open, span)
+		local := open.In(cal.Loc)
+		status := cal.SessionStatus(local)
+		if status != SessionOpen && status != SessionHalfDay {
+			return time.Time{}, status, false
+		}
+		w := cal.buildSessionWindow(local, status)
+		if open.Before(w.Open) || !open.Before(w.Close) {
+			return time.Time{}, status, false
+		}
+		end, valid := addTradingDuration(w, open, span)
+		return end, status, valid
 	}
 	return resolveCalendarPeriodClose(cal, key, open)
+}
+
+func resolveUSExtendedIntradayClose(cal CalendarSpec, open time.Time, span time.Duration) (time.Time, CalendarSessionStatus, bool) {
+	local := open.In(cal.Loc)
+	y, m, d := local.Year(), local.Month(), local.Day()
+	hour := local.Hour()
+
+	ethCloseFor := func(day time.Time, st CalendarSessionStatus) time.Time {
+		closeHour := 20
+		if st == SessionHalfDay {
+			closeHour = 17
+		}
+		return time.Date(day.Year(), day.Month(), day.Day(), closeHour, 0, 0, 0, cal.Loc).UTC()
+	}
+
+	// Overnight continuation 20:00-23:59 ET belongs to the next open NYSE session day (T+1).
+	if hour >= 20 {
+		nextDay := time.Date(y, m, d+1, 12, 0, 0, 0, cal.Loc)
+		nextStatus := cal.SessionStatus(nextDay)
+		if nextStatus != SessionOpen && nextStatus != SessionHalfDay {
+			return time.Time{}, nextStatus, false
+		}
+		end := open.Add(span)
+		limit := ethCloseFor(nextDay, nextStatus)
+		if end.After(limit) {
+			end = limit
+		}
+		return end, nextStatus, end.After(open)
+	}
+
+	today := time.Date(y, m, d, 12, 0, 0, 0, cal.Loc)
+	status := cal.SessionStatus(today)
+	if status != SessionOpen && status != SessionHalfDay {
+		return time.Time{}, status, false
+	}
+	limit := ethCloseFor(today, status)
+	if !open.Before(limit) {
+		return time.Time{}, status, false
+	}
+	end := open.Add(span)
+	if end.After(limit) {
+		end = limit
+	}
+	return end, status, end.After(open)
 }
 
 func fixedWaveInterval(key string) (time.Duration, bool) {
@@ -344,11 +512,11 @@ func fixedWaveInterval(key string) (time.Duration, bool) {
 		return 15 * time.Minute, true
 	case "30m":
 		return 30 * time.Minute, true
-	case "1h", "60":
+	case "1h", "1H", "60":
 		return time.Hour, true
-	case "4h", "240":
+	case "4h", "4H", "240":
 		return 4 * time.Hour, true
-	case "1d", "d", "day", "1w", "w", "week", "1M", "1mth", "month", "3M", "3mth", "quarter":
+	case "1d", "1D", "d", "day", "1w", "1W", "w", "week", "1M", "M", "1mth", "month", "3M", "3mth", "quarter":
 		return 0, true
 	}
 	if len(key) > 1 {
@@ -373,58 +541,70 @@ func addTradingDuration(w SessionWindow, open time.Time, span time.Duration) (ti
 		}
 		return end, end.After(open)
 	}
-	remaining := span
+	// Clip morning bars at midday BreakStart (matching SessionSlots and market/listed.go),
+	// and never admit bars that start inside the lunch halt.
 	if open.Before(w.BreakStart) {
-		beforeBreak := w.BreakStart.Sub(open)
-		if remaining <= beforeBreak {
-			return open.Add(remaining), true
+		end := open.Add(span)
+		if end.After(w.BreakStart) {
+			end = w.BreakStart
 		}
-		remaining -= beforeBreak
-		open = w.BreakEnd
-	} else if open.Before(w.BreakEnd) {
-		open = w.BreakEnd
+		return end, end.After(open)
 	}
-	end := open.Add(remaining)
+	if open.Before(w.BreakEnd) {
+		return time.Time{}, false
+	}
+	end := open.Add(span)
 	if end.After(w.Close) {
 		end = w.Close
 	}
 	return end, end.After(open)
 }
 
-func resolveCalendarPeriodClose(cal CalendarSpec, key string, open time.Time) (time.Time, bool) {
-	local := time.Date(open.Year(), open.Month(), open.Day(), 12, 0, 0, 0, cal.Loc)
-	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, cal.Loc)
+func resolveCalendarPeriodClose(cal CalendarSpec, key string, open time.Time) (time.Time, CalendarSessionStatus, bool) {
+	local := calendarDateForOpen(cal, open)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, cal.Loc)
 	var end time.Time
 	switch key {
-	case "1d", "d", "day":
+	case "1d", "1D", "d", "day":
 		end = start
-	case "1w", "w", "week":
+	case "1w", "1W", "w", "week":
 		last := time.Friday
 		if cal.Supports24H {
 			last = time.Sunday
 		}
 		offset := (int(last) - int(start.Weekday()) + 7) % 7
 		end = start.AddDate(0, 0, offset)
-	case "1M", "1mth", "month":
-		end = time.Date(start.Year(), start.Month()+1, 0, 0, 0, 0, 0, cal.Loc)
+	case "1M", "M", "1mth", "month":
+		end = time.Date(start.Year(), start.Month()+1, 0, 12, 0, 0, 0, cal.Loc)
 	case "3M", "3mth", "quarter":
 		month := ((int(start.Month())-1)/3 + 1) * 3
-		end = time.Date(start.Year(), time.Month(month)+1, 0, 0, 0, 0, 0, cal.Loc)
+		end = time.Date(start.Year(), time.Month(month)+1, 0, 12, 0, 0, 0, cal.Loc)
 	default:
-		return time.Time{}, false
+		return time.Time{}, SessionUnsupported, false
 	}
+	lastStatus := cal.SessionStatus(end)
 	for day := end; !day.Before(start); day = day.AddDate(0, 0, -1) {
-		if w, ok := cal.SessionWindowFor(day); ok {
-			return w.Close, true
+		st := cal.SessionStatus(day)
+		if st == SessionOpen || st == SessionHalfDay {
+			return cal.buildSessionWindow(day, st).Close, st, true
+		}
+		if st == SessionOutOfCoverage {
+			lastStatus = SessionOutOfCoverage
 		}
 	}
-	return time.Time{}, false
+	return time.Time{}, lastStatus, false
 }
 
 type slotPair struct {
 	start time.Time
 	end   time.Time
 }
+
+// Start returns the slot start timestamp.
+func (s slotPair) Start() time.Time { return s.start }
+
+// End returns the slot close timestamp.
+func (s slotPair) End() time.Time { return s.end }
 
 // SessionSlots splits a SessionWindow into hourly trading slots matching WaveDesk session_slots.
 func SessionSlots(w SessionWindow) []slotPair {
@@ -595,10 +775,13 @@ type MarketBars struct {
 	HourGroups         []hourGroup
 	HourlyCoverage     *HourlyCoverage
 	Quality            DataQuality
+	CalendarStatus     string
 	OmittedPeriods     map[string]bool
 	DataRevision       string
+	StrictCalendar     bool
 
-	periodEnds map[Degree]map[string]string
+	periodEnds     map[Degree]map[string]string
+	futureSessions []SessionWindow
 }
 
 func periodBucketEndpoint(day time.Time, level Degree) string {
@@ -645,6 +828,11 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 	// bars never leak into DataQuality or DataRevision.
 	asOfMs := asOfUTC.UnixMilli()
 	hourlyObsMs := hourlyObs.UnixMilli()
+	calStatus := string(SessionOpen)
+	if cal.Name == "UNSUPPORTED" {
+		calStatus = string(SessionUnsupported)
+	}
+	outOfCoverageCount := 0
 	preDaily := make([]RawBar, 0, len(dailyRaw))
 	for _, b := range dailyRaw {
 		var dayTime time.Time
@@ -656,6 +844,9 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		label := dayTime.Format("2006-01-02")
 		if label > todayLocal {
 			continue
+		}
+		if !cal.Supports24H && cal.Name != "UNSUPPORTED" && !cal.InCoverage(label) {
+			outOfCoverageCount++
 		}
 		if historical {
 			if b.CloseTime > 0 && b.CloseTime > asOfMs {
@@ -673,8 +864,25 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		if b.Time >= hourlyObsMs {
 			continue
 		}
-		if historicalHourly && b.CloseTime > 0 && b.CloseTime > hourlyObsMs {
-			continue
+		if historicalHourly {
+			if b.CloseTime > 0 && b.CloseTime > hourlyObsMs {
+				continue
+			}
+			if b.CloseTime == 0 {
+				sess := b.Session
+				if sess == "" && opts.Extended {
+					sess = "eth"
+				}
+				if closeAt, _, ok := ResolveBarCloseTimeForSession(cal.Name, sess, "1h", time.UnixMilli(b.Time)); ok && closeAt.UnixMilli() > hourlyObsMs {
+					continue
+				}
+			}
+		}
+		if !cal.Supports24H && cal.Name != "UNSUPPORTED" {
+			hLabel := time.UnixMilli(b.Time).In(cal.Loc).Format("2006-01-02")
+			if !cal.InCoverage(hLabel) {
+				outOfCoverageCount++
+			}
 		}
 		preHourly = append(preHourly, b)
 	}
@@ -686,7 +894,18 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		InvalidDropped:   qD.InvalidDropped + qH.InvalidDropped,
 		OutOfOrderFixed:  qD.OutOfOrderFixed + qH.OutOfOrderFixed,
 	}
+	if outOfCoverageCount > 0 {
+		calStatus = string(SessionOutOfCoverage)
+		q.Warnings = append(q.Warnings, fmt.Sprintf("calendar %s coverage (%s..%s) exceeded by %d input bar(s); excluded fail-closed",
+			cal.Name, cal.CoverageStart, cal.CoverageEnd, outOfCoverageCount))
+	}
+	if cal.Name == "UNSUPPORTED" {
+		return nil, ErrUnsupportedCalendar
+	}
 	if len(normDaily) == 0 {
+		if outOfCoverageCount > 0 {
+			return nil, ErrCalendarOutOfCoverage
+		}
 		return nil, ErrNoDailyBars
 	}
 
@@ -695,11 +914,15 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 	startCalDay := time.Date(firstDay.Year()-1, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	sessions := make([]SessionWindow, 0, int(lastCalDay.Sub(startCalDay)/(24*time.Hour)))
+	futureSessions := make([]SessionWindow, 0, int(lastCalDay.Sub(startCalDay)/(24*time.Hour)))
 	sessionByDate := make(map[string]SessionWindow, 4096)
 	for d := startCalDay; !d.After(lastCalDay); d = d.AddDate(0, 0, 1) {
 		if w, ok := cal.SessionWindowFor(d); ok {
 			sessions = append(sessions, w)
 			sessionByDate[w.Date] = w
+		}
+		if fw, ok := cal.projectedSessionWindowFor(d); ok {
+			futureSessions = append(futureSessions, fw)
 		}
 	}
 
@@ -722,6 +945,9 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		visibleDailyRaw = append(visibleDailyRaw, b)
 	}
 	if len(filteredDaily) == 0 {
+		if outOfCoverageCount > 0 {
+			return nil, ErrCalendarOutOfCoverage
+		}
 		return nil, ErrNoDailyBars
 	}
 
@@ -755,9 +981,12 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		FinalClosedSession: finalClosed,
 		Frames:             make(map[Degree][]Bar, 6),
 		Quality:            q,
+		CalendarStatus:     calStatus,
 		OmittedPeriods:     make(map[string]bool),
 		DataRevision:       ComputeDataRevision(visibleDailyRaw, normHourly),
+		StrictCalendar:     opts.StrictCalendar,
 		periodEnds:         periodEnds,
+		futureSessions:     futureSessions,
 	}
 
 	for _, lvl := range DailyDegrees {
@@ -794,9 +1023,18 @@ func (m *MarketBars) loadExtendedHours(hourly []RawBar, observed time.Time, hist
 
 	for _, b := range hourly {
 		start := time.UnixMilli(b.Time).UTC()
-		end := start.Add(time.Hour)
 		local := start.In(m.Cal.Loc)
-		if local.Minute() != 0 || !start.Before(observed) || (historical && end.After(observed)) {
+		var end time.Time
+		if b.CloseTime > b.Time {
+			end = time.UnixMilli(b.CloseTime).UTC()
+		} else if resolved, _, ok := ResolveBarCloseTimeForSession(m.Cal.Name, "eth", "1h", start); ok {
+			end = resolved.UTC()
+		} else if m.Cal.Supports24H {
+			end = start.Add(time.Hour)
+		} else {
+			continue
+		}
+		if !start.Before(observed) || (historical && end.After(observed)) {
 			continue
 		}
 		label := UTCLabel(end)
@@ -825,7 +1063,13 @@ func (m *MarketBars) loadExtendedHours(hourly []RawBar, observed time.Time, hist
 		used = append(used, local)
 
 		wallHour := ((local.Hour() / 4) + 1) * 4
-		wallEnd := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, m.Cal.Loc).Add(time.Duration(wallHour) * time.Hour)
+		var wallEnd time.Time
+		if wallHour >= 24 {
+			nextDay := time.Date(local.Year(), local.Month(), local.Day(), 12, 0, 0, 0, m.Cal.Loc).AddDate(0, 0, 1)
+			wallEnd = time.Date(nextDay.Year(), nextDay.Month(), nextDay.Day(), 0, 0, 0, 0, m.Cal.Loc)
+		} else {
+			wallEnd = time.Date(local.Year(), local.Month(), local.Day(), wallHour, 0, 0, 0, m.Cal.Loc)
+		}
 		groupEnd := UTCLabel(wallEnd.UTC())
 		if _, exists := groups[groupEnd]; !exists {
 			groupKeys = append(groupKeys, groupEnd)
@@ -1163,13 +1407,13 @@ func (m *MarketBars) Sample(level Degree, start, end string) []Bar {
 		}
 		incomplete := last < scheduled || (m.FinalClosedSession == "" || scheduled > m.FinalClosedSession)
 		if last < scheduled && m.FinalClosedSession != "" && scheduled <= m.FinalClosedSession && last < lastDataDate {
-			if m.Cal.Name == "XNYS" || m.Cal.Name == "24/7" {
+			if m.Cal.Name == "XNYS" || m.Cal.Name == "24/7" || m.StrictCalendar {
 				m.OmittedPeriods[string(level)+":"+b.endpoint] = true
 				continue
 			}
 		}
 		// Gap check between first and last observed session inside the bucket.
-		if m.Cal.Name == "XNYS" || m.Cal.Name == "24/7" {
+		if m.Cal.Name == "XNYS" || m.Cal.Name == "24/7" || m.StrictCalendar {
 			expCount := m.countSessionsBetween(first, last)
 			if expCount != len(b.rows) {
 				m.OmittedPeriods[string(level)+":"+b.endpoint] = true
@@ -1306,6 +1550,10 @@ func (m *MarketBars) FutureDates(level Degree, lastBar Bar, count int) []string 
 	if count <= 0 {
 		count = 12
 	}
+	projSessions := m.futureSessions
+	if len(projSessions) == 0 {
+		projSessions = m.Sessions
+	}
 	if level.IsHourly() {
 		lastT, err := time.Parse(time.RFC3339, lastBar.PeriodEnd)
 		if err != nil {
@@ -1320,9 +1568,9 @@ func (m *MarketBars) FutureDates(level Degree, lastBar Bar, count int) []string 
 				if level == Degree4H {
 					step = 4
 				}
-				i0 := sort.Search(len(m.Sessions), func(i int) bool { return m.Sessions[i].Date >= day })
-				for idx := i0; idx < len(m.Sessions) && idx < i0+20; idx++ {
-					d, _ := parseDateUTC(m.Sessions[idx].Date)
+				i0 := sort.Search(len(projSessions), func(i int) bool { return projSessions[i].Date >= day })
+				for idx := i0; idx < len(projSessions) && idx < i0+20; idx++ {
+					d, _ := parseDateUTC(projSessions[idx].Date)
 					base := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, m.Cal.Loc)
 					for hour := step; hour <= 24; hour += step {
 						end := base.Add(time.Duration(hour) * time.Hour).UTC()
@@ -1364,9 +1612,9 @@ func (m *MarketBars) FutureDates(level Degree, lastBar Bar, count int) []string 
 				}
 				return future
 			}
-			i0 := sort.Search(len(m.Sessions), func(i int) bool { return m.Sessions[i].Date >= day })
-			for idx := i0; idx < len(m.Sessions); idx++ {
-				w := m.Sessions[idx]
+			i0 := sort.Search(len(projSessions), func(i int) bool { return projSessions[i].Date >= day })
+			for idx := i0; idx < len(projSessions); idx++ {
+				w := projSessions[idx]
 				d, _ := parseDateUTC(w.Date)
 				base := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, m.Cal.Loc)
 				endHour := min(20, w.Close.In(m.Cal.Loc).Hour()+4)
@@ -1393,9 +1641,9 @@ func (m *MarketBars) FutureDates(level Degree, lastBar Bar, count int) []string 
 			return future
 		}
 
-		i0 := sort.Search(len(m.Sessions), func(i int) bool { return m.Sessions[i].Date >= day })
-		for idx := i0; idx < len(m.Sessions); idx++ {
-			slots := SessionSlots(m.Sessions[idx])
+		i0 := sort.Search(len(projSessions), func(i int) bool { return projSessions[i].Date >= day })
+		for idx := i0; idx < len(projSessions); idx++ {
+			slots := SessionSlots(projSessions[idx])
 			if level == Degree1H {
 				for _, s := range slots {
 					if s.end.After(lastT) {
@@ -1417,18 +1665,18 @@ func (m *MarketBars) FutureDates(level Degree, lastBar Bar, count int) []string 
 		return future
 	}
 
-	i0 := sort.Search(len(m.Sessions), func(i int) bool { return m.Sessions[i].Date > lastBar.PeriodEnd })
+	i0 := sort.Search(len(projSessions), func(i int) bool { return projSessions[i].Date > lastBar.PeriodEnd })
 	if level == Degree1D {
 		var future []string
-		for idx := i0; idx < len(m.Sessions) && len(future) < count; idx++ {
-			future = append(future, m.Sessions[idx].Date)
+		for idx := i0; idx < len(projSessions) && len(future) < count; idx++ {
+			future = append(future, projSessions[idx].Date)
 		}
 		return future
 	}
 	var future []string
 	var lastEP string
-	for idx := i0; idx < len(m.Sessions); idx++ {
-		w := m.Sessions[idx]
+	for idx := i0; idx < len(projSessions); idx++ {
+		w := projSessions[idx]
 		d, _ := parseDateUTC(w.Date)
 		ep := periodBucketEndpoint(d, level)
 		if ep != lastEP {

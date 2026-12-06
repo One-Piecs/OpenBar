@@ -383,7 +383,7 @@ func (a *application) selectedWaveDegree(res wave.AnalysisResult) wave.Degree {
 	return pref
 }
 
-func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj string, cfg wave.Config, now time.Time) (wave.AnalysisResult, bool) {
+func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj string, cfg wave.Config, observedAt, asOf time.Time) (wave.AnalysisResult, bool) {
 	if len(rawClosed) == 0 {
 		return wave.AnalysisResult{}, false
 	}
@@ -393,7 +393,7 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		ivMs = 3_600_000
 	}
 	calName := wave.CalendarForSymbol(symbol)
-	rawBars := marketBarsToWaveRawFor(rawClosed, ivMs, "chart", calName, interval)
+	rawBars := marketBarsToWaveRawForSession(rawClosed, ivMs, "chart", calName, session, interval)
 
 	if waveIntervalIsDaily(interval) && !cfg.EnableIntradayExt {
 		res, err := wave.Analyze(wave.AnalysisInput{
@@ -401,8 +401,8 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 			Calendar:   calName,
 			Session:    session,
 			Adjustment: adj,
-			ObservedAt: now,
-			AsOf:       now,
+			ObservedAt: observedAt,
+			AsOf:       asOf,
 			Daily:      rawBars,
 		}, cfg)
 		if err == nil {
@@ -416,13 +416,17 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		deg = wave.Degree1H
 	}
 	states := wave.EvaluateSeries(rawBars, nil, cfg, deg, symbol, "", true)
-	loc := time.UTC
-	if in, found := market.InstrumentOf(symbol); found && in.Loc != nil {
-		loc = in.Loc
+	cal := wave.LookupCalendar(calName)
+	loc := cal.Loc
+	if loc == nil || cal.Name == "UNSUPPORTED" {
+		loc = time.UTC
+		if in, found := market.InstrumentOf(symbol); found && in.Loc != nil {
+			loc = in.Loc
+		}
 	}
-	wbars := make([]wave.Bar, len(rawClosed))
-	for i, b := range rawClosed {
-		ct, closeOK := ivMsToWaveClose(calName, interval, b.T)
+	wbars := make([]wave.Bar, 0, len(rawClosed))
+	for _, b := range rawClosed {
+		ct, closeOK := ivMsToWaveCloseForSession(calName, session, interval, b.T)
 		if !closeOK {
 			continue
 		}
@@ -430,11 +434,14 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		if ivMs >= 86_400_000 {
 			lbl = time.UnixMilli(b.T).In(loc).Format("2006-01-02")
 		}
-		wbars[i] = wave.Bar{
+		wbars = append(wbars, wave.Bar{
 			Time: b.T, CloseTime: ct, Label: lbl, PeriodEnd: lbl,
 			Open: b.O, High: b.H, Low: b.L, Close: b.C, Volume: b.V,
 			HighOn: lbl, LowOn: lbl, HighTime: b.T, LowTime: b.T, Session: b.Session,
-		}
+		})
+	}
+	if len(wbars) == 0 {
+		return wave.AnalysisResult{}, false
 	}
 	atrMap := wave.WilderATR(wbars, cfg.ATRLength)
 	det := wave.Detect(wbars, cfg.Factor(deg), cfg.MinGap, cfg.ATRLength, nil, atrMap)
@@ -521,11 +528,7 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		)
 	}
 
-	futureDates := make([]string, 12)
-	lastMs := wbars[len(wbars)-1].CloseTime
-	for i := 0; i < 12; i++ {
-		futureDates[i] = wave.UTCLabel(time.UnixMilli(lastMs + int64(i+1)*ivMs).UTC())
-	}
+	futureDates := waveFutureDates(calName, session, interval, ivMs, wbars[len(wbars)-1], 12)
 
 	var atrPtr *float64
 	if det.HasATR {
@@ -570,18 +573,24 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 	wave.DescribeScenarios(row, fib, nil)
 
 	_ = states
+	provenance := "live_observed"
+	if asOf.Before(observedAt) {
+		provenance = "replay_reconstructed"
+	}
 	res := wave.AnalysisResult{
 		Symbol:           symbol,
 		Calendar:         calName,
+		CalendarVersion:  wave.CalendarVersion,
 		Session:          session,
 		Adjustment:       adj,
 		AlgorithmVersion: wave.AlgorithmVersion,
 		ConfigHash:       cfg.Hash(),
 		DataRevision:     wave.ComputeDataRevision(rawBars, nil),
 		Timezone:         loc.String(),
-		AsOf:             wave.UTCLabel(now.UTC()),
-		AsOfMs:           now.UnixMilli(),
-		ObservedAt:       wave.UTCLabel(now.UTC()),
+		AsOf:             wave.UTCLabel(asOf.UTC()),
+		AsOfMs:           asOf.UnixMilli(),
+		ObservedAt:       wave.UTCLabel(observedAt.UTC()),
+		DataProvenance:   provenance,
 		LatestDate:       wbars[len(wbars)-1].Label,
 		LatestClose:      wbars[len(wbars)-1].Close,
 		EarliestDate:     wbars[0].Label,
@@ -650,15 +659,16 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	asOf := now
 	var replayAt int64
 	if a.replay.active {
-		if iv, ok := intervalOf(a.interval); ok {
-			asOf = time.UnixMilli(barClose(rawClosed[len(rawClosed)-1].T, iv)).UTC()
+		calName := wave.CalendarForSymbol(a.symbol)
+		if closeAt, ok := ivMsToWaveCloseForSession(calName, session, a.interval, rawClosed[len(rawClosed)-1].T); ok {
+			asOf = time.UnixMilli(closeAt).UTC()
 		} else {
 			asOf = time.UnixMilli(rawClosed[len(rawClosed)-1].T).UTC()
 		}
 		replayAt = asOf.UnixMilli()
 	}
 
-	if local, ok := waveLocalFallback(rawClosed, a.symbol, a.interval, session, adj, cfg, asOf); ok {
+	if local, ok := waveLocalFallback(rawClosed, a.symbol, a.interval, session, adj, cfg, now, asOf); ok {
 		s.wave.localResult = local
 		s.wave.hasLocal = true
 	}
@@ -787,7 +797,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
 		// fetch deeper history unless the snapshot is already deep.
 		if len(existingDaily) >= 2000 {
-			dailyRaw = marketBarsToWaveRawFor(existingDaily, 86_400_000, "sharedFeed", wave.CalendarForSymbol(symbol), "1d")
+			dailyRaw = marketBarsToWaveRawForSession(existingDaily, 86_400_000, "sharedFeed", wave.CalendarForSymbol(symbol), session, "1d")
 			dailyObs = now
 		} else {
 			dKey := waveBarKey{Symbol: symbol, Interval: "1d", Session: session, Adjustment: adj, DataSource: request.DataSource, ReplayAt: replayAt}
@@ -800,19 +810,19 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 				dailyRaw = ent.bars
 				dailyObs = ent.observedAt
 			} else if len(existingDaily) > 0 {
-				dailyRaw = marketBarsToWaveRawFor(existingDaily, 86_400_000, "sharedFeed", wave.CalendarForSymbol(symbol), "1d")
+				dailyRaw = marketBarsToWaveRawForSession(existingDaily, 86_400_000, "sharedFeed", wave.CalendarForSymbol(symbol), session, "1d")
 				dailyObs = now
 			} else if request.Interval == "1d" {
-				dailyRaw = marketBarsToWaveRawFor(closedCopy, 86_400_000, "chart", wave.CalendarForSymbol(symbol), "1d")
+				dailyRaw = marketBarsToWaveRawForSession(closedCopy, 86_400_000, "chart", wave.CalendarForSymbol(symbol), session, "1d")
 				dailyObs = now
 			}
 		}
 
 		if len(existingHourly) > 0 {
-			hourlyRaw = marketBarsToWaveRawFor(existingHourly, 3_600_000, "sharedFeed", wave.CalendarForSymbol(symbol), "1h")
+			hourlyRaw = marketBarsToWaveRawForSession(existingHourly, 3_600_000, "sharedFeed", wave.CalendarForSymbol(symbol), session, "1h")
 			hourlyObs = now
 		} else if request.Interval == "1h" {
-			hourlyRaw = marketBarsToWaveRawFor(closedCopy, 3_600_000, "chart", wave.CalendarForSymbol(symbol), "1h")
+			hourlyRaw = marketBarsToWaveRawForSession(closedCopy, 3_600_000, "chart", wave.CalendarForSymbol(symbol), session, "1h")
 			hourlyObs = now
 		} else {
 			hKey := waveBarKey{Symbol: symbol, Interval: "1h", Session: session, Adjustment: adj, DataSource: request.DataSource, ReplayAt: replayAt}
@@ -900,9 +910,42 @@ func filterRawUpTo(bars []wave.RawBar, cutoffMs int64) []wave.RawBar {
 }
 
 func ivMsToWaveClose(calendarName, interval string, openMs int64) (int64, bool) {
-	closeAt, ok := wave.ResolveBarCloseTime(calendarName, interval, time.UnixMilli(openMs))
+	return ivMsToWaveCloseForSession(calendarName, "", interval, openMs)
+}
+
+func ivMsToWaveCloseForSession(calendarName, session, interval string, openMs int64) (int64, bool) {
+	closeAt, _, ok := wave.ResolveBarCloseTimeForSession(calendarName, session, interval, time.UnixMilli(openMs))
 	if !ok {
 		return 0, false
 	}
 	return closeAt.UnixMilli(), true
+}
+
+func waveFutureDates(calName, session, interval string, ivMs int64, lastBar wave.Bar, count int) []string {
+	out := make([]string, 0, count)
+	cal := wave.LookupCalendar(calName)
+	if ivMs >= 86_400_000 && cal.Name != "" && cal.Name != "UNSUPPORTED" {
+		day := time.UnixMilli(lastBar.Time).In(cal.Loc)
+		if lastBar.Time%86_400_000 == 0 {
+			day = time.UnixMilli(lastBar.Time).UTC()
+		}
+		cur := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, cal.Loc)
+		for steps := 0; len(out) < count && steps < 4000; steps++ {
+			cur = cur.AddDate(0, 0, 1)
+			if _, ok := cal.SessionWindowFor(cur); ok {
+				if interval == "1d" || steps%5 == 0 {
+					out = append(out, cur.Format("2006-01-02"))
+				}
+			}
+		}
+		if len(out) == count {
+			return out
+		}
+	}
+	lastMs := lastBar.CloseTime
+	for len(out) < count {
+		lastMs += ivMs
+		out = append(out, wave.UTCLabel(time.UnixMilli(lastMs).UTC()))
+	}
+	return out
 }

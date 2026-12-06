@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"candle/market"
+	"candle/wave"
 )
 
 // splitWaveClosedBars returns closed raw bars strictly visible up to current replay
@@ -17,13 +18,23 @@ func (a *application) splitWaveClosedBars() []market.Bar {
 			r := &a.replay
 			b := r.bucket(r.subCut)
 			hasNextSubInBucket := r.subCut+1 < len(r.sub) && r.bucket(r.subCut+1) == b
-			if hasNextSubInBucket && len(a.bars) > 1 {
+			if hasNextSubInBucket {
 				return a.bars[:len(a.bars)-1]
 			}
 		}
 		return a.bars
 	}
-	closed, _ := splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, false)
+	nowMs := time.Now().UnixMilli() + a.clock
+	calName := wave.CalendarForSymbol(a.symbol)
+	session := waveMarketSessionTag(a, a.symbol)
+	last := a.bars[len(a.bars)-1]
+	if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(calName, session, a.interval, time.UnixMilli(last.T)); ok {
+		if closeAt.UnixMilli() > nowMs {
+			return a.bars[:len(a.bars)-1]
+		}
+		return a.bars
+	}
+	closed, _ := splitChanBars(a.bars, a.interval, nowMs, false)
 	return closed
 }
 

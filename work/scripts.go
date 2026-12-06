@@ -172,7 +172,8 @@ func loadLoc(name string) *time.Location {
 // which starts a pair's day at midnight UTC.
 func (a *application) pineEnv() (pine.Env, string) {
 	iv, _ := intervalOf(a.interval)
-	env := pine.Env{Tick: a.tick(a.symbol), Ticker: a.symbol, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: a.interval, Calendar: wave.CalendarForSymbol(a.symbol), Loc: time.UTC,
+	session := waveMarketSessionTag(a, a.symbol)
+	env := pine.Env{Tick: a.tick(a.symbol), Ticker: a.symbol, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: a.interval, Calendar: wave.CalendarForSymbol(a.symbol), Session: session, Loc: time.UTC,
 		DayOf: midnights(time.UTC)}
 	if in, ok := market.InstrumentOf(a.symbol); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
@@ -183,8 +184,13 @@ func (a *application) pineEnv() (pine.Env, string) {
 			env.Loc = chicago
 		}
 	}
-	if n := len(a.bars); n > 0 && iv.ms > 0 {
-		env.LastClosed = time.Now().UnixMilli()+a.clock >= a.bars[n-1].T+iv.ms
+	if n := len(a.bars); n > 0 {
+		nowMs := time.Now().UnixMilli() + a.clock
+		if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(env.Calendar, env.Session, a.interval, time.UnixMilli(a.bars[n-1].T)); ok {
+			env.LastClosed = nowMs >= closeAt.UnixMilli()
+		} else if iv.ms > 0 {
+			env.LastClosed = nowMs >= a.bars[n-1].T+iv.ms
+		}
 	}
 	var wcfg *wave.Config
 	var waveInd *indicator

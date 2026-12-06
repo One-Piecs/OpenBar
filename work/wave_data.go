@@ -333,11 +333,19 @@ func marketBarsToWaveRaw(bars []market.Bar, ivMs int64, source string) []wave.Ra
 }
 
 func marketBarsToWaveRawFor(bars []market.Bar, ivMs int64, source, calendarName, intervalKey string) []wave.RawBar {
+	return marketBarsToWaveRawForSession(bars, ivMs, source, calendarName, "", intervalKey)
+}
+
+func marketBarsToWaveRawForSession(bars []market.Bar, ivMs int64, source, calendarName, session, intervalKey string) []wave.RawBar {
 	out := make([]wave.RawBar, len(bars))
 	for i, b := range bars {
 		closeT := int64(0)
 		if calendarName != "" && intervalKey != "" {
-			if closeAt, ok := wave.ResolveBarCloseTime(calendarName, intervalKey, time.UnixMilli(b.T)); ok {
+			effSession := session
+			if b.Session != "" {
+				effSession = b.Session
+			}
+			if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(calendarName, effSession, intervalKey, time.UnixMilli(b.T)); ok {
 				closeT = closeAt.UnixMilli()
 			}
 		} else if ivMs > 0 {
@@ -568,7 +576,7 @@ func (m *waveDataManager) fetchAndCacheBars(
 		}
 		return call.entry
 	}
-	raw := marketBarsToWaveRawFor(bars, ivMs, "feed", wave.CalendarForSymbol(key.Symbol), key.Interval)
+	raw := marketBarsToWaveRawForSession(bars, ivMs, "feed", wave.CalendarForSymbol(key.Symbol), key.Session, key.Interval)
 	ent := waveBarEntry{bars: raw, observedAt: now}
 	call.entry = ent
 

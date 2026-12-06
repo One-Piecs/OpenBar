@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"candle/market"
+	"candle/wave"
 )
 
 func TestWaveCalendarAwareRawCloseTimes(t *testing.T) {
@@ -50,4 +51,53 @@ func mustIntervalMs(t *testing.T, key string) int64 {
 		t.Fatalf("unknown interval %q", key)
 	}
 	return iv.ms
+}
+
+func TestWaveSplitClosedBarsReplaySubStepLen1(t *testing.T) {
+	a := testApp()
+	a.replay.active = true
+	base := time.Date(2025, 1, 2, 10, 0, 0, 0, time.UTC).UnixMilli()
+	bar := market.Bar{T: base, O: 100, H: 101, L: 99, C: 100.5, V: 10}
+	a.bars = []market.Bar{bar}
+	a.replay.full = []market.Bar{bar, {T: base + 3_600_000, O: 100.5, H: 102, L: 100, C: 101, V: 10}}
+	a.replay.step = "1m"
+	a.replay.sub = []market.Bar{
+		{T: base, O: 100, H: 100.5, L: 99.8, C: 100.2, V: 5},
+		{T: base + 60_000, O: 100.2, H: 101, L: 99, C: 100.5, V: 5},
+	}
+	a.replay.subCut = 0
+	if got := a.splitWaveClosedBars(); len(got) != 0 {
+		t.Fatalf("mid-bucket 1m substep with 1 bar leaked unclosed candle: len=%d", len(got))
+	}
+	a.replay.subCut = 1
+	if got := a.splitWaveClosedBars(); len(got) != 1 {
+		t.Fatalf("completed 1m substep should yield 1 closed bar: len=%d", len(got))
+	}
+}
+
+func TestWaveLocalFallbackProvenanceAndNonGhostBars(t *testing.T) {
+	bars := fakeBars(60, 3_600_000)
+	asOf := time.UnixMilli(bars[len(bars)-1].T).Add(time.Hour)
+	obs := asOf
+	res, ok := waveLocalFallback(bars, "BTCUSDT", "1h", "", "", wave.DefaultConfig(), obs, asOf)
+	if !ok {
+		t.Fatal("expected local fallback to succeed")
+	}
+	if res.DataProvenance != "live_observed" {
+		t.Fatalf("live DataProvenance = %q, want live_observed", res.DataProvenance)
+	}
+	row := res.Levels[wave.Degree1H]
+	if row == nil || len(row.Bars) == 0 {
+		t.Fatal("expected non-empty 1H bars in fallback result")
+	}
+	for i, b := range row.Bars {
+		if b.Close <= 0 {
+			t.Fatalf("ghost zero bar found at %d: %+v", i, b)
+		}
+	}
+
+	replayRes, ok := waveLocalFallback(bars, "BTCUSDT", "1h", "", "", wave.DefaultConfig(), obs.Add(24*time.Hour), asOf)
+	if !ok || replayRes.DataProvenance != "replay_reconstructed" {
+		t.Fatalf("replay DataProvenance = %q (ok=%t), want replay_reconstructed", replayRes.DataProvenance, ok)
+	}
 }

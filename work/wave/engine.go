@@ -609,6 +609,10 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	if asOf.Before(obsAt) {
 		provenance = "replay_reconstructed"
 	}
+	calStatus := mb.CalendarStatus
+	if calStatus == "" {
+		calStatus = "ok"
+	}
 	return AnalysisResult{
 		Symbol:              in.Symbol,
 		Market:              in.Market,
@@ -639,7 +643,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 		ScaleTransitionAt:   scaleTransAt,
 		ScaleModeVersion:    AlgorithmVersion,
 		PriceSpanRatio:      spanRatio,
-		CalendarStatus:      "ok",
+		CalendarStatus:      calStatus,
 		DataProvenance:      provenance,
 		Factors:             cfg.Factors,
 		MinGap:              cfg.MinGap,

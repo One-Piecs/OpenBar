@@ -360,3 +360,54 @@ plot(nz(wave.invalidation(), -1), "inv")
 		}
 	}
 }
+
+func TestPineWaveUnclosedHTFBarDuringLTFStrategy(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Construct US regular 1H bars over two days. On day 2 morning (10:30-11:30),
+	// the daily parent bar (closing at 16:00 ET) is still unclosed and must NOT leak.
+	var bars []market.Bar
+	days := []time.Time{
+		time.Date(2024, 6, 3, 9, 30, 0, 0, ny),
+		time.Date(2024, 6, 4, 9, 30, 0, 0, ny),
+	}
+	for dIdx, d0 := range days {
+		for h := 0; h < 7; h++ {
+			t0 := d0.Add(time.Duration(h) * time.Hour)
+			price := 100.0 + float64(dIdx*10+h)
+			if dIdx == 1 && h >= 2 {
+				price = 999.0 // later day-2 spike after morning bars
+			}
+			bars = append(bars, market.Bar{
+				T: t0.UnixMilli(),
+				O: price, H: price + 1, L: price - 1, C: price + 0.5, V: 100,
+			})
+		}
+	}
+
+	env := Env{
+		Ticker:     "US:AAPL",
+		Calendar:   "XNYS",
+		Session:    "rth",
+		IntervalMs: 3_600_000,
+		Period:     "60",
+		LastClosed: true,
+		Loc:        ny,
+	}
+	src := `//@version=6
+indicator("HTF Causality")
+plot(wave.parent_direction(), "pdir")
+plot(wave.direction(), "dir")
+`
+	full := runWavePine(t, src, bars, env)
+	// Cut right after day 2 morning 10:30 bar (index 8, close = 11:30 ET < 16:00 ET).
+	cut := 8
+	prefix := runWavePine(t, src, bars[:cut+1], env)
+	for i := 0; i <= cut; i++ {
+		if full.wave.states[i] != prefix.wave.states[i] {
+			t.Fatalf("bar %d wave state leaked future HTF/LTF info: full=%+v prefix=%+v", i, full.wave.states[i], prefix.wave.states[i])
+		}
+	}
+}

@@ -197,6 +197,7 @@ type Env struct {
 	Period         string              // timeframe.period: "1", "60", "240", "D", "W"
 	WaveInterval   string              // OpenBar interval key, preserving calendar units such as 1M
 	Calendar       string              // OpenBar exchange calendar used for wave timestamps
+	Session        string              // Exchange session tag ("rth", "eth", "default")
 	WaveMode       string              // "local" or "full"; empty preserves legacy Local behavior
 	WaveStates     []wave.BarWaveState // optional precomputed causal Full state, aligned to chart bars
 	WaveStateTimes []int64             // chart bar opens that validate WaveStates alignment
