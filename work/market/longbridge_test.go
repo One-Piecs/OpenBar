@@ -2,6 +2,7 @@ package market
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -919,5 +920,91 @@ func TestLongbridgeExtendedQuote(t *testing.T) {
 	q, ok, err := h.Extended(t.Context(), "US:AAPL")
 	if err != nil || !ok || q != fb.ext || fb.called.Load() != 1 {
 		t.Fatalf("fallback got %+v ok=%v err=%v calls=%d", q, ok, err, fb.called.Load())
+	}
+}
+
+func TestLongbridgeNews(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
+
+	var localStatus atomic.Int32
+	localStatus.Store(http.StatusOK)
+	var seenSymbol, seenLang, seenRefresh string
+	var manualHits atomic.Int32
+
+	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/meta":
+			if r.Header.Get("Authorization") != "Bearer local-tok" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `{"ready":true,"status":"connected","authMode":"oauth","packages":[]}`)
+		case "/v1/news":
+			if r.Header.Get("Authorization") != "Bearer local-tok" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if st := int(localStatus.Load()); st != http.StatusOK {
+				http.Error(w, "status", st)
+				return
+			}
+			seenSymbol = r.URL.Query().Get("symbol")
+			seenLang = r.URL.Query().Get("lang")
+			seenRefresh = r.URL.Query().Get("refresh")
+			fmt.Fprint(w, `{"items":[{"id":"101","title":"Headline","description":"Desc","url":"https://longbridge.cn/news/101","publishedAt":1796499905,"commentsCount":2,"likesCount":5,"sharesCount":1}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer localSrv.Close()
+
+	manualSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		manualHits.Add(1)
+		if r.URL.Path == "/v1/meta" {
+			fmt.Fprint(w, `{"ready":true,"status":"connected"}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer manualSrv.Close()
+
+	resolver := NewLongbridgeResolver(LongbridgeResolverConfig{
+		LocalURL:      localSrv.URL,
+		LocalToken:    "local-tok",
+		LocalTokenSet: true,
+		ManualURL:     manualSrv.URL,
+		ManualToken:   "manual-tok",
+	}, nil)
+	h := NewLongbridgeWithResolver(nil, resolver)
+
+	// Non-hub symbol skips HTTP completely.
+	items, err := h.News(t.Context(), "BTCUSDT", "zh-CN", false)
+	if err != nil || items != nil || seenSymbol != "" {
+		t.Fatalf("non-hub news = (%+v, %v), symbol=%q", items, err, seenSymbol)
+	}
+
+	// 200 decodes fields and forwards symbol, lang, refresh.
+	items, err = h.News(t.Context(), "US:GOOGL", "zh-CN", true)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("News = (%+v, %v)", items, err)
+	}
+	if seenSymbol != "GOOGL.US" || seenLang != "zh-CN" || seenRefresh != "1" {
+		t.Fatalf("query = symbol:%q lang:%q refresh:%q", seenSymbol, seenLang, seenRefresh)
+	}
+	if items[0].ID != "101" || items[0].Title != "Headline" || items[0].PublishedAt != 1796499905 || items[0].LikesCount != 5 {
+		t.Fatalf("decoded item = %+v", items[0])
+	}
+
+	// 404 and 501 return ErrNewsUnsupported without evicting healthy primary tier to manual.
+	for _, code := range []int{http.StatusNotFound, http.StatusNotImplemented} {
+		localStatus.Store(int32(code))
+		_, err = h.News(t.Context(), "HKEX:00700", "en", false)
+		if !errors.Is(err, ErrNewsUnsupported) {
+			t.Fatalf("status %d err = %v, want ErrNewsUnsupported", code, err)
+		}
+		if manualHits.Load() != 0 {
+			t.Fatalf("status %d triggered failover to manual tier (%d hits)", code, manualHits.Load())
+		}
 	}
 }

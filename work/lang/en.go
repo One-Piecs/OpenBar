@@ -52,7 +52,7 @@ var en = map[string]string{
 	"%s%s · %s": "%s%s · %s", "主动买 %.1f%% · 主动卖 %.1f%%": "Taker buy %.1f%% · Taker sell %.1f%%",
 	"近期未发现可核实的中枢突破": "No verifiable recent center breakout",
 	"当前方向 %s":       "Selected side %s", "入场 %s – %s": "Entry %s – %s", "止损 %s · 目标 %s / %s": "Stop %s · Targets %s / %s",
-	"预判": "Outlook", "计划": "Plan", "备选": "Alternative",
+	"预判": "Outlook", "计划": "Plan", "备选": "Alternative", "缠论": "Chan",
 	"参考支撑": "Reference support", "参考支撑（估算）": "Reference support (est.)",
 	"参考阻力": "Reference resistance", "参考阻力（估算）": "Reference resistance (est.)",
 	"方向待明": "Direction unclear", "后续走势预判": "Forward market outlook",
@@ -1657,4 +1657,17 @@ var en = map[string]string{
 	"点「买入」或「卖出」即可记录模拟成交": "Click Buy or Sell to record paper trades",
 	"关闭交易统计":                   "Close the report",
 	"初始资金 %s · 杠杆 %s · 手续费 %s": "Initial %s · Leverage %s · Fee %s",
+
+	// Market detail news tab: news.go.
+	"行情":      "Quote",
+	"资讯":      "News",
+	"刷新资讯":    "Refresh news",
+	"正在加载资讯…": "Loading news…",
+	"暂无相关资讯":  "No news available",
+	"资讯加载失败":  "Failed to load news",
+	"当前 Longbridge Hub 版本不支持资讯接口，请升级 Hub": "Current Longbridge Hub version does not support news; please upgrade Hub",
+	"刚刚":     "Just now",
+	"%d 分钟前": "%d min ago",
+	"%d 小时前": "%d hr ago",
+	"昨日 %s":  "Yesterday %s",
 }

@@ -32,7 +32,7 @@ func chanDivider(c *ui.Context, k palette) {
 	ui.Box(c).FillWidth().Height(1).Background(k.line)
 }
 
-func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette) bool {
+func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, hasStats bool) bool {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if ind.Kind != "chan" || ind.Hidden {
@@ -43,29 +43,37 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette) boo
 		fresh := a.chanDataFresh()
 		forecast := series.forecast
 
-		ui.Column(c).FillWidth().Padding(10, 14, 6, 14).Gap(10).Children(func() {
-			// Segmented mode bar (预判 | 计划).
-			ui.Row(c).FillWidth().Padding(3).Radius(8).Background(k.field).Border(1, k.line).Gap(3).Children(func() {
-				for _, mode := range []struct {
-					plan  bool
-					key   string
-					label string
-				}{{false, "chan-detail-forecast", "预判"}, {true, "chan-detail-plan", "计划"}} {
-					selected := a.chanShowPlan == mode.plan
-					btn := ui.ButtonBase(c.Key(mode.key)).Grow(1).Basis(0).Height(26).Radius(6).Cursor(ui.CursorPointer).Label(lang.T(mode.label))
-					col, weight := t.TextMuted, 500
-					switch {
-					case selected:
-						btn.Background(k.accent)
-						col, weight = ui.Hex("#ffffff"), 600
-					case btn.Hovered():
-						btn.Background(k.hover)
-						col = k.text
+		col := ui.Column(c.Key("watch-detail-chan")).FillWidth().Padding(10, 14, 10, 14).Gap(10)
+		if hasStats {
+			col.BorderWidth(1, 0, 0, 0).BorderColor(k.line)
+		}
+		col.Children(func() {
+			// Subordinate section header + compact mode switch (预判 | 计划).
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, lang.T("缠论")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).SingleLine()
+				ui.Box(c).Grow(1)
+				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(k.field).Border(1, k.line).Gap(2).Children(func() {
+					for _, mode := range []struct {
+						plan  bool
+						key   string
+						label string
+					}{{false, "chan-detail-forecast", "预判"}, {true, "chan-detail-plan", "计划"}} {
+						selected := a.chanShowPlan == mode.plan
+						btn := ui.ButtonBase(c.Key(mode.key)).Height(22).Padding(0, 10).Radius(4).Cursor(ui.CursorPointer).Label(lang.T(mode.label))
+						col, weight := t.TextMuted, 500
+						switch {
+						case selected:
+							btn.Background(k.bg).Border(1, k.line)
+							col, weight = k.text, 600
+						case btn.Hovered():
+							btn.Background(k.hover)
+							col = k.text
+						}
+						if btn.Children(func() { ui.Text(c, lang.T(mode.label)).FontSize(11).FontWeight(weight).TextColor(col).SingleLine() }).Clicked() {
+							a.chanShowPlan = mode.plan
+						}
 					}
-					if btn.Children(func() { ui.Text(c, lang.T(mode.label)).FontSize(11.5).FontWeight(weight).TextColor(col) }).Clicked() {
-						a.chanShowPlan = mode.plan
-					}
-				}
+				})
 			})
 
 			// Card 1: Forward forecast OR frozen trade plan.

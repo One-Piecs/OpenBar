@@ -928,20 +928,26 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Box(c).Size(7, 7).Radius(3.5).Background(col)
 				ui.Text(c, text).FontSize(12).TextColor(col).SingleLine()
 			})
-			hasChan := a.watchChanDetail(c, t, k)
-			if stats := a.detailStats(from, moved); len(stats) > 0 {
-				grid := ui.Grid(c).Columns(2).GapX(16).GapY(8).FillWidth().Padding(12, 14, 12, 14)
-				if hasChan {
-					grid.BorderWidth(1, 0, 0, 0).BorderColor(k.line).Margin(6, 0, 0, 0)
+			showNews := false
+			if a.newsAvailable(a.symbol) {
+				a.watchDetailTabs(c, t, k)
+				showNews = a.detailNews
+			}
+			if showNews {
+				a.watchNewsDetail(c, t, k)
+			} else {
+				stats := a.detailStats(from, moved)
+				if len(stats) > 0 {
+					ui.Grid(c.Key("watch-detail-stats")).Columns(2).GapX(16).GapY(8).FillWidth().Padding(10, 14, 10, 14).Children(func() {
+						for _, s := range stats {
+							ui.Column(c).MinWidth(0).Gap(2).Children(func() {
+								ui.Text(c, s[0]).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+								ui.Text(c, s[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").TextColor(k.text).SingleLine()
+							})
+						}
+					})
 				}
-				grid.Children(func() {
-					for _, s := range stats {
-						ui.Column(c).MinWidth(0).Gap(2).Children(func() {
-							ui.Text(c, s[0]).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
-							ui.Text(c, s[1]).FontSize(13).FontWeight(500).FontFeatures("tnum").TextColor(k.text).SingleLine()
-						})
-					}
-				})
+				a.watchChanDetail(c, t, k, len(stats) > 0)
 			}
 		})
 		// Last, over what it covers: the top edge, dragged.

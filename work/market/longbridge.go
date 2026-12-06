@@ -3,6 +3,7 @@ package market
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -121,6 +122,35 @@ func hubSymbol(id string) (string, bool) {
 	return "", false
 }
 
+// ErrNewsUnsupported reports that the connected Longbridge Hub does not expose /v1/news.
+var ErrNewsUnsupported = errors.New("longbridge hub: news endpoint unsupported")
+
+// NewsItem is a stock news article returned by Longbridge Hub.
+type NewsItem struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Description   string `json:"description,omitempty"`
+	URL           string `json:"url"`
+	PublishedAt   int64  `json:"publishedAt"`
+	CommentsCount int32  `json:"commentsCount,omitempty"`
+	LikesCount    int32  `json:"likesCount,omitempty"`
+	SharesCount   int32  `json:"sharesCount,omitempty"`
+}
+
+// HubSupportsSymbol reports whether id maps to a Longbridge Hub US/HK/CN symbol.
+func HubSupportsSymbol(id string) bool {
+	_, ok := hubSymbol(id)
+	return ok
+}
+
+type hubStatusError struct {
+	status int
+}
+
+func (e hubStatusError) Error() string {
+	return fmt.Sprintf("longbridge hub: HTTP %d", e.status)
+}
+
 func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any) error {
 	if h.Resolver == nil {
 		return h.getOnce(ctx, h.Base, h.Token, path, q, out)
@@ -131,6 +161,10 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 	}
 	err = h.getOnce(ctx, ep.Base, ep.Token, path, q, out)
 	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	var se hubStatusError
+	if errors.As(err, &se) && (se.status == http.StatusBadRequest || se.status == http.StatusNotFound || se.status == http.StatusNotImplemented) {
 		return err
 	}
 	h.Resolver.ReportFailure(ep)
@@ -163,7 +197,7 @@ func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("longbridge hub: HTTP %d", res.StatusCode)
+		return hubStatusError{status: res.StatusCode}
 	}
 	return json.UnmarshalRead(io.LimitReader(res.Body, 8<<20), out)
 }
@@ -597,6 +631,32 @@ func (h Longbridge) Extended(ctx context.Context, id string) (ExtQuote, bool, er
 		return f.Extended(ctx, id)
 	}
 	return ExtQuote{}, false, err
+}
+
+// News fetches news articles for id from Longbridge Hub in the requested language.
+func (h Longbridge) News(ctx context.Context, id, lang string, refresh bool) ([]NewsItem, error) {
+	hs, ok := hubSymbol(id)
+	if !ok {
+		return nil, nil
+	}
+	q := url.Values{"symbol": {hs}}
+	if lang != "" {
+		q.Set("lang", lang)
+	}
+	if refresh {
+		q.Set("refresh", "1")
+	}
+	var r struct {
+		Items []NewsItem `json:"items"`
+	}
+	if err := h.get(ctx, "/v1/news", q, &r); err != nil {
+		var se hubStatusError
+		if errors.As(err, &se) && (se.status == http.StatusNotFound || se.status == http.StatusNotImplemented) {
+			return nil, ErrNewsUnsupported
+		}
+		return nil, err
+	}
+	return r.Items, nil
 }
 
 func (q hubQuote) ticker(id string) (Ticker, bool) {

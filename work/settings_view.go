@@ -150,6 +150,7 @@ func (a *application) closeSettings(keep bool) {
 		}
 		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
 			clear(a.ext)
+			clear(a.news)
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
@@ -168,6 +169,7 @@ func (a *application) closeSettings(keep bool) {
 		a.syncHubConfig()
 		if a.hubAuthChanged {
 			clear(a.ext)
+			clear(a.news)
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
