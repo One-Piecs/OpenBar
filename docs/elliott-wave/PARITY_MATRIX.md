@@ -36,9 +36,9 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | `frontend/app.js` (`BoundaryLabels`, `hardLines`) | Invalidation horizontal dashed lines & inherited parent vs local labels | `work/wave_draw.go` (`drawWaveBounds`) | `wave_ui_test.go` | done |
 | `frontend/app.js` (`FibonacciRuler`) | Golden zone shading, 7 Fib lines, right-aligned de-overlapped Fib labels + leaders | `work/wave_draw.go` (`drawWaveFibRuler`, `drawAutoFib`) | `wave_ui_test.go` | done |
 | `frontend/app.js` (`futureSlots`, `paths`) | Conditional scenario dashed paths projecting onto future time axis | `work/wave_draw.go` (`drawWaveScenarios`) | `wave_ui_test.go` | done |
-| `frontend/index.html` (`#settings`, preset buttons, params) | Sensitivity presets (Fine/Standard/Macro), ATR factors, min gap, ETF overlap, layer visibility & styles | `work/wave_indicator.go`, `work/settings.go`, `work/indicator_view.go` | `wave_ui_test.go`, `english_test.go` | pending |
-| `frontend/index.html` (`aside.rail`: hierarchy, ruler summary, 3 scenarios) | Right-side multi-degree panel, Fib summary, scenario checkboxes, insufficiency/conflict warnings | `work/wave_detail_view.go` (`watchWaveDetail`), `work/watchlist.go` | `wave_ui_test.go`, `english_test.go` | pending |
-| `frontend/app.js` (Light/Dark theme toggle) | Full Light & Dark palette adaptation | `work/wave_draw.go`, `work/wave_detail_view.go` | `wave_ui_test.go` | in_progress |
+| `frontend/index.html` (`#settings`, preset buttons, params) | Sensitivity presets (Fine/Standard/Macro), ATR factors, min gap, ETF overlap, layer visibility & styles | `work/wave_indicator.go`, `work/settings.go`, `work/indicator_view.go` | `wave_ui_test.go`, `english_test.go` | done |
+| `frontend/index.html` (`aside.rail`: hierarchy, ruler summary, 3 scenarios) | Right-side multi-degree panel, Fib summary, scenario checkboxes, insufficiency/conflict warnings | `work/wave_detail_view.go` (`watchWaveDetail`), `work/watchlist.go` | `wave_ui_test.go`, `english_test.go` | done |
+| `frontend/app.js` (Light/Dark theme toggle) | Full Light & Dark palette adaptation | `work/wave_draw.go`, `work/wave_detail_view.go` | `wave_ui_test.go` | done |
 
 ## 3. OpenBar-Specific Capabilities Beyond WaveDesk
 
@@ -47,5 +47,5 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | Causal Replay & Frozen Wave Snapshots (`wave_snapshots.json`) | `work/wave_snapshot.go`, `work/wave_replay.go`, `work/replay*.go` | `wave_causality_test.go` | pending |
 | OpenBar Private Pine Extensions (`wave.*`) | `work/pine/wave.go`, `work/pine/run.go`, `work/scripts.go` | `work/pine/wave_test.go`, `cmd/pinecheck` | pending |
 | Chan + Wave Independent Confluence | `work/wave_confluence.go`, `work/wave_detail_view.go` | `wave_confluence_test.go` | pending |
-| Bilingual zh-CN / en Localization | `work/lang/en.go` | `work/lang/lang_test.go`, `TestEnglishShowsNoChinese` | pending |
+| Bilingual zh-CN / en Localization | `work/lang/en.go` | `work/lang/lang_test.go`, `TestEnglishShowsNoChinese` | done |
 | Offline UI Screenshots & HTML Report | `docs/elliott-wave/screenshots/*.png`, `docs/elliott-wave/REPORT.html` | `wave_ui_test.go` | pending |

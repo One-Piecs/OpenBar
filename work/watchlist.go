@@ -947,7 +947,8 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 						}
 					})
 				}
-				a.watchChanDetail(c, t, k, len(stats) > 0)
+				chanShown := a.watchChanDetail(c, t, k, len(stats) > 0)
+				a.watchWaveDetail(c, t, k, len(stats) > 0 || chanShown)
 			}
 		})
 		// Last, over what it covers: the top edge, dragged.

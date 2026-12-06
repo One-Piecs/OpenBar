@@ -452,7 +452,14 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 		ATRLength:        cfg.ATRLength,
 	}
 	if active != nil {
-		res.Chain = fmt.Sprintf("%s%s", deg.LabelCN(), strings.ToLower(active.Label))
+		short := deg.LabelCN()
+		switch deg {
+		case wave.Degree4H:
+			short = "4时"
+		case wave.Degree1H:
+			short = "1时"
+		}
+		res.Chain = fmt.Sprintf("%s%s", short, strings.ToLower(active.Label))
 	}
 	return res, true
 }

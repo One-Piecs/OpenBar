@@ -1,10 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"candle/lang"
+	"candle/wave"
 )
 
 func TestWaveIndicatorsRegisteredAndSearchable(t *testing.T) {
@@ -128,4 +132,84 @@ func (a *application) findIndicatorByKind(kind string) *indicator {
 	}
 	_ = time.Second
 	return nil
+}
+
+func TestWaveSettingsPersistenceAndWorkspaceBundle(t *testing.T) {
+	set := defaultSettings()
+	set.Wave.Preset = string(wave.PresetMacro)
+	set.Wave.MinGap = 3
+	set.Wave.ATRLength = 21
+	set.Wave.AllowETFOverlap = true
+	set.Wave.Factors["1D"] = 2.7
+	set.Wave.RetracementRatios = []float64{0.382, 0.5, 0.618}
+
+	raw, err := json.Marshal(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed := parseSettings(raw)
+	if parsed.Wave.Preset != string(wave.PresetMacro) || parsed.Wave.MinGap != 3 ||
+		parsed.Wave.ATRLength != 21 || !parsed.Wave.AllowETFOverlap || parsed.Wave.Factors["1D"] != 2.7 {
+		t.Fatalf("wave preferences lost on parseSettings roundtrip: %+v", parsed.Wave)
+	}
+	cfg := parsed.Wave.toWaveConfig()
+	if cfg.Factor(wave.Degree1D) != 2.7 || cfg.MinGap != 3 || cfg.ATRLength != 21 || !cfg.AllowETFOverlap {
+		t.Fatalf("toWaveConfig mismatch: %+v", cfg)
+	}
+
+	// Bundle export preserves Wave preferences while stripping machineOwn credentials.
+	a := testAppFrom(parsed)
+	wk, _ := kindOf("wave")
+	a.addIndicator(wk)
+	bBytes, _, err := a.bundle(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b configBundle
+	if err := json.Unmarshal(bBytes, &b); err != nil {
+		t.Fatal(err)
+	}
+	restored := parseSettings(b.Settings)
+	if restored.Wave.Factors["1D"] != 2.7 || len(restored.Charts[0].Indicators) != 1 || restored.Charts[0].Indicators[0].Kind != "wave" {
+		t.Fatalf("bundle roundtrip lost wave settings/indicator: %+v", restored.Wave)
+	}
+}
+
+func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
+	a := withIndicators("wave")
+	a.set.Chart.WatchDetailH = 600
+	tt := newTester(a, false)
+	tt.Frame()
+	tt.Frame()
+
+	for _, want := range []string{"多周期串联", "自动斐波那契", "条件走势方案"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected right detail panel text %q", want)
+		}
+	}
+
+	// Switch sensitivity preset to Fine via right panel button.
+	click(t, tt, "精细")
+	tt.Frame()
+	tt.Frame()
+	ind := a.findIndicatorByKind("wave")
+	if ind == nil || ind.Params[0] != 1 || ind.Params[2] != 1 {
+		t.Fatalf("expected preset switched to Fine (idx=1, gap=1), got %+v", ind.Params)
+	}
+
+	// Switch to English locale and ensure zero Chinese in panel.
+	lang.Set("en")
+	defer lang.Set("")
+	tt.Frame()
+	tt.Frame()
+	for _, want := range []string{"Multi-Degree Chain", "Auto Fibonacci", "Conditional Scenarios"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected English detail panel text %q", want)
+		}
+	}
+	for _, s := range tt.Texts() {
+		if han(s) {
+			t.Fatalf("unexpected Chinese text in English detail panel: %q", s)
+		}
+	}
 }
