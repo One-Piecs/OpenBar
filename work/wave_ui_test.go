@@ -183,6 +183,15 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
+	// By default Quote tab does not stack Wave details inside it; dedicated Wave tab does.
+	if !tt.HasText("行情") || !tt.HasText("波浪") {
+		t.Fatalf("expected 行情 and 波浪 tabs in market detail, got %v", tt.Texts())
+	}
+	if tt.HasText("多周期串联") {
+		t.Fatalf("wave panel must not stack inside Quote tab: %v", tt.Texts())
+	}
+
+	click(t, tt, "波浪")
 	for _, want := range []string{"多周期串联", "自动斐波那契", "条件走势方案"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected right detail panel text %q", want)
@@ -203,7 +212,7 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	defer lang.Set("")
 	tt.Frame()
 	tt.Frame()
-	for _, want := range []string{"Multi-Degree Chain", "Auto Fibonacci", "Conditional Scenarios"} {
+	for _, want := range []string{"Wave", "Multi-Degree Chain", "Auto Fibonacci", "Conditional Scenarios"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected English detail panel text %q", want)
 		}
@@ -212,6 +221,14 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 		if han(s) {
 			t.Fatalf("unexpected Chinese text in English detail panel: %q", s)
 		}
+	}
+
+	// Removing wave while on Wave tab automatically falls back to Quote tab.
+	a.indicators = nil
+	tt.Frame()
+	tt.Frame()
+	if a.detailTab != detailTabQuote {
+		t.Fatalf("expected detailTab fallback to detailTabQuote, got %v", a.detailTab)
 	}
 }
 
@@ -229,39 +246,44 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 		return tt
 	}
 
-	// 1. Dark theme: EW + AutoFib + right-side multi-degree panel.
+	// 1. Dark theme: EW + AutoFib + dedicated Wave tab.
 	a1 := withIndicators("wave", "autofib")
 	a1.set.Chart.WatchDetailH = 600
+	a1.detailTab = detailTabWave
 	tt1 := newSizedTester(a1, true)
 	shot(t, tt1, "wave_dark_overlay")
 
-	// 2. Light theme: EW + AutoFib + right-side multi-degree panel.
+	// 2. Light theme: EW + AutoFib + dedicated Wave tab.
 	a2 := withIndicators("wave", "autofib")
 	a2.set.Chart.WatchDetailH = 600
+	a2.detailTab = detailTabWave
 	tt2 := newSizedTester(a2, false)
 	shot(t, tt2, "wave_light_overlay")
 
-	// 3. Dark theme: Chan + Wave coexistence & Confluence card.
+	// 3. Dark theme: Chan + Wave coexistence, independent tabs & Confluence card.
 	a3 := withIndicators("chan", "wave")
 	a3.set.Chart.WatchDetailH = 740
+	a3.detailTab = detailTabWave
 	tt3 := newSizedTester(a3, true)
-	for range 8 {
-		tt3.Scroll(1320, 650, 0, 350)
+	for range 4 {
+		tt3.Scroll(1320, 650, 0, 320)
 		tt3.Frame()
 	}
 	shot(t, tt3, "wave_chan_coexist")
 
-	// 4. English locale: EW + AutoFib + English right-side panel.
+	// 4. English locale: EW + AutoFib + dedicated Wave English tab.
 	lang.Set("en")
 	a4 := withIndicators("wave", "autofib")
 	a4.set.Chart.WatchDetailH = 600
+	a4.detailTab = detailTabWave
 	tt4 := newSizedTester(a4, true)
 	shot(t, tt4, "wave_english_ui")
 	lang.Set("")
 
-	// 5. Replay + frozen Wave snapshot isolation.
+	// 5. Replay + frozen Wave snapshot isolation on Wave tab.
 	a5 := withIndicators("wave")
 	a5.set.Chart.WatchDetailH = 680
+	a5.detailTab = detailTabWave
 	a5.cutAt(420)
 	a5.replayStep(2)
 	tt5 := newSizedTester(a5, true)

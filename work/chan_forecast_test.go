@@ -607,7 +607,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	a.chanForecastPick = 0
 	s.forecastDraft.Direction = "neutral"
 	tt := newTester(a, true)
-	tt.Frame()
+	click(t, tt, "缠论")
 	if _, ok := tt.Find("预判"); !ok {
 		t.Fatal("forecast mode button missing")
 	}

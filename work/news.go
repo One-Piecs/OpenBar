@@ -125,53 +125,6 @@ func (a *application) askNews(sym string, force bool) {
 	})
 }
 
-func (a *application) watchDetailTabs(c *ui.Context, t *ui.Theme, k palette) {
-	ui.Row(c.Key("watch-detail-tabs")).FillWidth().Padding(8, 14, 0, 14).Gap(18).AlignItems(ui.End).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
-		for _, tab := range []struct {
-			news  bool
-			key   string
-			label string
-		}{
-			{false, "watch-detail-tab-quote", "行情"},
-			{true, "watch-detail-tab-news", "资讯"},
-		} {
-			selected := a.detailNews == tab.news
-			col, weight := t.TextMuted, 500
-			if selected {
-				col, weight = k.text, 600
-			}
-			b := ui.Column(c.Key(tab.key)).Shrink(0).Padding(4, 2, 0, 2).Gap(6).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Label(lang.T(tab.label))
-			if !selected && b.Hovered() {
-				col = k.text
-			}
-			if b.Children(func() {
-				ui.Text(c, lang.T(tab.label)).FontSize(13).FontWeight(weight).TextColor(col).SingleLine()
-				bar := ui.Box(c).FillWidth().Height(2).Radius(1)
-				if selected {
-					bar.Background(k.accent)
-				}
-			}).Clicked() {
-				a.detailNews = tab.news
-			}
-		}
-		ui.Box(c).Grow(1)
-		if a.detailNews {
-			rb := ui.ButtonBase(c.Key("watch-detail-news-refresh")).Size(24, 24).Shrink(0).Center().Radius(4).
-				Margin(0, 0, 4, 0).Cursor(ui.CursorPointer).Label(lang.T("刷新资讯")).Tooltip(lang.T("刷新资讯"))
-			ink := t.TextMuted
-			if rb.Hovered() {
-				rb.Background(k.hover)
-				ink = k.text
-			}
-			if rb.Children(func() { ui.Icon(c, refreshIcon).Size(13, 13).TextColor(ink) }).Clicked() {
-				a.askNews(a.symbol, true)
-			}
-		}
-	})
-}
-
 func (a *application) watchNewsDetail(c *ui.Context, t *ui.Theme, k palette) {
 	a.askNews(a.symbol, false)
 	st := a.news[a.symbol+"|"+a.newsLang()]

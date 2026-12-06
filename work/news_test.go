@@ -244,6 +244,10 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing 行情 tab: %v", tt.Texts())
 	}
+	chanTabR, ok := tt.Find("缠论")
+	if !ok {
+		t.Fatalf("missing 缠论 tab: %v", tt.Texts())
+	}
 	statsR, ok := tt.Find("昨收")
 	if !ok {
 		t.Fatalf("missing 昨收 stat: %v", tt.Texts())
@@ -251,9 +255,23 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	if !tt.HasText("15分成交量") {
 		t.Fatalf("missing interval volume stat: %v", tt.Texts())
 	}
-	chanR, ok := tt.Find("缠论")
+	if tt.HasText("后续走势预判") {
+		t.Fatalf("chan outlook must not be stacked inside Quote tab: %v", tt.Texts())
+	}
+	if !(tabR.Y < statsR.Y && chanTabR.Y < statsR.Y) {
+		t.Fatalf("unexpected vertical order: quote=%+v chanTab=%+v stats=%+v", tabR, chanTabR, statsR)
+	}
+
+	click(t, tt, "缠论")
+	if a.detailTab != detailTabChan {
+		t.Fatalf("clicking 缠论 tab did not switch detailTab, got %v", a.detailTab)
+	}
+	if tt.HasText("昨收") {
+		t.Fatalf("quote stats must not render inside Chan tab: %v", tt.Texts())
+	}
+	chanR, ok := tt.Find("缠论分析")
 	if !ok {
-		t.Fatalf("missing 缠论 header: %v", tt.Texts())
+		t.Fatalf("missing 缠论分析 header: %v", tt.Texts())
 	}
 	if _, ok := tt.Find("预判"); !ok {
 		t.Fatalf("missing 预判 switch: %v", tt.Texts())
@@ -265,8 +283,13 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing 后续走势预判 card: %v", tt.Texts())
 	}
-	if !(tabR.Y < statsR.Y && statsR.Y < chanR.Y && chanR.Y < outlookR.Y) {
-		t.Fatalf("unexpected vertical order: tab=%+v stats=%+v chan=%+v outlook=%+v", tabR, statsR, chanR, outlookR)
+	if !(chanTabR.Y < chanR.Y && chanR.Y < outlookR.Y) {
+		t.Fatalf("unexpected vertical order in Chan tab: tab=%+v chan=%+v outlook=%+v", chanTabR, chanR, outlookR)
+	}
+
+	click(t, tt, "行情")
+	if a.detailTab != detailTabQuote || !tt.HasText("昨收") || tt.HasText("后续走势预判") {
+		t.Fatalf("switching back to 行情 tab failed: tab=%v texts=%v", a.detailTab, tt.Texts())
 	}
 }
 

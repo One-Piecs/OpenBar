@@ -1661,6 +1661,8 @@ var en = map[string]string{
 	// Market detail news tab: news.go.
 	"行情":      "Quote",
 	"资讯":      "News",
+	"波浪":      "Wave",
+	"缠论分析":    "Chan Analysis",
 	"刷新资讯":    "Refresh news",
 	"正在加载资讯…": "Loading news…",
 	"暂无相关资讯":  "No news available",
