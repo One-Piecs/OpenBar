@@ -93,7 +93,7 @@ func initWaveBuiltins() {
 
 	builtinFuncs["wave.target"] = &bfn{params: []string{"n"}, compile: func(_ *compiler, a []cx, x *callX) (cx, error) {
 		if given(a[0]) && a[0].k != kFloat {
-			return cx{}, errAt(a[0].tok, "%s 的参数 n 要是数值", x.fn)
+			return cx{}, errAt(a[0].tok, "%s 的参数 %s 要是数值", x.fn, "n")
 		}
 		arg := or(a[0], 1)
 		out := numX(func(m *Machine) float64 {
