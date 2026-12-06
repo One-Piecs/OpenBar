@@ -191,16 +191,19 @@ type Shape struct {
 
 // Env is what a script knows of the chart it runs on.
 type Env struct {
-	Tick         float64 // syminfo.mintick
-	Ticker       string
-	IntervalMs   int64
-	Period       string // timeframe.period: "1", "60", "240", "D", "W"
-	WaveInterval string // OpenBar interval key, preserving calendar units such as 1M
-	Calendar     string // OpenBar exchange calendar used for wave timestamps
-	Loc          *time.Location
-	DayOf        func(t int64) int64 // which trading day the bar opening at t is in
-	LastClosed   bool                // whether the newest bar is complete
-	WaveConfig   *wave.Config        // optional active wave sensitivity & rules
+	Tick           float64 // syminfo.mintick
+	Ticker         string
+	IntervalMs     int64
+	Period         string              // timeframe.period: "1", "60", "240", "D", "W"
+	WaveInterval   string              // OpenBar interval key, preserving calendar units such as 1M
+	Calendar       string              // OpenBar exchange calendar used for wave timestamps
+	WaveMode       string              // "local" or "full"; empty preserves legacy Local behavior
+	WaveStates     []wave.BarWaveState // optional precomputed causal Full state, aligned to chart bars
+	WaveStateTimes []int64             // chart bar opens that validate WaveStates alignment
+	Loc            *time.Location
+	DayOf          func(t int64) int64 // which trading day the bar opening at t is in
+	LastClosed     bool                // whether the newest bar is complete
+	WaveConfig     *wave.Config        // optional active wave sensitivity & rules
 }
 
 // Machine runs a script on bars and holds what it worked out.

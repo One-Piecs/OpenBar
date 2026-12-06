@@ -2,6 +2,7 @@ package pine
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,9 +12,14 @@ import (
 type waveRun struct {
 	seq    uint64
 	states []wave.BarWaveState
+	mode   string
+	valid  bool
 }
 
 func initWaveBuiltins() {
+	builtinFuncs["wave.mode"] = &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
+		return cx{k: kStr, s: func(m *Machine) string { return waveAnalysisMode(m) }}, nil
+	}}
 	boolState := func(fn func(wave.BarWaveState) bool) *bfn {
 		return &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
 			out := numX(func(m *Machine) float64 {
@@ -201,6 +207,9 @@ func waveStateAt(m *Machine, back int) (wave.BarWaveState, bool) {
 		return wave.BarWaveState{}, false
 	}
 	wr := ensureWaveRun(m)
+	if wr == nil || !wr.valid {
+		return wave.BarWaveState{}, false
+	}
 	idx := m.i - back
 	if idx < 0 || idx >= len(wr.states) {
 		return wave.BarWaveState{}, false
@@ -209,7 +218,24 @@ func waveStateAt(m *Machine, back int) (wave.BarWaveState, bool) {
 }
 
 func ensureWaveRun(m *Machine) *waveRun {
-	if m.wave != nil && m.wave.seq == m.waveRunSeq && len(m.wave.states) == len(m.bars) {
+	if m.wave != nil && m.wave.seq == m.waveRunSeq {
+		return m.wave
+	}
+	if strings.TrimSpace(m.env.WaveMode) == "full" {
+		valid := len(m.env.WaveStates) == len(m.bars) && len(m.env.WaveStateTimes) == len(m.bars)
+		if valid {
+			for i, b := range m.bars {
+				if m.env.WaveStateTimes[i] != b.T {
+					valid = false
+					break
+				}
+			}
+		}
+		m.wave = &waveRun{seq: m.waveRunSeq, states: slices.Clone(m.env.WaveStates), mode: "full", valid: valid}
+		return m.wave
+	}
+	if mode := strings.TrimSpace(m.env.WaveMode); mode != "" && mode != "local" {
+		m.wave = &waveRun{seq: m.waveRunSeq, mode: "unavailable"}
 		return m.wave
 	}
 	cfg := wave.DefaultConfig()
@@ -258,8 +284,16 @@ func ensureWaveRun(m *Machine) *waveRun {
 	parentBars := buildCausalPineParentBars(m, rawBars, degree, loc, cal.Supports24H)
 
 	states := wave.EvaluateSeries(rawBars, parentBars, cfg, degree, m.env.Ticker, "", m.env.LastClosed)
-	m.wave = &waveRun{seq: m.waveRunSeq, states: states}
+	m.wave = &waveRun{seq: m.waveRunSeq, states: states, mode: "local", valid: true}
 	return m.wave
+}
+
+func waveAnalysisMode(m *Machine) string {
+	wr := ensureWaveRun(m)
+	if wr == nil || !wr.valid {
+		return "unavailable"
+	}
+	return wr.mode
 }
 
 func pineWaveInterval(period string, degree wave.Degree) string {

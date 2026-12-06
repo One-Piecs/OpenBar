@@ -32,7 +32,7 @@ Market bars + source metadata
         -> native / Pine / replay adapters
 ```
 
-This is a target contract, not a claim that every adapter can safely be unified in this pass. If a scope cannot be completed, document the precise gap and keep its gate PARTIAL or NOT VERIFIED.
+This is a target contract, not a claim that every adapter can safely be unified in this pass. If a scope cannot be completed, document the precise gap and keep its gate PARTIAL or NOT VERIFIED. Pine accepts precomputed Full states only when their bar-open timeline aligns; its existing incremental calculation is identified as Local through `wave.mode()`.
 
 ## Work sequencing
 

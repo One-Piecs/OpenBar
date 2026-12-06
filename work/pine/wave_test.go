@@ -68,6 +68,7 @@ func runWavePine(t *testing.T, src string, bars []market.Bar, env Env) *Machine 
 func TestWaveBuiltinsNoNameCollisionsAndAutocomplete(t *testing.T) {
 	names := Names()
 	want := []string{
+		"wave.mode(",
 		"wave.ready(",
 		"wave.direction(",
 		"wave.phase(",
@@ -89,6 +90,48 @@ func TestWaveBuiltinsNoNameCollisionsAndAutocomplete(t *testing.T) {
 		if strings.HasPrefix(fn, "wave.") && preludeFuncs()[fn] != nil {
 			t.Fatalf("prelude collides with wave builtin %s", fn)
 		}
+	}
+}
+
+func TestWavePineFullContextMissingData(t *testing.T) {
+	bars := waveZigZagBars(4)
+	m := runWavePine(t, "indicator(\"Wave mode\")\nplot(wave.direction())", bars, Env{
+		Ticker: "BTCUSDT", IntervalMs: 3_600_000, Period: "60", WaveInterval: "1h", Calendar: "24/7", WaveMode: "full",
+	})
+	if got := waveAnalysisMode(m); got != "unavailable" {
+		t.Fatalf("mode without aligned Full states = %q", got)
+	}
+	if !math.IsNaN(m.Plots[0][len(bars)-1]) {
+		t.Fatalf("missing Full context leaked a Local direction: %v", m.Plots[0][len(bars)-1])
+	}
+}
+
+func TestWavePineFullContextUsesAlignedHistoricalStates(t *testing.T) {
+	bars := waveZigZagBars(3)
+	states := make([]wave.BarWaveState, len(bars))
+	times := make([]int64, len(bars))
+	for i, b := range bars {
+		times[i] = b.T
+		states[i] = wave.BarWaveState{Ready: true, Direction: -1, Phase: "4", Status: "active"}
+	}
+	m := runWavePine(t, "indicator(\"Wave mode\")\nplot(wave.direction())", bars, Env{
+		Ticker: "BTCUSDT", IntervalMs: 3_600_000, Period: "60", WaveMode: "full", WaveStates: states, WaveStateTimes: times,
+	})
+	if got := waveAnalysisMode(m); got != "full" {
+		t.Fatalf("injected Full mode = %q", got)
+	}
+	for i, got := range m.Plots[0] {
+		if got != -1 {
+			t.Fatalf("bar %d injected direction = %v, want -1", i, got)
+		}
+	}
+	badTimes := slices.Clone(times)
+	badTimes[1]++
+	m = runWavePine(t, "indicator(\"Wave mode\")\nplot(wave.direction())", bars, Env{
+		Ticker: "BTCUSDT", IntervalMs: 3_600_000, Period: "60", WaveMode: "full", WaveStates: states, WaveStateTimes: badTimes,
+	})
+	if got := waveAnalysisMode(m); got != "unavailable" {
+		t.Fatalf("misaligned Full state mode = %q", got)
 	}
 }
 
