@@ -2,11 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## feat/elliott-wave-engine（独立 Go 原生艾略特波浪分析引擎）
+## 未发布
 
 - **纯 Go 原生艾略特波浪核心引擎（`work/wave/`，基于 WaveDesk MIT 移植）**：实现 Wilder ATR 自适应拐点检测（显式区分 `PivotTime` / `ConfirmedAt` / `AvailableSince`）、1–5 推动浪与 A–C 调整浪计数、波浪三铁律与结构失效边界、`3M → 1M → 1W → 1D → 4H → 1H` 多周期串联、交易所日历与早期收盘 / DST 因果切分、自动斐波那契黄金分割标尺与三种条件走势推演，以及 `EvaluateSeries` `O(N)` 因果序列接口。
 - **MyGo 原生图表与多周期面板（`work/wave_*.go`）**：在趋势分类新增 `EW`（艾略特波浪）与 `AutoFib`（自动斐波那契），支持精细/标准/宏观/自定义四档灵敏度、可选 ETF 3% 重叠容差、独立图层开关与浅深双主题；右侧面板提供多周期串联切换、斐波摘要、条件走势推演开关与 `wave_snapshots.json` 实盘/回放隔离快照。
 - **独立缠波结构共振与 Pine Script `wave.*` 扩展**：新增完全只读解耦的 10 项证据缠波共振评估（`work/wave_confluence.go`），不改动既有缠论识别与计划逻辑；在 OpenBar Pine v5/v6 引擎新增 `wave.ready()` / `direction()` / `phase()` / `confirmed()` / `invalidation()` / `target()` / `fib()` / `parent_direction()`，并同步 MIT 许可证清单与 `docs/elliott-wave/` 完整文档及可视化报告。
+- **同步上游 v0.13.1**：合并价格与指标警报的自定义消息、Webhook 与过期时间（#24），自定义大级别周期菜单与 `2d / 5d / 10d / 15d` 等聚合周期（#25），鼠标滚轮平滑缩放与平移（#23），Pine `table.*` 绘制与 `runtime.error` / `log.*`（#26），以及多图布局下实盘模拟交易栏重复渲染的修复（#21）。`work/app.go` 同时保留本分支的 `openExternal` 与上游的 `webhookHTTP`，`work/view.go` 同时保留本分支的 `validZoomScale` 缩放校验与上游的滚轮缓动注释，`work/mygo.json` 采用上游 `0.13.1` 版本号并保留本分支的 `One-Piecs/OpenBar` 更新源与 `CHANGELOG.fork.md` 说明文件。
 
 ## 0.13.0.202612062050 (基于上游 v0.13.0)
 
