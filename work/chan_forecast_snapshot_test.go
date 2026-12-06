@@ -361,7 +361,7 @@ func TestForecastSnapshotHistoryInDetailPanel(t *testing.T) {
 	s.forecastHistoryOpen = true
 	a.chanForecastPick, a.chanForecastGen = 1, a.gen
 	tt := newTester(a, true)
-	tt.Frame()
+	click(t, tt, "缠论")
 	if !tt.HasText("当前方案（价位已冻结）") || !tt.HasText("方案历史（1）") {
 		t.Fatalf("missing snapshot labels: %v", tt.Texts())
 	}

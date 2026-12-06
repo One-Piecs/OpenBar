@@ -12,6 +12,7 @@ import (
 
 	"candle/market"
 	"candle/pine"
+	"candle/wave"
 )
 
 // The indicators written in Pine Script that OpenBar ships, after
@@ -185,7 +186,29 @@ func (a *application) pineEnv() (pine.Env, string) {
 	if n := len(a.bars); n > 0 && iv.ms > 0 {
 		env.LastClosed = time.Now().UnixMilli()+a.clock >= a.bars[n-1].T+iv.ms
 	}
-	return env, fmt.Sprint(a.symbol, iv.ms, env.Tick, env.LastClosed)
+	var wcfg *wave.Config
+	var waveInd *indicator
+	for i := range a.indicators {
+		if a.indicators[i].Kind == "wave" {
+			waveInd = &a.indicators[i]
+			break
+		}
+	}
+	if waveInd != nil {
+		c := waveConfigFromIndicator(waveInd, a.set.Wave)
+		wcfg = &c
+	} else {
+		c := a.set.Wave.toWaveConfig().Validate()
+		if c.Hash() != wave.DefaultConfig().Hash() {
+			wcfg = &c
+		}
+	}
+	env.WaveConfig = wcfg
+	cfgHash := ""
+	if wcfg != nil {
+		cfgHash = wcfg.Hash()
+	}
+	return env, fmt.Sprint(a.symbol, iv.ms, env.Tick, env.LastClosed, cfgHash)
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.

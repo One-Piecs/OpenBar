@@ -957,6 +957,7 @@ func init() {
 	builtinFuncs["alertcondition"] = &bfn{params: []string{"condition", "title", "message"}, global: true, compile: compileAlertCond}
 	builtinFuncs["alert"] = &bfn{params: []string{"message", "freq"}, compile: compileAlertCall}
 	initStrategyBuiltins()
+	initWaveBuiltins()
 }
 
 func roundHalfUp(v float64) float64 { return math.Floor(v + 0.5) }

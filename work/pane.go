@@ -240,7 +240,14 @@ func (a *application) seriesFor(ind *indicator) *series {
 	if k.key == "chan" {
 		bars, _ = splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, a.replay.active)
 	}
+	if k.key == "wave" || k.key == "autofib" {
+		bars = a.splitWaveClosedBars()
+	}
 	s.update(k, ind.Params, ind.Source, bars, a.gen, env, key)
+	if k.key == "wave" || k.key == "autofib" {
+		a.syncWaveSeries(ind, s, bars)
+		return s
+	}
 	if k.key == "chan" {
 		s.evidence = chanEvidence(bars, a.symbol, a.interval)
 	}
@@ -522,6 +529,10 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 		if k.key == "vpvr" {
 			return
 		}
+		if k.key == "wave" || k.key == "autofib" {
+			a.waveOverlayRange(ind, s, &lo, &hi, log)
+			return
+		}
 		display, _ := a.displayBars()
 		if k.key == "chan" && to == len(display)-1 && chanShowCallouts(ind.Params) {
 			addVal := func(v float64) {
@@ -629,6 +640,14 @@ func (a *application) drawOverlays(cv canvas) {
 			return
 		}
 		if k.key == "vpvr" {
+			return
+		}
+		if k.key == "wave" {
+			a.drawWave(cv, ind, s)
+			return
+		}
+		if k.key == "autofib" {
+			a.drawAutoFib(cv, ind, s)
 			return
 		}
 		if k.script != nil {

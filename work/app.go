@@ -39,6 +39,15 @@ const (
 	dragMeasure  // the measure being stretched
 )
 
+type detailTab uint8
+
+const (
+	detailTabQuote detailTab = iota // 行情
+	detailTabNews                   // 资讯
+	detailTabChan                   // 缠论
+	detailTabWave                   // 波浪
+)
+
 type hubConfig struct {
 	off         bool
 	url, token  string
@@ -61,6 +70,8 @@ type application struct {
 	set           settings
 	planStore     chanPlanStore
 	forecastStore chanForecastSnapshotStore
+	waveSnapshots waveSnapshotStore
+	waveData      *waveDataManager
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
@@ -129,7 +140,7 @@ type application struct {
 	priced     map[string]time.Time // when the results' prices were asked for
 	dayOpens   map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
 	ext        map[string]extState  // US stocks' pre-market and after-hours prices, by symbol
-	detailNews bool                 // market detail shows the news tab instead of quote stats
+	detailTab  detailTab            // active tab in market detail (quote, news, chan, wave)
 	news       map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
 	newsNow    func() time.Time     // clock for relative news timestamps (time.Now in production)
 	paper      paperForm            // the live paper trading bar's order being made
@@ -281,6 +292,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	a := &application{
 		bin: bin, yahoo: market.Yahoo{HTTP: bin.HTTP}, east: market.Eastmoney{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
+		waveData: newWaveDataManager(),
 		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
 		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },

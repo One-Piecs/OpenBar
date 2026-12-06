@@ -1,0 +1,44 @@
+package main
+
+import (
+	"time"
+
+	"candle/market"
+)
+
+// splitWaveClosedBars returns closed raw bars strictly visible up to current replay
+// or live wall-clock cutoff, excluding unclosed forming candles or developing sub-step bars.
+func (a *application) splitWaveClosedBars() []market.Bar {
+	if len(a.bars) == 0 {
+		return nil
+	}
+	if a.replay.active {
+		if a.replay.subbed() {
+			r := &a.replay
+			b := r.bucket(r.subCut)
+			hasNextSubInBucket := r.subCut+1 < len(r.sub) && r.bucket(r.subCut+1) == b
+			if hasNextSubInBucket && len(a.bars) > 1 {
+				return a.bars[:len(a.bars)-1]
+			}
+		}
+		return a.bars
+	}
+	closed, _ := splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, false)
+	return closed
+}
+
+// resetWaveReplayState clears ephemeral replay state when exiting or cutting back replay.
+func (a *application) resetWaveReplayState() {
+	a.waveReplayGen++
+	for _, s := range a.series {
+		if s != nil && s.wave != nil {
+			s.wave.busy = false
+			s.wave.replay = nil
+			s.wave.replayHist = nil
+			s.wave.replayThru = 0
+			s.wave.snapshot = nil
+			s.wave.snapshotHist = nil
+			s.wave.syncKey = ""
+		}
+	}
+}

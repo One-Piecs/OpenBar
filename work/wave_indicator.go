@@ -1,0 +1,723 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"candle/lang"
+	"candle/market"
+	"candle/wave"
+)
+
+var waveIndicator = indKind{
+	key:      "wave",
+	short:    "EW",
+	name:     "艾略特波浪",
+	alias:    "Elliott Wave 波浪 推动浪 调整浪 斐波那契 auto fib",
+	category: "趋势",
+	decimals: -1,
+	params: []paramDef{
+		{name: "灵敏度", kind: paramChoice, opts: []option{
+			{"0", "标准"}, {"1", "精细"}, {"2", "宏观"}, {"3", "自定义"},
+		}},
+		pnum("ATR 周期", 14, 2, 100, 1),
+		pnum("最小拐点间隔", 2, 1, 20, 1),
+		{name: "显示大一级主浪", kind: paramBool, def: 1},
+		{name: "显示当前子浪", kind: paramBool, def: 1},
+		{name: "显示未确认拐点", kind: paramBool, def: 1},
+		{name: "显示斐波那契", kind: paramBool, def: 1},
+		{name: "显示条件走势", kind: paramBool, def: 1},
+		{name: "显示防守线", kind: paramBool, def: 1},
+		{name: "允许 ETF 重叠容差", kind: paramBool, def: 0, tip: "非标准波浪规则：仅对 ETF 允许 4 浪最多 3% 回踩进入 1 浪区间"},
+		pnum("线宽", 1.6, 1, 4, 0.2),
+		pnum("透明度 %", 85, 20, 100, 5),
+		{name: "价格尺度", kind: paramChoice, opts: []option{
+			{"0", "自动"}, {"1", "线性"}, {"2", "对数"},
+		}, tip: "自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算"},
+	},
+}
+
+var autoFibIndicator = indKind{
+	key:      "autofib",
+	short:    "AutoFib",
+	name:     "自动斐波那契",
+	alias:    "Auto Fibonacci 自动黄金分割 回撤 扩展 fib",
+	category: "趋势",
+	decimals: -1,
+	params: []paramDef{
+		{name: "灵敏度", kind: paramChoice, opts: []option{
+			{"0", "标准"}, {"1", "精细"}, {"2", "宏观"}, {"3", "自定义"},
+		}},
+		pnum("ATR 周期", 14, 2, 100, 1),
+		{name: "显示黄金分割区", kind: paramBool, def: 1},
+		{name: "显示扩展位", kind: paramBool, def: 1},
+		{name: "显示价格标签", kind: paramBool, def: 1},
+		{name: "允许 ETF 重叠容差", kind: paramBool, def: 0, tip: "非标准波浪规则：仅对 ETF 允许 4 浪最多 3% 回踩进入 1 浪区间"},
+		{name: "价格尺度", kind: paramChoice, opts: []option{
+			{"0", "自动"}, {"1", "线性"}, {"2", "对数"},
+		}, tip: "自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算"},
+	},
+}
+
+// waveScaleForChoice maps the 价格尺度 parameter index to a wave.ScaleMode.
+func waveScaleForChoice(idx int) wave.ScaleMode {
+	switch idx {
+	case 1:
+		return wave.ScaleLinear
+	case 2:
+		return wave.ScaleLog
+	default:
+		return wave.ScaleAuto
+	}
+}
+
+func scaleChoiceOf(ind *indicator, idx int) int {
+	if ind == nil || len(ind.Params) <= idx {
+		return 0
+	}
+	return int(ind.Params[idx])
+}
+
+// waveScaleChoice is the inverse of waveScaleForChoice.
+func waveScaleChoice(m wave.ScaleMode) float64 {
+	switch m {
+	case wave.ScaleLinear:
+		return 1
+	case wave.ScaleLog:
+		return 2
+	}
+	return 0
+}
+
+// waveSeriesState stores computed Elliott Wave results, async tracking, and snapshot/replay state per chart series.
+type waveSeriesState struct {
+	result       wave.AnalysisResult
+	hasResult    bool
+	localResult  wave.AnalysisResult
+	hasLocal     bool
+	busy         bool
+	syncKey      string
+	err          string
+	updatedAt    time.Time
+	mtfLoaded    bool
+	usedReplay   bool
+	snapshot     *waveSnapshot
+	snapshotKey  string
+	snapshotHist []waveSnapshot
+	snapshotErr  string
+	replay       map[string]waveSnapshot
+	replayHist   map[string][]waveSnapshot
+	replayThru    int64
+	hasConfluence bool
+	confluenceErr string
+}
+
+func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
+	res, ok := a.activeWaveResult(s)
+	if !ok || *lo >= *hi {
+		return
+	}
+	row := res.Levels[a.selectedWaveDegree(res)]
+	if row == nil {
+		return
+	}
+	addNear := func(v float64) {
+		if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+			return
+		}
+		if log && v <= 0 {
+			return
+		}
+		span := *hi - *lo
+		if v >= *lo-span*0.45 && v <= *hi+span*0.45 {
+			*lo = min(*lo, v)
+			*hi = max(*hi, v)
+		}
+	}
+	if ind.Kind == "wave" && (len(ind.Params) <= 8 || ind.Params[8] != 0) {
+		for _, b := range row.Constraints {
+			addNear(b.Price)
+		}
+	}
+	if row.Fibonacci != nil && ((ind.Kind == "wave" && (len(ind.Params) <= 6 || ind.Params[6] != 0)) || ind.Kind == "autofib") {
+		if row.Fibonacci.HasGoldenZone {
+			addNear(row.Fibonacci.GoldenZone[0])
+			addNear(row.Fibonacci.GoldenZone[1])
+		}
+	}
+	if ind.Kind == "wave" && (len(ind.Params) <= 7 || ind.Params[7] != 0) {
+		for i, sc := range row.Scenarios {
+			if i >= 3 || a.waveScenarioHidden[i] || !sc.Visible || len(sc.Points) == 0 {
+				continue
+			}
+			addNear(sc.Points[len(sc.Points)-1].Value)
+		}
+	}
+}
+
+func (a *application) activeWaveResult(s *series) (wave.AnalysisResult, bool) {
+	if s == nil || s.wave == nil {
+		return wave.AnalysisResult{}, false
+	}
+	if s.wave.hasResult {
+		return s.wave.result, true
+	}
+	if s.wave.hasLocal {
+		return s.wave.localResult, true
+	}
+	return wave.AnalysisResult{}, false
+}
+
+func wavePresetForChoice(idx int) wave.Preset {
+	switch idx {
+	case 1:
+		return wave.PresetFine
+	case 2:
+		return wave.PresetMacro
+	case 3:
+		return wave.PresetCustom
+	default:
+		return wave.PresetStandard
+	}
+}
+
+func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
+	choiceIdx := 0
+	if len(ind.Params) > 0 {
+		choiceIdx = int(ind.Params[0])
+	}
+	preset := wavePresetForChoice(choiceIdx)
+	var cfg wave.Config
+	if preset == wave.PresetCustom {
+		cfg = prefs.toWaveConfig()
+	} else {
+		cfg = wave.ConfigForPreset(preset)
+		if len(prefs.RetracementRatios) > 0 {
+			cfg.RetracementRatios = slices.Clone(prefs.RetracementRatios)
+		}
+		if len(prefs.ExtensionRatios) > 0 {
+			cfg.ExtensionRatios = slices.Clone(prefs.ExtensionRatios)
+		}
+		if len(prefs.Degrees) > 0 {
+			degs := make([]wave.Degree, 0, len(prefs.Degrees))
+			for _, d := range prefs.Degrees {
+				degs = append(degs, wave.Degree(d))
+			}
+			cfg.Degrees = degs
+		}
+		cfg.EnableIntradayExt = prefs.EnableIntradayExt
+	}
+	if len(ind.Params) > 1 && ind.Params[1] >= 2 {
+		cfg.ATRLength = int(ind.Params[1])
+	}
+	cfg.ScaleMode = wave.NormalizeScaleMode(prefs.ScaleMode)
+	if ind.Kind == "wave" {
+		if len(ind.Params) > 2 && ind.Params[2] >= 1 {
+			cfg.MinGap = int(ind.Params[2])
+		}
+		if len(ind.Params) > 9 {
+			cfg.AllowETFOverlap = ind.Params[9] != 0
+		}
+		if len(ind.Params) > 12 {
+			cfg.ScaleMode = waveScaleForChoice(int(ind.Params[12]))
+		}
+	} else if ind.Kind == "autofib" {
+		if len(ind.Params) > 5 {
+			cfg.AllowETFOverlap = ind.Params[5] != 0
+		}
+		if len(ind.Params) > 6 {
+			cfg.ScaleMode = waveScaleForChoice(int(ind.Params[6]))
+		}
+	}
+	return cfg.Validate()
+}
+
+func chartWaveDegree(interval string) wave.Degree {
+	switch strings.ToLower(strings.TrimSpace(interval)) {
+	case "3m":
+		return wave.Degree3M
+	case "1m":
+		return wave.Degree1m
+	case "5m":
+		return wave.Degree5m
+	case "15m":
+		return wave.Degree15m
+	case "30m":
+		return wave.Degree30m
+	case "1h":
+		return wave.Degree1H
+	case "4h":
+		return wave.Degree4H
+	case "1d":
+		return wave.Degree1D
+	case "1w":
+		return wave.Degree1W
+	default:
+		if interval == "1M" {
+			return wave.Degree1M
+		}
+		if interval == "3M" {
+			return wave.Degree3M
+		}
+		return wave.Degree1D
+	}
+}
+
+func (a *application) selectedWaveDegree(res wave.AnalysisResult) wave.Degree {
+	if a.waveDegree != "" {
+		if row, ok := res.Levels[a.waveDegree]; ok && row != nil && !row.Skipped {
+			return a.waveDegree
+		}
+	}
+	pref := chartWaveDegree(a.interval)
+	if row, ok := res.Levels[pref]; ok && row != nil && !row.Skipped && len(row.Bars) > 0 {
+		return pref
+	}
+	for i := len(res.Order) - 1; i >= 0; i-- {
+		d := res.Order[i]
+		if row := res.Levels[d]; row != nil && !row.Skipped && len(row.Bars) > 0 {
+			return d
+		}
+	}
+	return pref
+}
+
+func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj string, cfg wave.Config, now time.Time) (wave.AnalysisResult, bool) {
+	if len(rawClosed) == 0 {
+		return wave.AnalysisResult{}, false
+	}
+	iv, ok := intervalOf(interval)
+	ivMs := iv.ms
+	if !ok || ivMs <= 0 {
+		ivMs = 3_600_000
+	}
+	calName := wave.CalendarForSymbol(symbol)
+	rawBars := marketBarsToWaveRaw(rawClosed, ivMs, "chart")
+
+	if ivMs >= 86_400_000 && !cfg.EnableIntradayExt {
+		res, err := wave.Analyze(wave.AnalysisInput{
+			Symbol:     symbol,
+			Calendar:   calName,
+			Session:    session,
+			Adjustment: adj,
+			ObservedAt: now,
+			AsOf:       now,
+			Daily:      rawBars,
+		}, cfg)
+		if err == nil {
+			return res, true
+		}
+	}
+
+	// Build fast immediate local chart-degree view for intraday charts before async daily/MTF finishes.
+	deg := chartWaveDegree(interval)
+	if !slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt {
+		deg = wave.Degree1H
+	}
+	states := wave.EvaluateSeries(rawBars, nil, cfg, deg, symbol, "", true)
+	loc := time.UTC
+	if in, found := market.InstrumentOf(symbol); found && in.Loc != nil {
+		loc = in.Loc
+	}
+	wbars := make([]wave.Bar, len(rawClosed))
+	for i, b := range rawClosed {
+		ct := b.T + ivMs
+		lbl := wave.UTCLabel(time.UnixMilli(ct).UTC())
+		if ivMs >= 86_400_000 {
+			lbl = time.UnixMilli(b.T).In(loc).Format("2006-01-02")
+		}
+		wbars[i] = wave.Bar{
+			Time: b.T, CloseTime: ct, Label: lbl, PeriodEnd: lbl,
+			Open: b.O, High: b.H, Low: b.L, Close: b.C, Volume: b.V,
+			HighOn: lbl, LowOn: lbl, HighTime: b.T, LowTime: b.T, Session: b.Session,
+		}
+	}
+	atrMap := wave.WilderATR(wbars, cfg.ATRLength)
+	det := wave.Detect(wbars, cfg.Factor(deg), cfg.MinGap, cfg.ATRLength, nil, atrMap)
+	times := make([]string, len(wbars))
+	for i, b := range wbars {
+		times[i] = b.Label
+	}
+	path := make([]wave.ChartPoint, len(det.Pivots))
+	for i, p := range det.Pivots {
+		path[i] = wave.ChartPoint{Time: p.Time, Date: p.Time, EventTime: p.EventTime, Value: p.Price, State: "counted", AvailableSince: p.ConfirmedAt}
+	}
+	var pendPath []wave.ChartPoint
+	if det.Pending != nil && len(path) > 0 {
+		pendPath = []wave.ChartPoint{
+			path[len(path)-1],
+			{Time: det.Pending.Time, Date: det.Pending.Time, EventTime: det.Pending.EventTime, Value: det.Pending.Price},
+		}
+	}
+
+	var active *wave.ActiveWave
+	var marks []wave.WaveMark
+	var bounds []wave.Boundary
+	var fib *wave.FibRuler
+	var scens []wave.Scenario
+	status := "insufficient"
+	msg := lang.T("还没出现幅度足够大的反转，先等收盘确认。")
+
+	overlap := cfg.ActiveOverlap(symbol, "")
+	opts := wave.RootCandidates(det.Pivots, overlap, nil)
+	var cnt *wave.Count
+	if len(opts) > 0 {
+		c := opts[0]
+		if c.Done() == len(c.Labels) && len(det.Pivots) > 0 && c.Points[len(c.Points)-1] == det.Pivots[len(det.Pivots)-1] {
+			nextLbls := wave.ImpulseLabels
+			if slices.Equal(c.Labels, wave.ImpulseLabels) {
+				nextLbls = wave.CorrectionLabels
+			}
+			c = wave.ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLbls, overlap)
+		}
+		cnt = &c
+		for i := 0; i < len(c.Labels) && i+1 < len(c.Points); i++ {
+			pt := c.Points[i+1]
+			marks = append(marks, wave.WaveMark{
+				ChartPoint:     wave.ChartPoint{Time: pt.Time, Date: pt.Time, EventTime: pt.EventTime, Value: pt.Price},
+				Label:          c.Labels[i],
+				Kind:           pt.Kind,
+				AvailableSince: pt.ConfirmedAt,
+			})
+		}
+		if c.Done() < len(c.Labels) {
+			d := c.Direction
+			if c.Done()%2 != 0 {
+				d = -d
+			}
+			bounds = wave.BoundsFor(c, deg, overlap)
+			orig := c.Points[len(c.Points)-1]
+			active = &wave.ActiveWave{
+				Level:             deg,
+				Label:             c.Labels[c.Done()],
+				Direction:         d,
+				Phase:             "subdivision",
+				AnchorStartTime:   orig.Time,
+				AnchorStartPrice:  orig.Price,
+				ChartTime:         orig.Time,
+				AvailableSince:    orig.ConfirmedAt,
+				Invalidation:      bounds[0],
+			}
+			status = "active"
+			msg = "这段还在走，等收盘后确认下一次转折。"
+			if c.Done() == 0 {
+				status = "provisional"
+				msg = "目前先看这个起点，等下一次转折来确认。"
+			}
+		}
+	}
+
+	if len(det.Pivots) >= 2 {
+		pA, pB := det.Pivots[len(det.Pivots)-2], det.Pivots[len(det.Pivots)-1]
+		fib = wave.BuildRuler(
+			wave.FibPoint{Time: pA.Time, Price: pA.Price, ChartTime: pA.Time},
+			wave.FibPoint{Time: pB.Time, Price: pB.Price, ChartTime: pB.Time},
+			wbars[len(wbars)-1].Close, "confirmed_swing", true, pB.ConfirmedAt,
+			cfg.RetracementRatios, cfg.ExtensionRatios,
+		)
+	}
+
+	futureDates := make([]string, 12)
+	lastMs := wbars[len(wbars)-1].CloseTime
+	for i := 0; i < 12; i++ {
+		futureDates[i] = wave.UTCLabel(time.UnixMilli(lastMs + int64(i+1)*ivMs).UTC())
+	}
+
+	var atrPtr *float64
+	if det.HasATR {
+		v := det.ATR
+		atrPtr = &v
+	}
+	if cnt != nil && active != nil && len(bounds) > 0 {
+		obsExt := wbars[len(wbars)-1].Close
+		for i := len(wbars) - 1; i >= 0 && wbars[i].Label > active.AnchorStartTime; i-- {
+			if active.Direction > 0 && wbars[i].High > obsExt {
+				obsExt = wbars[i].High
+			}
+			if active.Direction <= 0 && wbars[i].Low < obsExt {
+				obsExt = wbars[i].Low
+			}
+		}
+		scens = wave.Projections(wbars[len(wbars)-1].Label, wbars[len(wbars)-1].Close, futureDates, *cnt, active, bounds, atrPtr, nil, nil, "", &obsExt, det.Pivots, "", active.AvailableSince)
+	} else {
+		scens = wave.Waiting(msg, "")
+	}
+
+	row := &wave.LevelResult{
+		Level:         deg,
+		Label:         deg.LabelCN(),
+		Status:        status,
+		Message:       msg,
+		ClosedBars:    len(wbars),
+		Bars:          wbars,
+		PivotCount:    len(det.Pivots),
+		Pivots:        det.Pivots,
+		Pending:       det.Pending,
+		ConfirmedPath: path,
+		PendingPath:   pendPath,
+		WaveMarks:     marks,
+		Active:        active,
+		Constraints:   bounds,
+		Scenarios:     scens,
+		FutureDates:   futureDates,
+		ATR14:         atrPtr,
+		Fibonacci:     fib,
+	}
+	wave.DescribeScenarios(row, fib, nil)
+
+	_ = states
+	res := wave.AnalysisResult{
+		Symbol:           symbol,
+		Calendar:         calName,
+		Session:          session,
+		Adjustment:       adj,
+		AlgorithmVersion: wave.AlgorithmVersion,
+		ConfigHash:       cfg.Hash(),
+		DataRevision:     wave.ComputeDataRevision(rawBars, nil),
+		Timezone:         loc.String(),
+		AsOf:             wave.UTCLabel(now.UTC()),
+		AsOfMs:           now.UnixMilli(),
+		ObservedAt:       wave.UTCLabel(now.UTC()),
+		LatestDate:       wbars[len(wbars)-1].Label,
+		LatestClose:      wbars[len(wbars)-1].Close,
+		EarliestDate:     wbars[0].Label,
+		HighestLevel:     deg,
+		Levels:           map[wave.Degree]*wave.LevelResult{deg: row},
+		Order:            []wave.Degree{deg},
+		Factors:          cfg.Factors,
+		MinGap:           cfg.MinGap,
+		ATRLength:        cfg.ATRLength,
+	}
+	if active != nil {
+		short := deg.LabelCN()
+		switch deg {
+		case wave.Degree4H:
+			short = "4时"
+		case wave.Degree1H:
+			short = "1时"
+		}
+		res.Chain = fmt.Sprintf("%s%s", short, strings.ToLower(active.Label))
+	}
+	return res, true
+}
+
+// syncWaveSeries ensures raw-OHLC Elliott Wave state is updated locally (sync)
+// and launches bounded deduplicated multi-timeframe analysis asynchronously.
+func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []market.Bar) {
+	if s.wave == nil {
+		s.wave = &waveSeriesState{}
+	}
+	cfg := waveConfigFromIndicator(ind, a.set.Wave)
+	session := waveMarketSessionTag(a, a.symbol)
+	adj := waveAdjustmentTag(a, a.symbol)
+	var lastT int64
+	var lastC float64
+	if len(rawClosed) > 0 {
+		lastT = rawClosed[len(rawClosed)-1].T
+		lastC = rawClosed[len(rawClosed)-1].C
+	}
+	syncKey := fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%.8g|%t|%s",
+		a.gen, a.symbol, a.interval, session, adj, len(rawClosed), lastT, lastC, a.replay.active, cfg.Hash())
+	if s.wave.syncKey == syncKey {
+		return
+	}
+	if len(rawClosed) == 0 {
+		s.wave.hasLocal = false
+		s.wave.hasResult = false
+		s.wave.syncKey = syncKey
+		return
+	}
+
+	now := time.Now().Add(time.Duration(a.clock) * time.Millisecond)
+	asOf := now
+	var replayAt int64
+	if a.replay.active {
+		if iv, ok := intervalOf(a.interval); ok {
+			asOf = time.UnixMilli(barClose(rawClosed[len(rawClosed)-1].T, iv)).UTC()
+		} else {
+			asOf = time.UnixMilli(rawClosed[len(rawClosed)-1].T).UTC()
+		}
+		replayAt = asOf.UnixMilli()
+	}
+
+	if local, ok := waveLocalFallback(rawClosed, a.symbol, a.interval, session, adj, cfg, asOf); ok {
+		s.wave.localResult = local
+		s.wave.hasLocal = true
+	}
+
+	// Check MTF analysis cache first before spawning.
+	aKey := waveAnalysisKey{
+		Symbol:     a.symbol,
+		Interval:   a.interval,
+		Session:    session,
+		Adjustment: adj,
+		AlgoVer:    wave.AlgorithmVersion,
+		ConfigHash: cfg.Hash(),
+		DataRev:    s.wave.localResult.DataRevision,
+		ReplayAt:   replayAt,
+	}
+	if cached, ok := a.waveData.getCachedAnalysis(aKey); ok {
+		s.wave.result = cached
+		s.wave.hasResult = true
+		s.wave.mtfLoaded = true
+		s.wave.syncKey = syncKey
+		s.wave.err = ""
+		a.syncWaveSnapshot(s, ind, rawClosed, asOf)
+		return
+	}
+
+	s.wave.syncKey = syncKey
+	a.syncWaveSnapshot(s, ind, rawClosed, asOf)
+	if s.wave.busy {
+		return
+	}
+
+	// Snapshot any already-loaded daily/hourly bars on the main thread to avoid redundant Klines calls.
+	var existingDaily, existingHourly []market.Bar
+	if dBars, ok := a.existingBarsSnapshot(a.symbol, "1d"); ok {
+		existingDaily = dBars
+	}
+	if hBars, ok := a.existingBarsSnapshot(a.symbol, "1h"); ok {
+		existingHourly = hBars
+	}
+
+	cell := a.cell
+	gen := a.gen
+	rGen := a.waveReplayGen
+	symbol := a.symbol
+	replaying := a.replay.active
+	feed := a.barFeed(symbol)
+	mgr := a.waveData
+	chartCtx := cell.ctx
+	if chartCtx == nil {
+		chartCtx = context.Background()
+	}
+	s.wave.busy = true
+	closedCopy := append([]market.Bar(nil), rawClosed...)
+
+	a.spawn(func() {
+		defer func() {
+			a.post(func() {
+				if cell.gen == gen && cell.waveReplayGen == rGen {
+					s.wave.busy = false
+				}
+			})
+		}()
+
+		ctx, cancel := context.WithTimeout(chartCtx, 15*time.Second)
+		defer cancel()
+
+		var dailyRaw []wave.RawBar
+		var hourlyRaw []wave.RawBar
+		var dailyObs, hourlyObs time.Time
+
+		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
+		// fetch deeper history unless the snapshot is already deep.
+		if len(existingDaily) >= 2000 {
+			dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
+			dailyObs = asOf
+		} else {
+			dKey := waveBarKey{Symbol: symbol, Interval: "1d", Session: session, Adjustment: adj, ReplayAt: replayAt}
+			endMs := int64(0)
+			if replaying {
+				endMs = replayAt
+			}
+			ent := mgr.fetchBarsWithDedupe(ctx, feed, dKey, endMs, 2200, 86_400_000, time.Minute, now)
+			if ent.err == "" && len(ent.bars) > 0 {
+				dailyRaw = ent.bars
+				dailyObs = ent.observedAt
+			} else if len(existingDaily) > 0 {
+				dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
+				dailyObs = asOf
+			} else if a.interval == "1d" {
+				dailyRaw = marketBarsToWaveRaw(closedCopy, 86_400_000, "chart")
+				dailyObs = asOf
+			}
+		}
+
+		if len(existingHourly) > 0 {
+			hourlyRaw = marketBarsToWaveRaw(existingHourly, 3_600_000, "sharedFeed")
+			hourlyObs = asOf
+		} else if a.interval == "1h" {
+			hourlyRaw = marketBarsToWaveRaw(closedCopy, 3_600_000, "chart")
+			hourlyObs = asOf
+		} else {
+			hKey := waveBarKey{Symbol: symbol, Interval: "1h", Session: session, Adjustment: adj, ReplayAt: replayAt}
+			endMs := int64(0)
+			if replaying {
+				endMs = replayAt
+			}
+			ent := mgr.fetchBarsWithDedupe(ctx, feed, hKey, endMs, 1500, 3_600_000, 30*time.Second, now)
+			if ent.err == "" && len(ent.bars) > 0 {
+				hourlyRaw = ent.bars
+				hourlyObs = ent.observedAt
+			}
+		}
+
+		if len(dailyRaw) == 0 {
+			return
+		}
+		if replaying {
+			dailyRaw = filterRawUpTo(dailyRaw, replayAt)
+			hourlyRaw = filterRawUpTo(hourlyRaw, replayAt)
+			dailyObs = asOf
+			hourlyObs = asOf
+		}
+
+		res, err := wave.Analyze(wave.AnalysisInput{
+			Symbol:           symbol,
+			Calendar:         wave.CalendarForSymbol(symbol),
+			Session:          session,
+			Adjustment:       adj,
+			ObservedAt:       dailyObs,
+			HourlyObservedAt: hourlyObs,
+			AsOf:             asOf,
+			Daily:            dailyRaw,
+			Hourly:           hourlyRaw,
+			ExtendedHourly:   session == "eth" || wave.CalendarForSymbol(symbol) == "24/7",
+		}, cfg)
+		if err != nil {
+			a.post(func() {
+				if cell.gen == gen {
+					s.wave.err = err.Error()
+					s.wave.busy = false
+				}
+			})
+			return
+		}
+		mgr.putCachedAnalysis(aKey, res)
+		a.post(func() {
+			if cell.gen != gen || cell.waveReplayGen != rGen {
+				return
+			}
+			s.wave.result = res
+			s.wave.hasResult = true
+			s.wave.mtfLoaded = true
+			s.wave.err = ""
+			s.wave.updatedAt = now
+			s.wave.busy = false
+			a.syncWaveSnapshot(s, ind, closedCopy, asOf)
+		})
+	})
+}
+
+func filterRawUpTo(bars []wave.RawBar, cutoffMs int64) []wave.RawBar {
+	if cutoffMs <= 0 {
+		return bars
+	}
+	var out []wave.RawBar
+	for _, b := range bars {
+		ct := b.CloseTime
+		if ct == 0 {
+			ct = b.Time
+		}
+		if ct <= cutoffMs {
+			out = append(out, b)
+		}
+	}
+	return out
+}

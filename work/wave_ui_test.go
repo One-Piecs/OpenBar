@@ -1,0 +1,293 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"candle/lang"
+	"candle/wave"
+)
+
+func TestWaveIndicatorsRegisteredAndSearchable(t *testing.T) {
+	if k, ok := kindOf("wave"); !ok || k.category != "趋势" {
+		t.Fatalf("wave indicator missing or wrong category: ok=%v k=%+v", ok, k)
+	}
+	if k, ok := kindOf("autofib"); !ok || k.category != "趋势" {
+		t.Fatalf("autofib indicator missing or wrong category: ok=%v k=%+v", ok, k)
+	}
+	if hits := searchKinds("Elliott"); len(hits) == 0 || hits[0].key != "wave" {
+		t.Fatalf("expected Elliott search to match wave, got %+v", hits)
+	}
+	if hits := searchKinds("Auto Fibonacci"); len(hits) == 0 || hits[0].key != "autofib" {
+		t.Fatalf("expected Auto Fibonacci search to match autofib, got %+v", hits)
+	}
+	if wk, _ := kindOf("wave"); newApplication(defaultSettings(), "", testApp().bin, func(f func()) { f() }).canAlertIndicator(wk) {
+		t.Fatal("structural wave overlay should not register generic bar alerts")
+	}
+}
+
+func TestWaveAndAutoFibOffscreenThemesAndCoexistence(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := withIndicators("chan", "wave", "autofib")
+		tt := newTester(a, dark)
+		tt.Frame()
+		tt.Frame()
+
+		waveInd := a.findIndicatorByKind("wave")
+		if waveInd == nil {
+			t.Fatal("wave indicator not attached")
+		}
+		s := a.seriesFor(waveInd)
+		res, ok := a.activeWaveResult(s)
+		if !ok || len(res.Levels) == 0 {
+			t.Fatalf("dark=%v expected active wave result", dark)
+		}
+		if !tt.HasText("EW") {
+			t.Fatalf("dark=%v expected EW legend on chart", dark)
+		}
+	}
+}
+
+func TestWaveRawOHLCInvarianceAcrossHeikinAndRenko(t *testing.T) {
+	a := withIndicators("wave")
+	tt := newTester(a, false)
+	tt.Frame()
+
+	waveInd := a.findIndicatorByKind("wave")
+	baseSeries := a.seriesFor(waveInd)
+	baseRes, ok := a.activeWaveResult(baseSeries)
+	if !ok {
+		t.Fatal("expected base wave result")
+	}
+	baseChain := baseRes.Chain
+	baseRev := baseRes.DataRevision
+
+	for _, chartType := range []string{"heikin", "renko"} {
+		a.set.Chart.Type = chartType
+		tt.Frame()
+		tt.Frame()
+		gotRes, ok := a.activeWaveResult(a.seriesFor(waveInd))
+		if !ok {
+			t.Fatalf("chartType=%s missing wave result", chartType)
+		}
+		if gotRes.Chain != baseChain || gotRes.DataRevision != baseRev {
+			t.Fatalf("chartType=%s mutated raw wave analysis: (%q,%q) vs (%q,%q)",
+				chartType, gotRes.Chain, gotRes.DataRevision, baseChain, baseRev)
+		}
+	}
+}
+
+func TestWaveMultiChartIsolation(t *testing.T) {
+	set := defaultSettings()
+	set.Layout = "2h"
+	set.Charts = []chartSettings{
+		{Symbol: "BTCUSDT", Interval: "1h"},
+		{Symbol: "ETHUSDT", Interval: "1h"},
+	}
+	a := testAppFrom(set)
+	a.cells[0].bars = fakeBars(300, 3_600_000)
+	a.cells[1].bars = fakeBars(300, 3_600_000)
+	// Offset second cell prices cleanly to guarantee distinct wave pivots.
+	for i := range a.cells[1].bars {
+		a.cells[1].bars[i].O *= 0.05
+		a.cells[1].bars[i].H *= 0.05
+		a.cells[1].bars[i].L *= 0.05
+		a.cells[1].bars[i].C *= 0.05
+	}
+	a.cells[0].loading, a.cells[1].loading = false, false
+
+	a.on(a.cells[0], func() {
+		k, _ := kindOf("wave")
+		a.addIndicator(k)
+	})
+	a.on(a.cells[1], func() {
+		k, _ := kindOf("wave")
+		a.addIndicator(k)
+		a.waveScenarioHidden[0] = true
+	})
+
+	tt := ui.NewTester(a.render, 1320, 820)
+	tt.Frame()
+	tt.Frame()
+
+	if a.cells[0].waveScenarioHidden[0] {
+		t.Fatal("cell 1 scenario visibility leaked into cell 0")
+	}
+	var s0, s1 *series
+	a.on(a.cells[0], func() { s0 = a.seriesFor(a.findIndicatorByKind("wave")) })
+	a.on(a.cells[1], func() { s1 = a.seriesFor(a.findIndicatorByKind("wave")) })
+	if s0 == s1 {
+		t.Fatal("cells must maintain separate series caches")
+	}
+}
+
+func (a *application) findIndicatorByKind(kind string) *indicator {
+	for i := range a.indicators {
+		if a.indicators[i].Kind == kind {
+			return &a.indicators[i]
+		}
+	}
+	_ = time.Second
+	return nil
+}
+
+func TestWaveSettingsPersistenceAndWorkspaceBundle(t *testing.T) {
+	set := defaultSettings()
+	set.Wave.Preset = string(wave.PresetMacro)
+	set.Wave.MinGap = 3
+	set.Wave.ATRLength = 21
+	set.Wave.AllowETFOverlap = true
+	set.Wave.Factors["1D"] = 2.7
+	set.Wave.RetracementRatios = []float64{0.382, 0.5, 0.618}
+
+	raw, err := json.Marshal(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed := parseSettings(raw)
+	if parsed.Wave.Preset != string(wave.PresetMacro) || parsed.Wave.MinGap != 3 ||
+		parsed.Wave.ATRLength != 21 || !parsed.Wave.AllowETFOverlap || parsed.Wave.Factors["1D"] != 2.7 {
+		t.Fatalf("wave preferences lost on parseSettings roundtrip: %+v", parsed.Wave)
+	}
+	cfg := parsed.Wave.toWaveConfig()
+	if cfg.Factor(wave.Degree1D) != 2.7 || cfg.MinGap != 3 || cfg.ATRLength != 21 || !cfg.AllowETFOverlap {
+		t.Fatalf("toWaveConfig mismatch: %+v", cfg)
+	}
+
+	// Bundle export preserves Wave preferences while stripping machineOwn credentials.
+	a := testAppFrom(parsed)
+	wk, _ := kindOf("wave")
+	a.addIndicator(wk)
+	bBytes, _, err := a.bundle(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b configBundle
+	if err := json.Unmarshal(bBytes, &b); err != nil {
+		t.Fatal(err)
+	}
+	restored := parseSettings(b.Settings)
+	if restored.Wave.Factors["1D"] != 2.7 || len(restored.Charts[0].Indicators) != 1 || restored.Charts[0].Indicators[0].Kind != "wave" {
+		t.Fatalf("bundle roundtrip lost wave settings/indicator: %+v", restored.Wave)
+	}
+}
+
+func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
+	a := withIndicators("wave")
+	a.set.Chart.WatchDetailH = 600
+	tt := newTester(a, false)
+	tt.Frame()
+	tt.Frame()
+
+	// By default Quote tab does not stack Wave details inside it; dedicated Wave tab does.
+	if !tt.HasText("行情") || !tt.HasText("波浪") {
+		t.Fatalf("expected 行情 and 波浪 tabs in market detail, got %v", tt.Texts())
+	}
+	if tt.HasText("多周期串联") {
+		t.Fatalf("wave panel must not stack inside Quote tab: %v", tt.Texts())
+	}
+
+	click(t, tt, "波浪")
+	for _, want := range []string{"多周期串联", "自动斐波那契", "条件走势方案"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected right detail panel text %q", want)
+		}
+	}
+
+	// Switch sensitivity preset to Fine via right panel button.
+	click(t, tt, "精细")
+	tt.Frame()
+	tt.Frame()
+	ind := a.findIndicatorByKind("wave")
+	if ind == nil || ind.Params[0] != 1 || ind.Params[2] != 1 {
+		t.Fatalf("expected preset switched to Fine (idx=1, gap=1), got %+v", ind.Params)
+	}
+
+	// Switch to English locale and ensure zero Chinese in panel.
+	lang.Set("en")
+	defer lang.Set("")
+	tt.Frame()
+	tt.Frame()
+	for _, want := range []string{"Wave", "Multi-Degree Chain", "Auto Fibonacci", "Conditional Scenarios"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected English detail panel text %q", want)
+		}
+	}
+	for _, s := range tt.Texts() {
+		if han(s) {
+			t.Fatalf("unexpected Chinese text in English detail panel: %q", s)
+		}
+	}
+
+	// Removing wave while on Wave tab automatically falls back to Quote tab.
+	a.indicators = nil
+	tt.Frame()
+	tt.Frame()
+	if a.detailTab != detailTabQuote {
+		t.Fatalf("expected detailTab fallback to detailTabQuote, got %v", a.detailTab)
+	}
+}
+
+func TestWaveCaptureScreenshots(t *testing.T) {
+	if os.Getenv("CANDLE_SHOTS") == "" {
+		t.Skip("CANDLE_SHOTS names no folder")
+	}
+
+	newSizedTester := func(a *application, dark bool) *ui.Tester {
+		tt := ui.NewTester(a.render, 1440, 900)
+		tt.SetTitleBar(ui.TitleBar{Height: titleBarHeight, Right: 138})
+		tt.SetDark(dark)
+		tt.Frame()
+		tt.Frame()
+		return tt
+	}
+
+	// 1. Dark theme: EW + AutoFib + dedicated Wave tab.
+	a1 := withIndicators("wave", "autofib")
+	a1.set.Chart.WatchDetailH = 600
+	a1.detailTab = detailTabWave
+	tt1 := newSizedTester(a1, true)
+	shot(t, tt1, "wave_dark_overlay")
+
+	// 2. Light theme: EW + AutoFib + dedicated Wave tab.
+	a2 := withIndicators("wave", "autofib")
+	a2.set.Chart.WatchDetailH = 600
+	a2.detailTab = detailTabWave
+	tt2 := newSizedTester(a2, false)
+	shot(t, tt2, "wave_light_overlay")
+
+	// 3. Dark theme: Chan + Wave coexistence, independent tabs & Confluence card.
+	a3 := withIndicators("chan", "wave")
+	a3.set.Chart.WatchDetailH = 740
+	a3.detailTab = detailTabWave
+	tt3 := newSizedTester(a3, true)
+	for range 4 {
+		tt3.Scroll(1320, 650, 0, 320)
+		tt3.Frame()
+	}
+	shot(t, tt3, "wave_chan_coexist")
+
+	// 4. English locale: EW + AutoFib + dedicated Wave English tab.
+	lang.Set("en")
+	a4 := withIndicators("wave", "autofib")
+	a4.set.Chart.WatchDetailH = 600
+	a4.detailTab = detailTabWave
+	tt4 := newSizedTester(a4, true)
+	shot(t, tt4, "wave_english_ui")
+	lang.Set("")
+
+	// 5. Replay + frozen Wave snapshot isolation on Wave tab.
+	a5 := withIndicators("wave")
+	a5.set.Chart.WatchDetailH = 680
+	a5.detailTab = detailTabWave
+	a5.cutAt(420)
+	a5.replayStep(2)
+	tt5 := newSizedTester(a5, true)
+	tt5.Scroll(1320, 650, 0, 720)
+	tt5.Frame()
+	shot(t, tt5, "wave_replay_snapshot")
+}

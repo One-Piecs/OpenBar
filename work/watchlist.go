@@ -865,6 +865,75 @@ func (a *application) rowMenu(m *ui.Menu, sym string) {
 	}
 }
 
+type detailTabSpec struct {
+	tab   detailTab
+	key   string
+	label string
+}
+
+func (a *application) hasVisibleChanIndicator() bool {
+	for i := range a.indicators {
+		if a.indicators[i].Kind == "chan" && !a.indicators[i].Hidden {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *application) watchDetailTabList() []detailTabSpec {
+	tabs := []detailTabSpec{{detailTabQuote, "watch-detail-tab-quote", "行情"}}
+	if a.newsAvailable(a.symbol) {
+		tabs = append(tabs, detailTabSpec{detailTabNews, "watch-detail-tab-news", "资讯"})
+	}
+	if a.hasVisibleChanIndicator() {
+		tabs = append(tabs, detailTabSpec{detailTabChan, "watch-detail-tab-chan", "缠论"})
+	}
+	if a.activeWaveIndicator() != nil {
+		tabs = append(tabs, detailTabSpec{detailTabWave, "watch-detail-tab-wave", "波浪"})
+	}
+	return tabs
+}
+
+func (a *application) watchDetailTabs(c *ui.Context, t *ui.Theme, k palette, tabs []detailTabSpec) {
+	ui.Row(c.Key("watch-detail-tabs")).FillWidth().Padding(8, 14, 0, 14).Gap(14).AlignItems(ui.End).
+		BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
+		for _, tab := range tabs {
+			selected := a.detailTab == tab.tab
+			col, weight := t.TextMuted, 500
+			if selected {
+				col, weight = k.text, 600
+			}
+			b := ui.Column(c.Key(tab.key)).Shrink(0).Padding(4, 2, 0, 2).Gap(6).AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).Label(lang.T(tab.label))
+			if !selected && b.Hovered() {
+				col = k.text
+			}
+			if b.Children(func() {
+				ui.Text(c, lang.T(tab.label)).FontSize(13).FontWeight(weight).TextColor(col).SingleLine()
+				bar := ui.Box(c).FillWidth().Height(2).Radius(1)
+				if selected {
+					bar.Background(k.accent)
+				}
+			}).Clicked() {
+				a.detailTab = tab.tab
+			}
+		}
+		ui.Box(c).Grow(1)
+		if a.detailTab == detailTabNews {
+			rb := ui.ButtonBase(c.Key("watch-detail-news-refresh")).Size(24, 24).Shrink(0).Center().Radius(4).
+				Margin(0, 0, 4, 0).Cursor(ui.CursorPointer).Label(lang.T("刷新资讯")).Tooltip(lang.T("刷新资讯"))
+			ink := t.TextMuted
+			if rb.Hovered() {
+				rb.Background(k.hover)
+				ink = k.text
+			}
+			if rb.Children(func() { ui.Icon(c, refreshIcon).Size(13, 13).TextColor(ink) }).Clicked() {
+				a.askNews(a.symbol, true)
+			}
+		}
+	})
+}
+
 // watchDetail, under the watchlist, is the chart's market, as TradingView's:
 // its name and where it trades, its last price and move, whether its prices
 // come live, and what else came in about it. Its top edge drags it higher or
@@ -928,14 +997,26 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Box(c).Size(7, 7).Radius(3.5).Background(col)
 				ui.Text(c, text).FontSize(12).TextColor(col).SingleLine()
 			})
-			showNews := false
-			if a.newsAvailable(a.symbol) {
-				a.watchDetailTabs(c, t, k)
-				showNews = a.detailNews
+			tabs := a.watchDetailTabList()
+			activeTab := detailTabQuote
+			for _, tab := range tabs {
+				if tab.tab == a.detailTab {
+					activeTab = tab.tab
+					break
+				}
 			}
-			if showNews {
+			a.detailTab = activeTab
+			if len(tabs) > 1 {
+				a.watchDetailTabs(c, t, k, tabs)
+			}
+			switch activeTab {
+			case detailTabNews:
 				a.watchNewsDetail(c, t, k)
-			} else {
+			case detailTabChan:
+				a.watchChanDetail(c, t, k, false)
+			case detailTabWave:
+				a.watchWaveDetail(c, t, k, false)
+			default:
 				stats := a.detailStats(from, moved)
 				if len(stats) > 0 {
 					ui.Grid(c.Key("watch-detail-stats")).Columns(2).GapX(16).GapY(8).FillWidth().Padding(10, 14, 10, 14).Children(func() {
@@ -947,7 +1028,6 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 						}
 					})
 				}
-				a.watchChanDetail(c, t, k, len(stats) > 0)
 			}
 		})
 		// Last, over what it covers: the top edge, dragged.

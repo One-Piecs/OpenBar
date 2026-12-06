@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
+	"candle/wave"
 )
 
 // A cell is one chart of the layout: a market in bars of an interval, how
@@ -88,6 +89,10 @@ type cell struct {
 	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
 	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short
 	chanForecastGen  int     // chart gen when chanForecastPick was chosen
+	waveDegree         wave.Degree
+	waveScenarioHidden [3]bool
+	waveDetailTab      int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
+	waveReplayGen      int
 	indCollapsed     bool    // the rows of those over the candles folded away
 	legendBox        ui.Rect // the legend over the candles in the chart, as the last frame had it
 

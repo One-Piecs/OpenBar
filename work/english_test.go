@@ -47,6 +47,11 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	}
 
 	look("chart")
+	click(t, tt, "Chan")
+	look("detail chan")
+	click(t, tt, "Wave")
+	look("detail wave")
+	click(t, tt, "Quote")
 	tt.RightClickAt(chartLeft(a)+300, 300)
 	chinese("chart menu", tt.Menu())
 	tt.CloseMenu()

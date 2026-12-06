@@ -1,0 +1,12 @@
+//@version=6
+indicator("Wave Auto Fibonacci Levels", overlay=true)
+fib382 = wave.fib(0.382)
+fib500 = wave.fib(0.500)
+fib618 = wave.fib(0.618)
+fib1618 = wave.fib(1.618)
+inGolden = not na(fib382) and not na(fib618) and close >= math.min(fib382, fib618) and close <= math.max(fib382, fib618)
+plot(fib382, "Fib 0.382", color=color.new(color.aqua, 20))
+plot(fib500, "Fib 0.500", color=color.new(color.silver, 30))
+plot(fib618, "Fib 0.618", color=color.new(color.yellow, 10))
+plot(fib1618, "Fib 1.618", color=color.new(color.purple, 15))
+bgcolor(inGolden ? color.new(color.yellow, 90) : na)

@@ -1,0 +1,10 @@
+//@version=6
+indicator("Wave + ATR Risk Buffer", overlay=true)
+atr = ta.atr(14)
+inv = wave.invalidation()
+dir = wave.direction()
+bufStop = not na(inv) and not na(dir) ? inv - dir * atr * 0.5 : na
+t1 = wave.target(1)
+plot(inv, "Structure Defense", color=color.red)
+plot(bufStop, "ATR Buffered Stop", color=color.orange)
+plot(t1, "Target 1", color=color.lime)

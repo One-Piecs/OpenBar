@@ -21,6 +21,8 @@ type canvas struct {
 	p        *ui.Painter
 	r        ui.Rect
 	x        func(int) float32
+	xf       func(float32) float32
+	timeX    func(int64) float32
 	y        func(float64) float32
 	from, to int
 	bw, px   float32

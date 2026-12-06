@@ -50,7 +50,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 		col.Children(func() {
 			// Subordinate section header + compact mode switch (预判 | 计划).
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, lang.T("缠论")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).SingleLine()
+				ui.Text(c, lang.T("缠论分析")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).SingleLine()
 				ui.Box(c).Grow(1)
 				ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(k.field).Border(1, k.line).Gap(2).Children(func() {
 					for _, mode := range []struct {

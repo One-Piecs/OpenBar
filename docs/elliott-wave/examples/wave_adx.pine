@@ -1,0 +1,10 @@
+//@version=6
+indicator("Wave + ADX Momentum", overlay=false)
+[plusDI, minusDI, adx] = ta.dmi(14, 14)
+dir = wave.direction()
+conf = wave.confirmed()
+momUp = wave.ready() and dir == 1 and conf and adx >= 20 and plusDI > minusDI
+momDn = wave.ready() and dir == -1 and conf and adx >= 20 and minusDI > plusDI
+plot(adx, "ADX", color=color.yellow)
+plot(momUp ? 1 : momDn ? -1 : 0, "Regime", color=color.aqua)
+hline(20, "Trend Threshold", color=color.gray)

@@ -6,6 +6,7 @@ import (
 
 	"candle/lang"
 	"candle/market"
+	"candle/wave"
 )
 
 // Script is a compiled indicator: what it declares, and its code.
@@ -195,6 +196,7 @@ type Env struct {
 	Loc        *time.Location
 	DayOf      func(t int64) int64 // which trading day the bar opening at t is in
 	LastClosed bool                // whether the newest bar is complete
+	WaveConfig *wave.Config        // optional active wave sensitivity & rules
 }
 
 // Machine runs a script on bars and holds what it worked out.
@@ -250,6 +252,8 @@ type Machine struct {
 	lastFrom   int             // actual start bar of the last Run, for tests
 	secs       map[int]*secRun // request.security's longer bars and values, by call
 	parent     *Machine        // the script's, for request.security's expression: what it reads of it
+	wave       *waveRun
+	waveRunSeq uint64
 }
 
 // Shows is whether item key shows in where (DisplayPane, DisplayStatusLine,
@@ -339,7 +343,9 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	if from == 0 {
 		m.str = make([]string, s.nstr)
 		m.secs = nil
+		m.wave = nil
 	}
+	m.waveRunSeq++
 	grow := func(b []float64) []float64 {
 		if cap(b) < n {
 			g := make([]float64, n, n+n/4+64)
