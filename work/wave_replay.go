@@ -32,7 +32,16 @@ func (a *application) resetWaveReplayState() {
 	a.waveReplayGen++
 	for _, s := range a.series {
 		if s != nil && s.wave != nil {
-			s.wave.busy = false
+			s.wave.requestSeq++
+			s.wave.latestRequestID = s.wave.requestSeq
+			s.wave.resultRequestID = 0
+			s.wave.hasResult = false
+			s.wave.mtfLoaded = false
+			s.wave.pendingRequest = nil
+			if s.wave.cancel != nil {
+				s.wave.cancel()
+				s.wave.cancel = nil
+			}
 			s.wave.replay = nil
 			s.wave.replayHist = nil
 			s.wave.replayThru = 0

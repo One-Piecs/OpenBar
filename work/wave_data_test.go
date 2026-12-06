@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -266,10 +268,10 @@ func TestWaveSharedFetchAllCallersCancelled(t *testing.T) {
 
 func TestWaveDataManagerReusesSharedFeedAndIsolatesReplay(t *testing.T) {
 	a := testApp()
-	if got, ok := a.existingBarsSnapshot("BTCUSDT", "1h"); !ok || len(got) != 600 {
+	if got, ok := a.existingBarsSnapshot("BTCUSDT", "1h", 0); !ok || len(got) != 600 {
 		t.Fatalf("expected existing cell 1h bars reused without remote fetch, ok=%v len=%d", ok, len(got))
 	}
-	if _, ok := a.existingBarsSnapshot("BTCUSDT", "1d"); ok {
+	if _, ok := a.existingBarsSnapshot("BTCUSDT", "1d", 0); ok {
 		t.Fatal("unexpected snapshot hit for unsubscribed 1d interval")
 	}
 
@@ -324,10 +326,206 @@ func TestWaveMTFRefreshWithoutChartUpdate(t *testing.T) {
 	}
 
 	a.interval, a.bars = oldInterval, oldBars
-	s.wave.busy = false // the prior test worker is queued, not running
+	jobs[0]()
 	a.syncWaveSeries(ind, s, chartBars)
 	if s.wave.syncKey == firstKey || s.wave.latestRequestID <= firstID || len(jobs) != 2 {
 		t.Fatalf("MTF revision did not trigger refresh without chart bar changes: keyChanged=%v id=%d first=%d jobs=%d", s.wave.syncKey != firstKey, s.wave.latestRequestID, firstID, len(jobs))
+	}
+}
+
+func TestWaveLiveAnalysisCacheHitAcrossTicks(t *testing.T) {
+	a := testApp()
+	daily := makeClosedMarketBars(300, 86_400_000, 0)
+	hourly := makeClosedMarketBars(240, 3_600_000, 0)
+	var calls atomic.Int32
+	a.waveFeed = func(string) market.Feed {
+		return &gatedWaveFeed{fn: func(_ context.Context, _, iv string, _ int64, _ int) ([]market.Bar, error) {
+			calls.Add(1)
+			if iv == "1d" {
+				return daily, nil
+			}
+			return hourly, nil
+		}}
+	}
+	indKind, _ := kindOf("wave")
+	a.addIndicator(indKind)
+	ind := a.findIndicatorByKind("wave")
+	a.bars = hourly
+
+	s1 := &series{}
+	a.series[ind.ID] = s1
+	var jobs []func()
+	a.spawn = func(fn func()) { jobs = append(jobs, fn) }
+
+	a.syncWaveSeries(ind, s1, hourly)
+	jobs[0]()
+	if !s1.wave.hasResult || a.waveData.analysisLRU.len() != 1 || a.waveData.analysisMisses != 1 {
+		t.Fatalf("expected 1 cached analysis entry after first run, len=%d misses=%d hasResult=%v",
+			a.waveData.analysisLRU.len(), a.waveData.analysisMisses, s1.wave.hasResult)
+	}
+
+	// Simulate a second request 200ms later (still same bar/session window) on a fresh series.
+	a.clock += 200
+	s2 := &series{}
+	a.series[ind.ID] = s2
+	a.syncWaveSeries(ind, s2, hourly)
+	jobs[1]()
+	if !s2.wave.hasResult || a.waveData.analysisHits != 1 {
+		t.Fatalf("expected live analysisLRU hit across 200ms tick, hasResult=%v hits=%d misses=%d",
+			s2.wave.hasResult, a.waveData.analysisHits, a.waveData.analysisMisses)
+	}
+}
+
+func TestWaveMultiPaneInvalidationAndSourceSwitch(t *testing.T) {
+	set := defaultSettings()
+	set.Layout = "2h"
+	set.Charts = []chartSettings{
+		{Symbol: "US:AAPL", Interval: "1h"},
+		{Symbol: "US:AAPL", Interval: "1d"},
+	}
+	a := testAppFrom(set)
+	wk, _ := kindOf("wave")
+	a.on(a.cells[0], func() {
+		a.addIndicator(wk)
+		s0 := &series{wave: &waveSeriesState{syncKey: "k0", requestSeq: 1, latestRequestID: 1, resultRequestID: 1, hasResult: true, result: wave.AnalysisResult{Symbol: "US:AAPL"}}}
+		a.series[a.indicators[0].ID] = s0
+	})
+	a.on(a.cells[1], func() {
+		a.bars = makeClosedMarketBars(40, 86_400_000, 0)
+		a.loading = false
+		updated := a.bars[len(a.bars)-1]
+		updated.C += 3
+		a.addBars([]market.Bar{updated})
+	})
+
+	s0 := a.cells[0].series[a.cells[0].indicators[0].ID]
+	if s0.wave.syncKey != "" || s0.wave.latestRequestID <= 1 || s0.wave.resultRequestID != 0 {
+		t.Fatalf("daily update in cell 1 did not invalidate cell 0 wave state: %+v", s0.wave)
+	}
+
+	// Verify DataSource tag isolates Hub vs non-Hub and Hub URL switches.
+	tagHub := waveSourceTag(a, "US:AAPL")
+	a.set.HubURL = "http://127.0.0.1:9999"
+	tagURL := waveSourceTag(a, "US:AAPL")
+	a.set.HubOff = true
+	tagOff := waveSourceTag(a, "US:AAPL")
+	if tagHub == tagURL || tagHub == tagOff || tagURL == tagOff {
+		t.Fatalf("waveSourceTag failed to distinguish Hub/URL/off: %q %q %q", tagHub, tagURL, tagOff)
+	}
+}
+
+func TestWaveReplaySnapshotSkipsShortPeerHistoryAndFullSupersedesLocal(t *testing.T) {
+	dir := t.TempDir()
+	a := testAppFrom(defaultSettings())
+	a.file = filepath.Join(dir, "settings.json")
+	// Build deterministic daily (300d) and hourly (1400h) bars aligned to the recent window
+	// with a clear swing inside the hourly window so both local fallback and full MTF 1H produce active snapshots.
+	nowAnchor := time.Now().Add(-4*time.Hour).UnixMilli()/3_600_000*3_600_000 - 3_600_000
+	hourly := make([]market.Bar, 1400)
+	price := 100.0
+	for i := range hourly {
+		delta := 0.2
+		switch {
+		case i < 400:
+			delta = 0.25
+		case i < 650:
+			delta = -0.55 // clear higher-degree trough around bar 650 inside hourly coverage
+		default:
+			cycle := (i - 650) % 48
+			switch {
+			case cycle < 14:
+				delta = 1.35
+			case cycle < 22:
+				delta = -0.95
+			case cycle < 38:
+				delta = 1.45
+			default:
+				delta = -1.05
+			}
+		}
+		o := price
+		c := math.Max(10.0, o+delta)
+		hourly[i] = market.Bar{
+			T: nowAnchor - int64(len(hourly)-1-i)*3_600_000,
+			O: o,
+			H: math.Max(o, c) + 0.6,
+			L: math.Min(o, c) - 0.6,
+			C: c,
+			V: 1200,
+		}
+		price = c
+	}
+	byDay := map[int64]*market.Bar{}
+	var dayKeys []int64
+	for _, h := range hourly {
+		dayT := (h.T / 86_400_000) * 86_400_000
+		d, ok := byDay[dayT]
+		if !ok {
+			cp := h
+			cp.T = dayT
+			byDay[dayT] = &cp
+			dayKeys = append(dayKeys, dayT)
+			continue
+		}
+		d.H = max(d.H, h.H)
+		d.L = min(d.L, h.L)
+		d.C = h.C
+		d.V += h.V
+	}
+	daily := make([]market.Bar, 0, 300)
+	firstDayT := dayKeys[0]
+	for i := 260; i > 0; i-- {
+		p := math.Max(20.0, 100.0-float64(i)*0.15)
+		daily = append(daily, market.Bar{
+			T: firstDayT - int64(i)*86_400_000,
+			O: p - 0.2, H: p + 0.8, L: p - 0.8, C: p, V: 10000,
+		})
+	}
+	for _, k := range dayKeys {
+		daily = append(daily, *byDay[k])
+	}
+	a.waveFeed = func(string) market.Feed {
+		return &gatedWaveFeed{fn: func(_ context.Context, _, iv string, _ int64, _ int) ([]market.Bar, error) {
+			if iv == "1d" {
+				return daily, nil
+			}
+			return hourly, nil
+		}}
+	}
+
+	// Peer feed starting strictly after replayAt must not be reused.
+	key := a.feedKey("BTCUSDT", "1d")
+	peer := &cell{symbol: "BTCUSDT", interval: "1d", bars: daily[len(daily)-10:]}
+	a.feeds[key] = &sharedFeed{key: key, cells: []*cell{peer}}
+	if _, ok := a.existingBarsSnapshot("BTCUSDT", "1d", daily[10].T); ok {
+		t.Fatal("existingBarsSnapshot returned peer bars starting after replayAt")
+	}
+
+	// Local fallback creates a "local" snapshot; completing MTF must supersede it with "full".
+	wk, _ := kindOf("wave")
+	a.addIndicator(wk)
+	ind := a.findIndicatorByKind("wave")
+	s := &series{}
+	a.series[ind.ID] = s
+	var jobs []func()
+	a.spawn = func(fn func()) { jobs = append(jobs, fn) }
+	a.bars = hourly
+	a.syncWaveSeries(ind, s, hourly)
+	if s.wave.snapshot == nil || s.wave.snapshot.SourceMode != "local" {
+		t.Fatalf("expected initial local snapshot, got %+v", s.wave.snapshot)
+	}
+	jobs[0]()
+	if !s.wave.hasResult || s.wave.err != "" {
+		t.Fatalf("MTF job failed: hasResult=%v err=%q", s.wave.hasResult, s.wave.err)
+	}
+	if s.wave.snapshot == nil || s.wave.snapshot.SourceMode != "full" {
+		deg := a.selectedWaveDegree(s.wave.result)
+		row := s.wave.result.Levels[deg]
+		t.Fatalf("full MTF result did not supersede local snapshot (deg=%s status=%q msg=%q active=%+v): %+v",
+			deg, row.Status, row.Message, row.Active, s.wave.snapshot)
+	}
+	if len(s.wave.snapshotHist) == 0 || s.wave.snapshotHist[0].Status != "superseded" {
+		t.Fatalf("expected prior local snapshot archived as superseded, got %+v", s.wave.snapshotHist)
 	}
 }
 

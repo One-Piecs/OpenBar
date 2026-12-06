@@ -88,6 +88,7 @@ type application struct {
 	maxed       int                      // the chart maximized, -1 for none
 	feeds       map[string]*sharedFeed   // by feedKey
 	compareFeed func(string) market.Feed // optional feed override for compare tests
+	waveFeed    func(string) market.Feed // optional feed override for wave tests
 	cross       crossPoint               // where the crosshair is, this frame
 	splitHeld   string                   // the line between charts being dragged
 	layoutMenu  bool                     // the layout menu is open
@@ -535,6 +536,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				return
 			}
 			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
+			a.waveBarsRevision++
+			if (iv == "1h" || iv == "1d") && a.waveData != nil {
+				a.invalidateWaveInputs(sym, iv)
+			}
 		})
 		if err == nil {
 			a.seedIndicatorAlerts(sym, iv, bars)
@@ -582,8 +587,13 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
 					if live := a.live(); len(live) == 0 || got[0].T > live[len(live)-1].T {
+						a.resetWaveReplayState()
 						a.replay, a.glide = replayState{}, glide{}
 						a.bars, a.atStart, a.view.offset = slices.Clone(got), len(got) < 1000, a.home()
+						a.waveBarsRevision++
+						if (iv == "1h" || iv == "1d") && a.waveData != nil {
+							a.invalidateWaveInputs(sym, iv)
+						}
 						return
 					}
 					a.addBars(got)
@@ -598,7 +608,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 // replay they go behind the cut, shown once it ends.
 func (a *application) addBars(got []market.Bar) {
 	if a.replay.active {
+		changed := barsChanged(a.replay.full, got)
 		a.replay.full, _ = merge(a.replay.full, got)
+		if changed {
+			a.waveBarsRevision++
+			if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
+				a.invalidateWaveInputs(a.symbol, a.interval)
+			}
+		}
 		return
 	}
 	changed := barsChanged(a.bars, got)
@@ -634,21 +651,30 @@ func (a *application) invalidateWaveInputs(symbol, interval string) {
 		return
 	}
 	a.waveData.invalidateInterval(symbol, interval)
-	for _, s := range a.series {
-		if s == nil || s.wave == nil {
+	for _, cl := range a.cells {
+		if cl == nil {
 			continue
 		}
-		matches := s.wave.localResult.Symbol == symbol || s.wave.result.Symbol == symbol
-		if s.wave.pendingRequest != nil && s.wave.pendingRequest.Symbol == symbol {
-			matches = true
+		for _, s := range cl.series {
+			if s == nil || s.wave == nil {
+				continue
+			}
+			matches := cl.symbol == symbol ||
+				s.wave.localResult.Symbol == symbol ||
+				s.wave.result.Symbol == symbol ||
+				(s.wave.pendingRequest != nil && s.wave.pendingRequest.Symbol == symbol)
+			if !matches {
+				continue
+			}
+			s.wave.requestSeq++
+			s.wave.latestRequestID = s.wave.requestSeq
+			s.wave.resultRequestID = 0
+			s.wave.syncKey = ""
+			if s.wave.cancel != nil {
+				s.wave.cancel()
+				s.wave.cancel = nil
+			}
 		}
-		if !matches {
-			continue
-		}
-		s.wave.requestSeq++
-		s.wave.latestRequestID = s.wave.requestSeq
-		s.wave.resultRequestID = 0
-		s.wave.syncKey = ""
 	}
 }
 

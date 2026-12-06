@@ -526,15 +526,37 @@ func NormalizeBars(raw []RawBar, hourly bool, loc *time.Location) ([]RawBar, Dat
 
 // ComputeDataRevision returns a short SHA-256 fingerprint of normalized daily and hourly OHLCV bars.
 func ComputeDataRevision(daily, hourly []RawBar) string {
+	return ComputeDataRevisionAll(daily, hourly, nil)
+}
+
+// ComputeDataRevisionAll returns a short SHA-256 fingerprint across daily, hourly, and optional sub-hour inputs.
+func ComputeDataRevisionAll(daily, hourly []RawBar, intraday map[Degree][]RawBar) string {
 	h := sha256.New()
 	writeBars := func(tag string, list []RawBar) {
 		fmt.Fprintf(h, "%s:%d|", tag, len(list))
 		for _, b := range list {
-			fmt.Fprintf(h, "%d:%d:%.8g:%.8g:%.8g:%.8g:%.8g:%s:%s|", b.Time, b.CloseTime, b.Open, b.High, b.Low, b.Close, b.Volume, b.Session, b.Source)
+			fmt.Fprintf(h, "%d:%d:%s:%s:%s:%s:%s:%s:%s|",
+				b.Time, b.CloseTime,
+				strconv.FormatFloat(b.Open, 'g', -1, 64),
+				strconv.FormatFloat(b.High, 'g', -1, 64),
+				strconv.FormatFloat(b.Low, 'g', -1, 64),
+				strconv.FormatFloat(b.Close, 'g', -1, 64),
+				strconv.FormatFloat(b.Volume, 'g', -1, 64),
+				b.Session, b.Source)
 		}
 	}
 	writeBars("D", daily)
 	writeBars("H", hourly)
+	if len(intraday) > 0 {
+		degs := make([]string, 0, len(intraday))
+		for d := range intraday {
+			degs = append(degs, string(d))
+		}
+		sort.Strings(degs)
+		for _, d := range degs {
+			writeBars("I:"+d, intraday[Degree(d)])
+		}
+	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
@@ -607,8 +629,58 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		observed = asOfUTC
 	}
 
-	normDaily, qD := NormalizeBars(dailyRaw, false, cal.Loc)
-	normHourly, qH := NormalizeBars(hourlyRaw, true, cal.Loc)
+	todayLocal := asOfUTC.In(cal.Loc).Format("2006-01-02")
+	historical := asOfUTC.Before(obsUTC)
+	hourlyObs := obsUTC
+	if !opts.HourlyObserved.IsZero() {
+		hourlyObs = opts.HourlyObserved.UTC()
+	}
+	if asOfUTC.Before(hourlyObs) {
+		hourlyObs = asOfUTC
+	}
+	historicalHourly := (!opts.HourlyObserved.IsZero() && asOfUTC.Before(opts.HourlyObserved.UTC())) ||
+		(opts.HourlyObserved.IsZero() && historical)
+
+	// Filter bars strictly past AsOf before NormalizeBars so future invalid/duplicate
+	// bars never leak into DataQuality or DataRevision.
+	asOfMs := asOfUTC.UnixMilli()
+	hourlyObsMs := hourlyObs.UnixMilli()
+	preDaily := make([]RawBar, 0, len(dailyRaw))
+	for _, b := range dailyRaw {
+		var dayTime time.Time
+		if b.Time%86_400_000 == 0 {
+			dayTime = time.UnixMilli(b.Time).UTC()
+		} else {
+			dayTime = time.UnixMilli(b.Time).In(cal.Loc)
+		}
+		label := dayTime.Format("2006-01-02")
+		if label > todayLocal {
+			continue
+		}
+		if historical {
+			if b.CloseTime > 0 && b.CloseTime > asOfMs {
+				continue
+			}
+			dayUTC := time.Date(dayTime.Year(), dayTime.Month(), dayTime.Day(), 0, 0, 0, 0, time.UTC)
+			if w, ok := cal.SessionWindowFor(dayUTC); ok && w.Close.After(asOfUTC) {
+				continue
+			}
+		}
+		preDaily = append(preDaily, b)
+	}
+	preHourly := make([]RawBar, 0, len(hourlyRaw))
+	for _, b := range hourlyRaw {
+		if b.Time >= hourlyObsMs {
+			continue
+		}
+		if historicalHourly && b.CloseTime > 0 && b.CloseTime > hourlyObsMs {
+			continue
+		}
+		preHourly = append(preHourly, b)
+	}
+
+	normDaily, qD := NormalizeBars(preDaily, false, cal.Loc)
+	normHourly, qH := NormalizeBars(preHourly, true, cal.Loc)
 	q := DataQuality{
 		DuplicateDropped: qD.DuplicateDropped + qH.DuplicateDropped,
 		InvalidDropped:   qD.InvalidDropped + qH.InvalidDropped,
@@ -631,10 +703,8 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		}
 	}
 
-	todayLocal := asOfUTC.In(cal.Loc).Format("2006-01-02")
-	historical := asOfUTC.Before(obsUTC)
-
 	filteredDaily := make([]dailyRow, 0, len(normDaily))
+	visibleDailyRaw := make([]RawBar, 0, len(normDaily))
 	for _, b := range normDaily {
 		dt := time.UnixMilli(b.Time).UTC()
 		label := dt.Format("2006-01-02")
@@ -649,6 +719,7 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 			continue
 		}
 		filteredDaily = append(filteredDaily, dailyRow{date: label, day: dt, bar: b})
+		visibleDailyRaw = append(visibleDailyRaw, b)
 	}
 	if len(filteredDaily) == 0 {
 		return nil, ErrNoDailyBars
@@ -672,14 +743,6 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		periodEnds[lvl] = ends
 	}
 
-	hourlyObs := obsUTC
-	if !opts.HourlyObserved.IsZero() {
-		hourlyObs = opts.HourlyObserved.UTC()
-	}
-	if asOfUTC.Before(hourlyObs) {
-		hourlyObs = asOfUTC
-	}
-
 	mb := &MarketBars{
 		Cal:                cal,
 		AsOf:               asOfUTC,
@@ -693,7 +756,7 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 		Frames:             make(map[Degree][]Bar, 6),
 		Quality:            q,
 		OmittedPeriods:     make(map[string]bool),
-		DataRevision:       ComputeDataRevision(normDaily, normHourly),
+		DataRevision:       ComputeDataRevision(visibleDailyRaw, normHourly),
 		periodEnds:         periodEnds,
 	}
 
@@ -704,7 +767,7 @@ func NewMarketBars(dailyRaw, hourlyRaw []RawBar, observedAt, asOf time.Time, opt
 	if len(normHourly) > 0 {
 		mb.HasHourly = true
 		if opts.Extended {
-			mb.loadExtendedHours(normHourly, hourlyObs, !opts.HourlyObserved.IsZero() && asOfUTC.Before(opts.HourlyObserved.UTC()) || opts.HourlyObserved.IsZero() && historical)
+			mb.loadExtendedHours(normHourly, hourlyObs, historicalHourly)
 		} else {
 			mb.loadRegularHours(normHourly, obsUTC, opts.HourlyObserved)
 		}

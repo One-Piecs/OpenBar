@@ -266,6 +266,7 @@ func TestPineWaveAutoScaleZeroLookahead(t *testing.T) {
 	src := `//@version=6
 indicator("Auto scale causality")
 plot(wave.direction(), "direction")
+plot(wave.invalidation(), "inv")
 `
 	bars := waveZigZagBars(150)
 	for i := 100; i < len(bars); i++ {
@@ -278,9 +279,19 @@ plot(wave.direction(), "direction")
 		if full.wave.states[i] != prefix.wave.states[i] {
 			t.Fatalf("Pine Auto state at %d changed when future threshold-crossing bars were present", i)
 		}
+		for p := range prefix.Plots {
+			gotFull := full.Plots[p][i]
+			gotPrefix := prefix.Plots[p][i]
+			if (gotFull != gotPrefix) && !(math.IsNaN(gotFull) && math.IsNaN(gotPrefix)) {
+				t.Fatalf("Pine Auto plot %d bar %d diverged: full=%v prefix=%v", p, i, gotFull, gotPrefix)
+			}
+		}
 	}
 	if full.wave.states[cut].EffectiveScale != wave.ScaleLinear {
 		t.Fatalf("Pine historical state used future scale: %+v", full.wave.states[cut])
+	}
+	if full.wave.states[100].EffectiveScale != wave.ScaleLog || !full.wave.states[100].ScaleTransition {
+		t.Fatalf("Pine post-crossing state did not transition to log: %+v", full.wave.states[100])
 	}
 }
 

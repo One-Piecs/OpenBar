@@ -170,6 +170,22 @@ func TestScaleAutoFormingBarIsolation(t *testing.T) {
 	if states[len(states)-1].EffectiveScale != ScaleLinear {
 		t.Fatalf("forming bar changed its own scale to %s", states[len(states)-1].EffectiveScale)
 	}
+
+	// Analyze() must also ignore a forming daily bar when choosing ScaleAuto.
+	daily := listingHistory(t, "2026-06-01", "2026-10-16", 14)
+	obs := time.Date(2026, 10, 16, 18, 0, 0, 0, time.UTC) // 14:00 EDT: 2026-10-16 daily bar is still forming
+	daily[len(daily)-1].High *= 50
+	daily[len(daily)-1].Low *= 0.05
+	res, err := Analyze(AnalysisInput{
+		Symbol: "SPY", AssetType: "ETF", Calendar: "XNYS",
+		ObservedAt: obs, AsOf: obs, Daily: daily,
+	}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ScaleUsed != ScaleLinear {
+		t.Fatalf("forming daily bar changed Analyze ScaleAuto to %s (span=%.2f)", res.ScaleUsed, res.PriceSpanRatio)
+	}
 }
 
 func TestScaleModeTransitionSnapshot(t *testing.T) {
@@ -185,8 +201,77 @@ func TestScaleModeTransitionSnapshot(t *testing.T) {
 			t.Fatalf("scale transition rewrote frozen historical state at %d: before=%+v after=%+v", i, before[i], after[i])
 		}
 	}
-	if !after[60].ScaleTransition || after[60].EffectiveScale != ScaleLog {
-		t.Fatalf("transition event missing effective scale: %+v", after[60])
+	if !after[60].ScaleTransition || after[60].EffectiveScale != ScaleLog ||
+		after[60].ScaleTransitionAt != withTransition[60].Time ||
+		after[60].ScaleModeVersion != AlgorithmVersion || !after[60].ScaleRecount {
+		t.Fatalf("transition event missing transition metadata: %+v", after[60])
+	}
+}
+
+func TestAnalyzeAsOfExcludesFutureFromDataRevisionAndQuality(t *testing.T) {
+	daily := listingHistory(t, "2026-06-01", "2026-12-03", 14)
+	obs := time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC)
+	asOf := time.Date(2026, 10, 15, 21, 0, 0, 0, time.UTC)
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+
+	base, err := Analyze(AnalysisInput{
+		Symbol: "SPY", AssetType: "ETF", Calendar: "XNYS",
+		ObservedAt: obs, AsOf: asOf, Daily: daily,
+	}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mutated := append([]RawBar(nil), daily...)
+	for i := range mutated {
+		if time.UnixMilli(mutated[i].Time).UTC().After(asOf) {
+			mutated[i].Low = -10 // invalid bar strictly after AsOf
+		}
+	}
+	after, err := Analyze(AnalysisInput{
+		Symbol: "SPY", AssetType: "ETF", Calendar: "XNYS",
+		ObservedAt: obs, AsOf: asOf, Daily: mutated,
+	}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.DataRevision != after.DataRevision {
+		t.Fatalf("post-AsOf bar mutation changed DataRevision: %s vs %s", base.DataRevision, after.DataRevision)
+	}
+	if base.Quality.InvalidDropped != after.Quality.InvalidDropped {
+		t.Fatalf("post-AsOf invalid bar leaked into Quality.InvalidDropped: %d vs %d", base.Quality.InvalidDropped, after.Quality.InvalidDropped)
+	}
+}
+
+func TestEvaluateSeriesAutoIgnoresUnclosedParentAndPreservesTransitionAcrossInvalidBar(t *testing.T) {
+	bars := syntheticSeriesBars(80, time.Hour)
+	// Parent bars with CloseTime == 0 must fail closed and never leak 10x span or parent direction.
+	parent := syntheticSeriesBars(20, 4*time.Hour)
+	for i := range parent {
+		if parent[i].Time >= bars[40].Time {
+			parent[i].CloseTime = 0
+			parent[i].Low = 0.01
+			parent[i].High = 10000
+		}
+	}
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	states := EvaluateSeries(bars, parent, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	if states[40].EffectiveScale != ScaleLinear {
+		t.Fatalf("parent bar with CloseTime==0 leaked into ScaleAuto at bar 40: %+v", states[40])
+	}
+
+	// An invalid bar before a ScaleAuto threshold crossing must not swallow ScaleTransition on the next valid bar.
+	withInvalid := syntheticSeriesBars(80, time.Hour)
+	withInvalid[59].High = math.NaN()
+	withInvalid[60].Low = 1
+	res := EvaluateSeries(withInvalid, nil, cfg, Degree1H, "BTCUSDT", "CRYPTO", true)
+	if res[59].Status != "invalid_input" || res[59].ScaleTransition {
+		t.Fatalf("invalid bar emitted unexpected state: %+v", res[59])
+	}
+	if !res[60].ScaleTransition || res[60].EffectiveScale != ScaleLog || res[60].ScaleTransitionAt != withInvalid[60].Time {
+		t.Fatalf("valid bar after invalid bar lost ScaleTransition: %+v", res[60])
 	}
 }
 

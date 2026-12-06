@@ -151,6 +151,9 @@ func (a *application) closeSettings(keep bool) {
 		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
 			clear(a.ext)
 			clear(a.news)
+			if a.waveData != nil {
+				a.waveData.invalidateAll()
+			}
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })

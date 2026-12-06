@@ -126,6 +126,19 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	if useLog {
 		scaleUsed = ScaleLog
 	}
+	var scaleTransFrom ScaleMode
+	var scaleTransAt int64
+	if cfg.ScaleMode == ScaleAuto && useLog {
+		var span autoScaleSpan
+		for _, rb := range visibleDaily {
+			span.add(rb)
+			if !span.hasNonPositive && span.ratio() >= AutoLogPriceRatio {
+				scaleTransFrom = ScaleLinear
+				scaleTransAt = rb.Time
+				break
+			}
+		}
+	}
 	order := DegreesFor(intraday || (cfg.EnableIntradayExt && len(in.IntradayExt) > 0), cfg)
 	// When EnableIntradayExt is on, keep sub-hour degrees out if no independent sub-hour feed exists.
 	var evalOrder []Degree
@@ -587,40 +600,53 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	if calendarVersion == "" {
 		calendarVersion = CalendarVersion
 	}
-	dataRevision := ComputeAnalysisRevision(mb.DataRevision, in.DataSource, calendarVersion, in.Session, in.Adjustment, mb.AsOf.UnixMilli())
+	mbDataRev := mb.DataRevision
+	if cfg.EnableIntradayExt && len(in.IntradayExt) > 0 {
+		mbDataRev = ComputeDataRevisionAll(visibleDaily, nil, in.IntradayExt) + ":" + mb.DataRevision
+	}
+	dataRevision := ComputeAnalysisRevision(mbDataRev, in.DataSource, calendarVersion, in.Session, in.Adjustment, mb.AsOf.UnixMilli())
+	provenance := "live_observed"
+	if asOf.Before(obsAt) {
+		provenance = "replay_reconstructed"
+	}
 	return AnalysisResult{
-		Symbol:           in.Symbol,
-		Market:           in.Market,
-		Calendar:         mb.Cal.Name,
-		Session:          in.Session,
-		Adjustment:       in.Adjustment,
-		DataSource:       in.DataSource,
-		CalendarVersion:  calendarVersion,
-		AssetType:        in.AssetType,
-		AlgorithmVersion: AlgorithmVersion,
-		ConfigHash:       cfg.Hash(),
-		DataRevision:     dataRevision,
-		Timezone:         mb.Cal.Loc.String(),
-		AsOf:             UTCLabel(mb.AsOf),
-		AsOfMs:           mb.AsOf.UnixMilli(),
-		ObservedAt:       UTCLabel(obsAt),
-		LatestDate:       lastDaily.Label,
-		LatestClose:      lastDaily.Close,
-		LatestIsForming:  lastDaily.IsForming,
-		EarliestDate:     dailyBars[0].Label,
-		HighestLevel:     top,
-		Chain:            strings.Join(chainParts, " → "),
-		Levels:           levels,
-		Order:            evalOrder,
-		ETFOverlapUsed:   overlap > 0,
-		ScaleUsed:        scaleUsed,
-		PriceSpanRatio:   spanRatio,
-		Factors:          cfg.Factors,
-		MinGap:           cfg.MinGap,
-		ATRLength:        cfg.ATRLength,
-		Quality:          mb.Quality,
-		HourlyCoverage:   mb.HourlyCoverage,
-		Warning:          in.Warning,
+		Symbol:              in.Symbol,
+		Market:              in.Market,
+		Calendar:            mb.Cal.Name,
+		Session:             in.Session,
+		Adjustment:          in.Adjustment,
+		DataSource:          in.DataSource,
+		CalendarVersion:     calendarVersion,
+		AssetType:           in.AssetType,
+		AlgorithmVersion:    AlgorithmVersion,
+		ConfigHash:          cfg.Hash(),
+		DataRevision:        dataRevision,
+		Timezone:            mb.Cal.Loc.String(),
+		AsOf:                UTCLabel(mb.AsOf),
+		AsOfMs:              mb.AsOf.UnixMilli(),
+		ObservedAt:          UTCLabel(obsAt),
+		LatestDate:          lastDaily.Label,
+		LatestClose:         lastDaily.Close,
+		LatestIsForming:     lastDaily.IsForming,
+		EarliestDate:        dailyBars[0].Label,
+		HighestLevel:        top,
+		Chain:               strings.Join(chainParts, " → "),
+		Levels:              levels,
+		Order:               evalOrder,
+		ETFOverlapUsed:      overlap > 0,
+		ScaleUsed:           scaleUsed,
+		ScaleTransitionFrom: scaleTransFrom,
+		ScaleTransitionAt:   scaleTransAt,
+		ScaleModeVersion:    AlgorithmVersion,
+		PriceSpanRatio:      spanRatio,
+		CalendarStatus:      "ok",
+		DataProvenance:      provenance,
+		Factors:             cfg.Factors,
+		MinGap:              cfg.MinGap,
+		ATRLength:           cfg.ATRLength,
+		Quality:             mb.Quality,
+		HourlyCoverage:      mb.HourlyCoverage,
+		Warning:             in.Warning,
 	}, nil
 }
 
@@ -737,31 +763,42 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		linear := EvaluateSeries(bars, parentBars, linearCfg, degree, symbol, assetType, lastClosed)
 		logarithmic := EvaluateSeries(bars, parentBars, logCfg, degree, symbol, assetType, lastClosed)
 		previous := ScaleLinear
+		hasPrevValid := false
 		var span autoScaleSpan
 		pIdx := 0
 		for i := range bars {
 			forming := !lastClosed && i == len(bars)-1
 			closeAt := bars[i].CloseTime
-			if closeAt == 0 {
-				closeAt = bars[i].Time + 60_000
+			if closeAt <= bars[i].Time {
+				closeAt = bars[i].Time
 			}
+			validBar := validSeriesBar(bars[i], true)
 			if forming {
 				closeAt = bars[i].Time
-			} else if validSeriesBar(bars[i], false) {
+			} else if validBar {
 				span.add(bars[i])
 			}
 			for pIdx < len(parentBars) {
 				parentClose := parentBars[pIdx].CloseTime
-				if parentClose == 0 {
-					parentClose = parentBars[pIdx].Time + 1
+				if parentClose <= parentBars[pIdx].Time {
+					pIdx++
+					continue
 				}
 				if parentClose > closeAt {
 					break
 				}
-				if validSeriesBar(parentBars[pIdx], false) {
+				if validSeriesBar(parentBars[pIdx], true) {
 					span.add(parentBars[pIdx])
 				}
 				pIdx++
+			}
+			if !validBar {
+				out[i] = BarWaveState{
+					Status:           "invalid_input",
+					EffectiveScale:   previous,
+					ScaleModeVersion: AlgorithmVersion,
+				}
+				continue
 			}
 			useLog := !span.hasNonPositive && span.ratio() >= AutoLogPriceRatio
 			mode := ScaleLinear
@@ -771,9 +808,15 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 				state = logarithmic[i]
 			}
 			state.EffectiveScale = mode
-			state.ScaleTransition = i > 0 && mode != previous
+			state.ScaleModeVersion = AlgorithmVersion
+			if hasPrevValid && mode != previous {
+				state.ScaleTransition = true
+				state.ScaleTransitionAt = bars[i].Time
+				state.ScaleRecount = true
+			}
 			out[i] = state
 			previous = mode
+			hasPrevValid = true
 		}
 		return out
 	}
@@ -795,8 +838,9 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		for pIdx < len(parentBars) {
 			pb := parentBars[pIdx]
 			pClose := pb.CloseTime
-			if pClose == 0 {
-				pClose = pb.Time + 1
+			if pClose <= pb.Time {
+				pIdx++
+				continue
 			}
 			if pClose > cutoffMs {
 				break
@@ -853,13 +897,13 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 
 	for i, rb := range bars {
 		if !validSeriesBar(rb, useLog) {
-			out[i] = BarWaveState{Status: "invalid_input", EffectiveScale: cfg.ScaleMode}
+			out[i] = BarWaveState{Status: "invalid_input", EffectiveScale: cfg.ScaleMode, ScaleModeVersion: AlgorithmVersion}
 			continue
 		}
 		isForming := !lastClosed && i == len(bars)-1
 		ct := rb.CloseTime
-		if ct == 0 {
-			ct = rb.Time + 60_000
+		if ct <= rb.Time {
+			ct = rb.Time
 		}
 		lbl := UTCLabel(time.UnixMilli(ct).UTC())
 		wb := Bar{
@@ -869,7 +913,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		}
 		if len(parentBars) > 0 {
 			parentCutoff := ct
-			if isForming {
+			if isForming || rb.CloseTime <= rb.Time {
 				parentCutoff = rb.Time
 			}
 			stepParentUpTo(parentCutoff)
@@ -949,11 +993,12 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 		}
 
 		st := BarWaveState{
-			PivotConfirmed:  confirmedThisBar,
-			ParentDirection: lastParentDir,
-			HasParentDir:    hasParentDir,
-			Status:          "insufficient",
-			EffectiveScale:  cfg.ScaleMode,
+			PivotConfirmed:   confirmedThisBar,
+			ParentDirection:  lastParentDir,
+			HasParentDir:     hasParentDir,
+			Status:           "insufficient",
+			EffectiveScale:   cfg.ScaleMode,
+			ScaleModeVersion: AlgorithmVersion,
 		}
 
 		if hasCachedFib {
@@ -1053,13 +1098,22 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 }
 
 func validSeriesBar(b RawBar, logScale bool) bool {
+	if math.IsNaN(b.Open) || math.IsInf(b.Open, 0) || (logScale && b.Open < 0) {
+		return false
+	}
 	prices := [...]float64{b.High, b.Low, b.Close}
 	for _, p := range prices {
-		if math.IsNaN(p) || math.IsInf(p, 0) || logScale && p <= 0 {
+		if math.IsNaN(p) || math.IsInf(p, 0) || (logScale && p <= 0) {
 			return false
 		}
 	}
-	return b.Low <= b.High
+	bodyTop := b.Close
+	bodyBottom := b.Close
+	if b.Open != 0 {
+		bodyTop = max(b.Open, b.Close)
+		bodyBottom = min(b.Open, b.Close)
+	}
+	return b.High >= bodyTop-1e-8 && b.Low <= bodyBottom+1e-8 && b.Low <= b.High
 }
 
 func parentDegreeOf(d Degree) Degree {

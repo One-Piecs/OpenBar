@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -11,12 +12,13 @@ import (
 	"candle/wave"
 )
 
-// waveBarKey identifies a cached raw kline dataset per market, timeframe, session, and replay cutoff.
+// waveBarKey identifies a cached raw kline dataset per market, timeframe, session, data source, and replay cutoff.
 type waveBarKey struct {
 	Symbol     string
 	Interval   string
 	Session    string
 	Adjustment string
+	DataSource string
 	ReplayAt   int64 // 0 for live, bar close cutoff ms for replay
 }
 
@@ -32,6 +34,7 @@ type waveAnalysisKey struct {
 	AlgoVer         string
 	ConfigHash      string
 	ScaleMode       wave.ScaleMode
+	EffectiveScale  wave.ScaleMode
 	DataRev         string
 	AsOfMs          int64
 	ReplayAt        int64
@@ -127,14 +130,16 @@ func (c *waveLRU[K, V]) len() int { return len(c.items) }
 // waveDataManager coordinates deduplicated, bounded-concurrency multi-timeframe
 // bar fetching and bounded analysis caching across chart cells.
 type waveDataManager struct {
-	mu          sync.Mutex
-	barsLRU     *waveLRU[waveBarKey, waveBarEntry]
-	analysisLRU *waveLRU[waveAnalysisKey, wave.AnalysisResult]
-	inflight    map[waveBarKey]*waveInflightCall
-	successAt   *waveLRU[waveBarKey, time.Time]
-	failures    *waveLRU[waveBarKey, waveFailure]
-	epochs      map[string]uint64
-	sem         chan struct{}
+	mu             sync.Mutex
+	barsLRU        *waveLRU[waveBarKey, waveBarEntry]
+	analysisLRU    *waveLRU[waveAnalysisKey, wave.AnalysisResult]
+	inflight       map[waveBarKey]*waveInflightCall
+	successAt      *waveLRU[waveBarKey, time.Time]
+	failures       *waveLRU[waveBarKey, waveFailure]
+	epochs         map[string]uint64
+	sem            chan struct{}
+	analysisHits   uint64
+	analysisMisses uint64
 }
 
 func newWaveDataManager() *waveDataManager {
@@ -207,6 +212,30 @@ func (m *waveDataManager) invalidateInterval(symbol, interval string) {
 	}
 }
 
+func (m *waveDataManager) invalidateAll() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for sym := range m.epochs {
+		m.epochs[sym]++
+	}
+	for k := range m.barsLRU.items {
+		m.epochs[k.Symbol]++
+	}
+	for k := range m.analysisLRU.items {
+		m.epochs[k.Symbol]++
+	}
+	for k := range m.inflight {
+		m.epochs[k.Symbol]++
+	}
+	m.barsLRU.clear()
+	m.analysisLRU.clear()
+	m.successAt.clear()
+	m.failures.clear()
+}
+
 func (m *waveDataManager) symbolEpoch(symbol string) uint64 {
 	if m == nil {
 		return 0
@@ -225,13 +254,78 @@ func (m *waveDataManager) getCachedAnalysis(k waveAnalysisKey) (wave.AnalysisRes
 	return m.analysisLRU.get(k)
 }
 
+func (m *waveDataManager) getCachedAnalysisForScale(k waveAnalysisKey, requested wave.ScaleMode) (wave.AnalysisResult, bool) {
+	if m == nil {
+		return wave.AnalysisResult{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if requested == wave.ScaleAuto {
+		for _, eff := range []wave.ScaleMode{wave.ScaleLog, wave.ScaleLinear} {
+			k.EffectiveScale = eff
+			if res, ok := m.analysisLRU.get(k); ok {
+				m.analysisHits++
+				return res, true
+			}
+		}
+		m.analysisMisses++
+		return wave.AnalysisResult{}, false
+	}
+	k.EffectiveScale = wave.NormalizeScaleMode(string(requested))
+	if res, ok := m.analysisLRU.get(k); ok {
+		m.analysisHits++
+		return res, true
+	}
+	m.analysisMisses++
+	return wave.AnalysisResult{}, false
+}
+
 func (m *waveDataManager) putCachedAnalysis(k waveAnalysisKey, res wave.AnalysisResult) {
 	if m == nil {
 		return
 	}
+	if res.ScaleUsed != "" {
+		k.EffectiveScale = res.ScaleUsed
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.analysisLRU.put(k, res)
+}
+
+func liveAnalysisBoundaryMs(calName string, dailyRaw, hourlyRaw []wave.RawBar, asOf time.Time) int64 {
+	asOfUTC := asOf.UTC()
+	asOfMs := asOfUTC.UnixMilli()
+	var boundary int64
+	if n := len(dailyRaw); n > 0 {
+		last := dailyRaw[n-1]
+		if last.CloseTime > 0 && last.CloseTime <= asOfMs {
+			boundary = max(boundary, last.CloseTime)
+		} else {
+			boundary = max(boundary, last.Time)
+		}
+	}
+	if n := len(hourlyRaw); n > 0 {
+		last := hourlyRaw[n-1]
+		if last.CloseTime > 0 && last.CloseTime <= asOfMs {
+			boundary = max(boundary, last.CloseTime)
+		} else {
+			boundary = max(boundary, last.Time)
+		}
+	}
+	cal := wave.LookupCalendar(calName)
+	local := asOfUTC.In(cal.Loc)
+	for offset := -1; offset <= 1; offset++ {
+		d := time.Date(local.Year(), local.Month(), local.Day()+offset, 0, 0, 0, 0, time.UTC)
+		if w, ok := cal.SessionWindowFor(d); ok {
+			if !w.Open.After(asOfUTC) {
+				boundary = max(boundary, w.Open.UnixMilli())
+			}
+			if !w.Close.After(asOfUTC) {
+				boundary = max(boundary, w.Close.UnixMilli())
+			}
+		}
+	}
+	return boundary
 }
 
 func marketBarsToWaveRaw(bars []market.Bar, ivMs int64, source string) []wave.RawBar {
@@ -291,11 +385,36 @@ func waveAdjustmentTag(a *application, symbol string) string {
 	}
 }
 
+func (a *application) waveFeedFor(symbol string) market.Feed {
+	if a == nil {
+		return nil
+	}
+	if a.waveFeed != nil {
+		return a.waveFeed(symbol)
+	}
+	return a.barFeed(symbol)
+}
+
+func waveSourceTag(a *application, symbol string) string {
+	if a == nil {
+		return ""
+	}
+	feed := a.waveFeedFor(symbol)
+	tag := fmt.Sprintf("%T", feed)
+	if market.IsUSStock(symbol) || market.IsEastmoney(symbol) {
+		cfg := a.currentHubConfig()
+		tag += fmt.Sprintf("|hub=%t|embOff=%t|reg=%s|url=%s", !cfg.off, cfg.embeddedOff, cfg.region, cfg.url)
+	}
+	return tag
+}
+
 // existingBarsSnapshot checks active shared feeds on the main thread before fetching remotely,
 // guaranteeing zero redundant REST calls or duplicate WebSocket streams.
-func (a *application) existingBarsSnapshot(symbol, interval string) ([]market.Bar, bool) {
+func (a *application) existingBarsSnapshot(symbol, interval string, replayAt int64) ([]market.Bar, bool) {
 	if a.symbol == symbol && a.interval == interval && len(a.bars) > 0 && !a.replay.active {
-		return append([]market.Bar(nil), a.bars...), true
+		if replayAt <= 0 || a.bars[0].T <= replayAt {
+			return append([]market.Bar(nil), a.bars...), true
+		}
 	}
 	if a.replay.active && a.symbol == symbol && a.interval == interval && len(a.bars) > 0 {
 		return append([]market.Bar(nil), a.bars...), true
@@ -304,7 +423,9 @@ func (a *application) existingBarsSnapshot(symbol, interval string) ([]market.Ba
 	if f := a.feeds[key]; f != nil {
 		for _, peer := range f.cells {
 			if peer != nil && !peer.loading && len(peer.bars) > 0 && !peer.replay.active {
-				return append([]market.Bar(nil), peer.bars...), true
+				if replayAt <= 0 || peer.bars[0].T <= replayAt {
+					return append([]market.Bar(nil), peer.bars...), true
+				}
 			}
 		}
 	}

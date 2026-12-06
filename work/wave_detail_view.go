@@ -321,7 +321,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 		if !ok {
 			chanCard(c, k, func() {
-				ui.Text(c, lang.T("正在计算波浪结构…")).FontSize(11.5).TextColor(t.TextMuted)
+				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(11.5).TextColor(t.TextMuted)
 			})
 			return
 		}
@@ -352,7 +352,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 					continue
 				}
 				selected := d == deg
-				btn := ui.ButtonBase(c.Key("wave-deg-" + string(d))).FillWidth().Padding(6, 8).Radius(6).Cursor(ui.CursorPointer)
+				btn := ui.ButtonBase(c.Key("wave-deg-"+string(d))).FillWidth().Padding(6, 8).Radius(6).Cursor(ui.CursorPointer)
 				if selected {
 					btn.Background(k.bg).Border(1, k.accent.Alpha(0.65))
 				} else if btn.Hovered() {
@@ -500,10 +500,10 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						break
 					}
 					title, trigger, impact := waveScenarioTexts(a, sc)
-					ui.Column(c.Key("wave-scen-" + strconv.Itoa(i))).FillWidth().Padding(7, 8).Gap(4).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
+					ui.Column(c.Key("wave-scen-"+strconv.Itoa(i))).FillWidth().Padding(7, 8).Gap(4).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 							shown := !a.waveScenarioHidden[i] && sc.Visible
-							chk := ui.ButtonBase(c.Key("wave-scen-vis-" + strconv.Itoa(i))).Size(16, 16).Radius(3).Center().Cursor(ui.CursorPointer).
+							chk := ui.ButtonBase(c.Key("wave-scen-vis-"+strconv.Itoa(i))).Size(16, 16).Radius(3).Center().Cursor(ui.CursorPointer).
 								Label(title)
 							if shown {
 								chk.Background(k.accent)

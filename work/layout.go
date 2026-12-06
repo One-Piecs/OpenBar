@@ -497,6 +497,9 @@ func (a *application) syncCharts(sym, iv bool) {
 func (a *application) reopenSessions() {
 	for _, c := range a.cells[:a.shownCells()] {
 		if strings.HasPrefix(c.symbol, "CME:") || market.IsUSStock(c.symbol) {
+			if a.waveData != nil {
+				a.waveData.invalidateSymbol(c.symbol)
+			}
 			a.on(c, func() { a.open(c.symbol, c.interval) })
 		}
 	}

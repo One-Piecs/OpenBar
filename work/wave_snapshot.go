@@ -23,12 +23,12 @@ const (
 )
 
 type waveFrozenScenario struct {
-	ID      int        `json:"id"`
-	Code    string     `json:"code"`
-	Route   string     `json:"route,omitempty"`
-	Visible bool       `json:"visible"`
+	ID      int         `json:"id"`
+	Code    string      `json:"code"`
+	Route   string      `json:"route,omitempty"`
+	Visible bool        `json:"visible"`
 	Targets *[2]float64 `json:"targets,omitempty"`
-	Defense float64    `json:"defense,omitempty"`
+	Defense float64     `json:"defense,omitempty"`
 }
 
 // waveSnapshot freezes an Elliott Wave setup as of AsOf and advances strictly
@@ -43,6 +43,7 @@ type waveSnapshot struct {
 	AlgorithmVersion string                `json:"algorithm_version"`
 	ConfigHash       string                `json:"config_hash"`
 	DataRevision     string                `json:"data_revision"`
+	SourceMode       string                `json:"source_mode,omitempty"` // "local" or "full"
 	Degree           wave.Degree           `json:"degree"`
 	Direction        int                   `json:"direction"`
 	Phase            string                `json:"phase"`
@@ -95,7 +96,7 @@ func (s *waveSnapshot) setCheckpoint(bars []market.Bar) {
 	}
 }
 
-func newWaveSnapshot(res wave.AnalysisResult, row *wave.LevelResult, tf, mkt, session, adj string, bars []market.Bar, asOfMs int64) (waveSnapshot, bool) {
+func newWaveSnapshot(res wave.AnalysisResult, row *wave.LevelResult, tf, mkt, session, adj, sourceMode string, bars []market.Bar, asOfMs int64) (waveSnapshot, bool) {
 	if row == nil || row.Active == nil || len(bars) == 0 || asOfMs <= 0 {
 		return waveSnapshot{}, false
 	}
@@ -128,6 +129,7 @@ func newWaveSnapshot(res wave.AnalysisResult, row *wave.LevelResult, tf, mkt, se
 		AlgorithmVersion: res.AlgorithmVersion,
 		ConfigHash:       res.ConfigHash,
 		DataRevision:     res.DataRevision,
+		SourceMode:       sourceMode,
 		Degree:           row.Level,
 		Direction:        row.Active.Direction,
 		Phase:            row.Active.Label,
@@ -378,6 +380,10 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 	if !ok {
 		return
 	}
+	sourceMode := "local"
+	if s.wave.hasResult && s.wave.resultRequestID == s.wave.latestRequestID {
+		sourceMode = "full"
+	}
 	deg := a.selectedWaveDegree(res)
 	row := res.Levels[deg]
 	mkt := chanMarketOf(a.symbol)
@@ -403,7 +409,7 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 		}
 		s.wave.replayThru = bars[len(bars)-1].T
 		s.wave.usedReplay = true
-		syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, bars, ivMs, asOf.UnixMilli(), s.wave.replay, s.wave.replayHist, nil)
+		syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, sourceMode, bars, ivMs, asOf.UnixMilli(), s.wave.replay, s.wave.replayHist, nil)
 		if snap, exists := s.wave.replay[key]; exists {
 			cp := snap
 			s.wave.snapshot = &cp
@@ -420,7 +426,7 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 		return
 	}
 	s.wave.snapshotErr = ""
-	syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, bars, ivMs, asOf.UnixMilli(),
+	syncSnapshotBook(key, res, row, mkt, a.interval, session, adj, sourceMode, bars, ivMs, asOf.UnixMilli(),
 		a.waveSnapshots.entries, a.waveSnapshots.history, func(next waveSnapshot, archived *waveSnapshot) {
 			if err := a.waveSnapshots.put(key, next, archived); err != nil {
 				s.wave.snapshotErr = err.Error()
@@ -438,7 +444,7 @@ func syncSnapshotBook(
 	key string,
 	res wave.AnalysisResult,
 	row *wave.LevelResult,
-	mkt, tf, session, adj string,
+	mkt, tf, session, adj, sourceMode string,
 	bars []market.Bar,
 	ivMs, asOfMs int64,
 	entries map[string]waveSnapshot,
@@ -454,10 +460,16 @@ func syncSnapshotBook(
 		changed = true
 	}
 	var archived *waveSnapshot
-	if !exists || (snap.terminal() && snap.EndReason != "history-changed" && snap.EndReason != "history-unavailable") {
-		if next, ok := newWaveSnapshot(res, row, tf, mkt, session, adj, bars, asOfMs); ok {
+	localSuperseded := exists && snap.SourceMode == "local" && sourceMode == "full" && !snap.terminal()
+	if !exists || localSuperseded || (snap.terminal() && snap.EndReason != "history-changed" && snap.EndReason != "history-unavailable") {
+		if next, ok := newWaveSnapshot(res, row, tf, mkt, session, adj, sourceMode, bars, asOfMs); ok {
 			if exists {
 				prev := snap
+				if localSuperseded {
+					prev.Status = "superseded"
+					prev.EndReason = "full-mtf-ready"
+					prev.EndedAt = asOfMs
+				}
 				archived = &prev
 				history[key] = append(history[key], prev)
 				if len(history[key]) > waveSnapshotMaxHistory {

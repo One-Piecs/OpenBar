@@ -240,7 +240,18 @@ type autoScaleSpan struct {
 }
 
 func (s *autoScaleSpan) add(b RawBar) {
-	for _, p := range [...]float64{b.Low, b.High, b.Close} {
+	if b.Open < 0 {
+		s.hasNonPositive = true
+	} else if b.Open > 0 && !math.IsNaN(b.Open) && !math.IsInf(b.Open, 0) {
+		if !s.hasPositive || b.Open < s.minPositive {
+			s.minPositive = b.Open
+		}
+		if !s.hasPositive || b.Open > s.maxPositive {
+			s.maxPositive = b.Open
+		}
+		s.hasPositive = true
+	}
+	for _, p := range [...]float64{b.High, b.Low, b.Close} {
 		if p <= 0 {
 			s.hasNonPositive = true
 			continue
