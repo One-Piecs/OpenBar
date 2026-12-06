@@ -1,0 +1,33 @@
+# OpenBar Elliott Wave Engine — Execution Tasks (`TASKS.md`)
+
+- **Branch**: `feat/elliott-wave-engine`
+- **Base (`origin/feat/chan-chart-overlay`)**: `ee9d9ae7f12d71d3d5cec50d2a0afc0917d50c94`
+- **WaveDesk Reference**: `824e95695460d845076d3a03347478ac62a3ce8e`
+- **Q0 Baseline Run**: `Go test: 627 passed in 8 packages` (15s, 2026-12-06)
+
+## Phase Checklist
+
+- [x] **P0**: Setup isolated worktree, record SHAs & baseline (`627 passed in 8 packages`), add WaveDesk MIT notice, create `DESIGN.md`, `PARITY_MATRIX.md`, `TASKS.md`
+- [ ] **P1**: Implement `work/wave/` core (`types.go`, `config.go`, `atr.go`, `pivots.go`, `rules.go`, `validation.go`) + `engine_test.go`
+- [ ] **P2**: Implement `calendar.go`, `subdivision.go`, `multitimeframe.go`, `work/wave_data.go` + `calendar_test.go`, `wave_data_test.go`
+- [ ] **P3**: Implement `fibonacci.go`, `scenarios.go`, `engine.go` + `scenarios_test.go`, `causality_test.go`
+- [ ] **P4**: Integrate native `wave` & `autofib` overlays (`wave_indicator.go`, `wave_draw.go`, `indicator.go`, `pane.go`, `draw.go`) + offscreen `ui.Tester` tests
+- [ ] **P5**: Implement parameter management, settings/workspace persistence, right-side `wave_detail_view.go`, and `lang/en.go` bilingual support
+- [ ] **P6**: Implement causal replay isolation (`wave_replay.go`) and frozen snapshots (`wave_snapshot.go`) + `wave_causality_test.go`
+- [ ] **P7**: Implement Pine Script private `wave.*` extensions (`work/pine/wave.go`, `scripts.go`) + 5 example `.pine` files + `cmd/pinecheck` & `wave_test.go`
+- [ ] **P8**: Implement independent Chan + Wave confluence (`wave_confluence.go`) + `wave_confluence_test.go`
+- [ ] **P9**: Performance benchmarks (`bench_test.go`, `wave_perf_test.go`), targeted optimization, and `BENCHMARK.md`
+- [ ] **P10**: Python/Go Golden Fixture parity suite (`parity_test.go` + `testdata/golden_*.json`)
+- [ ] **P11**: License sync (`tools/licenses.go`), real UI screenshots, complete Q0–Q8 gates, full docs (`API.md`, `DATA_SEMANTICS.md`, `PINE_EXTENSIONS.md`, `TEST_REPORT.md`, `ACCEPTANCE.md`, `KNOWN_LIMITATIONS.md`, `USER_GUIDE.md`, `REPORT.html`), root doc updates, `/deslop` & final commit
+
+## Quality Gates (Q0–Q8)
+
+- [x] **Q0**: Baseline checks (branch created, base untouched, 627 baseline tests recorded, MIT notice added)
+- [ ] **Q1**: Algorithm correctness (unit + golden parity)
+- [ ] **Q2**: Causality & zero-lookahead (prefix invariance, replay equivalence, unclosed bar invariance)
+- [ ] **Q3**: Market data & multi-timeframe (early close, DST, overnight, degradation, revision invalidation)
+- [ ] **Q4**: Native UI (rendering, Chan+Wave coexistence, themes, bilingual en/zh-CN, offscreen `ui.Tester`)
+- [ ] **Q5**: Replay & snapshot (isolation, state transitions, target/invalidation tracking, persistence)
+- [ ] **Q6**: Pine Script (`wave.*` functions, history indexing, zero lookahead, `cmd/pinecheck`, regressions)
+- [ ] **Q7**: Performance & concurrency (1k–100k benchmarks, race detector, bounded caches, cancellation)
+- [ ] **Q8**: Build & release compatibility (`go test`, `go vet`, `-race`, `darwin/arm64`, `windows/amd64`, `./lang`, licenses)
