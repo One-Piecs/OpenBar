@@ -291,7 +291,13 @@ func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
 	cfg.ScaleMode = wave.NormalizeScaleMode(prefs.ScaleMode)
 	if ind.Kind == "wave" {
 		if len(ind.Params) > 2 && ind.Params[2] >= 1 {
-			cfg.MinGap = int(ind.Params[2])
+			minGap := int(ind.Params[2])
+			// Legacy saved Fine indicators still carry the generic control's
+			// default (2). Treat that untouched value as the Fine preset value;
+			// explicit non-default values remain overrides.
+			if !(preset == wave.PresetFine && minGap == int(waveIndicator.params[2].def)) {
+				cfg.MinGap = minGap
+			}
 		}
 		if len(ind.Params) > 9 {
 			cfg.AllowETFOverlap = ind.Params[9] != 0
