@@ -123,7 +123,11 @@ func formatCompactSignedUSD(v float64) string {
 func (a *application) replayTradeControls(c *ui.Context, t *ui.Theme, k palette, compact, tight bool) {
 	r := &a.replay
 	padX := float32(9)
-	if compact {
+	fontSize := float32(12.5)
+	switch {
+	case tight:
+		padX, fontSize = 4, 12
+	case compact:
 		padX = 6
 	}
 	orderBtn := func(key, label, tip string, tint, ink ui.Color, side int) {
@@ -135,7 +139,7 @@ func (a *application) replayTradeControls(c *ui.Context, t *ui.Theme, k palette,
 		}
 		b.Background(bg)
 		if b.Children(func() {
-			fixedText(c, ui.Span{Text: label, Size: 12.5, Weight: 600, Color: ink})
+			fixedText(c, ui.Span{Text: label, Size: fontSize, Weight: 600, Color: ink})
 		}).Clicked() {
 			a.afterBuild(func() { a.replayOrder(side) })
 		}
@@ -157,7 +161,7 @@ func (a *application) replayTradeControls(c *ui.Context, t *ui.Theme, k palette,
 		}
 	}
 	if flat.Children(func() {
-		fixedText(c, ui.Span{Text: lang.T("平仓"), Size: 12.5, Weight: 500, Color: flatInk})
+		fixedText(c, ui.Span{Text: lang.T("平仓"), Size: fontSize, Weight: 500, Color: flatInk})
 	}).Clicked() && !flatOff {
 		a.afterBuild(a.replayFlatten)
 	}

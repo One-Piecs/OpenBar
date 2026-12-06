@@ -214,7 +214,7 @@ func (a *application) stepButton(c *ui.Context, t *ui.Theme, k palette, tight bo
 	}
 	padX := float32(8)
 	if tight {
-		padX = 5
+		padX = 4
 	}
 	b := ui.ButtonBase(c.Key("replay-step-size")).Height(30).PaddingX(padX).Shrink(0).Center().Radius(6).Cursor(ui.CursorPointer).
 		Label(lang.T("步进周期")).Tooltip(lang.T("每步走多长：可以比图表周期小，一根 K 线在回放里一点点长出来"))

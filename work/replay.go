@@ -325,8 +325,14 @@ func (a *application) replayBar(c *ui.Context, t *ui.Theme, k palette) {
 		return
 	}
 	a.playReplay(c)
+	compact := a.plotW > 0 && a.plotW < 760
+	tight := a.plotW > 0 && a.plotW < 540
+	barPadX, barGap := float32(6), float32(2)
+	if !r.picking && tight {
+		barPadX, barGap = 4, 1
+	}
 	ui.Row(c.Key("replay-lane")).Absolute().Left(0).Right(axisW).Bottom(timeH + 12).Justify(ui.Center).PassThrough().Children(func() {
-		ui.Row(c.Key("replay-bar")).Height(40).Padding(0, 6).Gap(2).AlignItems(ui.Center).Radius(8).
+		ui.Row(c.Key("replay-bar")).Height(40).Padding(0, barPadX).Gap(barGap).AlignItems(ui.Center).Radius(8).
 			Background(k.field).Border(1, k.line).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.25)).Label(lang.T("回放控制")).Children(func() {
 			if r.picking {
 				ui.Icon(c, scissorIcon).Size(16, 16).TextColor(k.accent).Margin(0, 4, 0, 6)
@@ -336,8 +342,6 @@ func (a *application) replayBar(c *ui.Context, t *ui.Theme, k palette) {
 				}
 				return
 			}
-			compact := a.plotW > 0 && a.plotW < 760
-			tight := a.plotW > 0 && a.plotW < 540
 			a.replayTextButton(c, t, k, "replay-cut", "切到此处", "重新选一根K线开始回放", scissorIcon, compact, a.startPicking)
 			replayDivider(c, k, compact)
 			backOff := r.atStart() || r.stepping
@@ -388,7 +392,7 @@ func replayDivider(c *ui.Context, k palette, compact bool) {
 func (a *application) replayIconButton(c *ui.Context, t *ui.Theme, k palette, key, label, tip string, icon *ui.SVG, off, tight bool) bool {
 	w := float32(30)
 	if tight {
-		w = 26
+		w = 24
 	}
 	b := ui.ButtonBase(c.Key(key)).Size(w, 30).Shrink(0).Center().Radius(6).Label(lang.T(label)).Tooltip(lang.T(tip))
 	ink := t.Text
@@ -434,7 +438,7 @@ func (a *application) speedButton(c *ui.Context, t *ui.Theme, k palette, tight b
 	r := &a.replay
 	padX := float32(8)
 	if tight {
-		padX = 5
+		padX = 4
 	}
 	b := ui.ButtonBase(c.Key("replay-speed")).Height(30).PaddingX(padX).Shrink(0).Center().Radius(6).Cursor(ui.CursorPointer).
 		Label(lang.T("回放速度")).Tooltip(lang.T("回放速度：每秒几根K线"))

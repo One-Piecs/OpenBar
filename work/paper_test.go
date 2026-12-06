@@ -370,3 +370,24 @@ func TestPaperTradingEnglish(t *testing.T) {
 	click(t, tt, "Paper trading report")
 	noChinese("report")
 }
+
+// A closing order against a 1x full position needs no buying power even when
+// floating-point rounding or an adverse mark makes buyingPower(mark) zero.
+func TestPaperClosingOrderWithZeroBuyingPower(t *testing.T) {
+	acct := newPaperAccount(10000, 1)
+	if !acct.market(1, 1, 100, 1) {
+		t.Fatal("open full 1x long failed")
+	}
+	if bp := acct.buyingPower(99); bp != 0 {
+		t.Fatalf("buyingPower(99) = %v, want 0", bp)
+	}
+	if !acct.place(orderLimit, -1, 1, 105, 99, 2) {
+		t.Fatal("closing limit sell rejected with zero buying power")
+	}
+	if !acct.onBar(market.Bar{T: 3, O: 100, H: 106, L: 99, C: 105}) {
+		t.Fatal("closing limit sell did not fill")
+	}
+	if acct.Pos.Side != 0 || len(acct.Trades) != 1 || acct.Trades[0].Exit != 105 {
+		t.Fatalf("unexpected close state: pos=%+v trades=%+v", acct.Pos, acct.Trades)
+	}
+}
