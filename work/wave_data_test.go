@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -213,14 +214,11 @@ func TestWaveSharedFetchCallerCancellation(t *testing.T) {
 		leaderDone <- mgr.fetchBarsWithDedupe(leaderCtx, feed, key, 0, 10, 86_400_000, time.Minute, now)
 	}()
 	<-feed.entered
-	mgr.mu.Lock()
-	call := mgr.inflight[key]
-	mgr.mu.Unlock()
 	waiterDone := make(chan waveBarEntry, 1)
 	go func() {
 		waiterDone <- mgr.fetchBarsWithDedupe(context.Background(), feed, key, 0, 10, 86_400_000, time.Minute, now)
 	}()
-	<-call.waiterSignal
+	waitForInflightWaiters(t, mgr, key, 2)
 	cancelLeader()
 	if ent := <-leaderDone; ent.err == "" {
 		t.Fatal("canceled leader unexpectedly received success")
@@ -250,7 +248,7 @@ func TestWaveSharedFetchAllCallersCancelled(t *testing.T) {
 	call := mgr.inflight[key]
 	mgr.mu.Unlock()
 	go func() { done2 <- mgr.fetchBarsWithDedupe(ctx2, feed, key, 0, 10, 86_400_000, time.Minute, now) }()
-	<-call.waiterSignal
+	waitForInflightWaiters(t, mgr, key, 2)
 	cancel1()
 	cancel2()
 	if (<-done1).err == "" || (<-done2).err == "" {
@@ -569,5 +567,210 @@ func TestWaveInvalidationDuringInflight(t *testing.T) {
 	}
 	if _, ok := mgr.barsLRU.get(key); ok {
 		t.Fatal("invalidated inflight bars were written back to cache")
+	}
+}
+
+func waitForInflightWaiters(t *testing.T, mgr *waveDataManager, key waveBarKey, want int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mgr.mu.Lock()
+		call := mgr.inflight[key]
+		n := 0
+		if call != nil {
+			n = call.waiters
+		}
+		mgr.mu.Unlock()
+		if n >= want {
+			return
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d inflight waiters on %+v", want, key)
+}
+
+func TestWaveLRUWeightEviction(t *testing.T) {
+	lru := newWeightedWaveLRU[string, []byte](64, 1024, func(v []byte) int64 { return int64(len(v)) })
+	for i := range 10 {
+		lru.put(fmt.Sprintf("k%d", i), make([]byte, 300))
+	}
+	if lru.bytes() > 1024 || lru.len() > 3 {
+		t.Fatalf("weighted LRU exceeded byte budget: len=%d bytes=%d", lru.len(), lru.bytes())
+	}
+	// Overwriting an existing key with larger weight shrinks older entries if needed.
+	lru.put("k9", make([]byte, 900))
+	if lru.bytes() > 1024 {
+		t.Fatalf("overwrite broke byte budget: len=%d bytes=%d", lru.len(), lru.bytes())
+	}
+}
+
+func TestWaveLRU10000KeysMemoryBound(t *testing.T) {
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	mgr := newWaveDataManager()
+	barsPayload := make([]wave.RawBar, 500)
+	for i := range 10_000 {
+		sym := fmt.Sprintf("US:SYM%d", i)
+		mgr.barsLRU.put(waveBarKey{Symbol: sym, Interval: "1d"}, waveBarEntry{bars: barsPayload, fetchedAt: time.Now()})
+		mgr.fullSeriesLRU.put(waveFullSeriesKey{Symbol: sym, Interval: "1d"}, waveFullSeriesEntry{
+			states: make([]wave.BarWaveState, 200),
+			times:  make([]int64, 200),
+		})
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+
+	if mgr.barsLRU.bytes() > waveBarsMaxBytes || mgr.barsLRU.len() > 64 {
+		t.Fatalf("barsLRU exceeded bounds after 10k keys: len=%d bytes=%d", mgr.barsLRU.len(), mgr.barsLRU.bytes())
+	}
+	if mgr.fullSeriesLRU.bytes() > waveFullMaxBytes || mgr.fullSeriesLRU.len() > 32 {
+		t.Fatalf("fullSeriesLRU exceeded bounds after 10k keys: len=%d bytes=%d", mgr.fullSeriesLRU.len(), mgr.fullSeriesLRU.bytes())
+	}
+	growth := int64(after.HeapInuse) - int64(before.HeapInuse)
+	if growth > 64<<20 {
+		t.Fatalf("heap grew unexpectedly by %d MB after 10k insertions", growth>>20)
+	}
+}
+
+func TestWaveFailureBackoffTimingAndTimeout(t *testing.T) {
+	mgr := newWaveDataManager()
+	// DeadlineExceeded (upstream timeout) must trigger failure backoff.
+	toFeed := &countingFeed{err: context.DeadlineExceeded}
+	base := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
+	k1 := waveBarKey{Symbol: "US:NVDA", Interval: "1d"}
+	res := mgr.fetchBarsWithDedupe(context.Background(), toFeed, k1, 0, 10, 86_400_000, time.Minute, base)
+	if res.err == "" {
+		t.Fatal("expected timeout error")
+	}
+	mgr.fetchBarsWithDedupe(context.Background(), toFeed, k1, 0, 10, 86_400_000, time.Minute, base.Add(time.Second))
+	if toFeed.calls.Load() != 1 {
+		t.Fatalf("DeadlineExceeded did not honor backoff: calls=%d", toFeed.calls.Load())
+	}
+
+	// Completion-time backoff starts after Klines finishes, not before slow Klines starts.
+	slowFeed := &countingFeed{err: errors.New("503"), delay: 40 * time.Millisecond}
+	k2 := waveBarKey{Symbol: "US:MSFT", Interval: "1d"}
+	mgr.fetchBarsWithDedupe(context.Background(), slowFeed, k2, 0, 10, 86_400_000, time.Minute, base)
+	mgr.mu.Lock()
+	failEnt, ok := mgr.failures.get(k2)
+	mgr.mu.Unlock()
+	if !ok || !failEnt.failedAt.After(base) {
+		t.Fatalf("failure backoff timestamp not computed from completion time: start=%v failedAt=%v", base, failEnt.failedAt)
+	}
+}
+
+func TestWaveSingleflightCoalescing(t *testing.T) {
+	TestWaveDataManagerSingleflightAndBoundedCache(t)
+}
+
+func TestWaveSingleflightPartialCancelKeepsSharedFetch(t *testing.T) {
+	TestWaveSharedFetchCallerCancellation(t)
+}
+
+func TestWaveSingleflightAllCancelAbortsUpstream(t *testing.T) {
+	TestWaveSharedFetchAllCallersCancelled(t)
+}
+
+func TestWaveInvalidationDetachesStaleInflight(t *testing.T) {
+	mgr := newWaveDataManager()
+	key := waveBarKey{Symbol: "US:AAPL", Interval: "1d"}
+	firstRelease := make(chan struct{})
+	firstEntered := make(chan struct{})
+	var callNum atomic.Int32
+	feed := &gatedWaveFeed{fn: func(_ context.Context, _ string, _ string, _ int64, _ int) ([]market.Bar, error) {
+		n := callNum.Add(1)
+		if n == 1 {
+			close(firstEntered)
+			<-firstRelease
+			return fakeBars(10, 86_400_000), nil
+		}
+		return fakeBars(20, 86_400_000), nil
+	}}
+
+	ch1 := make(chan waveBarEntry, 1)
+	go func() {
+		ch1 <- mgr.fetchBarsWithDedupe(context.Background(), feed, key, 0, 100, 86_400_000, time.Minute, time.Now())
+	}()
+	<-firstEntered
+
+	// Invalidate while call #1 is in flight: new caller MUST NOT coalesce onto stale call #1.
+	mgr.invalidateSymbol(key.Symbol)
+	ent2 := mgr.fetchBarsWithDedupe(context.Background(), feed, key, 0, 100, 86_400_000, time.Minute, time.Now())
+	if ent2.err != "" || len(ent2.bars) != 20 {
+		t.Fatalf("post-invalidation caller failed to run fresh fetch: err=%q bars=%d", ent2.err, len(ent2.bars))
+	}
+	close(firstRelease)
+	ent1 := <-ch1
+	if ent1.err == "" {
+		t.Fatal("stale pre-invalidation fetch erroneously succeeded")
+	}
+	if cached, ok := mgr.barsLRU.get(key); !ok || len(cached.bars) != 20 {
+		t.Fatalf("cache should contain fresh 20 bars, got ok=%t len=%d", ok, len(cached.bars))
+	}
+}
+
+func TestWaveFetchPanicAndNilFeedSafety(t *testing.T) {
+	mgr := newWaveDataManager()
+	key := waveBarKey{Symbol: "US:PANIC", Interval: "1d"}
+	ent := mgr.fetchBarsWithDedupe(context.Background(), nil, key, 0, 10, 86_400_000, time.Minute, time.Now())
+	if ent.err == "" {
+		t.Fatal("expected clean error for nil feed")
+	}
+
+	panicFeed := &gatedWaveFeed{fn: func(context.Context, string, string, int64, int) ([]market.Bar, error) {
+		panic("boom upstream")
+	}}
+	entPanic := mgr.fetchBarsWithDedupe(context.Background(), panicFeed, key, 0, 10, 86_400_000, time.Minute, time.Now())
+	if entPanic.err == "" {
+		t.Fatal("expected clean error on feed panic without deadlock")
+	}
+	// Semaphore slot must have been released cleanly.
+	if len(mgr.sem) != 0 {
+		t.Fatalf("semaphore slot leaked after panic: %d", len(mgr.sem))
+	}
+}
+
+func TestWaveEpochsBoundedMonotonic(t *testing.T) {
+	mgr := newWaveDataManager()
+	var prev uint64
+	for i := range 2_000 {
+		sym := fmt.Sprintf("US:EP%d", i)
+		mgr.invalidateSymbol(sym)
+		ep := mgr.symbolEpoch(sym)
+		if ep <= prev {
+			t.Fatalf("epoch not strictly monotonic at %d: %d <= %d", i, ep, prev)
+		}
+		prev = ep
+	}
+	if mgr.epochs.len() > waveMaxTrackedEpochs {
+		t.Fatalf("epochs map exceeded bound %d: %d", waveMaxTrackedEpochs, mgr.epochs.len())
+	}
+}
+
+func TestWaveManagerCloseAndIndicatorDeleteCleanup(t *testing.T) {
+	a := testApp()
+	wk, _ := kindOf("wave")
+	a.addIndicator(wk)
+	ind := a.findIndicatorByKind("wave")
+	canceled := false
+	s := a.seriesFor(ind)
+	s.wave = &waveSeriesState{cancel: func() { canceled = true }}
+
+	a.deleteIndicator(ind.ID)
+	if !canceled || !s.wave.detached {
+		t.Fatalf("deleteIndicator did not detach/cancel wave state: canceled=%t detached=%t", canceled, s.wave.detached)
+	}
+
+	// shutdown and close abort waveDataManager lifecycle cleanly.
+	a.shutdown()
+	if a.waveData.ctx.Err() == nil {
+		t.Fatal("shutdown did not cancel waveDataManager lifecycle context")
+	}
+	ent := a.waveData.fetchBarsWithDedupe(context.Background(), &countingFeed{bars: fakeBars(10, 86_400_000)}, waveBarKey{Symbol: "BTCUSDT", Interval: "1d"}, 0, 10, 86_400_000, time.Minute, time.Now())
+	if ent.err == "" {
+		t.Fatal("closed waveDataManager accepted new fetch")
 	}
 }

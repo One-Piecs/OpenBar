@@ -52,6 +52,17 @@ func (a *application) addIndicator(k *indKind) {
 }
 
 func (a *application) deleteIndicator(id int64) {
+	if s := a.series[id]; s != nil {
+		s.pineWaveBusy = false
+		if s.wave != nil {
+			s.wave.detached = true
+			s.wave.pendingRequest = nil
+			if s.wave.cancel != nil {
+				s.wave.cancel()
+				s.wave.cancel = nil
+			}
+		}
+	}
 	a.indicators = slices.DeleteFunc(slices.Clone(a.indicators), func(ind indicator) bool { return ind.ID == id })
 	delete(a.series, id)
 	delete(a.paneViews, id)

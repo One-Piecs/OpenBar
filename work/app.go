@@ -360,6 +360,9 @@ func (a *application) syncHubConfig() {
 
 func (a *application) close() {
 	a.cancelHubOAuth()
+	if a.waveData != nil {
+		a.waveData.close()
+	}
 	if a.embeddedHub != nil {
 		_ = a.embeddedHub.Close()
 	}
@@ -396,11 +399,33 @@ func (a *application) start() {
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
 	for _, cl := range a.cells {
-		a.on(cl, a.stopCompares)
+		a.on(cl, func() {
+			a.stopCompares()
+			a.cancelCellWaveRequests()
+		})
+	}
+	if a.waveData != nil {
+		a.waveData.close()
 	}
 	a.closeScreener()
 	a.stopOrderBook()
 	a.stopLocalAPI()
+}
+
+func (a *application) cancelCellWaveRequests() {
+	for _, s := range a.series {
+		if s == nil {
+			continue
+		}
+		s.pineWaveBusy = false
+		if s.wave != nil {
+			s.wave.pendingRequest = nil
+			if s.wave.cancel != nil {
+				s.wave.cancel()
+				s.wave.cancel = nil
+			}
+		}
+	}
 }
 
 // save writes the settings, the charts' as they are. While the settings
@@ -491,6 +516,7 @@ func (a *application) park() {
 		a.stop()
 		a.stop = nil
 	}
+	a.cancelCellWaveRequests()
 	a.stopCompares()
 	a.leaveFeed()
 }
