@@ -2,7 +2,7 @@
 
 ## Analysis identity
 
-The analysis algorithm identifier is now `wave-v3-causal-time-semantics`; the calendar rules identifier is `openbar-calendar-v2`. New analysis/cache identities must include both. Existing cached analyses should be treated as stale and recomputed rather than relabeled with the new identifiers.
+The analysis algorithm identifier is now `wave-v4-calendar-fail-closed`; the calendar rules identifier is `openbar-calendar-v3`. New analysis/cache identities must include both. Existing cached analyses should be treated as stale and recomputed rather than relabeled with the new identifiers.
 
 The change corrects causal Auto scale selection and calendar-derived bar completion time. Historical snapshots or strategy results produced by earlier identifiers are not proven equivalent and should retain their original version metadata.
 

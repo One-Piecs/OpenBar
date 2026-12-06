@@ -9,7 +9,7 @@
 - `AsOf` is the simulated analysis cutoff. Replay includes only rows whose resolved close is at or before that cutoff.
 - `TradingDate` is currently resolved through the existing `CalendarSpec` session mapping.
 
-Native chart conversion, wave feed conversion, and Pine wave conversion call the same calendar close resolver. The resolver handles 24/7 fixed intervals, XNYS regular sessions and early closes represented by the existing calendar, XSHG/XSHE and XHKG lunch breaks, and daily/weekly/monthly/quarter endpoints. Calendar and algorithm versions were bumped to `openbar-calendar-v2` and `wave-v3-causal-time-semantics` so cached results and research records do not mix old timing behavior with the new contract.
+Native chart conversion, wave feed conversion, and Pine wave conversion call the same calendar close resolver. The resolver handles 24/7 fixed intervals, XNYS regular sessions and early closes represented by the existing calendar, XSHG/XSHE and XHKG lunch breaks, and daily/weekly/monthly/quarter endpoints. Calendar and algorithm versions are `openbar-calendar-v3` and `wave-v4-calendar-fail-closed` so cached results and research records do not mix old timing behavior with the new contract and unsupported-market handling.
 
 ## Fail-closed behavior
 

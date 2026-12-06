@@ -2,6 +2,7 @@ package wave
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,6 +39,19 @@ func TestResolveBarCloseTimeRejectsUnknownRegularSession(t *testing.T) {
 	open, _ := time.Parse(time.RFC3339, "2024-06-03T20:00:00Z")
 	if got, ok := ResolveBarCloseTime("XNYS", "1h", open); ok {
 		t.Fatalf("after-hours regular bar unexpectedly resolved to %s", got)
+	}
+}
+
+func TestWaveUnsupportedMarketCalendarFailsClosed(t *testing.T) {
+	for _, symbol := range []string{"CME:ES1!", "CFFEX:IF2601", "FX:EURUSD", "TSE:7203", "TVC:SPX"} {
+		name := CalendarForSymbol(symbol)
+		if strings.HasPrefix(name, "XNYS") {
+			t.Fatalf("unsupported symbol %s inherited NYSE calendar %q", symbol, name)
+		}
+		cal := LookupCalendar(name)
+		if _, ok := cal.SessionWindowFor(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)); ok {
+			t.Fatalf("unsupported calendar %q reported a session", name)
+		}
 	}
 }
 

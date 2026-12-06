@@ -17,7 +17,7 @@ import (
 var ErrNoDailyBars = errors.New("所选交易日历下没有可用日线。")
 
 // CalendarVersion must change whenever supported calendar rules or coverage change.
-const CalendarVersion = "openbar-calendar-v2"
+const CalendarVersion = "openbar-calendar-v3"
 
 var (
 	locNY  = mustLoadLoc("America/New_York")
@@ -52,15 +52,18 @@ type CalendarSpec struct {
 
 // LookupCalendar resolves an exchange calendar name ("XNYS", "XSHG", "XSHE", "XHKG", "24/7").
 func LookupCalendar(name string) CalendarSpec {
-	switch strings.ToUpper(strings.TrimSpace(name)) {
+	key := strings.ToUpper(strings.TrimSpace(name))
+	switch key {
 	case "24/7", "24X7", "CRYPTO":
 		return CalendarSpec{Name: "24/7", Loc: locUTC, Supports24H: true}
 	case "XSHG", "XSHE", "SSE", "SZSE":
 		return CalendarSpec{Name: strings.ToUpper(strings.TrimSpace(name)), Loc: locSH}
 	case "XHKG", "HKEX":
 		return CalendarSpec{Name: "XHKG", Loc: locHK}
-	default:
+	case "XNYS", "NYSE", "NASDAQ", "AMEX":
 		return CalendarSpec{Name: "XNYS", Loc: locNY}
+	default:
+		return CalendarSpec{Name: "UNSUPPORTED", Loc: locUTC}
 	}
 }
 
@@ -73,8 +76,7 @@ func CalendarForSymbol(symbol string) string {
 		return "XSHE"
 	case strings.HasPrefix(symbol, "HKEX:"):
 		return "XHKG"
-	case strings.HasPrefix(symbol, "US:"), strings.HasPrefix(symbol, "CME:"),
-		strings.HasPrefix(symbol, "CBOE:"), strings.HasPrefix(symbol, "TVC:"):
+	case strings.HasPrefix(symbol, "US:"), strings.HasPrefix(symbol, "NASDAQ:"):
 		return "XNYS"
 	case !strings.Contains(symbol, ":"):
 		// Spot/futures crypto tickers like BTCUSDT / ETHUSDT trade 24/7.
@@ -82,7 +84,8 @@ func CalendarForSymbol(symbol string) string {
 	case strings.HasPrefix(symbol, "BYBIT:"), strings.HasPrefix(symbol, "MEXC:"):
 		return "24/7"
 	default:
-		return "XNYS"
+		prefix, _, _ := strings.Cut(symbol, ":")
+		return "UNSUPPORTED:" + strings.ToUpper(prefix)
 	}
 }
 
@@ -277,7 +280,7 @@ func (c CalendarSpec) SessionWindowFor(date time.Time) (SessionWindow, bool) {
 		bEnd := time.Date(y, m, d, 13, 0, 0, 0, c.Loc).UTC()
 		closeT := time.Date(y, m, d, 16, 0, 0, 0, c.Loc).UTC()
 		return SessionWindow{Date: label, Open: open, Close: closeT, HasBreak: true, BreakStart: bStart, BreakEnd: bEnd}, true
-	default: // XNYS
+	case "XNYS":
 		if isNYSEHoliday(date) {
 			return SessionWindow{}, false
 		}
@@ -288,6 +291,8 @@ func (c CalendarSpec) SessionWindowFor(date time.Time) (SessionWindow, bool) {
 		}
 		closeT := time.Date(y, m, d, closeHour, 0, 0, 0, c.Loc).UTC()
 		return SessionWindow{Date: label, Open: open, Close: closeT}, true
+	default:
+		return SessionWindow{}, false
 	}
 }
 

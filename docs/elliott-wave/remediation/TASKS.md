@@ -17,7 +17,7 @@ Status vocabulary: `TODO`, `IN PROGRESS`, `PASS`, `FAIL`, `PARTIAL`, `NOT VERIFI
 - [x] R04 Time semantics. Reproduced fixed-span close errors, introduced `ResolveBarCloseTime`, routed native/Pine conversions through it, preserved replay ObservedAt, dropped unknown-close replay bars, and kept weekly/monthly chart inputs at their native degree. Targeted and full suite pass; full authoritative holiday coverage remains R07.
 - [ ] R05 Native/Pine parity (PARTIAL, blocking). Same-input probe reproduced native/Pine phase and lifecycle divergence. Pine now labels Local/Full mode and rejects missing or timestamp-misaligned Full state; the native historical Full-state producer and exhaustive parity suite remain to be designed and implemented.
 - [ ] R06 Preset precedence (PARTIAL). Fixed the reproduced Fine MinGap default override and verified Fine/Standard/Macro plus non-default override cases. The persisted indicator schema cannot distinguish a user explicitly choosing a value equal to the old generic default from an untouched default; migration/override-bit design remains.
-- [ ] R07 Exchange calendars. Audit coverage/source; fail closed outside verified coverage.
+- [ ] R07 Exchange calendars (PARTIAL). Unknown exchanges no longer inherit XNYS. Existing XNYS rules and CN/HK weekday/fixed-holiday logic are not authoritative complete calendars; offline exchange-sourced coverage and unknown-range policy remain to be implemented.
 - [ ] R08 Resource lifecycle. Reproduce LRU, cooldown, inflight and cancellation issues; bound and race-test.
 - [ ] R09 Golden parity. Audit fixtures and deepen assertions without asserting unsupported algorithm equivalence.
 - [ ] R10 CI gates. Audit triggers and add only runnable, platform-appropriate gates.
