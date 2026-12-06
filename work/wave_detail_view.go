@@ -455,10 +455,11 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						FontSize(10.5).TextColor(k.amber)
 				}
 				srcTag := lang.T("本地当前周期快照")
-				if s.wave != nil && s.wave.mtfLoaded {
+				if s.wave != nil && s.wave.mtfLoaded && s.wave.resultRequestID == s.wave.latestRequestID {
 					srcTag = lang.T("多周期串联已同步")
 				}
 				ui.Text(c, fmt.Sprintf("%s · %s · %s", srcTag, res.Timezone, res.AsOf)).FontSize(10).TextColor(t.TextMuted)
+				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(10).TextColor(t.TextMuted)
 			})
 
 			// Card 3: Auto Fibonacci Summary.

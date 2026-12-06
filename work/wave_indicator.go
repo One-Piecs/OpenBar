@@ -95,25 +95,48 @@ func waveScaleChoice(m wave.ScaleMode) float64 {
 
 // waveSeriesState stores computed Elliott Wave results, async tracking, and snapshot/replay state per chart series.
 type waveSeriesState struct {
-	result       wave.AnalysisResult
-	hasResult    bool
-	localResult  wave.AnalysisResult
-	hasLocal     bool
-	busy         bool
-	syncKey      string
-	err          string
-	updatedAt    time.Time
-	mtfLoaded    bool
-	usedReplay   bool
-	snapshot     *waveSnapshot
-	snapshotKey  string
-	snapshotHist []waveSnapshot
-	snapshotErr  string
-	replay       map[string]waveSnapshot
-	replayHist   map[string][]waveSnapshot
-	replayThru    int64
-	hasConfluence bool
-	confluenceErr string
+	result          wave.AnalysisResult
+	hasResult       bool
+	localResult     wave.AnalysisResult
+	hasLocal        bool
+	busy            bool
+	syncKey         string
+	requestSeq      uint64
+	latestRequestID uint64
+	activeRequestID uint64
+	pendingRequest  *waveAnalysisRequest
+	resultRequestID uint64
+	err             string
+	updatedAt       time.Time
+	mtfLoaded       bool
+	usedReplay      bool
+	snapshot        *waveSnapshot
+	snapshotKey     string
+	snapshotHist    []waveSnapshot
+	snapshotErr     string
+	replay          map[string]waveSnapshot
+	replayHist      map[string][]waveSnapshot
+	replayThru      int64
+	hasConfluence   bool
+	confluenceErr   string
+}
+
+// waveAnalysisRequest freezes the chart and replay identity for one MTF request.
+// RawClosed is copied on the UI thread before the request reaches a worker.
+type waveAnalysisRequest struct {
+	RequestID        uint64
+	ChartGeneration  int
+	ReplayGeneration int
+	Symbol           string
+	Interval         string
+	Session          string
+	Adjustment       string
+	Config           wave.Config
+	ConfigHash       string
+	DataRevision     string
+	AsOf             time.Time
+	ReplayAt         int64
+	RawClosed        []market.Bar
 }
 
 func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
@@ -163,13 +186,61 @@ func (a *application) activeWaveResult(s *series) (wave.AnalysisResult, bool) {
 	if s == nil || s.wave == nil {
 		return wave.AnalysisResult{}, false
 	}
-	if s.wave.hasResult {
+	if s.wave.hasResult && s.wave.resultRequestID == s.wave.latestRequestID {
 		return s.wave.result, true
 	}
 	if s.wave.hasLocal {
 		return s.wave.localResult, true
 	}
 	return wave.AnalysisResult{}, false
+}
+
+func waveAnalysisStatus(s *waveSeriesState) string {
+	if s == nil {
+		return "波浪分析加载中"
+	}
+	if s.hasResult && s.resultRequestID == s.latestRequestID {
+		return "波浪多周期分析就绪"
+	}
+	if s.busy {
+		if s.hasResult || s.mtfLoaded {
+			return "波浪结果等待更新"
+		}
+		return "波浪分析加载中"
+	}
+	if s.err != "" {
+		return "波浪多周期分析失败，可重试"
+	}
+	if s.hasLocal {
+		return "仅有当前周期分析结果"
+	}
+	return "波浪分析加载中"
+}
+
+// acceptWaveAnalysisResult is the single commit gate for asynchronous results.
+// Cache and UI state are changed only after the complete request identity matches.
+func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRequest, key waveAnalysisKey, result *wave.AnalysisResult, err error, updatedAt time.Time) bool {
+	if s == nil || s.wave == nil || request.RequestID != s.wave.latestRequestID ||
+		request.ChartGeneration != a.gen || request.ReplayGeneration != a.waveReplayGen {
+		return false
+	}
+	if err != nil {
+		s.wave.err = err.Error()
+		s.wave.resultRequestID = 0
+		s.wave.syncKey = ""
+		return true
+	}
+	if result == nil {
+		return false
+	}
+	s.wave.result = *result
+	s.wave.hasResult = true
+	s.wave.resultRequestID = request.RequestID
+	s.wave.mtfLoaded = true
+	s.wave.err = ""
+	s.wave.updatedAt = updatedAt
+	a.waveData.putCachedAnalysis(key, *result)
+	return true
 }
 
 func wavePresetForChoice(idx int) wave.Preset {
@@ -549,6 +620,25 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		s.wave.hasLocal = true
 	}
 
+	s.wave.requestSeq++
+	dataRevision := s.wave.localResult.DataRevision
+	request := waveAnalysisRequest{
+		RequestID:        s.wave.requestSeq,
+		ChartGeneration:  a.gen,
+		ReplayGeneration: a.waveReplayGen,
+		Symbol:           a.symbol,
+		Interval:         a.interval,
+		Session:          session,
+		Adjustment:       adj,
+		Config:           cfg.Clone(),
+		ConfigHash:       cfg.Hash(),
+		DataRevision:     dataRevision,
+		AsOf:             asOf,
+		ReplayAt:         replayAt,
+		RawClosed:        append([]market.Bar(nil), rawClosed...),
+	}
+	s.wave.latestRequestID = request.RequestID
+
 	// Check MTF analysis cache first before spawning.
 	aKey := waveAnalysisKey{
 		Symbol:     a.symbol,
@@ -563,8 +653,10 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	if cached, ok := a.waveData.getCachedAnalysis(aKey); ok {
 		s.wave.result = cached
 		s.wave.hasResult = true
+		s.wave.resultRequestID = request.RequestID
 		s.wave.mtfLoaded = true
 		s.wave.syncKey = syncKey
+		s.wave.pendingRequest = nil
 		s.wave.err = ""
 		a.syncWaveSnapshot(s, ind, rawClosed, asOf)
 		return
@@ -573,8 +665,10 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	s.wave.syncKey = syncKey
 	a.syncWaveSnapshot(s, ind, rawClosed, asOf)
 	if s.wave.busy {
+		s.wave.pendingRequest = &request
 		return
 	}
+	s.wave.pendingRequest = nil
 
 	// Snapshot any already-loaded daily/hourly bars on the main thread to avoid redundant Klines calls.
 	var existingDaily, existingHourly []market.Bar
@@ -586,10 +680,10 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	}
 
 	cell := a.cell
-	gen := a.gen
-	rGen := a.waveReplayGen
+	gen := request.ChartGeneration
+	rGen := request.ReplayGeneration
 	symbol := a.symbol
-	replaying := a.replay.active
+	replaying := request.ReplayAt != 0
 	feed := a.barFeed(symbol)
 	mgr := a.waveData
 	chartCtx := cell.ctx
@@ -597,13 +691,37 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		chartCtx = context.Background()
 	}
 	s.wave.busy = true
-	closedCopy := append([]market.Bar(nil), rawClosed...)
+	s.wave.activeRequestID = request.RequestID
+	closedCopy := request.RawClosed
+	var result *wave.AnalysisResult
+	var analysisErr error
 
 	a.spawn(func() {
 		defer func() {
 			a.post(func() {
-				if cell.gen == gen && cell.waveReplayGen == rGen {
+				if cell.gen != gen {
+					if s.wave.activeRequestID == request.RequestID {
+						s.wave.busy = false
+						s.wave.activeRequestID = 0
+					}
+					if pending := s.wave.pendingRequest; pending != nil && pending.ChartGeneration == a.gen {
+						s.wave.pendingRequest = nil
+						s.wave.syncKey = ""
+						a.syncWaveSeries(ind, s, pending.RawClosed)
+					}
+					return
+				}
+				if s.wave.activeRequestID == request.RequestID {
 					s.wave.busy = false
+					s.wave.activeRequestID = 0
+				}
+				if cell.waveReplayGen == rGen && a.acceptWaveAnalysisResult(s, request, aKey, result, analysisErr, now) && result != nil {
+					a.syncWaveSnapshot(s, ind, closedCopy, asOf)
+				}
+				if pending := s.wave.pendingRequest; pending != nil {
+					s.wave.pendingRequest = nil
+					s.wave.syncKey = ""
+					a.syncWaveSeries(ind, s, pending.RawClosed)
 				}
 			})
 		}()
@@ -633,7 +751,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			} else if len(existingDaily) > 0 {
 				dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
 				dailyObs = asOf
-			} else if a.interval == "1d" {
+			} else if request.Interval == "1d" {
 				dailyRaw = marketBarsToWaveRaw(closedCopy, 86_400_000, "chart")
 				dailyObs = asOf
 			}
@@ -659,6 +777,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		}
 
 		if len(dailyRaw) == 0 {
+			analysisErr = fmt.Errorf("wave analysis has no daily bars")
 			return
 		}
 		if replaying {
@@ -669,39 +788,22 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		}
 
 		res, err := wave.Analyze(wave.AnalysisInput{
-			Symbol:           symbol,
+			Symbol:           request.Symbol,
 			Calendar:         wave.CalendarForSymbol(symbol),
-			Session:          session,
-			Adjustment:       adj,
+			Session:          request.Session,
+			Adjustment:       request.Adjustment,
 			ObservedAt:       dailyObs,
 			HourlyObservedAt: hourlyObs,
-			AsOf:             asOf,
+			AsOf:             request.AsOf,
 			Daily:            dailyRaw,
 			Hourly:           hourlyRaw,
 			ExtendedHourly:   session == "eth" || wave.CalendarForSymbol(symbol) == "24/7",
-		}, cfg)
+		}, request.Config)
 		if err != nil {
-			a.post(func() {
-				if cell.gen == gen {
-					s.wave.err = err.Error()
-					s.wave.busy = false
-				}
-			})
+			analysisErr = err
 			return
 		}
-		mgr.putCachedAnalysis(aKey, res)
-		a.post(func() {
-			if cell.gen != gen || cell.waveReplayGen != rGen {
-				return
-			}
-			s.wave.result = res
-			s.wave.hasResult = true
-			s.wave.mtfLoaded = true
-			s.wave.err = ""
-			s.wave.updatedAt = now
-			s.wave.busy = false
-			a.syncWaveSnapshot(s, ind, closedCopy, asOf)
-		})
+		result = &res
 	})
 }
 
