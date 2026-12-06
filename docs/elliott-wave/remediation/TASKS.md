@@ -1,0 +1,33 @@
+# Elliott Wave V1.1 Remediation Tasks
+
+Status vocabulary: `TODO`, `IN PROGRESS`, `PASS`, `FAIL`, `PARTIAL`, `NOT VERIFIED`.
+
+## R00 Baseline and reproduction
+
+- [x] Fetch latest target branch and compare to requested baseline: same commit `1fee4de`.
+- [x] Create isolated `fix/wave-engine-correctness` worktree.
+- [ ] Record tree, Go/toolchain, licenses and project checks.
+- [ ] Reproduce each reported issue or mark the claim not reproduced with evidence.
+
+## Correctness sequence
+
+- [x] R01 ScaleAuto causality. Added failing reproducers, causal dual tracks, completed-session AsOf selection, transition metadata, and tests for prefix/mutation/AsOf/threshold/forming-bar/frozen-state/Pine. Targeted wave/Pine tests pass.
+- [x] R02 Latest-wins scheduling. Added deterministic queued-worker tests for pending requests, stale success/error rejection, config/bar/replay/symbol changes, snapshot gate, error retry, and visible analysis state. Targeted tests and full `go test ./...` pass; targeted Race Detector remains pending.
+- [x] R03 MTF revision/cache identity. Baseline repro confirmed history revision miss. Added chart event revision, MTF timeframe invalidation/epoch checks, and complete daily/hourly/source/calendar/session/adjustment/AsOf cache identity. Targeted tests pass; platform and full suite reruns remain pending.
+- [ ] R04 Time semantics/calendar. Trace current interval/calendar APIs; add focused real-session and replay cases before modifying.
+- [ ] R05 Native/Pine parity. Compare same-input historical states; share core behavior or label incomplete Local mode honestly.
+- [ ] R06 Preset precedence. Reproduce preset override and persistence behavior; fix explicit-vs-default precedence.
+- [ ] R07 Exchange calendars. Audit coverage/source; fail closed outside verified coverage.
+- [ ] R08 Resource lifecycle. Reproduce LRU, cooldown, inflight and cancellation issues; bound and race-test.
+- [ ] R09 Golden parity. Audit fixtures and deepen assertions without asserting unsupported algorithm equivalence.
+- [ ] R10 CI gates. Audit triggers and add only runnable, platform-appropriate gates.
+- [ ] R11 Related source audit. Test and fix only demonstrated defects.
+
+## Final acceptance
+
+- [ ] Re-run all repository tests, vet, targeted and race tests as supported.
+- [ ] Run requested benchmark matrix only where meaningful; record same-environment limitations.
+- [ ] Verify Windows and Darwin builds, marking unavailable platforms `NOT VERIFIED`.
+- [ ] Complete reports and Q0-Q8 matrix with honest PASS/FAIL/PARTIAL/NOT VERIFIED status.
+- [ ] Review diff, run deslop, commit each verifiable unit in Chinese.
+- [ ] Confirm no merge or release was performed.

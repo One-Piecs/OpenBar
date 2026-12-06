@@ -19,14 +19,20 @@ type waveBarKey struct {
 }
 
 type waveAnalysisKey struct {
-	Symbol     string
-	Interval   string
-	Session    string
-	Adjustment string
-	AlgoVer    string
-	ConfigHash string
-	DataRev    string
-	ReplayAt   int64
+	Symbol          string
+	Market          string
+	Interval        string
+	Session         string
+	Adjustment      string
+	Calendar        string
+	CalendarVersion string
+	DataSource      string
+	AlgoVer         string
+	ConfigHash      string
+	ScaleMode       wave.ScaleMode
+	DataRev         string
+	AsOfMs          int64
+	ReplayAt        int64
 }
 
 type waveBarEntry struct {
@@ -38,6 +44,7 @@ type waveBarEntry struct {
 type waveInflightCall struct {
 	done  chan struct{}
 	entry waveBarEntry
+	epoch uint64
 }
 
 // waveLRU is a simple bounded O(1)-evict cache used for wave bars and analysis results.
@@ -86,6 +93,19 @@ func (c *waveLRU[K, V]) clear() {
 	c.order = c.order[:0]
 }
 
+func (c *waveLRU[K, V]) delete(k K) {
+	if _, ok := c.items[k]; !ok {
+		return
+	}
+	delete(c.items, k)
+	for i, existing := range c.order {
+		if existing == k {
+			c.order = append(c.order[:i], c.order[i+1:]...)
+			return
+		}
+	}
+}
+
 func (c *waveLRU[K, V]) len() int { return len(c.items) }
 
 // waveDataManager coordinates deduplicated, bounded-concurrency multi-timeframe
@@ -96,6 +116,7 @@ type waveDataManager struct {
 	analysisLRU *waveLRU[waveAnalysisKey, wave.AnalysisResult]
 	inflight    map[waveBarKey]*waveInflightCall
 	cooldown    map[waveBarKey]time.Time
+	epochs      map[string]uint64
 	sem         chan struct{}
 }
 
@@ -105,6 +126,7 @@ func newWaveDataManager() *waveDataManager {
 		analysisLRU: newWaveLRU[waveAnalysisKey, wave.AnalysisResult](128),
 		inflight:    make(map[waveBarKey]*waveInflightCall),
 		cooldown:    make(map[waveBarKey]time.Time),
+		epochs:      make(map[string]uint64),
 		sem:         make(chan struct{}, 4),
 	}
 }
@@ -115,16 +137,45 @@ func (m *waveDataManager) invalidateSymbol(symbol string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.epochs[symbol]++
 	for k := range m.barsLRU.items {
 		if k.Symbol == symbol {
-			delete(m.barsLRU.items, k)
+			m.barsLRU.delete(k)
 		}
 	}
 	for k := range m.analysisLRU.items {
 		if k.Symbol == symbol {
-			delete(m.analysisLRU.items, k)
+			m.analysisLRU.delete(k)
 		}
 	}
+}
+
+func (m *waveDataManager) invalidateInterval(symbol, interval string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.epochs[symbol]++
+	for k := range m.barsLRU.items {
+		if k.Symbol == symbol && k.Interval == interval {
+			m.barsLRU.delete(k)
+		}
+	}
+	for k := range m.analysisLRU.items {
+		if k.Symbol == symbol {
+			m.analysisLRU.delete(k)
+		}
+	}
+}
+
+func (m *waveDataManager) symbolEpoch(symbol string) uint64 {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.epochs[symbol]
 }
 
 func (m *waveDataManager) getCachedAnalysis(k waveAnalysisKey) (wave.AnalysisResult, bool) {
@@ -226,33 +277,52 @@ func (m *waveDataManager) fetchBarsWithDedupe(
 	ttl time.Duration,
 	now time.Time,
 ) waveBarEntry {
-	m.mu.Lock()
-	if key.ReplayAt == 0 {
-		if ent, ok := m.barsLRU.get(key); ok {
-			if cd, hasCD := m.cooldown[key]; hasCD && now.Sub(cd) < ttl {
+	for {
+		m.mu.Lock()
+		epoch := m.epochs[key.Symbol]
+		if key.ReplayAt == 0 {
+			if ent, ok := m.barsLRU.get(key); ok {
+				if cd, hasCD := m.cooldown[key]; hasCD && now.Sub(cd) < ttl {
+					m.mu.Unlock()
+					return ent
+				}
+			}
+		} else {
+			if ent, ok := m.barsLRU.get(key); ok {
 				m.mu.Unlock()
 				return ent
 			}
 		}
-	} else {
-		if ent, ok := m.barsLRU.get(key); ok {
+		if call, ok := m.inflight[key]; ok {
 			m.mu.Unlock()
-			return ent
+			select {
+			case <-call.done:
+				if m.symbolEpoch(key.Symbol) != call.epoch {
+					continue
+				}
+				return call.entry
+			case <-ctx.Done():
+				return waveBarEntry{err: ctx.Err().Error()}
+			}
 		}
-	}
-	if call, ok := m.inflight[key]; ok {
+		call := &waveInflightCall{done: make(chan struct{}), epoch: epoch}
+		m.inflight[key] = call
 		m.mu.Unlock()
-		select {
-		case <-call.done:
-			return call.entry
-		case <-ctx.Done():
-			return waveBarEntry{err: ctx.Err().Error()}
-		}
+		return m.fetchAndCacheBars(ctx, feed, key, endMs, limit, ivMs, ttl, now, call)
 	}
-	call := &waveInflightCall{done: make(chan struct{})}
-	m.inflight[key] = call
-	m.mu.Unlock()
+}
 
+func (m *waveDataManager) fetchAndCacheBars(
+	ctx context.Context,
+	feed market.Feed,
+	key waveBarKey,
+	endMs int64,
+	limit int,
+	ivMs int64,
+	ttl time.Duration,
+	now time.Time,
+	call *waveInflightCall,
+) waveBarEntry {
 	defer func() {
 		m.mu.Lock()
 		delete(m.inflight, key)
@@ -281,8 +351,13 @@ func (m *waveDataManager) fetchBarsWithDedupe(
 	call.entry = ent
 
 	m.mu.Lock()
-	m.barsLRU.put(key, ent)
-	m.cooldown[key] = now
+	if m.epochs[key.Symbol] == call.epoch {
+		m.barsLRU.put(key, ent)
+		m.cooldown[key] = now
+	} else {
+		call.entry = waveBarEntry{observedAt: now, err: "wave input invalidated during fetch"}
+		ent = call.entry
+	}
 	m.mu.Unlock()
 	return ent
 }

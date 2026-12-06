@@ -59,20 +59,21 @@ type hubConfig struct {
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
-	bin           market.Binance
-	yahoo         market.Yahoo                  // CME futures and US stocks
-	east          market.Eastmoney              // the search by Chinese names
-	tq            *market.TqSdk                 // China's futures, with a 快期 account
-	embeddedHub   *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
-	hubResolver   *market.LongbridgeResolver    // local > manual > embedded priority router
-	post          func(func())                  // runs fn on the main thread
-	spawn         func(func())                  // starts background work; the tests drop it
-	file          string
-	set           settings
-	planStore     chanPlanStore
-	forecastStore chanForecastSnapshotStore
-	waveSnapshots waveSnapshotStore
-	waveData      *waveDataManager
+	bin              market.Binance
+	yahoo            market.Yahoo                  // CME futures and US stocks
+	east             market.Eastmoney              // the search by Chinese names
+	tq               *market.TqSdk                 // China's futures, with a 快期 account
+	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
+	hubResolver      *market.LongbridgeResolver    // local > manual > embedded priority router
+	post             func(func())                  // runs fn on the main thread
+	spawn            func(func())                  // starts background work; the tests drop it
+	file             string
+	set              settings
+	planStore        chanPlanStore
+	forecastStore    chanForecastSnapshotStore
+	waveSnapshots    waveSnapshotStore
+	waveData         *waveDataManager
+	waveBarsRevision uint64
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
@@ -296,7 +297,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		bin: bin, yahoo: market.Yahoo{HTTP: bin.HTTP}, east: market.Eastmoney{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		waveData: newWaveDataManager(),
-		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
+		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
 		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
 		spawn:          func(f func()) { go f() },
@@ -600,6 +601,7 @@ func (a *application) addBars(got []market.Bar) {
 		a.replay.full, _ = merge(a.replay.full, got)
 		return
 	}
+	changed := barsChanged(a.bars, got)
 	renkoScrolled := a.view.offset < 0 && a.set.Chart.Type == "renko"
 	beforeN := 0
 	if renkoScrolled {
@@ -608,6 +610,12 @@ func (a *application) addBars(got []market.Bar) {
 	}
 	var added int
 	a.bars, added = merge(a.bars, got)
+	if changed {
+		a.waveBarsRevision++
+		if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
+			a.invalidateWaveInputs(a.symbol, a.interval)
+		}
+	}
 	if a.view.offset < 0 {
 		if renkoScrolled {
 			if beforeN > 0 {
@@ -619,6 +627,39 @@ func (a *application) addBars(got []market.Bar) {
 		}
 		a.view.offset -= float32(added)
 	}
+}
+
+func (a *application) invalidateWaveInputs(symbol, interval string) {
+	if a.waveData == nil {
+		return
+	}
+	a.waveData.invalidateInterval(symbol, interval)
+	for _, s := range a.series {
+		if s == nil || s.wave == nil {
+			continue
+		}
+		matches := s.wave.localResult.Symbol == symbol || s.wave.result.Symbol == symbol
+		if s.wave.pendingRequest != nil && s.wave.pendingRequest.Symbol == symbol {
+			matches = true
+		}
+		if !matches {
+			continue
+		}
+		s.wave.requestSeq++
+		s.wave.latestRequestID = s.wave.requestSeq
+		s.wave.resultRequestID = 0
+		s.wave.syncKey = ""
+	}
+}
+
+func barsChanged(have, got []market.Bar) bool {
+	for _, bar := range got {
+		i := sort.Search(len(have), func(i int) bool { return have[i].T >= bar.T })
+		if i == len(have) || have[i].T != bar.T || have[i] != bar {
+			return true
+		}
+	}
+	return false
 }
 
 // manualScale fixes the price axis at the prices on screen, for scaling or
@@ -697,6 +738,10 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		}
 	}
 	a.bars = append(got, a.bars...)
+	a.waveBarsRevision++
+	if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
+		a.invalidateWaveInputs(a.symbol, a.interval)
+	}
 	if pinRenko {
 		if after, _ := a.displayBars(); len(after) > 0 {
 			a.view.offset = indexAt(after, edgeT, a.intervalMs()) - float32(len(after)-1)

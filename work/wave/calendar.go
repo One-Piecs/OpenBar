@@ -16,6 +16,9 @@ import (
 // ErrNoDailyBars is returned when no valid trading-calendar daily bars remain after filtering.
 var ErrNoDailyBars = errors.New("所选交易日历下没有可用日线。")
 
+// CalendarVersion must change whenever supported calendar rules or coverage change.
+const CalendarVersion = "openbar-calendar-v1"
+
 var (
 	locNY  = mustLoadLoc("America/New_York")
 	locSH  = mustLoadLoc("Asia/Shanghai")
@@ -33,10 +36,10 @@ func mustLoadLoc(name string) *time.Location {
 
 // MarketOpts configures calendar, session, and causal cut semantics for MarketBars.
 type MarketOpts struct {
-	CalendarName    string
-	Extended        bool // true when hourly series covers pre/post/overnight or 24h crypto
-	HourlyObserved  time.Time
-	StrictCalendar  bool // enforce holiday gap checks on non-XNYS calendars too
+	CalendarName     string
+	Extended         bool // true when hourly series covers pre/post/overnight or 24h crypto
+	HourlyObserved   time.Time
+	StrictCalendar   bool // enforce holiday gap checks on non-XNYS calendars too
 	SupportsIntraday bool
 }
 
@@ -143,8 +146,8 @@ func observedDate(year int, month time.Month, day int, allowSaturdayToFriday boo
 
 var nyseSpecialClosures = map[int]bool{
 	20010911: true, 20010912: true, 20010913: true, 20010914: true,
-	20040611: true, // Reagan
-	20070102: true, // Ford
+	20040611: true,                 // Reagan
+	20070102: true,                 // Ford
 	20121029: true, 20121030: true, // Sandy
 	20181205: true, // George H.W. Bush
 	20250109: true, // Jimmy Carter
@@ -397,11 +400,18 @@ func ComputeDataRevision(daily, hourly []RawBar) string {
 	writeBars := func(tag string, list []RawBar) {
 		fmt.Fprintf(h, "%s:%d|", tag, len(list))
 		for _, b := range list {
-			fmt.Fprintf(h, "%d:%.8g:%.8g:%.8g:%.8g:%.8g|", b.Time, b.Open, b.High, b.Low, b.Close, b.Volume)
+			fmt.Fprintf(h, "%d:%d:%.8g:%.8g:%.8g:%.8g:%.8g:%s:%s|", b.Time, b.CloseTime, b.Open, b.High, b.Low, b.Close, b.Volume, b.Session, b.Source)
 		}
 	}
 	writeBars("D", daily)
 	writeBars("H", hourly)
+	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// ComputeAnalysisRevision binds the full timeframe bars to their source and temporal context.
+func ComputeAnalysisRevision(dataRevision, dataSource, calendarVersion, session, adjustment string, asOf int64) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s|%s|%s|%s|%s|%d", dataRevision, dataSource, calendarVersion, session, adjustment, asOf)
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 

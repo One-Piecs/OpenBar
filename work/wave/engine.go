@@ -16,6 +16,8 @@ type AnalysisInput struct {
 	Calendar         string
 	Session          string
 	Adjustment       string
+	DataSource       string
+	CalendarVersion  string
 	ObservedAt       time.Time
 	HourlyObservedAt time.Time
 	AsOf             time.Time
@@ -581,16 +583,23 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 
 	dailyBars := mb.Frames[Degree1D]
 	lastDaily := dailyBars[len(dailyBars)-1]
+	calendarVersion := in.CalendarVersion
+	if calendarVersion == "" {
+		calendarVersion = CalendarVersion
+	}
+	dataRevision := ComputeAnalysisRevision(mb.DataRevision, in.DataSource, calendarVersion, in.Session, in.Adjustment, mb.AsOf.UnixMilli())
 	return AnalysisResult{
 		Symbol:           in.Symbol,
 		Market:           in.Market,
 		Calendar:         mb.Cal.Name,
 		Session:          in.Session,
 		Adjustment:       in.Adjustment,
+		DataSource:       in.DataSource,
+		CalendarVersion:  calendarVersion,
 		AssetType:        in.AssetType,
 		AlgorithmVersion: AlgorithmVersion,
 		ConfigHash:       cfg.Hash(),
-		DataRevision:     mb.DataRevision,
+		DataRevision:     dataRevision,
 		Timezone:         mb.Cal.Loc.String(),
 		AsOf:             UTCLabel(mb.AsOf),
 		AsOfMs:           mb.AsOf.UnixMilli(),

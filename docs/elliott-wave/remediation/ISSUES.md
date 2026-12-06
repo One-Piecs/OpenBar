@@ -1,0 +1,24 @@
+# Elliott Wave V1.1 Remediation Issues
+
+Baseline under review: `1fee4deef222d8611d9debb2f4e64343b1ceb9c2`.
+Remote `origin/feat/chan-chart-overlay` was fetched on 2026-12-07 and points to the same commit.
+
+This list records the independent review claims as hypotheses until a reproducer or source trace confirms them. Each confirmed issue must gain a failing regression test before its fix.
+
+| ID | Priority | Reported issue | Reproduction / evidence | Root cause | Impact | Fix and acceptance |
+|---|---|---|---|---|---|---|
+| R01 | P0 | ScaleAuto scans future bars and changes historical scale | Reproduced: `go test -count=1 ./wave -run 'TestEvaluateSeriesZeroLookaheadAndFutureMutationInvariance|TestScaleAutoHistoricalAsOf'`; full-history/prefix state differed and future daily mutation changed `ScaleUsed`/span | `Analyze` resolved scale from raw daily input after building AsOf-filtered bars; `EvaluateSeries` selected one mode from the entire series | Future scale changes alter historical ATR, pivots, wave state, targets, and Pine output | Fixed-scale tracks selected by a causal prefix state; Analyze uses completed AsOf-visible sessions. Regression tests pass; frozen earlier states unchanged |
+| R02 | P0 | Async analysis drops latest request or commits stale result | Reproduced: `TestWavePendingRequestNotDropped` initially failed because changed input produced no follow-up worker after the current worker became idle | `syncWaveSeries` assigned the new sync key before returning on `busy`; stale results/errors used incomplete identity checks and stale results wrote cache before UI validation | UI, cache, and replay snapshots could retain or accept analysis for old data/config/context | Monotonic request IDs, immutable request context, pending latest request, a shared commit gate, stale-cache-write prevention, explicit status, and retryable errors; deterministic regressions pass |
+| R03 | P1 | MTF caches omit revisions for dependent timeframes | Reproduced on a detached baseline worktree: `TestWaveBaselineHistoryRevisionRepro` failed after changing an earlier high with unchanged length/last time/last close | Local sync dedup skipped digest recomputation; analysis cache lookup used local chart revision before daily/hourly inputs were acquired | Stale MTF analysis after dependent timeframe, source, adjustment, history, calendar, or replay changes | Event-driven chart revision; daily/hourly cache invalidation with epoch barrier; complete MTF content/context revision and delayed cache lookup. Targeted regressions pass |
+| R04 | P1 | Bar close/availability/AsOf semantics diverge | Pending time-path trace and calendar cases | Pending | Lookahead or misaligned replay/Pine/native states | Shared fail-closed temporal contract and calendar cases verified |
+| R05 | P1 | Pine and native analysis use different algorithms | Pending same-input output comparison | Pending | Strategy states differ from chart states | Shared result contract and parity tests, or explicit Local/Full distinction |
+| R06 | P1 | Preset defaults are overwritten by indicator defaults | Pending config-path reproducer | Pending | Fine/Standard/Macro configuration is not what UI claims | Distinguish preset values and explicit overrides; persistence/parity tests |
+| R07 | P1 | CN/HK calendars are incomplete or unsupported markets fall back silently | Pending calendar source and coverage trace | Pending | Wrong trading dates and higher-timeframe aggregation | Versioned supported calendars; unknown ranges/markets fail closed |
+| R08 | P2 | LRU/cooldown/inflight lifecycle can drift or grow unbounded | Pending deterministic invalidation/concurrency tests | Pending | Memory growth, duplicate work, stale cache writes, cancellation coupling | Bounded structures, epochs, cancellation and race tests |
+| R09 | P2 | Golden parity assertions omit complex field values | Pending fixture/test audit | Pending | Structural drift escapes regression tests | Deep field comparison with documented algorithm differences |
+| R10 | P2 | CI omits wave correctness/race gates | Pending workflow audit | Pending | Regressions can merge/release without required checks | CI explicitly runs appropriate wave, Pine, race, parity and causality gates |
+| R11 | P1/P2 | Related risks: local timeframe mapping, lifecycle, snapshots, confluence, complexity | Pending focused source audit | Pending | Mislabelled or stale signals and resource/perf regressions | Fix only confirmed issues with isolated reproducer and validation |
+
+## Reproduction protocol
+
+For each row, record the exact test/command, failing output before the fix, first incorrect decision in the call path, and passing output after the fix. A source-only suspicion is not a reproduced defect. Tests must use deterministic inputs and barriers where concurrency is involved.

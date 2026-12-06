@@ -416,6 +416,8 @@ type AnalysisResult struct {
 	Calendar         string                  `json:"calendar"`
 	Session          string                  `json:"session,omitempty"`
 	Adjustment       string                  `json:"adjustment,omitempty"`
+	DataSource       string                  `json:"data_source,omitempty"`
+	CalendarVersion  string                  `json:"calendar_version"`
 	AssetType        string                  `json:"asset_type"`
 	AlgorithmVersion string                  `json:"algorithm_version"`
 	ConfigHash       string                  `json:"config_hash"`

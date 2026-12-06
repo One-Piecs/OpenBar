@@ -127,10 +127,12 @@ type waveAnalysisRequest struct {
 	RequestID        uint64
 	ChartGeneration  int
 	ReplayGeneration int
+	InputEpoch       uint64
 	Symbol           string
 	Interval         string
 	Session          string
 	Adjustment       string
+	DataSource       string
 	Config           wave.Config
 	ConfigHash       string
 	DataRevision     string
@@ -221,7 +223,8 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 // Cache and UI state are changed only after the complete request identity matches.
 func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRequest, key waveAnalysisKey, result *wave.AnalysisResult, err error, updatedAt time.Time) bool {
 	if s == nil || s.wave == nil || request.RequestID != s.wave.latestRequestID ||
-		request.ChartGeneration != a.gen || request.ReplayGeneration != a.waveReplayGen {
+		request.ChartGeneration != a.gen || request.ReplayGeneration != a.waveReplayGen ||
+		request.InputEpoch != a.waveData.symbolEpoch(request.Symbol) {
 		return false
 	}
 	if err != nil {
@@ -463,15 +466,15 @@ func waveLocalFallback(rawClosed []market.Bar, symbol, interval, session, adj st
 			bounds = wave.BoundsFor(c, deg, overlap)
 			orig := c.Points[len(c.Points)-1]
 			active = &wave.ActiveWave{
-				Level:             deg,
-				Label:             c.Labels[c.Done()],
-				Direction:         d,
-				Phase:             "subdivision",
-				AnchorStartTime:   orig.Time,
-				AnchorStartPrice:  orig.Price,
-				ChartTime:         orig.Time,
-				AvailableSince:    orig.ConfirmedAt,
-				Invalidation:      bounds[0],
+				Level:            deg,
+				Label:            c.Labels[c.Done()],
+				Direction:        d,
+				Phase:            "subdivision",
+				AnchorStartTime:  orig.Time,
+				AnchorStartPrice: orig.Price,
+				ChartTime:        orig.Time,
+				AvailableSince:   orig.ConfirmedAt,
+				Invalidation:     bounds[0],
 			}
 			status = "active"
 			msg = "这段还在走，等收盘后确认下一次转折。"
@@ -585,14 +588,15 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	cfg := waveConfigFromIndicator(ind, a.set.Wave)
 	session := waveMarketSessionTag(a, a.symbol)
 	adj := waveAdjustmentTag(a, a.symbol)
+	dataSource := fmt.Sprintf("%T", a.barFeed(a.symbol))
 	var lastT int64
 	var lastC float64
 	if len(rawClosed) > 0 {
 		lastT = rawClosed[len(rawClosed)-1].T
 		lastC = rawClosed[len(rawClosed)-1].C
 	}
-	syncKey := fmt.Sprintf("%d|%s|%s|%s|%s|%d|%d|%.8g|%t|%s",
-		a.gen, a.symbol, a.interval, session, adj, len(rawClosed), lastT, lastC, a.replay.active, cfg.Hash())
+	syncKey := fmt.Sprintf("%d|%s|%s|%s|%s|%s|%d|%d|%d|%.8g|%t|%s",
+		a.gen, a.symbol, a.interval, session, adj, dataSource, a.waveBarsRevision, len(rawClosed), lastT, lastC, a.replay.active, cfg.Hash())
 	if s.wave.syncKey == syncKey {
 		return
 	}
@@ -626,10 +630,12 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		RequestID:        s.wave.requestSeq,
 		ChartGeneration:  a.gen,
 		ReplayGeneration: a.waveReplayGen,
+		InputEpoch:       a.waveData.symbolEpoch(a.symbol),
 		Symbol:           a.symbol,
 		Interval:         a.interval,
 		Session:          session,
 		Adjustment:       adj,
+		DataSource:       dataSource,
 		Config:           cfg.Clone(),
 		ConfigHash:       cfg.Hash(),
 		DataRevision:     dataRevision,
@@ -641,25 +647,18 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 
 	// Check MTF analysis cache first before spawning.
 	aKey := waveAnalysisKey{
-		Symbol:     a.symbol,
-		Interval:   a.interval,
-		Session:    session,
-		Adjustment: adj,
-		AlgoVer:    wave.AlgorithmVersion,
-		ConfigHash: cfg.Hash(),
-		DataRev:    s.wave.localResult.DataRevision,
-		ReplayAt:   replayAt,
-	}
-	if cached, ok := a.waveData.getCachedAnalysis(aKey); ok {
-		s.wave.result = cached
-		s.wave.hasResult = true
-		s.wave.resultRequestID = request.RequestID
-		s.wave.mtfLoaded = true
-		s.wave.syncKey = syncKey
-		s.wave.pendingRequest = nil
-		s.wave.err = ""
-		a.syncWaveSnapshot(s, ind, rawClosed, asOf)
-		return
+		Symbol:          a.symbol,
+		Market:          chanMarketOf(a.symbol),
+		Interval:        a.interval,
+		Session:         session,
+		Adjustment:      adj,
+		Calendar:        wave.CalendarForSymbol(a.symbol),
+		CalendarVersion: wave.CalendarVersion,
+		DataSource:      request.DataSource,
+		AlgoVer:         wave.AlgorithmVersion,
+		ConfigHash:      cfg.Hash(),
+		ScaleMode:       cfg.ScaleMode,
+		ReplayAt:        replayAt,
 	}
 
 	s.wave.syncKey = syncKey
@@ -695,6 +694,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	closedCopy := request.RawClosed
 	var result *wave.AnalysisResult
 	var analysisErr error
+	cacheKey := aKey
 
 	a.spawn(func() {
 		defer func() {
@@ -786,12 +786,24 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			dailyObs = asOf
 			hourlyObs = asOf
 		}
+		cacheKey.DataRev = wave.ComputeAnalysisRevision(
+			wave.ComputeDataRevision(dailyRaw, hourlyRaw), request.DataSource,
+			wave.CalendarVersion, request.Session, request.Adjustment, request.AsOf.UnixMilli(),
+		)
+		cacheKey.AsOfMs = request.AsOf.UnixMilli()
+		if cached, ok := mgr.getCachedAnalysis(cacheKey); ok {
+			result = &cached
+			return
+		}
 
 		res, err := wave.Analyze(wave.AnalysisInput{
 			Symbol:           request.Symbol,
+			Market:           chanMarketOf(request.Symbol),
 			Calendar:         wave.CalendarForSymbol(symbol),
 			Session:          request.Session,
 			Adjustment:       request.Adjustment,
+			DataSource:       request.DataSource,
+			CalendarVersion:  wave.CalendarVersion,
 			ObservedAt:       dailyObs,
 			HourlyObservedAt: hourlyObs,
 			AsOf:             request.AsOf,
