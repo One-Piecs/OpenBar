@@ -1727,4 +1727,17 @@ var en = map[string]string{
 	"条件走势方案":      "Conditional Scenarios",
 	"条件推演 · 非胜率":  "Conditional Paths · Not Win Rate",
 	"目标区间":        "Target Zone",
+
+	// Wave snapshots: wave_snapshot.go.
+	"跟踪中":     "Active",
+	"目标已触达":   "Target Hit",
+	"历史已修正":   "History Revised",
+	"已替换":     "Superseded",
+	"波浪分析快照":  "Wave Snapshot",
+	"实盘快照":    "Live Snapshot",
+	"回放隔离快照":  "Replay Snapshot",
+	"防守":      "Defense",
+	"历史记录":    "History",
+	"结束原因":    "End reason",
+	"快照存储不可用": "Snapshot storage unavailable",
 }

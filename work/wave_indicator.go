@@ -58,10 +58,6 @@ var autoFibIndicator = indKind{
 }
 
 // waveSeriesState stores computed Elliott Wave results, async tracking, and snapshot/replay state per chart series.
-type waveSnapshot struct {
-	Status string
-}
-
 type waveSeriesState struct {
 	result       wave.AnalysisResult
 	hasResult    bool
@@ -87,8 +83,6 @@ type waveSeriesState struct {
 type chanWaveConfluenceResult struct {
 	Verdict string
 }
-
-func (a *application) syncWaveSnapshot(*series, *indicator, []market.Bar, time.Time) {}
 
 func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
 	res, ok := a.activeWaveResult(s)
@@ -530,6 +524,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	}
 
 	s.wave.syncKey = syncKey
+	a.syncWaveSnapshot(s, ind, rawClosed, asOf)
 	if s.wave.busy {
 		return
 	}
@@ -545,6 +540,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 
 	cell := a.cell
 	gen := a.gen
+	rGen := a.waveReplayGen
 	symbol := a.symbol
 	replaying := a.replay.active
 	feed := a.barFeed(symbol)
@@ -559,7 +555,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	a.spawn(func() {
 		defer func() {
 			a.post(func() {
-				if cell.gen == gen {
+				if cell.gen == gen && cell.waveReplayGen == rGen {
 					s.wave.busy = false
 				}
 			})
@@ -643,7 +639,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		}
 		mgr.putCachedAnalysis(aKey, res)
 		a.post(func() {
-			if cell.gen != gen {
+			if cell.gen != gen || cell.waveReplayGen != rGen {
 				return
 			}
 			s.wave.result = res
@@ -655,8 +651,6 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			a.syncWaveSnapshot(s, ind, closedCopy, asOf)
 		})
 	})
-
-	a.syncWaveSnapshot(s, ind, rawClosed, asOf)
 }
 
 func filterRawUpTo(bars []wave.RawBar, cutoffMs int64) []wave.RawBar {

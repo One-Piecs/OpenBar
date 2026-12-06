@@ -61,6 +61,7 @@ type application struct {
 	set           settings
 	planStore     chanPlanStore
 	forecastStore chanForecastSnapshotStore
+	waveSnapshots waveSnapshotStore
 	waveData      *waveDataManager
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.

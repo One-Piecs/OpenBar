@@ -461,12 +461,11 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			})
 		}
 
-		// Card 5: Wave Snapshots (populated in P6) & Chan-Wave Confluence (populated in P8).
+		// Card 5: Wave Snapshots & Chan-Wave Confluence (populated in P8).
 		a.watchWaveSnapshotCard(c, t, k, s)
 		a.watchWaveConfluenceCard(c, t, k, s)
 	})
 	return true
 }
 
-func (a *application) watchWaveSnapshotCard(*ui.Context, *ui.Theme, palette, *series)   {}
 func (a *application) watchWaveConfluenceCard(*ui.Context, *ui.Theme, palette, *series) {}

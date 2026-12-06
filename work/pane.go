@@ -237,8 +237,11 @@ func (a *application) seriesFor(ind *indicator) *series {
 		s.barsTag = tag
 	}
 	env, key := a.pineEnv()
-	if k.key == "chan" || k.key == "wave" || k.key == "autofib" {
+	if k.key == "chan" {
 		bars, _ = splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, a.replay.active)
+	}
+	if k.key == "wave" || k.key == "autofib" {
+		bars = a.splitWaveClosedBars()
 	}
 	s.update(k, ind.Params, ind.Source, bars, a.gen, env, key)
 	if k.key == "wave" || k.key == "autofib" {

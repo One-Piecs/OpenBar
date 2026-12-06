@@ -129,6 +129,7 @@ func (a *application) cutAt(i int) {
 	if r.step != "" { // the smaller bars from the new cut on
 		a.loadSubSteps()
 	}
+	a.resetWaveReplayState()
 }
 
 // replayAt is the time of the replay's price now: the newest bar's open,
@@ -199,6 +200,7 @@ func (a *application) exitReplay() {
 		a.view.offset, a.scale = a.home(), prices{}
 	}
 	a.replay = replayState{}
+	a.resetWaveReplayState()
 }
 
 // togglePlay plays the replay, or pauses it.
