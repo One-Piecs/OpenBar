@@ -146,6 +146,8 @@ type wavePrefs struct {
 	LineWidth          float64            `json:",omitempty"`
 	Opacity            float64            `json:",omitempty"`
 	Initialized        bool               `json:",omitempty"`
+	// ScaleMode is "auto" (log when price span >= 10x), "linear" or "log".
+	ScaleMode string `json:",omitempty"`
 }
 
 func defaultWavePrefs() wavePrefs {
@@ -173,6 +175,7 @@ func defaultWavePrefs() wavePrefs {
 		LineWidth:          1.6,
 		Opacity:            0.85,
 		Initialized:        true,
+		ScaleMode:          string(wave.ScaleAuto),
 	}
 }
 
@@ -183,6 +186,11 @@ func (p *wavePrefs) fix() {
 	}
 	p.Initialized = true
 	def := defaultWavePrefs()
+	switch wave.ScaleMode(p.ScaleMode) {
+	case wave.ScaleAuto, wave.ScaleLinear, wave.ScaleLog:
+	default:
+		p.ScaleMode = def.ScaleMode
+	}
 	if p.ATRLength < 2 || p.ATRLength > 200 {
 		p.ATRLength = def.ATRLength
 	}
@@ -246,6 +254,9 @@ func (p wavePrefs) toWaveConfig() wave.Config {
 	}
 	cfg.EnableIntradayExt = p.EnableIntradayExt
 	cfg.IncludeProvisional = p.IncludeProvisional
+	if p.ScaleMode != "" {
+		cfg.ScaleMode = wave.NormalizeScaleMode(p.ScaleMode)
+	}
 	return cfg.Validate()
 }
 

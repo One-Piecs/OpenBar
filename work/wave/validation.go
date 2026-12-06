@@ -70,6 +70,11 @@ func Crossed(m PriceSliceProvider, bounds []Boundary, closedOnly bool, level Deg
 // CompletedLegsViolation verifies that skipping intermediate lower-degree extremes
 // does not mask an actual structural boundary breach inside any completed wave leg.
 func CompletedLegsViolation(m PriceSliceProvider, count Count, overlap float64, level Degree) (code, msg string) {
+	return CompletedLegsViolationWithScale(m, count, overlap, level, false)
+}
+
+// CompletedLegsViolationWithScale verifies completed wave leg boundaries in linear or log-price space.
+func CompletedLegsViolationWithScale(m PriceSliceProvider, count Count, overlap float64, level Degree, logScale bool) (code, msg string) {
 	if m == nil || len(count.Labels) != len(ImpulseLabels) {
 		return "", ""
 	}
@@ -101,7 +106,7 @@ func CompletedLegsViolation(m PriceSliceProvider, count Count, overlap float64, 
 			Points:    count.Points[:i],
 			Direction: count.Direction,
 		}
-		for _, rule := range BoundsFor(prefix, Degree("validation"), overlap) {
+		for _, rule := range BoundsForWithScale(prefix, Degree("validation"), overlap, logScale) {
 			if !rule.Breached(minLow, maxHigh) {
 				continue
 			}

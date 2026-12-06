@@ -512,12 +512,14 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 	})
 	// A full history page can include the candle just beyond end. Fetch
 	// the missing oldest bar so callers do not mistake 999 for the start.
-	if end > 0 && len(response.Candles) == 1000 && len(bars) < limit && len(bars) > 0 {
+	if len(response.Candles) == 1000 && len(bars) < limit && len(bars) > 0 {
 		older, err := h.hubKlines(ctx, symbol, interval, bars[0].T-1, limit-len(bars))
 		if err != nil {
 			return nil, err
 		}
-		bars = append(older, bars...)
+		if len(older) > 0 && older[len(older)-1].T < bars[0].T {
+			bars = append(older, bars...)
+		}
 	}
 	return bars[max(0, len(bars)-limit):], nil
 }

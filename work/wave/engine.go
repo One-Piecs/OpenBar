@@ -109,6 +109,11 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	}
 
 	overlap := cfg.ActiveOverlap(in.Symbol, in.AssetType)
+	useLog, spanRatio := cfg.ResolveLogScale(in.Daily)
+	scaleUsed := ScaleLinear
+	if useLog {
+		scaleUsed = ScaleLog
+	}
 	order := DegreesFor(intraday || (cfg.EnableIntradayExt && len(in.IntradayExt) > 0), cfg)
 	// When EnableIntradayExt is on, keep sub-hour degrees out if no independent sub-hour feed exists.
 	var evalOrder []Degree
@@ -138,7 +143,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 				closed++
 			}
 		}
-		atr := WilderATR(bars, cfg.ATRLength)
+		atr := WilderATRWithScale(bars, cfg.ATRLength, useLog)
 
 		var upstream *ParentContext
 		var inherited []Boundary
@@ -192,7 +197,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 
 		var det *Detection
 		if parent == nil {
-			d := Detect(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr)
+			d := DetectWithScale(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr, useLog)
 			if skip, nextLvl, msg, hint := checkRootInsufficiency(level, closed, d); skip {
 				top = nextLvl
 				row.Skipped = true
@@ -202,7 +207,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 				row.Scenarios = Waiting(msg, hint)
 				continue
 			} else {
-				d := Detect(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr)
+				d := DetectWithScale(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr, useLog)
 				det = &d
 			}
 		}
@@ -255,24 +260,24 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 				AvailableTime:  ParseLabelMs(upstream.AvailableSince, mb.Cal.Loc),
 			}
 			subBars := mb.SampleAfter(level, seed.Time, "")
-			d := Detect(subBars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, &seed, atr)
+			d := DetectWithScale(subBars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, &seed, atr, useLog)
 			det = &d
-			c := ReadCount(det.Pivots, upstream.Direction, upstream.ExpectedStructure, overlap)
+			c := ReadCountWithScale(det.Pivots, upstream.Direction, upstream.ExpectedStructure, overlap, useLog)
 			lastPivot := det.Pivots[len(det.Pivots)-1]
-			if code, msg := CompletedLegsViolation(mb, c, overlap, level); code != "" {
+			if code, msg := CompletedLegsViolationWithScale(mb, c, overlap, level, useLog); code != "" {
 				c.ViolationCode = code
 				c.Violation = msg
 			}
 			if c.Points[len(c.Points)-1] != lastPivot || c.Violation != "" {
-				for _, option := range ChildCandidates(det.Pivots, upstream.Direction, upstream.ExpectedStructure, overlap) {
+				for _, option := range ChildCandidatesWithScale(det.Pivots, upstream.Direction, upstream.ExpectedStructure, overlap, useLog) {
 					if option.Points[len(option.Points)-1] != lastPivot {
 						continue
 					}
-					if code, _ := CompletedLegsViolation(mb, option, overlap, level); code != "" {
+					if code, _ := CompletedLegsViolationWithScale(mb, option, overlap, level, useLog); code != "" {
 						continue
 					}
 					if option.Done() == len(upstream.ExpectedStructure) ||
-						Crossed(mb, BoundsFor(option, level, overlap), true, level) == nil {
+						Crossed(mb, BoundsForWithScale(option, level, overlap, useLog), true, level) == nil {
 						c = option
 						break
 					}
@@ -281,16 +286,16 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 			count = &c
 		} else {
 			if det == nil {
-				d := Detect(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr)
+				d := DetectWithScale(bars, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, nil, atr, useLog)
 				det = &d
 			}
-			options := RootCandidates(det.Pivots, overlap, func(cand Count) bool {
-				code, _ := CompletedLegsViolation(mb, cand, overlap, level)
+			options := RootCandidatesWithScale(det.Pivots, overlap, useLog, func(cand Count) bool {
+				code, _ := CompletedLegsViolationWithScale(mb, cand, overlap, level, useLog)
 				return code == ""
 			})
 			var picked *Count
 			for i := range options {
-				if Crossed(mb, BoundsFor(options[i], level, overlap), true, level) == nil {
+				if Crossed(mb, BoundsForWithScale(options[i], level, overlap, useLog), true, level) == nil {
 					cp := options[i]
 					picked = &cp
 					break
@@ -401,7 +406,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 			if slices.Equal(count.Labels, ImpulseLabels) {
 				following = CorrectionLabels
 			}
-			nextCount := ReadCount(count.Points[len(count.Points)-1:], -count.Direction, following, overlap)
+			nextCount := ReadCountWithScale(count.Points[len(count.Points)-1:], -count.Direction, following, overlap, useLog)
 			count = &nextCount
 		}
 
@@ -419,7 +424,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 			dir = -count.Direction
 		}
 		origin := count.Points[len(count.Points)-1]
-		localBounds := BoundsFor(*count, level, overlap)
+		localBounds := BoundsForWithScale(*count, level, overlap, useLog)
 		localBound := localBounds[0]
 		bounds := make([]Boundary, 0, len(inherited)+len(localBounds))
 		bounds = append(bounds, inherited...)
@@ -523,14 +528,14 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 		row.Active = active
 		row.Constraints = bounds
 		row.Breach = breakInfo
-		row.Scenarios = Projections(
+		row.Scenarios = ProjectionsWithScale(
 			bars[len(bars)-1].Label, lastClose, futureDates, *count, active, bounds,
-			row.ATR14, upstream, breakInfo, structuralIssue, &extreme, pivots, transition, origAvail,
+			row.ATR14, upstream, breakInfo, structuralIssue, &extreme, pivots, transition, origAvail, useLog,
 		)
 		parent = row
 	}
 
-	NestedLayers(mb, evalOrder, levels, liveCounts, cfg, overlap)
+	NestedLayersWithScale(mb, evalOrder, levels, liveCounts, cfg, overlap, useLog)
 
 	// Experimental intraday extension pass (30m -> 15m -> 5m -> 1m) when opted in explicitly.
 	if cfg.EnableIntradayExt {
@@ -540,7 +545,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 			}
 			rawSub := in.IntradayExt[d]
 			if len(rawSub) > 0 {
-				levels[d] = analyzeExperimentalIntraday(rawSub, d, cfg, parent, asOf, mb.Cal.Loc, overlap)
+				levels[d] = analyzeExperimentalIntraday(rawSub, d, cfg, parent, asOf, mb.Cal.Loc, overlap, useLog)
 				if levels[d] != nil && levels[d].Active != nil {
 					parent = levels[d]
 				}
@@ -555,7 +560,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 		if row == nil {
 			continue
 		}
-		ruler := LevelRuler(mb, row, larger, liveCounts[level], cfg)
+		ruler := LevelRulerWithScale(mb, row, larger, liveCounts[level], cfg, useLog)
 		row.Fibonacci = ruler
 		DescribeScenarios(row, ruler, larger)
 		larger = row
@@ -589,6 +594,8 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 		Levels:           levels,
 		Order:            evalOrder,
 		ETFOverlapUsed:   overlap > 0,
+		ScaleUsed:        scaleUsed,
+		PriceSpanRatio:   spanRatio,
 		Factors:          cfg.Factors,
 		MinGap:           cfg.MinGap,
 		ATRLength:        cfg.ATRLength,
@@ -598,7 +605,7 @@ func Analyze(in AnalysisInput, cfg Config) (AnalysisResult, error) {
 	}, nil
 }
 
-func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent *LevelResult, asOf time.Time, loc *time.Location, overlap float64) *LevelResult {
+func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent *LevelResult, asOf time.Time, loc *time.Location, overlap float64, logScale bool) *LevelResult {
 	norm, _ := NormalizeBars(raw, true, loc)
 	asOfMs := asOf.UnixMilli()
 	bars := make([]Bar, 0, len(norm))
@@ -641,7 +648,7 @@ func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent
 		row.Message = fmt.Sprintf("实验性分钟周期至少需要 %d 根已收盘 K 线。", ExperimentalIntradayMinBars)
 		return row
 	}
-	atr := WilderATR(bars, cfg.ATRLength)
+	atr := WilderATRWithScale(bars, cfg.ATRLength, logScale)
 	var seed *Pivot
 	if parent != nil && parent.Active != nil {
 		pa := parent.Active
@@ -653,17 +660,17 @@ func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent
 			AvailableSince: pa.AvailableSince,
 		}
 	}
-	det := Detect(bars, cfg.Factor(degree), cfg.MinGap, cfg.ATRLength, seed, atr)
+	det := DetectWithScale(bars, cfg.Factor(degree), cfg.MinGap, cfg.ATRLength, seed, atr, logScale)
 	row.PivotCount = len(det.Pivots)
 	row.Pivots = det.Pivots
 	row.ATR14 = lastATRValue(bars, atr)
 	row.Pending = det.Pending
 	var cnt *Count
 	if parent != nil && parent.Active != nil {
-		c := ReadCount(det.Pivots, parent.Active.Direction, parent.Active.ExpectedStructure, overlap)
+		c := ReadCountWithScale(det.Pivots, parent.Active.Direction, parent.Active.ExpectedStructure, overlap, logScale)
 		cnt = &c
 	} else {
-		opts := RootCandidates(det.Pivots, overlap, nil)
+		opts := RootCandidatesWithScale(det.Pivots, overlap, logScale, nil)
 		if len(opts) > 0 {
 			cnt = &opts[0]
 		}
@@ -689,7 +696,7 @@ func analyzeExperimentalIntraday(raw []RawBar, degree Degree, cfg Config, parent
 		AnchorStartPrice: origin.Price,
 		ChartTime:        origin.Time,
 		AvailableSince:   origin.ConfirmedAt,
-		Invalidation:     ActiveBoundary(*cnt, degree, overlap),
+		Invalidation:     ActiveBoundaryWithScale(*cnt, degree, overlap, logScale),
 	}
 	return row
 }
@@ -705,12 +712,13 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 
 	factor := cfg.Factor(degree)
 	overlap := cfg.ActiveOverlap(symbol, assetType)
-	atrState := NewATRState(cfg.ATRLength)
-	det := NewPivotDetector(factor, cfg.MinGap, nil)
+	useLog, _ := cfg.ResolveLogScale(bars)
+	atrState := NewATRStateWithScale(cfg.ATRLength, useLog)
+	det := NewPivotDetectorWithScale(factor, cfg.MinGap, nil, useLog)
 
 	// Optional parent-degree causal state machine: only consumes parent bars whose CloseTime <= bar[i].CloseTime.
-	parentATR := NewATRState(cfg.ATRLength)
-	parentDet := NewPivotDetector(cfg.Factor(parentDegreeOf(degree)), cfg.MinGap, nil)
+	parentATR := NewATRStateWithScale(cfg.ATRLength, useLog)
+	parentDet := NewPivotDetectorWithScale(cfg.Factor(parentDegreeOf(degree)), cfg.MinGap, nil, useLog)
 	pIdx := 0
 	lastParentDir := 0
 	hasParentDir := false
@@ -734,7 +742,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 			v, ok := parentATR.Update(wb)
 			if parentDet.StepClosed(wb, v, ok) {
 				pivots := parentDet.pivots
-				opts := RootCandidates(pivots, overlap, nil)
+				opts := RootCandidatesWithScale(pivots, overlap, useLog, nil)
 				if len(opts) > 0 {
 					c := opts[0]
 					if c.Done() == len(c.Labels) && len(pivots) > 0 && c.Points[len(c.Points)-1] == pivots[len(pivots)-1] {
@@ -742,7 +750,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 						if slices.Equal(c.Labels, ImpulseLabels) {
 							nextLabels = CorrectionLabels
 						}
-						c = ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap)
+						c = ReadCountWithScale(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap, useLog)
 					}
 					if c.Done() < len(c.Labels) {
 						d := c.Direction
@@ -812,20 +820,35 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 					hasCachedFib = true
 					cachedFibStart = pA.Price
 					cachedFibEnd = pB.Price
-					cachedFibVals = [7]float64{
-						pB.Price - delta*0.236,
-						pB.Price - delta*0.382,
-						pB.Price - delta*0.500,
-						pB.Price - delta*0.618,
-						pB.Price - delta*0.786,
-						pA.Price + delta*1.272,
-						pA.Price + delta*1.618,
+					if useLog && pA.Price > 0 && pB.Price > 0 {
+						logA := math.Log(pA.Price)
+						logB := math.Log(pB.Price)
+						logDelta := logB - logA
+						cachedFibVals = [7]float64{
+							math.Exp(logB - logDelta*0.236),
+							math.Exp(logB - logDelta*0.382),
+							math.Exp(logB - logDelta*0.500),
+							math.Exp(logB - logDelta*0.618),
+							math.Exp(logB - logDelta*0.786),
+							math.Exp(logA + logDelta*1.272),
+							math.Exp(logA + logDelta*1.618),
+						}
+					} else {
+						cachedFibVals = [7]float64{
+							pB.Price - delta*0.236,
+							pB.Price - delta*0.382,
+							pB.Price - delta*0.500,
+							pB.Price - delta*0.618,
+							pB.Price - delta*0.786,
+							pA.Price + delta*1.272,
+							pA.Price + delta*1.618,
+						}
 					}
 				}
 			}
 
 			hasCachedCount = false
-			opts := RootCandidates(pivots, overlap, nil)
+			opts := RootCandidatesWithScale(pivots, overlap, useLog, nil)
 			if len(opts) > 0 {
 				c := opts[0]
 				if c.Done() == len(c.Labels) && len(pivots) > 0 && c.Points[len(c.Points)-1] == pivots[len(pivots)-1] {
@@ -833,7 +856,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 					if slices.Equal(c.Labels, ImpulseLabels) {
 						nextLabels = CorrectionLabels
 					}
-					c = ReadCount(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap)
+					c = ReadCountWithScale(c.Points[len(c.Points)-1:], -c.Direction, nextLabels, overlap, useLog)
 				}
 				if c.Done() < len(c.Labels) {
 					d := c.Direction
@@ -844,7 +867,7 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 					cachedCount = c
 					cachedDir = d
 					cachedPhase = c.Labels[c.Done()]
-					cachedBnd = ActiveBoundary(c, degree, overlap)
+					cachedBnd = ActiveBoundaryWithScale(c, degree, overlap, useLog)
 				}
 			}
 		}
@@ -886,18 +909,37 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 
 			base := cachedCount.Points[len(cachedCount.Points)-1].Price
 			df := float64(cachedDir)
-			progress := max(0, df*(rb.Close-base))
+			var progress, amp float64
+			useLogSeries := useLog && rb.Close > 0 && base > 0
+			projectSeries := func(offset float64) float64 {
+				if useLogSeries {
+					if offset > 20 {
+						offset = 20
+					} else if offset < -20 {
+						offset = -20
+					}
+					return base * math.Exp(offset)
+				}
+				return base + offset
+			}
 			var atrPtr *float64
 			if hasATR {
 				v := curATR
 				atrPtr = &v
 			}
-			amp, _ := ReferenceAmplitude(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots)
-			amp = max(amp, rb.Close*0.002)
+			if useLogSeries {
+				progress = max(0, df*(math.Log(rb.Close)-math.Log(base)))
+				amp, _ = ReferenceAmplitudeWithScale(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots, true)
+				amp = max(amp, 0.002)
+			} else {
+				progress = max(0, df*(rb.Close-base))
+				amp, _ = ReferenceAmplitudeWithScale(cachedCount, cachedDir, atrPtr, progress, rb.Close, pivots, false)
+				amp = max(amp, rb.Close*0.002)
+			}
 			if st.Phase == "2" || st.Phase == "4" || st.Phase == "B" {
-				t1 := base + df*amp*0.382
-				t2 := base + df*amp*0.500
-				t3 := base + df*amp*0.618
+				t1 := projectSeries(df * amp * 0.382)
+				t2 := projectSeries(df * amp * 0.500)
+				t3 := projectSeries(df * amp * 0.618)
 				if t1 > 0 {
 					st.Target1, st.HasTarget1 = t1, true
 				}
@@ -913,9 +955,9 @@ func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degre
 					initRatio = 0.618
 				}
 				ratios := NextExtensions(progress, amp, initRatio)
-				t1 := base + df*amp*ratios[0]
-				t2 := base + df*amp*ratios[1]
-				t3 := base + df*amp*ratios[2]
+				t1 := projectSeries(df * amp * ratios[0])
+				t2 := projectSeries(df * amp * ratios[1])
+				t3 := projectSeries(df * amp * ratios[2])
 				if t1 > 0 && !math.IsNaN(t1) {
 					st.Target1, st.HasTarget1 = t1, true
 				}

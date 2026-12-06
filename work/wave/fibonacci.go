@@ -61,9 +61,21 @@ func FibPricePosition(levels []FibLevel, current float64) (FibPosition, string) 
 
 // BuildRuler constructs a FibRuler from start -> end with configurable retracement/extension ratios.
 func BuildRuler(start, end FibPoint, current float64, source string, confirmed bool, availableSince string, retracements, extensions []float64) *FibRuler {
+	return BuildRulerWithScale(start, end, current, source, confirmed, availableSince, retracements, extensions, false)
+}
+
+// BuildRulerWithScale constructs a FibRuler in linear or log-price space.
+func BuildRulerWithScale(start, end FibPoint, current float64, source string, confirmed bool, availableSince string, retracements, extensions []float64, logScale bool) *FibRuler {
 	delta := end.Price - start.Price
 	if delta == 0 || start.Time >= end.Time {
 		return nil
+	}
+	useLog := logScale && start.Price > 0 && end.Price > 0
+	var logStart, logEnd, logDelta float64
+	if useLog {
+		logStart = math.Log(start.Price)
+		logEnd = math.Log(end.Price)
+		logDelta = logEnd - logStart
 	}
 	if len(retracements) == 0 {
 		retracements = DefaultRetracements
@@ -76,6 +88,9 @@ func BuildRuler(start, end FibPoint, current float64, source string, confirmed b
 	has382, has618 := false, false
 	for _, r := range retracements {
 		p := end.Price - delta*r
+		if useLog {
+			p = math.Exp(logEnd - logDelta*r)
+		}
 		levels = append(levels, FibLevel{Ratio: r, Kind: "retracement", Price: p})
 		if math.Abs(r-0.382) < 1e-6 {
 			g382, has382 = p, true
@@ -86,6 +101,9 @@ func BuildRuler(start, end FibPoint, current float64, source string, confirmed b
 	}
 	for _, r := range extensions {
 		p := start.Price + delta*r
+		if useLog {
+			p = math.Exp(logStart + logDelta*r)
+		}
 		levels = append(levels, FibLevel{Ratio: r, Kind: "extension", Price: p})
 	}
 	pos, desc := FibPricePosition(levels, current)
@@ -236,6 +254,7 @@ func hourlyPullbackRuler(
 	pointFn func(string, float64) FibPoint,
 	current float64,
 	cfg Config,
+	logScale bool,
 ) *FibRuler {
 	if row == nil || row.Active == nil || len(row.Bars) == 0 || len(m.HourPrices) == 0 {
 		return nil
@@ -268,16 +287,21 @@ func hourlyPullbackRuler(
 	if best == nil {
 		return nil
 	}
-	return BuildRuler(
+	return BuildRulerWithScale(
 		pointFn(best.start, best.startPrice),
 		pointFn(best.end, best.endPrice),
 		current, best.source, true, best.known,
-		cfg.RetracementRatios, cfg.ExtensionRatios,
+		cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
 	)
 }
 
 // LevelRuler automatically chooses the most authoritative swing anchor for row's FibRuler.
 func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg Config) *FibRuler {
+	return LevelRulerWithScale(m, row, parent, localCount, cfg, false)
+}
+
+// LevelRulerWithScale builds row's FibRuler using linear or log-price proportions.
+func LevelRulerWithScale(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg Config, logScale bool) *FibRuler {
 	if m == nil || row == nil || len(row.Bars) == 0 {
 		return nil
 	}
@@ -302,7 +326,7 @@ func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg 
 		hasOrigin = false
 	}
 	if hasOrigin {
-		if r := hourlyPullbackRuler(m, row, parent, localCount, origin, pointFn, current, cfg); r != nil {
+		if r := hourlyPullbackRuler(m, row, parent, localCount, origin, pointFn, current, cfg, logScale); r != nil {
 			return r
 		}
 	}
@@ -315,11 +339,11 @@ func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg 
 		if active.AvailableSince > avail {
 			avail = active.AvailableSince
 		}
-		return BuildRuler(
+		return BuildRulerWithScale(
 			pointFn(start.Time, start.Price),
 			pointFn(end.Time, end.Price),
 			current, "completed_impulse", true, avail,
-			cfg.RetracementRatios, cfg.ExtensionRatios,
+			cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
 		)
 	}
 
@@ -348,11 +372,11 @@ func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg 
 				firstDay = times[0][:10]
 			}
 			if !hourly || (firstDay <= base && base < start && start <= times[len(times)-1]) {
-				return BuildRuler(
+				return BuildRulerWithScale(
 					pointFn(base, latestDone.StartPrice),
 					pointFn(start, latestDone.EndPrice),
 					current, "confirmed_parent", true, recognition,
-					cfg.RetracementRatios, cfg.ExtensionRatios,
+					cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
 				)
 			}
 		}
@@ -377,11 +401,11 @@ func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg 
 				price = extreme.High
 			}
 			if float64(dir)*(price-pActive.AnchorStartPrice) > 0 {
-				return BuildRuler(
+				return BuildRulerWithScale(
 					pointFn(start, pActive.AnchorStartPrice),
 					pointFn(extreme.Time, price),
 					current, "observed_parent", false, "",
-					cfg.RetracementRatios, cfg.ExtensionRatios,
+					cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
 				)
 			}
 		}
@@ -390,11 +414,11 @@ func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg 
 	for i := len(row.Segments) - 1; i >= 0; i-- {
 		seg := row.Segments[i]
 		if seg.State == "counted" && knownFn(seg.AvailableSince) {
-			return BuildRuler(
+			return BuildRulerWithScale(
 				pointFn(seg.StartTime, seg.StartPrice),
 				pointFn(seg.EndTime, seg.EndPrice),
 				current, "confirmed_local", true, seg.AvailableSince,
-				cfg.RetracementRatios, cfg.ExtensionRatios,
+				cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
 			)
 		}
 	}
@@ -411,11 +435,11 @@ func LevelRuler(m *MarketBars, row, parent *LevelResult, localCount *Count, cfg 
 		if b.AvailableSince > avail {
 			avail = b.AvailableSince
 		}
-		return BuildRuler(
+		return BuildRulerWithScale(
 			pointFn(a.Time, a.Price),
 			pointFn(b.Time, b.Price),
 			current, "confirmed_swing", true, avail,
-			cfg.RetracementRatios, cfg.ExtensionRatios,
+			cfg.RetracementRatios, cfg.ExtensionRatios, logScale,
 		)
 	}
 	return nil

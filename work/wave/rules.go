@@ -24,13 +24,31 @@ const (
 // ImpulseViolation checks Elliott Wave impulse iron rules over prices[0..5] in direction (+1/-1).
 // Mirrors WaveDesk backend/rules.py:impulse_violation.
 func ImpulseViolation(prices []float64, direction int, overlap float64) (code, msg string) {
+	return ImpulseViolationWithScale(prices, direction, overlap, false)
+}
+
+// ImpulseViolationWithScale checks Elliott Wave impulse iron rules in linear or log-price space.
+func ImpulseViolationWithScale(prices []float64, direction int, overlap float64, logScale bool) (code, msg string) {
 	if direction == 0 {
 		return ViolationPivotDirection, "拐点方向与父级结构不符。"
+	}
+	useLog := logScale
+	if useLog {
+		for _, x := range prices {
+			if x <= 0 || math.IsNaN(x) || math.IsInf(x, 0) {
+				useLog = false
+				break
+			}
+		}
 	}
 	d := float64(direction)
 	p := make([]float64, len(prices))
 	for i, x := range prices {
-		p[i] = x * d
+		if useLog {
+			p[i] = math.Log(x) * d
+		} else {
+			p[i] = x * d
+		}
 	}
 	if len(p) >= 3 && p[2] < p[0] {
 		return ViolationRule1, "铁律 1：2 浪越过 1 浪起点。"
@@ -49,6 +67,11 @@ func ImpulseViolation(prices []float64, direction int, overlap float64) (code, m
 
 // ReadCount sequentially assigns labels from points[0] in direction (+1/-1), stopping on the first violation.
 func ReadCount(points []Pivot, direction int, labels []string, overlap float64) Count {
+	return ReadCountWithScale(points, direction, labels, overlap, false)
+}
+
+// ReadCountWithScale assigns labels from points[0] using linear or log-price rule checks.
+func ReadCountWithScale(points []Pivot, direction int, labels []string, overlap float64, logScale bool) Count {
 	if len(points) == 0 {
 		return Count{Labels: slices.Clone(labels), Direction: direction}
 	}
@@ -76,7 +99,7 @@ func ReadCount(points []Pivot, direction int, labels []string, overlap float64) 
 				prices[k] = ap.Price
 			}
 			prices[len(accepted)] = point.Price
-			if code, msg := ImpulseViolation(prices, direction, overlap); code != ViolationNone {
+			if code, msg := ImpulseViolationWithScale(prices, direction, overlap, logScale); code != ViolationNone {
 				return Count{
 					Labels:        slices.Clone(labels),
 					Points:        accepted,
@@ -98,6 +121,11 @@ func ReadCount(points []Pivot, direction int, labels []string, overlap float64) 
 // RootCandidates evaluates root impulse counts and completed-impulse + ABC corrections,
 // sorted stably by longest valid completion descending.
 func RootCandidates(pivots []Pivot, overlap float64, valid func(Count) bool) []Count {
+	return RootCandidatesWithScale(pivots, overlap, false, valid)
+}
+
+// RootCandidatesWithScale evaluates root counts using linear or log-price rule checks.
+func RootCandidatesWithScale(pivots []Pivot, overlap float64, logScale bool, valid func(Count) bool) []Count {
 	if len(pivots) == 0 {
 		return nil
 	}
@@ -113,7 +141,7 @@ func RootCandidates(pivots []Pivot, overlap float64, valid func(Count) bool) []C
 	maxSize := min(len(pivots), 5)
 	for size := 1; size <= maxSize; size++ {
 		tail := pivots[len(pivots)-size:]
-		sample := ReadCount(tail, -tail[0].Kind, ImpulseLabels, overlap)
+		sample := ReadCountWithScale(tail, -tail[0].Kind, ImpulseLabels, overlap, logScale)
 		if sample.Violation == "" && valid(sample) {
 			candidates = append(candidates, scored{score: sample.Done(), count: sample})
 		}
@@ -125,9 +153,9 @@ func RootCandidates(pivots []Pivot, overlap float64, valid func(Count) bool) []C
 			continue
 		}
 		tail := pivots[len(pivots)-need:]
-		impulse := ReadCount(tail[:6], -tail[0].Kind, ImpulseLabels, overlap)
+		impulse := ReadCountWithScale(tail[:6], -tail[0].Kind, ImpulseLabels, overlap, logScale)
 		if impulse.Violation == "" && impulse.Done() == 5 && valid(impulse) {
-			correction := ReadCount(tail[5:], -impulse.Direction, CorrectionLabels, 0)
+			correction := ReadCountWithScale(tail[5:], -impulse.Direction, CorrectionLabels, 0, logScale)
 			if correction.Violation == "" {
 				candidates = append(candidates, scored{score: 5 + correction.Done(), count: correction})
 			}
@@ -151,6 +179,11 @@ func RootCandidates(pivots []Pivot, overlap float64, valid func(Count) bool) []C
 
 // ActiveBoundary computes the primary invalidation boundary for the currently developing wave leg.
 func ActiveBoundary(count Count, level Degree, overlap float64) Boundary {
+	return ActiveBoundaryWithScale(count, level, overlap, false)
+}
+
+// ActiveBoundaryWithScale computes the primary invalidation boundary in linear or log-price space.
+func ActiveBoundaryWithScale(count Count, level Degree, overlap float64, logScale bool) Boundary {
 	points := count.Points
 	d := count.Direction
 	n := count.Done()
@@ -169,29 +202,52 @@ func ActiveBoundary(count Count, level Degree, overlap float64) Boundary {
 			reasonCode = "wave2_origin"
 			reason = "2 浪不得越过 1 浪起点"
 		case n == 3:
-			slack := overlap * math.Abs(points[1].Price-points[0].Price)
-			levelPrice = points[1].Price - float64(d)*slack
+			if logScale && points[0].Price > 0 && points[1].Price > 0 {
+				w1Span := math.Abs(math.Log(points[1].Price) - math.Log(points[0].Price))
+				levelPrice = points[1].Price * math.Exp(-float64(d)*overlap*w1Span)
+			} else {
+				slack := overlap * math.Abs(points[1].Price-points[0].Price)
+				levelPrice = points[1].Price - float64(d)*slack
+			}
 			reasonCode = "wave4_overlap"
 			reason = "4 浪重叠边界"
 		default:
 			levelPrice = origin.Price
 			reasonCode = "impulse_origin"
 			reason = "推动浪起点"
-			if n == 4 && math.Abs(points[3].Price-points[2].Price) < math.Abs(points[1].Price-points[0].Price) {
-				// When W3 is already shorter than W1, W5 may only equal or be shorter than W3.
-				capPrice := origin.Price + float64(d)*math.Abs(points[3].Price-points[2].Price)
-				capSide := "above"
-				if d <= 0 {
-					capSide = "below"
+			if n == 4 {
+				capPrice := 0.0
+				hasCap := false
+				if logScale && points[0].Price > 0 && points[1].Price > 0 && points[2].Price > 0 && points[3].Price > 0 && origin.Price > 0 {
+					w1Len := math.Abs(math.Log(points[1].Price) - math.Log(points[0].Price))
+					w3Len := math.Abs(math.Log(points[3].Price) - math.Log(points[2].Price))
+					if w3Len < w1Len {
+						capPrice = origin.Price * math.Exp(float64(d)*w3Len)
+						hasCap = capPrice > 0
+					}
+				} else {
+					w1Len := math.Abs(points[1].Price - points[0].Price)
+					w3Len := math.Abs(points[3].Price - points[2].Price)
+					if w3Len < w1Len {
+						capPrice = origin.Price + float64(d)*w3Len
+						hasCap = capPrice > 0
+					}
 				}
-				return Boundary{
-					Price:         capPrice,
-					Breach:        capSide,
-					Level:         level,
-					ReasonCode:    "wave5_cap",
-					Reason:        "5 浪长度上限，防止 3 浪成为最短",
-					EffectiveFrom: origin.Time,
-					EffectiveTime: origin.EventTime,
+				if hasCap {
+					// When W3 is already shorter than W1, W5 may only equal or be shorter than W3.
+					capSide := "above"
+					if d <= 0 {
+						capSide = "below"
+					}
+					return Boundary{
+						Price:         capPrice,
+						Breach:        capSide,
+						Level:         level,
+						ReasonCode:    "wave5_cap",
+						Reason:        "5 浪长度上限，防止 3 浪成为最短",
+						EffectiveFrom: origin.Time,
+						EffectiveTime: origin.EventTime,
+					}
 				}
 			}
 		}
@@ -218,7 +274,12 @@ func ActiveBoundary(count Count, level Degree, overlap float64) Boundary {
 // BoundsFor returns all structural invalidation boundaries for count at level,
 // including the origin lower bound when ActiveBoundary carries a Wave 5 cap.
 func BoundsFor(count Count, level Degree, overlap float64) []Boundary {
-	main := ActiveBoundary(count, level, overlap)
+	return BoundsForWithScale(count, level, overlap, false)
+}
+
+// BoundsForWithScale returns all structural invalidation boundaries in linear or log-price space.
+func BoundsForWithScale(count Count, level Degree, overlap float64, logScale bool) []Boundary {
+	main := ActiveBoundaryWithScale(count, level, overlap, logScale)
 	bounds := []Boundary{main}
 	if strings.Contains(main.Reason, "长度上限") || main.ReasonCode == "wave5_cap" {
 		origin := count.Points[len(count.Points)-1]
@@ -254,6 +315,11 @@ func countKey(points []Pivot) string {
 // ChildCandidates builds valid subwave counts keeping points[0] as the parent anchor
 // while allowing minor intermediate swings to be skipped as subdivisions.
 func ChildCandidates(points []Pivot, direction int, labels []string, overlap float64) []Count {
+	return ChildCandidatesWithScale(points, direction, labels, overlap, false)
+}
+
+// ChildCandidatesWithScale builds valid subwave counts using linear or log-price rule checks.
+func ChildCandidatesWithScale(points []Pivot, direction int, labels []string, overlap float64, logScale bool) []Count {
 	if len(points) == 0 || len(labels) == 0 {
 		return nil
 	}
@@ -284,7 +350,7 @@ func ChildCandidates(points []Pivot, direction int, labels []string, overlap flo
 					for k, sp := range seq {
 						prices[k] = sp.Price
 					}
-					if code, _ := ImpulseViolation(prices, direction, overlap); code != ViolationNone {
+					if code, _ := ImpulseViolationWithScale(prices, direction, overlap, logScale); code != ViolationNone {
 						continue
 					}
 				}
@@ -316,8 +382,8 @@ func ChildCandidates(points []Pivot, direction int, labels []string, overlap flo
 
 			broad := slices.Clone(candidates)
 			slices.SortStableFunc(broad, func(a, b Count) int {
-				da := math.Abs(a.Points[len(a.Points)-1].Price - originPrice)
-				db := math.Abs(b.Points[len(b.Points)-1].Price - originPrice)
+				da := math.Abs(priceDelta(a.Points[len(a.Points)-1].Price, originPrice, logScale))
+				db := math.Abs(priceDelta(b.Points[len(b.Points)-1].Price, originPrice, logScale))
 				if da > db {
 					return -1
 				}

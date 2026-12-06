@@ -5,6 +5,7 @@ import "math"
 // ATRState maintains incremental Wilder ATR over closed bars in O(1) per bar.
 type ATRState struct {
 	length    int
+	logScale  bool
 	count     int
 	sum       float64
 	prevClose float64
@@ -15,10 +16,15 @@ type ATRState struct {
 
 // NewATRState initializes a Wilder ATR state with the given period (defaults to 14 if <= 0).
 func NewATRState(length int) ATRState {
+	return NewATRStateWithScale(length, false)
+}
+
+// NewATRStateWithScale initializes a Wilder ATR state with optional log-price transformation.
+func NewATRStateWithScale(length int, logScale bool) ATRState {
 	if length <= 0 {
 		length = DefaultATRLength
 	}
-	return ATRState{length: length}
+	return ATRState{length: length, logScale: logScale}
 }
 
 // Clone returns an independent copy of the ATRState.
@@ -38,11 +44,20 @@ func (s *ATRState) Update(bar Bar) (float64, bool) {
 	if bar.IsForming {
 		return s.Value()
 	}
-	tr := bar.High - bar.Low
-	if s.hasPrev {
-		tr = max(tr, math.Abs(bar.High-s.prevClose), math.Abs(bar.Low-s.prevClose))
+	hi, lo, cl := bar.High, bar.Low, bar.Close
+	if s.logScale {
+		if hi <= 0 || lo <= 0 || cl <= 0 {
+			return s.Value()
+		}
+		hi = math.Log(hi)
+		lo = math.Log(lo)
+		cl = math.Log(cl)
 	}
-	s.prevClose = bar.Close
+	tr := hi - lo
+	if s.hasPrev {
+		tr = max(tr, math.Abs(hi-s.prevClose), math.Abs(lo-s.prevClose))
+	}
+	s.prevClose = cl
 	s.hasPrev = true
 	s.count++
 	if s.count < s.length {
@@ -62,11 +77,16 @@ func (s *ATRState) Update(bar Bar) (float64, bool) {
 // WilderATR computes Wilder ATR over closed bars keyed by PeriodEnd, matching
 // WaveDesk's backend/pivots.py:wilder_atr.
 func WilderATR(bars []Bar, length int) map[string]float64 {
+	return WilderATRWithScale(bars, length, false)
+}
+
+// WilderATRWithScale computes Wilder ATR in linear or log-price space over closed bars.
+func WilderATRWithScale(bars []Bar, length int, logScale bool) map[string]float64 {
 	if length <= 0 {
 		length = DefaultATRLength
 	}
 	atr := make(map[string]float64, len(bars))
-	state := NewATRState(length)
+	state := NewATRStateWithScale(length, logScale)
 	for _, bar := range bars {
 		if bar.IsForming {
 			continue

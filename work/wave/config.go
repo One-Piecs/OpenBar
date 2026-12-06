@@ -19,6 +19,18 @@ const (
 	PresetCustom   Preset = "custom"
 )
 
+// ScaleMode controls whether wave calculations use linear prices, log prices, or auto-switch.
+type ScaleMode string
+
+const (
+	ScaleLinear ScaleMode = "linear"
+	ScaleLog    ScaleMode = "log"
+	ScaleAuto   ScaleMode = "auto"
+
+	// AutoLogPriceRatio triggers log scaling in ScaleAuto mode when max(high)/min(low) >= 10x.
+	AutoLogPriceRatio = 10.0
+)
+
 const (
 	DefaultATRLength       = 14
 	DefaultETFOverlapRatio = 0.03
@@ -80,6 +92,7 @@ type Config struct {
 	ExtensionRatios    []float64          `json:"extension_ratios"`
 	EnableIntradayExt  bool               `json:"enable_intraday_ext"`
 	IncludeProvisional bool               `json:"include_provisional"`
+	ScaleMode          ScaleMode          `json:"scale_mode"`
 }
 
 // DefaultConfig returns the standard sensitivity configuration.
@@ -109,6 +122,7 @@ func ConfigForPreset(preset Preset) Config {
 		RetracementRatios:  slices.Clone(DefaultRetracements),
 		ExtensionRatios:    slices.Clone(DefaultExtensions),
 		IncludeProvisional: true,
+		ScaleMode:          ScaleLinear,
 	}
 }
 
@@ -179,8 +193,59 @@ func (c Config) Validate() Config {
 	if len(out.ExtensionRatios) == 0 {
 		out.ExtensionRatios = slices.Clone(DefaultExtensions)
 	}
+	out.ScaleMode = NormalizeScaleMode(string(out.ScaleMode))
 	out.Preset = out.DetectPreset()
 	return out
+}
+
+// NormalizeScaleMode maps a raw string to a valid ScaleMode (defaulting to ScaleLinear).
+func NormalizeScaleMode(mode string) ScaleMode {
+	switch ScaleMode(strings.ToLower(strings.TrimSpace(mode))) {
+	case ScaleLog:
+		return ScaleLog
+	case ScaleAuto:
+		return ScaleAuto
+	default:
+		return ScaleLinear
+	}
+}
+
+// ResolveLogScale reports whether log scaling should be used for bars and returns max/min price span ratio.
+func (c Config) ResolveLogScale(bars []RawBar) (useLog bool, spanRatio float64) {
+	spanRatio = 1
+	minPos := math.Inf(1)
+	maxPos := 0.0
+	hasNonPositive := false
+	for _, b := range bars {
+		for _, p := range []float64{b.Low, b.High, b.Close} {
+			if p <= 0 || math.IsNaN(p) || math.IsInf(p, 0) {
+				if p <= 0 {
+					hasNonPositive = true
+				}
+				continue
+			}
+			if p < minPos {
+				minPos = p
+			}
+			if p > maxPos {
+				maxPos = p
+			}
+		}
+	}
+	if !math.IsInf(minPos, 1) && minPos > 0 && maxPos >= minPos {
+		spanRatio = maxPos / minPos
+	}
+	if hasNonPositive {
+		return false, spanRatio
+	}
+	switch NormalizeScaleMode(string(c.ScaleMode)) {
+	case ScaleLog:
+		return true, spanRatio
+	case ScaleAuto:
+		return spanRatio >= AutoLogPriceRatio, spanRatio
+	default:
+		return false, spanRatio
+	}
 }
 
 // DetectPreset returns Fine/Standard/Macro when factors and minGap match, else Custom.
@@ -250,6 +315,8 @@ func (c Config) Hash() string {
 	b.WriteString(strconv.FormatFloat(v.ETFOverlapRatio, 'g', 12, 64))
 	b.WriteByte('|')
 	b.WriteString(strconv.FormatBool(v.EnableIntradayExt))
+	b.WriteByte('|')
+	b.WriteString(string(v.ScaleMode))
 	b.WriteByte('|')
 	for _, d := range v.Degrees {
 		b.WriteString(string(d))

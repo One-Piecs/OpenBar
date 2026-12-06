@@ -433,6 +433,8 @@ type AnalysisResult struct {
 	Levels           map[Degree]*LevelResult `json:"levels"`
 	Order            []Degree                `json:"order"`
 	ETFOverlapUsed   bool                    `json:"etf_overlap_used"`
+	ScaleUsed        ScaleMode               `json:"scale_used,omitempty"`
+	PriceSpanRatio   float64                 `json:"price_span_ratio,omitempty"`
 	Factors          map[Degree]float64      `json:"factors"`
 	MinGap           int                     `json:"min_gap"`
 	ATRLength        int                     `json:"atr_length"`

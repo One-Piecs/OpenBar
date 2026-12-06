@@ -52,8 +52,18 @@ func waveHeadingText(row *wave.LevelResult) string {
 	if row.Active.Direction <= 0 {
 		dirWord = lang.T("下跌")
 	}
+	broken := ""
+	switch row.Status {
+	case "invalidated":
+		broken = lang.T("已失效")
+	case "conflict":
+		broken = lang.T("结构冲突")
+	}
 	if lang.English() {
 		stage := "Wave " + row.Active.Label
+		if broken != "" {
+			return fmt.Sprintf("%s · %s · %s", name, stage, broken)
+		}
 		if row.Status == "provisional" {
 			return fmt.Sprintf("%s · %s %s (Provisional)", name, stage, dirWord)
 		}
@@ -62,6 +72,9 @@ func waveHeadingText(row *wave.LevelResult) string {
 	wText := row.Active.Label + " 浪"
 	if len(row.Active.Label) == 1 && row.Active.Label[0] >= '1' && row.Active.Label[0] <= '5' {
 		wText = "第 " + row.Active.Label + " 浪"
+	}
+	if broken != "" {
+		return fmt.Sprintf("%s · %s · %s", name, wText, broken)
 	}
 	if row.Status == "provisional" {
 		return fmt.Sprintf("%s · 疑似 %s%s（待确认）", name, wText, dirWord)
@@ -254,6 +267,58 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			}
 		})
 
+		scaleIdx := 12
+		if ind.Kind == "autofib" {
+			scaleIdx = 6
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, lang.T("价格尺度")).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+			ui.Box(c).Grow(1)
+			cur := 0
+			if len(ind.Params) > scaleIdx {
+				cur = int(ind.Params[scaleIdx])
+			}
+			ui.Row(c).Shrink(0).Padding(2).Radius(6).Background(k.field).Border(1, k.line).Gap(2).Children(func() {
+				for _, p := range []struct {
+					idx   int
+					key   string
+					label string
+				}{{0, "wave-scale-auto", "自动"}, {1, "wave-scale-linear", "线性"}, {2, "wave-scale-log", "对数"}} {
+					btn := ui.ButtonBase(c.Key(p.key)).Height(21).Padding(0, 8).Radius(4).Cursor(ui.CursorPointer).Label(lang.T(p.label))
+					fg, w := t.TextMuted, 500
+					if cur == p.idx {
+						btn.Background(k.bg).Border(1, k.line)
+						fg, w = k.text, 600
+					} else if btn.Hovered() {
+						btn.Background(k.hover)
+						fg = k.text
+					}
+					if btn.Children(func() { ui.Text(c, lang.T(p.label)).FontSize(10.5).FontWeight(w).TextColor(fg).SingleLine() }).Clicked() {
+						ind.fix()
+						if len(ind.Params) > scaleIdx {
+							ind.Params[scaleIdx] = float64(p.idx)
+						}
+						if s.wave != nil {
+							s.wave.syncKey = ""
+						}
+						a.save()
+					}
+				}
+			})
+		})
+		if ok && res.ScaleUsed == wave.ScaleLog {
+			label := lang.T("对数")
+			if cur := scaleChoiceOf(ind, scaleIdx); cur == 0 {
+				label = lang.T("对数(自动)")
+			}
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				chanBadge(c, label, k.accent, k.accent.Alpha(0.14))
+				ui.Text(c, lang.T("自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算")).FontSize(10).TextColor(t.TextMuted)
+			})
+		} else if ok && res.ScaleUsed != wave.ScaleLog && res.PriceSpanRatio >= wave.AutoLogPriceRatio {
+			ui.Text(c, fmt.Sprintf(lang.T("历史价格跨度达 %.0f 倍，线性尺度易失真，建议切至对数尺度"), res.PriceSpanRatio)).FontSize(10).TextColor(k.downInk)
+		}
+
 		if !ok {
 			chanCard(c, k, func() {
 				ui.Text(c, lang.T("正在计算波浪结构…")).FontSize(11.5).TextColor(t.TextMuted)
@@ -313,7 +378,13 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 							if lvl.Active.Invalidation.Breach == "above" {
 								col = k.downInk
 							}
-							ui.Text(c, a.priceText(a.symbol, lvl.Active.Invalidation.Price)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(col).SingleLine().Shrink(0)
+							if lvl.Status == "invalidated" || lvl.Status == "conflict" {
+								col = t.TextMuted
+								ui.Text(c, a.priceText(a.symbol, lvl.Active.Invalidation.Price)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(col).SingleLine().Shrink(0)
+								chanBadge(c, waveStatusLabel(lvl.Status, false), k.downInk, k.downInk.Alpha(0.14))
+							} else {
+								ui.Text(c, a.priceText(a.symbol, lvl.Active.Invalidation.Price)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(col).SingleLine().Shrink(0)
+							}
 						} else {
 							chanBadge(c, waveStatusLabel(lvl.Status, lvl.Skipped), t.TextMuted, k.field)
 						}

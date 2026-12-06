@@ -110,10 +110,10 @@ func technicalLegs(level Degree, pivots []Pivot, parentID, floor string, inherit
 	return legs
 }
 
-func cleanPrefix(m *MarketBars, count Count, overlap float64, level Degree) Count {
+func cleanPrefix(m *MarketBars, count Count, overlap float64, level Degree, logScale bool) Count {
 	for i := 1; i <= count.Done(); i++ {
 		sub := Count{Labels: count.Labels, Points: count.Points[:i+1], Direction: count.Direction}
-		if code, _ := CompletedLegsViolation(m, sub, overlap, level); code != "" {
+		if code, _ := CompletedLegsViolationWithScale(m, sub, overlap, level, logScale); code != "" {
 			return Count{Labels: count.Labels, Points: count.Points[:i], Direction: count.Direction}
 		}
 	}
@@ -165,7 +165,7 @@ func groupFor(times []string, waves []Segment, source *Segment, status string) S
 	return grp
 }
 
-func historicalGroup(m *MarketBars, level Degree, source Segment, times []string, atr map[string]float64, factor float64, gap, atrLength int, overlap float64) SubWaveGroup {
+func historicalGroup(m *MarketBars, level Degree, source Segment, times []string, atr map[string]float64, factor float64, gap, atrLength int, overlap float64, logScale bool) SubWaveGroup {
 	startDate, endDate := source.StartTime, source.EndTime
 	floor := source.AvailableSince
 	direction := source.Direction
@@ -191,7 +191,7 @@ func historicalGroup(m *MarketBars, level Degree, source Segment, times []string
 	}
 
 	bars := m.SampleAfter(level, startDate, endDate)
-	det := Detect(bars, factor, gap, atrLength, &seed, atr)
+	det := DetectWithScale(bars, factor, gap, atrLength, &seed, atr, logScale)
 	var interior []Pivot
 	for _, p := range det.Pivots[1:] {
 		if p.Time < endDate {
@@ -215,7 +215,7 @@ func historicalGroup(m *MarketBars, level Degree, source Segment, times []string
 	var result *Count
 	var bestPartial *Count
 	for _, tpl := range templates {
-		candidates := ChildCandidates(pivots, direction, tpl, overlap)
+		candidates := ChildCandidatesWithScale(pivots, direction, tpl, overlap, logScale)
 		for idx := range candidates {
 			cand := candidates[idx]
 			lastPt := cand.Points[len(cand.Points)-1]
@@ -224,7 +224,7 @@ func historicalGroup(m *MarketBars, level Degree, source Segment, times []string
 			if !complete && (cand.Done() == len(tpl) || atTerminal) {
 				continue
 			}
-			if code, _ := CompletedLegsViolation(m, cand, overlap, level); code != "" {
+			if code, _ := CompletedLegsViolationWithScale(m, cand, overlap, level, logScale); code != "" {
 				continue
 			}
 			if complete {
@@ -281,19 +281,19 @@ func historicalGroup(m *MarketBars, level Degree, source Segment, times []string
 	return groupFor(times, waves, &source, state)
 }
 
-func rootPrefix(m *MarketBars, level Degree, pivots []Pivot, overlap float64) []Segment {
+func rootPrefix(m *MarketBars, level Degree, pivots []Pivot, overlap float64, logScale bool) []Segment {
 	var records []Segment
 	i := 0
 	for i+1 < len(pivots) {
 		end := min(len(pivots), i+6)
 		sample := pivots[i:end]
-		count := ReadCount(sample, -sample[0].Kind, ImpulseLabels, overlap)
+		count := ReadCountWithScale(sample, -sample[0].Kind, ImpulseLabels, overlap, logScale)
 		if count.Done() == 5 && count.Violation == "" {
-			if code, _ := CompletedLegsViolation(m, count, overlap, level); code == "" {
+			if code, _ := CompletedLegsViolationWithScale(m, count, overlap, level, logScale); code == "" {
 				records = append(records, countLegs(level, count, "", sample[len(sample)-1].ConfirmedAt, nil)...)
 				i += count.Done()
 				corrEnd := min(len(pivots), i+4)
-				correction := ReadCount(pivots[i:corrEnd], -count.Direction, CorrectionLabels, overlap)
+				correction := ReadCountWithScale(pivots[i:corrEnd], -count.Direction, CorrectionLabels, overlap, logScale)
 				if correction.Done() == 3 && correction.Violation == "" {
 					records = append(records, countLegs(level, correction, "", correction.Points[len(correction.Points)-1].ConfirmedAt, nil)...)
 					i += correction.Done()
@@ -307,7 +307,7 @@ func rootPrefix(m *MarketBars, level Degree, pivots []Pivot, overlap float64) []
 	return records
 }
 
-func liveGroup(m *MarketBars, level Degree, row *LevelResult, count *Count, times []string, source *Segment, overlap float64) SubWaveGroup {
+func liveGroup(m *MarketBars, level Degree, row *LevelResult, count *Count, times []string, source *Segment, overlap float64, logScale bool) SubWaveGroup {
 	raw := row.Pivots
 	floor := ""
 	parentID := ""
@@ -318,7 +318,7 @@ func liveGroup(m *MarketBars, level Degree, row *LevelResult, count *Count, time
 
 	var records []Segment
 	if count != nil {
-		cleaned := cleanPrefix(m, *count, overlap, level)
+		cleaned := cleanPrefix(m, *count, overlap, level, logScale)
 		currentAnchor := ""
 		if row.Active != nil {
 			currentAnchor = row.Active.AnchorStartTime
@@ -332,7 +332,7 @@ func liveGroup(m *MarketBars, level Degree, row *LevelResult, count *Count, time
 				}
 			}
 			pre = append(pre, first)
-			records = append(records, rootPrefix(m, level, pre, overlap)...)
+			records = append(records, rootPrefix(m, level, pre, overlap, logScale)...)
 		}
 		recognition := cleaned.Points[len(cleaned.Points)-1].ConfirmedAt
 		if floor > recognition {
@@ -405,6 +405,11 @@ func skeletonFor(times []string, parents []Segment, latest Bar) []SkeletonPiece 
 
 // NestedLayers links parent-degree skeletons to historical and live subwave subdivisions across all analyzed degrees.
 func NestedLayers(m *MarketBars, order []Degree, levels map[Degree]*LevelResult, counts map[Degree]*Count, cfg Config, overlap float64) {
+	NestedLayersWithScale(m, order, levels, counts, cfg, overlap, cfg.ScaleMode == ScaleLog)
+}
+
+// NestedLayersWithScale links parent-degree skeletons to subwave subdivisions in linear or log-price space.
+func NestedLayersWithScale(m *MarketBars, order []Degree, levels map[Degree]*LevelResult, counts map[Degree]*Count, cfg Config, overlap float64, logScale bool) {
 	latestDate := m.Daily[len(m.Daily)-1].date
 	var previous *LevelResult
 	for _, level := range order {
@@ -505,13 +510,13 @@ func NestedLayers(m *MarketBars, order []Degree, levels map[Degree]*LevelResult,
 		}
 
 		if len(finished) > 0 {
-			atr := WilderATR(m.Frames[level], cfg.ATRLength)
+			atr := WilderATRWithScale(m.Frames[level], cfg.ATRLength, logScale)
 			for _, fp := range finished {
-				row.SubWaves = append(row.SubWaves, historicalGroup(m, level, fp, times, atr, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, overlap))
+				row.SubWaves = append(row.SubWaves, historicalGroup(m, level, fp, times, atr, cfg.Factor(level), cfg.MinGap, cfg.ATRLength, overlap, logScale))
 			}
 		}
 		if cnt := counts[level]; cnt != nil && (row.Parent == nil || activeParent != nil) {
-			row.SubWaves = append(row.SubWaves, liveGroup(m, level, row, cnt, times, activeParent, overlap))
+			row.SubWaves = append(row.SubWaves, liveGroup(m, level, row, cnt, times, activeParent, overlap, logScale))
 		}
 
 		for _, grp := range row.SubWaves {

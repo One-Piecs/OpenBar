@@ -40,20 +40,29 @@ func Waiting(reason, impact string) []Scenario {
 
 // ReferenceAmplitude selects the reference wave excursion scale for target extensions.
 func ReferenceAmplitude(count Count, direction int, atr *float64, progress, price float64, pivots []Pivot) (float64, string) {
+	return ReferenceAmplitudeWithScale(count, direction, atr, progress, price, pivots, false)
+}
+
+// ReferenceAmplitudeWithScale selects reference wave excursion scale in linear or log-price units.
+func ReferenceAmplitudeWithScale(count Count, direction int, atr *float64, progress, price float64, pivots []Pivot, logScale bool) (float64, string) {
 	points := count.Points
+	minFloor := price * 0.002
+	if logScale {
+		minFloor = 0.002
+	}
 	if len(points) == 1 {
 		atr2 := 0.0
 		if atr != nil {
 			atr2 = 2 * (*atr)
 		}
-		return max(progress, atr2, price*0.002), "anchor_progress_or_two_atr"
+		return max(progress, atr2, minFloor), "anchor_progress_or_two_atr"
 	}
 	if slices.Equal(count.Labels, ImpulseLabels) && direction == count.Direction && count.Done() >= 1 {
 		i := count.Done()
 		if i%2 == 0 {
 			i--
 		}
-		return math.Abs(points[i].Price - points[i-1].Price), "completed_impulse"
+		return math.Abs(priceDelta(points[i].Price, points[i-1].Price, logScale)), "completed_impulse"
 	}
 	lastTime := points[len(points)-1].Time
 	swing := points[max(0, len(points)-2):]
@@ -64,9 +73,9 @@ func ReferenceAmplitude(count Count, direction int, atr *float64, progress, pric
 		}
 	}
 	if len(swing) < 2 {
-		return price * 0.002, "confirmed_swing"
+		return minFloor, "confirmed_swing"
 	}
-	return math.Abs(swing[1].Price - swing[0].Price), "confirmed_swing"
+	return math.Abs(priceDelta(swing[1].Price, swing[0].Price, logScale)), "confirmed_swing"
 }
 
 // NextExtensions returns the next 3 Fibonacci extension ratios strictly exceeding current progress.
@@ -104,6 +113,30 @@ func Projections(
 	transition string,
 	availableSince string,
 ) []Scenario {
+	return ProjectionsWithScale(
+		lastTime, price, dates, count, active, bounds, atr, parent,
+		breach, conflict, observedExtreme, pivots, transition, availableSince, false,
+	)
+}
+
+// ProjectionsWithScale computes the three conditional forward scenarios in linear or log-price space.
+func ProjectionsWithScale(
+	lastTime string,
+	price float64,
+	dates []string,
+	count Count,
+	active *ActiveWave,
+	bounds []Boundary,
+	atr *float64,
+	parent *ParentContext,
+	breach *BreachInfo,
+	conflict string,
+	observedExtreme *float64,
+	pivots []Pivot,
+	transition string,
+	availableSince string,
+	logScale bool,
+) []Scenario {
 	waitReason := conflict
 	if waitReason == "" {
 		waitReason = "等收盘后出现新的转折点再看。"
@@ -126,10 +159,32 @@ func Projections(
 	if observedExtreme != nil {
 		obsExt = *observedExtreme
 	}
-	progress := max(0, df*(price-base), df*(obsExt-base))
-	extreme := base + df*progress
-	amp, refSource := ReferenceAmplitude(count, d, atr, progress, price, pivots)
-	amp = max(amp, price*0.002)
+	useLog := logScale && price > 0 && base > 0 && obsExt > 0
+	project := func(anchor, offset float64) float64 {
+		if useLog && anchor > 0 {
+			if offset > 20 {
+				offset = 20
+			} else if offset < -20 {
+				offset = -20
+			}
+			return anchor * math.Exp(offset)
+		}
+		return anchor + offset
+	}
+
+	var progress, extreme, amp float64
+	var refSource string
+	if useLog {
+		progress = max(0, df*(math.Log(price)-math.Log(base)), df*(math.Log(obsExt)-math.Log(base)))
+		extreme = project(base, df*progress)
+		amp, refSource = ReferenceAmplitudeWithScale(count, d, atr, progress, price, pivots, true)
+		amp = max(amp, 0.002)
+	} else {
+		progress = max(0, df*(price-base), df*(obsExt-base))
+		extreme = base + df*progress
+		amp, refSource = ReferenceAmplitudeWithScale(count, d, atr, progress, price, pivots, false)
+		amp = max(amp, price*0.002)
+	}
 
 	low := 0.0
 	high := math.Inf(1)
@@ -222,25 +277,28 @@ func Projections(
 	if breach == nil && conflict == "" && low <= price && price <= high && low < high {
 		corrective := active.Label == "2" || active.Label == "4" || active.Label == "B"
 		if corrective {
-			retrA := clip(base + df*amp*0.382)
-			retrB := clip(base + df*amp*0.500)
-			alt := clip(base + df*amp*0.618)
+			retrA := clip(project(base, df*amp*0.382))
+			retrB := clip(project(base, df*amp*0.500))
+			alt := clip(project(base, df*amp*0.618))
 			standard := clip((retrA + retrB) / 2)
-			resumed := clip(standard - df*amp)
-			altResumed := clip(alt - df*amp*0.618)
+			if useLog && retrA > 0 && retrB > 0 {
+				standard = clip(math.Sqrt(retrA * retrB))
+			}
+			resumed := clip(project(standard, -df*amp))
+			altResumed := clip(project(alt, -df*amp*0.618))
 			publish(0, "pullback", retrA, retrB, []pathStep{{1, standard}, {4, resumed}}, primary, d)
-			publish(1, "deep_pullback", clip(alt-df*amp*0.118), alt, []pathStep{{1, standard}, {2, alt}, {4, altResumed}}, primary, d)
+			publish(1, "deep_pullback", clip(project(alt, -df*amp*0.118)), alt, []pathStep{{1, standard}, {2, alt}, {4, altResumed}}, primary, d)
 		} else {
 			initRatio := 1.0
 			if slices.Equal(count.Labels, CorrectionLabels) {
 				initRatio = 0.618
 			}
 			ratios := NextExtensions(progress, amp, initRatio)
-			rawNear := base + df*amp*ratios[0]
-			rawFar := base + df*amp*ratios[1]
-			rawAlt := base + df*amp*ratios[2]
+			rawNear := project(base, df*amp*ratios[0])
+			rawFar := project(base, df*amp*ratios[1])
+			rawAlt := project(base, df*amp*ratios[2])
 			near, far, altFar := clip(rawNear), clip(rawFar), clip(rawAlt)
-			retest := clip(price - df*amp*0.382)
+			retest := clip(project(price, -df*amp*0.382))
 
 			result[0].ReferenceAmplitude = amp
 			result[0].ReferenceSource = refSource
@@ -262,12 +320,12 @@ func Projections(
 				result[1].FibMultipliers = []float64{ratios[1], ratios[2]}
 				result[1].TargetClipped = far != rawFar || altFar != rawAlt
 				publish(1, "extend", far, altFar, []pathStep{
-					{0, clip(price - df*amp*0.15)},
-					{2, clip(price + df*amp*0.25)},
+					{0, clip(project(price, -df*amp*0.15))},
+					{2, clip(project(price, df*amp*0.25))},
 					{4, altFar},
 				}, primary, d)
 			} else if df*(retest-price) < 0 {
-				shallow := clip(price - df*amp*0.236)
+				shallow := clip(project(price, -df*amp*0.236))
 				if fmt.Sprintf("%.2f", retest) == fmt.Sprintf("%.2f", shallow) {
 					shallow = price
 					compact := price + (retest-price)*0.618
@@ -303,15 +361,19 @@ func Projections(
 	}
 	lastLeg := 0.0
 	if len(points) >= 2 {
-		lastLeg = math.Abs(points[len(points)-1].Price - points[len(points)-2].Price)
+		lastLeg = math.Abs(priceDelta(points[len(points)-1].Price, points[len(points)-2].Price, useLog))
 	}
 	atrVal := 0.0
 	if atr != nil {
 		atrVal = *atr
 	}
-	defScale := max(lastLeg, atrVal, price*0.002)
-	def0 := max(price*0.001, baseBreak+float64(side)*defScale*0.5)
-	def1 := max(price*0.001, baseBreak+float64(side)*defScale*1.0)
+	minStep := price * 0.002
+	if useLog {
+		minStep = 0.002
+	}
+	defScale := max(lastLeg, atrVal, minStep)
+	def0 := max(price*0.001, project(baseBreak, float64(side)*defScale*0.5))
+	def1 := max(price*0.001, project(baseBreak, float64(side)*defScale*1.0))
 	revSide := "below"
 	if side < 0 {
 		revSide = "above"

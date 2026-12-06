@@ -1,6 +1,16 @@
 package wave
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
+
+func priceDelta(a, b float64, logScale bool) float64 {
+	if logScale && a > 0 && b > 0 {
+		return math.Log(a) - math.Log(b)
+	}
+	return a - b
+}
 
 type extremeItem struct {
 	swing   Swing
@@ -81,6 +91,11 @@ func confirmedTimeForBar(bar Bar) int64 {
 // backend/pivots.py:detect. Confirmed pivots are prefix-invariant under future bar
 // additions, and unclosed forming bars never confirm pivots.
 func Detect(bars []Bar, factor float64, gap, atrLength int, seed *Pivot, atrByPeriod map[string]float64) Detection {
+	return DetectWithScale(bars, factor, gap, atrLength, seed, atrByPeriod, false)
+}
+
+// DetectWithScale runs causal ATR reversal pivot detection in linear or log-price space.
+func DetectWithScale(bars []Bar, factor float64, gap, atrLength int, seed *Pivot, atrByPeriod map[string]float64, logScale bool) Detection {
 	if gap <= 0 {
 		gap = 2
 	}
@@ -89,7 +104,7 @@ func Detect(bars []Bar, factor float64, gap, atrLength int, seed *Pivot, atrByPe
 	}
 	atr := atrByPeriod
 	if atr == nil {
-		atr = WilderATR(bars, atrLength)
+		atr = WilderATRWithScale(bars, atrLength, logScale)
 	}
 
 	var pivots []Pivot
@@ -126,8 +141,8 @@ func Detect(bars []Bar, factor float64, gap, atrLength int, seed *Pivot, atrByPe
 				v := barExtreme(bar, 1, i)
 				highs = &v
 			}
-			up := i-lows.index >= gap && bar.High >= lows.swing.Price+threshold
-			down := i-highs.index >= gap && bar.Low <= highs.swing.Price-threshold
+			up := i-lows.index >= gap && priceDelta(bar.High, lows.swing.Price, logScale) >= threshold
+			down := i-highs.index >= gap && priceDelta(highs.swing.Price, bar.Low, logScale) >= threshold
 			if up == down {
 				continue
 			}
@@ -167,7 +182,7 @@ func Detect(bars []Bar, factor float64, gap, atrLength int, seed *Pivot, atrByPe
 			oppExtreme = bar.Low
 		}
 		if i > candidate.index && i-lastConfirmation >= gap &&
-			float64(search)*(candidate.swing.Price-oppExtreme) >= threshold &&
+			float64(search)*priceDelta(candidate.swing.Price, oppExtreme, logScale) >= threshold &&
 			float64(search)*(candidate.swing.Price-lastPivot.Price) > 0 {
 			cTime := confirmedTimeForBar(bar)
 			pivots = append(pivots, Pivot{
@@ -223,6 +238,7 @@ func Detect(bars []Bar, factor float64, gap, atrLength int, seed *Pivot, atrByPe
 type PivotDetector struct {
 	factor           float64
 	gap              int
+	logScale         bool
 	search           int
 	pivots           []Pivot
 	candidate        *extremeItem
@@ -237,12 +253,18 @@ type PivotDetector struct {
 
 // NewPivotDetector initializes an incremental pivot detector.
 func NewPivotDetector(factor float64, gap int, seed *Pivot) *PivotDetector {
+	return NewPivotDetectorWithScale(factor, gap, seed, false)
+}
+
+// NewPivotDetectorWithScale initializes an incremental pivot detector in linear or log-price space.
+func NewPivotDetectorWithScale(factor float64, gap int, seed *Pivot, logScale bool) *PivotDetector {
 	if gap <= 0 {
 		gap = 2
 	}
 	d := &PivotDetector{
 		factor:           factor,
 		gap:              gap,
+		logScale:         logScale,
 		lastConfirmation: -gap,
 	}
 	if seed != nil {
@@ -301,8 +323,8 @@ func (d *PivotDetector) StepClosed(bar Bar, atr float64, hasATR bool) bool {
 			v := barExtreme(bar, 1, i)
 			d.highs = &v
 		}
-		up := i-d.lows.index >= d.gap && bar.High >= d.lows.swing.Price+threshold
-		down := i-d.highs.index >= d.gap && bar.Low <= d.highs.swing.Price-threshold
+		up := i-d.lows.index >= d.gap && priceDelta(bar.High, d.lows.swing.Price, d.logScale) >= threshold
+		down := i-d.highs.index >= d.gap && priceDelta(d.highs.swing.Price, bar.Low, d.logScale) >= threshold
 		if up == down {
 			d.trimWindow()
 			return false
@@ -347,7 +369,7 @@ func (d *PivotDetector) StepClosed(bar Bar, atr float64, hasATR bool) bool {
 		oppExtreme = bar.Low
 	}
 	if i > d.candidate.index && i-d.lastConfirmation >= d.gap &&
-		float64(d.search)*(d.candidate.swing.Price-oppExtreme) >= threshold &&
+		float64(d.search)*priceDelta(d.candidate.swing.Price, oppExtreme, d.logScale) >= threshold &&
 		float64(d.search)*(d.candidate.swing.Price-lastPivot.Price) > 0 {
 		cTime := confirmedTimeForBar(bar)
 		d.pivots = append(d.pivots, Pivot{

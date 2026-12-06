@@ -35,6 +35,9 @@ var waveIndicator = indKind{
 		{name: "允许 ETF 重叠容差", kind: paramBool, def: 0, tip: "非标准波浪规则：仅对 ETF 允许 4 浪最多 3% 回踩进入 1 浪区间"},
 		pnum("线宽", 1.6, 1, 4, 0.2),
 		pnum("透明度 %", 85, 20, 100, 5),
+		{name: "价格尺度", kind: paramChoice, opts: []option{
+			{"0", "自动"}, {"1", "线性"}, {"2", "对数"},
+		}, tip: "自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算"},
 	},
 }
 
@@ -54,7 +57,40 @@ var autoFibIndicator = indKind{
 		{name: "显示扩展位", kind: paramBool, def: 1},
 		{name: "显示价格标签", kind: paramBool, def: 1},
 		{name: "允许 ETF 重叠容差", kind: paramBool, def: 0, tip: "非标准波浪规则：仅对 ETF 允许 4 浪最多 3% 回踩进入 1 浪区间"},
+		{name: "价格尺度", kind: paramChoice, opts: []option{
+			{"0", "自动"}, {"1", "线性"}, {"2", "对数"},
+		}, tip: "自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算"},
 	},
+}
+
+// waveScaleForChoice maps the 价格尺度 parameter index to a wave.ScaleMode.
+func waveScaleForChoice(idx int) wave.ScaleMode {
+	switch idx {
+	case 1:
+		return wave.ScaleLinear
+	case 2:
+		return wave.ScaleLog
+	default:
+		return wave.ScaleAuto
+	}
+}
+
+func scaleChoiceOf(ind *indicator, idx int) int {
+	if ind == nil || len(ind.Params) <= idx {
+		return 0
+	}
+	return int(ind.Params[idx])
+}
+
+// waveScaleChoice is the inverse of waveScaleForChoice.
+func waveScaleChoice(m wave.ScaleMode) float64 {
+	switch m {
+	case wave.ScaleLinear:
+		return 1
+	case wave.ScaleLog:
+		return 2
+	}
+	return 0
 }
 
 // waveSeriesState stores computed Elliott Wave results, async tracking, and snapshot/replay state per chart series.
@@ -178,6 +214,7 @@ func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
 	if len(ind.Params) > 1 && ind.Params[1] >= 2 {
 		cfg.ATRLength = int(ind.Params[1])
 	}
+	cfg.ScaleMode = wave.NormalizeScaleMode(prefs.ScaleMode)
 	if ind.Kind == "wave" {
 		if len(ind.Params) > 2 && ind.Params[2] >= 1 {
 			cfg.MinGap = int(ind.Params[2])
@@ -185,9 +222,15 @@ func waveConfigFromIndicator(ind *indicator, prefs wavePrefs) wave.Config {
 		if len(ind.Params) > 9 {
 			cfg.AllowETFOverlap = ind.Params[9] != 0
 		}
+		if len(ind.Params) > 12 {
+			cfg.ScaleMode = waveScaleForChoice(int(ind.Params[12]))
+		}
 	} else if ind.Kind == "autofib" {
 		if len(ind.Params) > 5 {
 			cfg.AllowETFOverlap = ind.Params[5] != 0
+		}
+		if len(ind.Params) > 6 {
+			cfg.ScaleMode = waveScaleForChoice(int(ind.Params[6]))
 		}
 	}
 	return cfg.Validate()
@@ -572,7 +615,9 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		var hourlyRaw []wave.RawBar
 		var dailyObs, hourlyObs time.Time
 
-		if len(existingDaily) > 0 {
+		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
+		// fetch deeper history unless the snapshot is already deep.
+		if len(existingDaily) >= 2000 {
 			dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
 			dailyObs = asOf
 		} else {
@@ -581,10 +626,13 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			if replaying {
 				endMs = replayAt
 			}
-			ent := mgr.fetchBarsWithDedupe(ctx, feed, dKey, endMs, 1500, 86_400_000, time.Minute, now)
+			ent := mgr.fetchBarsWithDedupe(ctx, feed, dKey, endMs, 2200, 86_400_000, time.Minute, now)
 			if ent.err == "" && len(ent.bars) > 0 {
 				dailyRaw = ent.bars
 				dailyObs = ent.observedAt
+			} else if len(existingDaily) > 0 {
+				dailyRaw = marketBarsToWaveRaw(existingDaily, 86_400_000, "sharedFeed")
+				dailyObs = asOf
 			} else if a.interval == "1d" {
 				dailyRaw = marketBarsToWaveRaw(closedCopy, 86_400_000, "chart")
 				dailyObs = asOf
