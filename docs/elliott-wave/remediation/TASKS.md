@@ -1,33 +1,19 @@
-# Elliott Wave V1.1 Remediation Tasks
+# Elliott Wave V1.1 Remediation Task Checklist (`TASKS.md`)
 
-Status vocabulary: `TODO`, `IN PROGRESS`, `PASS`, `FAIL`, `PARTIAL`, `NOT VERIFIED`.
+Status vocabulary: `PASS`, `FAIL`, `PARTIAL`, `NOT VERIFIED`.
 
-## R00 Baseline and reproduction
-
-- [x] Fetch latest target branch and compare to requested baseline: same commit `1fee4de`.
-- [x] Create isolated `fix/wave-engine-correctness` worktree.
-- [ ] Record tree, Go/toolchain, licenses and project checks.
-- [ ] Reproduce each reported issue or mark the claim not reproduced with evidence.
-
-## Correctness sequence
-
-- [x] R01 ScaleAuto causality. Added failing reproducers, causal dual tracks, completed-session AsOf selection, transition metadata, and tests for prefix/mutation/AsOf/threshold/forming-bar/frozen-state/Pine. Targeted wave/Pine tests pass.
-- [x] R02 Latest-wins scheduling. Added deterministic queued-worker tests for pending requests, stale success/error rejection, config/bar/replay/symbol changes, snapshot gate, error retry, and visible analysis state. Targeted tests and full `go test ./...` pass; targeted Race Detector remains pending.
-- [x] R03 MTF revision/cache identity. Baseline repro confirmed history revision miss. Added chart event revision, MTF timeframe invalidation/epoch checks, and complete daily/hourly/source/calendar/session/adjustment/AsOf cache identity. Targeted tests pass; platform and full suite reruns remain pending.
-- [x] R04 Time semantics. Reproduced fixed-span close errors, introduced `ResolveBarCloseTime`, routed native/Pine conversions through it, preserved replay ObservedAt, dropped unknown-close replay bars, and kept weekly/monthly chart inputs at their native degree. Targeted and full suite pass; full authoritative holiday coverage remains R07.
-- [ ] R05 Native/Pine parity (PARTIAL, blocking). Same-input probe reproduced native/Pine phase and lifecycle divergence. Pine now labels Local/Full mode and rejects missing or timestamp-misaligned Full state; the native historical Full-state producer and exhaustive parity suite remain to be designed and implemented.
-- [ ] R06 Preset precedence (PARTIAL). Fixed the reproduced Fine MinGap default override and verified Fine/Standard/Macro plus non-default override cases. The persisted indicator schema cannot distinguish a user explicitly choosing a value equal to the old generic default from an untouched default; migration/override-bit design remains.
-- [ ] R07 Exchange calendars (PARTIAL). Unknown exchanges no longer inherit XNYS. Existing XNYS rules and CN/HK weekday/fixed-holiday logic are not authoritative complete calendars; offline exchange-sourced coverage and unknown-range policy remain to be implemented.
-- [ ] R08 Resource lifecycle (PARTIAL). Replaced slice LRU with O(1) map+list, bounded success/failure metadata, added 10k-key/backoff tests, and made shared fetch cancellation waiter-aware. Targeted race tests pass. Cache byte weights, 10k-symbol/long-run memory, broad network pressure and app-close lifecycle evidence remain.
-- [ ] R09 Golden parity. Audit fixtures and deepen assertions without asserting unsupported algorithm equivalence.
-- [ ] R10 CI gates. Audit triggers and add only runnable, platform-appropriate gates.
-- [ ] R11 Related source audit. Confirmed and fixed weekly/monthly bars routed as daily inputs; remaining lifecycle, snapshots, confluence, and complexity checks are still open.
-
-## Final acceptance
-
-- [ ] Re-run all repository tests, vet, targeted and race tests as supported.
-- [ ] Run requested benchmark matrix only where meaningful; record same-environment limitations.
-- [ ] Verify Windows and Darwin builds, marking unavailable platforms `NOT VERIFIED`.
-- [ ] Complete reports and Q0-Q8 matrix with honest PASS/FAIL/PARTIAL/NOT VERIFIED status.
-- [ ] Review diff, run deslop, commit each verifiable unit in Chinese.
-- [ ] Confirm no merge or release was performed.
+| Phase | Scope | Status | Commit | Verification Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| **R00** | Branch isolation (`fix/wave-engine-correctness`), baseline `1fee4de` check, license check, issue reproduction | **PASS** | Baseline `1fee4de` | Main repo untouched; `TestLicensesHaveEveryModule` pass |
+| **R01** | `ScaleAuto` causality in `Analyze` / `EvaluateSeries` / `Pine`, transition metadata, sub-hour `ComputeDataRevisionAll` | **PASS** | `f6529e6`, `eafc461` | Prefix invariance, future mutation invariance, historical `AsOf` across `Linear`/`Log`/`Auto` |
+| **R02** | Latest-wins async scheduler, immutable `waveAnalysisRequest`, `acceptWaveAnalysisResult`, UI post wrapper | **PASS** | `3d28e0b`, `eafc461` | `TestWavePendingRequestNotDropped`, stale result/error rejection, bilingual `"波浪结果已过期"`, `-race` pass |
+| **R03** | MTF revision identity (`DataSource`, `Adjustment`, `EffectiveScale`, `CalendarVersion`), event-driven `chartRev`, `liveAnalysisBoundaryMs` | **PASS** | `be17e24`, `652e00d`, `eafc461` | `TestWaveBaselineHistoryRevisionRepro`, live cache hit >0%, multi-pane invalidation, async barrier tests |
+| **R04** | Unified `ResolveBarCloseTimeForSession`, US ETH `04:00–20:00` & overnight `20:00–04:00`, CN/HK lunch clipping, replay `ObservedAt` | **PASS** | `9fb7928`, `9ae3d38` | `TestWaveCalendarAwareRawCloseTimes`, early close, DST spring/fall, unresolved historical close fail-closed |
+| **R05** | Unified causal `EvaluateFullSeries` + `ProjectBarWaveState`, `UsesWave`, `attachWaveFullEnv`, sticky Local invalidation | **PASS** | `5dd6abf`, `404afe1` | `TestWavePineFullContext*`, `TestWaveNativePineParentParity`, `TestEvaluateFullSeriesCausalAndParity`, `BenchmarkEvaluateFullSeries500` (`31.28 ms/op`) |
+| **R06** | `waveIndicatorConfig` (`SchemaVersion = 2`), 4-layer precedence, `syncDirectWaveParamEdits`, `"恢复预设默认"` reset button | **PARTIAL** | `4adafb3`, `9b2bfd4` | All 8 R06 tests pass (`PARTIAL` strictly for legacy v1 ambiguous explicit-default edge case, documented in `MIGRATION.md`) |
+| **R07** | Authoritative offline calendars (`XNYS` 1998–2027, `XSHG`/`XSHE`/`XHKG` 2020–2026), half-days & pre-SWT weather, fail-closed policy | **PASS** | `57ac7ef`, `9ae3d38` | All 10 R07 tests in `work/wave/calendar_test.go` pass under `-race` |
+| **R08** | Byte-weighted `O(1)` LRUs, bounded epochs, `sharedWaveContext` waiter refcounting, `close()` & `deleteIndicator` cleanup | **PASS** | `652e00d`, `fe9f1be` | All 10 R08 tests pass (10k-key heap check, singleflight partial/all cancel, fetch panic guard, `-race` pass) |
+| **R09** | `1e-6` deep golden parity across all 8 fixtures, `tools/wave_golden_manifest.go` + `MANIFEST.json`, 15 regimes, 8 properties | **PASS** | `617001c` | `go run tools/wave_golden_manifest.go -verify`, `go test -race -count=1 ./wave` (**119 passed**) |
+| **R10** | `.github/workflows/ci.yml` (`./wave` tests/race, correctness gate, branches) & non-skippable `release.yml` P0 gate | **PASS** | `5770443` | Ruby YAML validation + exact local gate runs pass (`19 ./wave`, `7 ./pine`; remote GitHub Actions pending push) |
+| **R11** | All 7 related risks (`chartWaveDegree`, sub-hour fail-closed, `waveLocalFallback` & intraday parity, parent invalidation, snapshots, confluence) | **PASS** | `9fb7928`, `796efb3` | `work/wave_r11_test.go` + all root/package `-race` regressions pass |
+| **R12** | Before/After benchmarks (`1fee4de` vs HEAD), full verification matrix, all 15 remediation docs + `REPORT.html` + 10 synced docs, `.audit/` removal | **PASS** | `e238a1a` + doc commit | `go test -count=1 ./...` (**878 passed in 9 packages**), `go vet` (macOS + Windows), `-race` (**317 + 94 passed**), darwin & windows builds |

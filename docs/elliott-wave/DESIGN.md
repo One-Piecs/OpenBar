@@ -4,11 +4,10 @@
 
 - **Target Repository**: `One-Piecs/OpenBar`
 - **Base Branch**: `origin/feat/chan-chart-overlay`
-- **Base Commit SHA**: `ee9d9ae7f12d71d3d5cec50d2a0afc0917d50c94`
-- **Development Branch**: `feat/elliott-wave-engine` (isolated Git worktree)
-- **Reference Project**: `https://github.com/3YI29/WaveDesk` (MIT License)
-- **Reference Commit SHA**: `824e95695460d845076d3a03347478ac62a3ce8e`
-- **Architecture Pattern**: Pure Go Core Engine (`work/wave/`) + MyGo Native Chart & Detail Panel (`work/wave_*.go`) + OpenBar Private Pine Extensions (`work/pine/wave.go`)
+- **Remediation Branch**: `fix/wave-engine-correctness` (from baseline `1fee4deef222d8611d9debb2f4e64343b1ceb9c2`)
+- **Reference Project**: `https://github.com/3YI29/WaveDesk` (MIT License, commit `824e95695460d845076d3a03347478ac62a3ce8e`)
+- **Architecture Pattern**: Unified Pure Go Causal Engine (`work/wave/`, `wave-v5-unified-causal`) + Latest-Wins MyGo Native Chart & Detail Panel (`work/wave_*.go`) + Aligned Pine Full Extensions (`work/pine/wave.go`)
+- **V1.1 Remediation Suite**: See [`remediation/REPORT.html`](remediation/REPORT.html) & [`remediation/DESIGN.md`](remediation/DESIGN.md)
 
 ---
 
@@ -93,13 +92,11 @@ Every timestamped artifact tracks five explicit time fields (stored in Unix mill
 ## 5. Multi-Timeframe Cascade & Data Manager (`work/wave_data.go`)
 
 - **Standard Degrees**: `3M -> 1M -> 1W -> 1D -> 4H -> 1H` (matching WaveDesk).
-- **Experimental Intraday Extension**: Optional `30m -> 15m -> 5m -> 1m` behind explicit `EnableIntradayExt` config flag; requires explicit opt-in and independent validation rather than reusing daily/hourly ATR parameters blindly.
-- **Cache & Request Hygiene**:
-  - Bounded LRU bar cache (64 entries) and analysis cache (128 entries) keyed by `(Symbol, Market, Interval, Session, Adjustment, AlgoVer, ConfigHash, DataRevision, ReplayCutoff)`.
-  - Reuses live bars already loaded in `a.feeds[a.feedKey(sym, tf)]` before issuing any network fetch.
-  - Fetches remaining higher/lower TF history using one-shot `a.barFeed(sym).Klines(...)` (preserving `StocksETH` / `FuturesRTH` / Longbridge `Session`), deduplicated via in-flight singleflight map and throttled by bounded concurrency (`sem` size 4) and cooldowns.
-  - Never opens secondary `Stream` WebSocket connections.
-  - Generation checks (`cell.gen == gen`) and context cancellation discard stale async completions immediately on symbol/interval/session switches.
+- **Latest-Wins & Unified Kernel (`V1.1 Remediation`)**:
+  - `work/wave/full_series.go` (`EvaluateFullSeries`, `ProjectBarWaveState`) unifies Pine `wave.*` charts/alerts with Native `Analyze()` (`analyzeFromMarketBarsWithCounts`).
+  - `work/wave/calendar_data.go` (`openbar-calendar-v4-authoritative`) bundles offline statutory/weather holiday & half-day schedules (`XNYS` 1998–2027, `XSHG`/`XSHE`/`XHKG` 2020–2026) and fails closed outside coverage or on unknown exchanges.
+  - `work/wave_data.go` uses byte-weighted `O(1)` map+list LRUs (`barsLRU` 64/16MiB, `analysisLRU` 128/32MiB, `fullSeriesLRU` 32/32MiB), waiter-refcounted `sharedWaveContext`, and monotonic symbol epochs.
+  - `work/wave_indicator.go` schedules requests via monotonic `requestSeq` + `pendingRequest` + `acceptWaveAnalysisResult`, persists user intent in `waveIndicatorConfig` (`SchemaVersion = 2`), enforces case-sensitive `chartWaveDegree`, and blocks child levels when parent status is `"invalidated"`/`"conflict"`/`"blocked"`.
 
 ---
 

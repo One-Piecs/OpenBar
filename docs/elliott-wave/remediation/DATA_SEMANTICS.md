@@ -1,22 +1,28 @@
-# Wave Data Time Semantics
+# Wave Engine Data & Time Semantics (`DATA_SEMANTICS.md`)
 
-## Contract implemented in this stage
+**Contract Version**: `AlgorithmVersion = "wave-v5-unified-causal"` · `CalendarVersion = "openbar-calendar-v4-authoritative"`
 
-- `BarOpenTime` is the upstream bar timestamp (`RawBar.Time`).
-- `BarCloseTime` is the calendar-derived earliest completion time for the interval. `wave.ResolveBarCloseTime` returns failure when the supported session model cannot establish it.
-- `ObservedAt` remains the wall-clock time at which the feed snapshot was obtained. Replay no longer rewrites it to the simulated `AsOf`.
-- `AvailableAt` and pivot `ConfirmedAt` remain derived by the engine from completed source bars; a forming parent bar is not eligible to influence a child state.
-- `AsOf` is the simulated analysis cutoff. Replay includes only rows whose resolved close is at or before that cutoff.
-- `TradingDate` is currently resolved through the existing `CalendarSpec` session mapping.
+## 1. Canonical Time & Bar Lifecycle Fields
 
-Native chart conversion, wave feed conversion, and Pine wave conversion call the same calendar close resolver. The resolver handles 24/7 fixed intervals, XNYS regular sessions and early closes represented by the existing calendar, XSHG/XSHE and XHKG lunch breaks, and daily/weekly/monthly/quarter endpoints. Calendar and algorithm versions are `openbar-calendar-v3` and `wave-v4-calendar-fail-closed` so cached results and research records do not mix old timing behavior with the new contract and unsupported-market handling.
+Every bar and derived Elliott Wave artifact carries explicit UTC millisecond and calendar-local string fields:
 
-## Fail-closed behavior
+1. **`Time` (`BarOpenTime`)**: Upstream bar open timestamp (UTC ms). Normalized by `NormalizeBars` which removes `<= 0` / NaN / Inf OHLCV bars, clamps negative volume to `0`, deduplicates matching timestamps (retaining latest), sorts chronologically, and populates `DataQuality`.
+2. **`CloseTime` (`BarCloseTime`)**: Resolved exclusively via `ResolveBarCloseTimeForSession(calName, session, interval, open)`:
+   - `XNYS`: regular `09:30–16:00 ET` (13:00 ET on bundled early-close dates); ETH `04:00–20:00 ET` (17:00 ET early close); overnight `20:00–04:00 ET` assigned to next open `T+1` session day (rejected if `T+1` is a holiday).
+   - `XSHG` / `XSHE`: `09:30–11:30`, `13:00–15:00 Asia/Shanghai` (intraday closes respect lunch `BreakStart` clipping; weekend makeup workdays never treated as trading days).
+   - `XHKG`: `09:30–12:00`, `13:00–16:00 Asia/Hong_Kong` (`12:00` on bundled half-days; pre-SWT full-day severe weather closures included 2020–2026).
+   - `24/7`: continuous UTC intervals (`open + span`, `1d/1w/1M/3M` UTC period buckets).
+   - Daily period (`Time % 86_400_000 == 0` UTC midnight or exchange-open `09:30` local) maps to trading date via `calendarDateForOpen` and resolves closing bell in exchange timezone (`time/tzdata` DST-aware).
+   - Historical hourly inputs with `CloseTime == 0` whose session close cannot be resolved fail closed before `NormalizeBars`.
+3. **`ConfirmedAt` / `ConfirmedTime`**: First closed bar timestamp at which `factor * ATR` reversal and `MinGap` confirmed the pivot (`ConfirmedTime > EventTime`).
+4. **`AvailableSince` / `AvailableTime`**: Earliest causal consumption instant (`max(pivot.ConfirmedTime, parent.AvailableTime)` across MTF cascade).
+5. **`AsOf` & `ObservedAt`**:
+   - Live mode (`AsOf == ObservedAt`): Latest session overlapping `[Open, Close]` where `AsOf < CloseTime` is marked `LatestIsForming = true` (`IsForming`), excluded from Wilder ATR, pivot confirmation, and `ScaleAuto` transition decisions.
+   - Replay mode (`AsOf < ObservedAt`): `ObservedAt` preserves wall-clock feed acquisition time (`DataProvenance = "replay_reconstructed"`); bars with `CloseTime > AsOf` or incomplete higher-degree buckets are truncated before normalization.
 
-Rows with no resolved close time are not admitted by the local fallback or replay cutoff. Pine marks the corresponding source row invalid when the caller provides OpenBar calendar context. This prevents an unknown timestamp from being substituted with its open time.
+## 2. Full Revision Identity & Cache Invalidation
 
-## Limits
-
-This is not a complete point-in-time market calendar. XSHG/XSHE and XHKG holidays remain simplified, XNYS holiday logic has finite modeled rules, and the current resolver does not model all US premarket/postmarket or futures overnight session variants. Provider-specific observed/available timestamps and point-in-time corporate-action adjustment history are not available in the current feed contract. These gaps remain open under R04/R07 and prohibit treating every market/session combination as verified.
-
-Historical data fetched today can reproduce prices but cannot prove what was observable at the historical instant unless the provider supplies point-in-time availability metadata. Replay must be interpreted within that limitation.
+`ComputeAnalysisRevision(mbDataRev, dataSource, calendarVersion, session, adjustment, asOfMs)` combined with `cfg.Hash()` and `ReplayAt` guarantees stale cache impossibility across:
+- Any historical bar insert, removal, or OHLCV edit (`ComputeDataRevisionAll` hashes daily + hourly + sub-hour slices — never length/last-close shortcuts).
+- Source switching (`DataSource`), dividend adjustment (`Adjustment`), session mode (`rth`/`eth`/`default`), calendar rules (`CalendarVersion`), scale preference (`RequestedScale` + resolved `EffectiveScale`), or `ReplayAt`.
+- Event-driven `chartRev` in `addBars` ensures zero O(N) full-history hashing per UI paint frame while immediately invalidating on real bar edits.

@@ -1,26 +1,25 @@
-# Native and Pine Parity Report
+# Native Engine & Pine Script Parity Report (`NATIVE_PINE_PARITY.md`)
 
-## Reproduction
+**Status**: **PASS** (Unified causal calculation path landed in commit `404afe1` + hardened in `796efb3`)
 
-A temporary deterministic probe built 1,000 24/7 hourly bars with `waveZigZagBars`, aggregated those same bars into daily OHLCV, then compared native `wave.Analyze` at the latest AsOf with Pine's per-bar `wave` state on the hourly series. The probe output was:
+## 1. Baseline Divergence (Reproduced at `1fee4de`)
 
-```text
-native dir/phase/parent=1/subdivision/1 status=active closed=1000
-Pine=1/B/1 status=invalidated
-```
+- **Repro**: Comparing native `wave.Analyze` against Pine `wave.*` (`EvaluateSeries`) on the same 1,000-bar `24/7` hourly series + aggregated daily series produced divergent states (`native dir=1 phase=subdivision status=active` vs `Pine dir=1 phase=B status=invalidated`).
+- **Root Cause**: Native mode ran top-down multi-degree `analyzeFromMarketBarsWithCounts`, while Pine ran single-chart `EvaluateSeries` with simplified parent aggregation, unlatched invalidation resets, and incomplete target/Fib constraints.
 
-This establishes a real difference in phase and lifecycle even though direction and parent direction happened to match for this sample. It does not quantify all output differences.
+## 2. Unified Causal Kernel Architecture (`work/wave/full_series.go`)
 
-## Root cause
+1. **Shared Execution Path**: `EvaluateFullSeries(in FullSeriesInput, cfg Config)` runs incremental pivot/regime tracking across `in.ChartBars` and invokes the exact same `analyzeFromMarketBarsWithCounts` core as native `Analyze()`, projecting each bar's state via `ProjectBarWaveState` (`Ready`, `Direction`, `Phase`, `Confirmed`, `PivotConfirmed`, `Invalidation`, `Target1..3`, `Fib236..Fib1618`, `ParentDirection`, `Status`, `EffectiveScale`, `ScaleTransition*`).
+2. **Chart & Alert Injection**:
+   - `work/pine/run.go`: Tracks `Script.UsesWave = true` whenever any `wave.*` built-in is compiled.
+   - `work/wave_indicator.go`: `attachWaveFullEnv` & `attachWaveAlertFullEnv` precompute/cache causal Full states in bounded `fullSeriesLRU` (`32` entries / `32 MiB`) and wire them into `work/pane.go` and `work/alerts.go`.
+3. **Fail-Closed Alignment Guard (`work/pine/wave.go`)**:
+   - When `UsesWave` is active in Full mode (`WaveMode == "full"`), missing, loading (`pineWaveBusy`), length-mismatched, or timestamp-misaligned Full states return `wave.mode() == "unavailable"` and `wave.ready() == false` — **never** silently substituting Local calculations.
+   - Local mode (`EvaluateSeries`) was also repaired to latch `countInvalidated` until recount, check `BoundsForWithScale`, clip targets, suppress `Target1..3` on `"invalidated"`/`"conflict"`, and compute log-space custom `wave.fib(ratio)`.
 
-Native `Analyze` creates session-aware daily and hourly frames and runs its full degree cascade with cross-degree constraints, candidate selection, and scenario/Fibonacci construction. Pine `ensureWaveRun` runs `EvaluateSeries` on the current chart series and synthesizes only a simplified next-parent series. There is no existing adapter that provides native Full historical states to Pine.
+## 3. Parity Verification Results
 
-## Safety change in this pass
-
-Pine now has explicit `WaveMode` and optional precomputed `WaveStates` plus their bar-open timestamps. In `full` mode, absent, length-mismatched, or timestamp-mismatched states yield unavailable values; Pine does not silently calculate a Local substitute. `wave.mode()` reports `local`, `full`, or `unavailable`. The empty mode preserves existing Local behavior for scripts that have not opted into Full state.
-
-`TestWavePineFullContextMissingData` and `TestWavePineFullContextUsesAlignedHistoricalStates` cover the injection contract, historical lookup, and fail-closed alignment.
-
-## Status and limits
-
-R05 is **PARTIAL**. No application producer currently computes and injects the native Full state series. The same-input native/Pine phase, Fibonacci, targets, invalidation lifecycle, parent state, replay batch, and quant API parity tests remain outstanding. Current Pine default behavior is Local and is not suitable as a substitute for a validated native Full strategy state. This issue blocks claims that the two adapters share one calculation kernel and blocks full Quant Workbench parity acceptance.
+- `work/wave/full_series_test.go`: `TestEvaluateFullSeriesCausalAndParity` (100% bar-for-bar match against `Analyze` across 140 daily and 100 hourly bars), `TestEvaluateFullSeriesParentInvalidatedAndLogScale`.
+- `work/pine/wave_test.go`: Full vs Local isolation, misaligned timestamp fail-closed (`"unavailable"`), log-space `wave.fib(ratio)`.
+- `work/wave_pine_parity_test.go`: End-to-end native `Analyze` vs `attachWaveFullEnv` vs `attachWaveAlertFullEnv` parity on UI chart & alerts (plus 5/5 `docs/elliott-wave/examples/*.pine` passing `go run ./cmd/pinecheck`).
+- `BenchmarkEvaluateFullSeries500/Daily_500`: **`31.28 ms/op`** (`93.1 MB`, `313,105 allocs`) on Apple M5 (`e238a1a`).

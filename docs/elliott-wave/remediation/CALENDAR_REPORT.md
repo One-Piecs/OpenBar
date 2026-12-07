@@ -1,17 +1,28 @@
-# Calendar and Time Semantics Report
+# Authoritative Exchange Calendars & Session Semantics Report (`CALENDAR_REPORT.md`)
 
-## R04 time semantics
+**Calendar Version**: `openbar-calendar-v4-authoritative` · **Algorithm Version**: `wave-v5-unified-causal` · **Commit**: `9ae3d38`
 
-Before the change, `marketBarsToWaveRaw` used `open + intervalMilliseconds`. A 15:30 ET hourly bar therefore closed at 16:30, daily bars stamped at UTC midnight ended 24 hours later, and DST did not adjust the inferred close. The deterministic reproducer is `go test -count=1 . -run '^TestWaveCalendarAwareRawCloseTimes$'` in `work/`; pre-fix output failed regular-close, spring-DST, autumn-DST, and UTC-midnight daily cases.
+## 1. Baseline Issues Resolved (R04 & R07)
 
-Native fallback, fetched bars, and Pine each inferred close times separately. Replay also replaced feed observation time with the replay cutoff and accepted a missing close timestamp as if the bar were available at its open. The shared `wave.ResolveBarCloseTime` now uses OpenBar's existing calendar/session model. Native conversion and Pine receive calendar and interval identity; replay preserves the actual fetch observation time and filters by bar close. Weekly and monthly chart bars no longer pass through the daily MTF adapter.
+1. **Silent `XNYS` Fallback Removed (`R07`)**: Unknown exchange prefixes (`LSE:VOD`, `TSE:7203`, `CFE:VX1!`, `UNKNOWN`, empty names) now map explicitly to `"UNSUPPORTED"` in `LookupCalendar` / `CalendarForSymbol` and fail closed with `ErrUnsupportedCalendar` instead of silently inheriting New York hours and holidays.
+2. **Bundled Authoritative Offline Holiday & Half-Day Datasets (`work/wave/calendar_data.go`)**:
+   - **`XNYS` (`1998-01-01` .. `2027-12-31`)**: Full statutory federal/exchange holidays including special closures (e.g., `2025-01-09` President Jimmy Carter National Day of Mourning) and scheduled `13:00 ET` early closes (`day before Independence Day`, `Black Friday`, `Christmas Eve`).
+   - **`XSHG` / `XSHE` (`2020-01-01` .. `2026-12-31`)**: Official SSE/SZSE annual holiday closures (including extended 2020 Spring Festival through Jan 31); mainland weekend makeup workdays (调休补班) never falsely become exchange trading days.
+   - **`XHKG` (`2020-01-01` .. `2026-12-31`)**: Official HKEX statutory holidays, half-day `12:00 HKT` sessions (Christmas Eve / New Year's Eve / Lunar New Year's Eve), and pre-SWT full-day severe weather closures (severe weather trading active from `2024-09-23`).
+   - **`24/7`**: Continuous UTC calendar for cryptocurrency instruments.
+3. **Out-of-Coverage Fail-Closed Policy**:
+   - `CalendarSpec.SessionStatus(date)` distinguishes `open`, `half_day`, `closed_holiday`, `closed_weekend`, `out_of_coverage`, and `unsupported`.
+   - Historical bars outside coverage return `ErrCalendarOutOfCoverage` / omit invalid sessions cleanly; forward-only `projectedSessionWindowFor` generates future scenario X-axis dates beyond `CoverageEnd` without relaxing historical session validation.
 
-`TestWaveCalendarAwareRawCloseTimes` covers normal and early US closes, DST transition dates, and daily UTC-midnight stamps. `TestResolveBarCloseTimeSessionAndCalendarBoundaries` covers China/Hong Kong lunch sessions, a holiday-shortened US week, leap-year month end, and 24/7 day/week boundaries. An after-hours regular-session bar is rejected. Full repository tests passed after these changes.
+## 2. Unified Intraday & Multi-Session Close Time Semantics (`R04`)
 
-R04 is **PARTIAL** because current calendar holiday rules and point-in-time data metadata do not prove every market's actual bar availability.
+- **`ResolveBarCloseTimeForSession(calName, session, interval, open)`**: Shared single source of truth called by `NewMarketBars`, `marketBarsToWaveRawForSession`, `waveLocalFallback`, and `work/pine/wave.go`.
+- **US ETH & Overnight (`XNYS`)**: Supports `04:00–20:00 ET` (or `17:00 ET` on half-days) and cross-midnight overnight sessions (`20:00–04:00 ET`), mapping `20:00–23:59 ET` bars to the `T+1` open session day and rejecting bars whose `T+1` session is a market holiday.
+- **CN / HK Lunch Break Clipping**: Morning session intraday intervals clip to `BreakStart` (`11:30 CST` for CN, `12:00 HKT` for HK); half-day HKEX sessions close cleanly at `12:00 HKT`.
+- **UTC-Midnight Daily Stamps & DST**: `calendarDateForOpen` preserves calendar dates on `Time % 86_400_000 == 0` while resolving exact closing bells in `cal.Loc` across Spring/Fall DST transitions.
+- **Unresolved Close Fail-Closed**: Historical hourly bars lacking `CloseTime` whose close time cannot be verified via `ResolveBarCloseTimeForSession` are rejected before `NormalizeBars`.
 
-## R07 calendar coverage
+## 3. Verification
 
-Source tracing showed that unknown prefixed markets fell through to XNYS. `TestWaveUnsupportedMarketCalendarFailsClosed` covers CME, CFFEX, FX, TSE, and TVC symbols. The calendar lookup now returns no session for unsupported exchanges, and cache/research versions are `openbar-calendar-v3` and `wave-v4-calendar-fail-closed`.
-
-R07 remains **PARTIAL**: XSHG/XSHE and XHKG holiday formulas remain simplified and lack official versioned schedules, coverage ranges, one-off exchange closures, and all half-day rules. XNYS rules also remain code-derived rather than sourced from a bundled authoritative calendar. US ETH/futures overnight variants are not modeled by the regular-session resolver. Do not infer calendar support for those cases from the passing boundary tests.
+- `work/wave/calendar_test.go`: All 10 R07 tests + calendar session, holiday, half-day, pre-SWT weather, out-of-coverage, and ETH overnight tests pass under `go test -race -count=1 ./wave`.
+- `work/wave_time_semantics_test.go` & `work/pine/wave_test.go`: All R04 replay `ObservedAt`, DST, early-close, CN/HK break, and weekly/monthly native-degree preservation tests pass under `-race`.

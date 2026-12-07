@@ -1,27 +1,27 @@
 # OpenBar Pine Script Elliott Wave Extensions
 
-OpenBar provides native Elliott Wave built-in functions (`wave.*`) in Pine Script v5/v6, backed directly by `candle/wave`'s zero-lookahead incremental engine (`wave.EvaluateSeries`).
+OpenBar provides native Elliott Wave built-in functions (`wave.*`) in Pine Script v5/v6, backed by `candle/wave`'s unified causal engine (`wave.EvaluateFullSeries` in aligned Full MTF mode, with `wave.EvaluateSeries` dual-track causal Local mode when standalone) and queryable via `wave.mode()`.
 
 ## Built-in Function Reference
 
 | Function | Signature | Return Type | Semantics | When Unready (`wave.ready() == false`) |
 | :--- | :--- | :--- | :--- | :--- |
+| `wave.mode()` | `() -> series string` | `string` | Reports active state provenance (`"full"`, `"local"`, or `"unavailable"` fail-closed when Full context is absent/loading/misaligned). | `"unavailable"` / `"local"` |
 | `wave.ready()` | `() -> series bool` | `bool` | Whether a causal active wave candidate exists on the current bar. | `false` |
 | `wave.direction()` | `() -> series int` | `int` (`1` / `-1` / `na`) | Active wave leg direction (`1` bullish, `-1` bearish). | `na` |
 | `wave.phase()` | `() -> series string` | `string` | Active wave phase label (`"1"`, `"2"`, `"3"`, `"4"`, `"5"`, `"A"`, `"B"`, `"C"`). | `""` |
 | `wave.confirmed()` | `() -> series bool` | `bool` | Whether the active wave count is structure-confirmed (`status == "active"`, non-provisional, non-invalidated). | `false` |
 | `wave.invalidation()` | `() -> series float` | `float` | Current active structural invalidation / defense boundary price. | `na` |
-| `wave.target(n)` | `(n = 1) -> series float` | `float` | Wave target price `1`, `2`, or `3` based on causal reference amplitude and Fibonacci projection/retracement ratios. | `na` |
-| `wave.fib(ratio)` | `(ratio) -> series float` | `float` | Price level on the active Fibonacci ruler (`0.236`, `0.382`, `0.500`, `0.618`, `0.786`, `1.272`, `1.618`, or arbitrary ratio). | `na` |
-| `wave.parent_direction()` | `() -> series int` | `int` (`1` / `-1` / `na`) | Direction (`1` / `-1`) from the immediately higher completed wave degree computed strictly causally. | `na` |
+| `wave.target(n)` | `(n = 1) -> series float` | `float` | Wave target price `1`, `2`, or `3` based on causal reference amplitude and Fibonacci ratios (`na` on `"invalidated"`/`"conflict"`). | `na` |
+| `wave.fib(ratio)` | `(ratio) -> series float` | `float` | Price level on the active Fibonacci ruler (honors linear or log-price interpolation). | `na` |
+| `wave.parent_direction()` | `() -> series int` | `int` (`1` / `-1` / `na`) | Direction (`1` / `-1`) from the immediately higher active un-invalidated wave degree computed strictly causally. | `na` |
 
 ## Causality, Performance & Configuration
 
-1. **Zero Lookahead**: On bar index `i`, `wave.*` functions only observe closed bars `0..i` (and if `!env.LastClosed && i == len(bars)-1`, treat bar `i` as forming without locking unclosed ATR or confirmed pivots). Mutating or appending future bars `> i` never alters historical values `<= i`.
-2. **Closed Higher-Timeframe Resampling**: `wave.parent_direction()` causally aggregates completed parent buckets using the chart's exchange calendar timezone (`env.Loc`, `env.DayOf`) and never consumes an incomplete forming parent bucket before its scheduled close.
-3. **Single Evaluation Per Run**: `ensureWaveRun` caches `EvaluateSeries` once per `Script.Run`, making multi-function access (`wave.ready()`, `wave.direction()`, `wave.fib()`, `wave.target()`) O(N) total across the chart.
-4. **History Indexing (`[k]`)**: All numeric/boolean `wave.*` functions provide direct historical indexing across `states[m.i - k]` so conditional expressions and `[1]` lookups remain consistent.
-5. **UI Parameter Synchronization**: When an Elliott Wave (`EW`) chart indicator or custom `wavePrefs` sensitivity preset is active, `application.pineEnv()` forwards `WaveConfig` (`preset`, `ATRLength`, `MinGap`, `Factors`, `AllowETFOverlap`, ratios) and includes its canonical config hash in `envKey`, automatically triggering script recalculation on sensitivity changes.
+1. **Zero Lookahead (`Linear` / `Log` / `Auto`)**: On bar index `i`, `wave.*` observes only bars closed `<= i` (excluding forming final bars and post-`AsOf` future data). `ScaleAuto` uses strictly causal prefix spans (`EvaluateFullSeries` shares `Analyze()`'s completed-session gate; `EvaluateSeries` evaluates dual causal tracks).
+2. **Native Full Alignment (`UsesWave`)**: Scripts using any `wave.*` built-in automatically set `Script.UsesWave = true`. Inside OpenBar charts and background alerts (`attachWaveFullEnv` / `attachWaveAlertFullEnv`), precomputed `EvaluateFullSeries` states align 1:1 to bar open timestamps; if MTF context is loading, unsupported, or misaligned, `wave.mode()` fails closed to `"unavailable"` instead of substituting Local mode.
+3. **Closed Higher-Timeframe Resampling**: Parent direction and Fibonacci levels honor exchange calendar session close boundaries (`ResolveBarCloseTimeForSession`, `openbar-calendar-v4-authoritative`).
+4. **History Indexing (`[k]`) & UI Config Sync**: All numeric/boolean `wave.*` functions support `[k]` lookback, and `application.pineEnv()` forwards full `WaveConfig` (`SchemaVersion = 2`, presets, custom factors, `ScaleMode`, `AllowETFOverlap`, ratios) with `ConfigHash` invalidation.
 
 ## Shipped Examples
 

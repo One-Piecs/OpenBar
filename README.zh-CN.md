@@ -105,6 +105,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 美股日内图按时段显示背景，盘前橙、盘中使用图表底色、盘后蓝，Longbridge Hub 另以淡紫区分夜盘。
 
+- **艾略特波浪（`EW`）与自动斐波那契（`AutoFib`）**：内置纯 Go 零未来函数波浪内核（`wave-v5-unified-causal`），支持因果自动/线性/对数尺度切换、权威离线交易所日历（`openbar-calendar-v4-authoritative`）、`3M → 1M → 1W → 1D → 4H → 1H` 六周期级联与父浪失效传导、黄金分割标尺、三条条件走势推演、实盘/回放隔离快照、独立缠波结构共振及统一核心的 Pine `wave.*` 扩展，详见 [使用指南](docs/elliott-wave/USER_GUIDE.md) 与 [V1.1 整改验收报告](docs/elliott-wave/remediation/REPORT.html)。
 - **36 个按 TradingView 口径校验的内置项**：包含 8 个原生 Go 指标（MA、EMA、BOLL、MACD、RSI、KDJ、VOL 与可视范围成交量分布 **VPVR**，标出 POC、70% 价值区 VAH/VAL、涨跌量拆分与价格轴标签）和 28 个内置 Pine 脚本（覆盖均线、通道、趋势、震荡、波动、成交量，新增**聪明钱结构 SMC**、**K 线形态识别**、**RSI 背离**、**线性回归通道**含 R² 读数，以及 2 个内置策略）。支持叠加多个同类型指标与模板保存/追加。
 - **Pine Script v5/v6 与 `strategy()` 回测引擎**：支持从剪贴板导入、在自带高亮编辑器中编写，或将 `.pine` 文件放入本机 `indicators/` 文件夹实现每 1.5 秒热重载。按 <kbd>Alt+B</kbd> 打开**策略回测报告**：无未来函数（下根开盘成交）、O(1) 增量实时 tick 快照、按加仓 ID 独立平仓、双区权益与回撤曲线、点击成交明细跳转对应 K 线，内置双均线交叉策略与超级趋势策略。
 

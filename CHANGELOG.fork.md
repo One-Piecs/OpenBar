@@ -2,6 +2,13 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布（艾略特波浪引擎 V1.1 全面正确性整改）
+
+- **因果零未来函数与算法统一（`wave-v5-unified-causal`）**：消除 `ScaleAuto` 扫描未来 K 线的泄漏，统一 Native 与 Pine Full 计算核心（`EvaluateFullSeries` / `ProjectBarWaveState`），上下文未对齐时按 fail-closed 返回 `unavailable`；同步修复 Local 模式粘性失效锁存与 Log 斐波插值。
+- **权威离线交易日历（`openbar-calendar-v4-authoritative`）**：内置 2020–2026 沪深（含拒识调休补班与午休裁剪）、港股（含半日市及 SWT 前风球停市）与 1998–2027 美股（含提前收盘与哀悼日）离线日历，统一 RTH / ETH 04:00–20:00 / 跨午夜 20:00–04:00 `T+1` 收盘推算；不支持市场及超界历史日期 fail closed。
+- **异步 latest-wins 调度与资源生命周期**：修复并发修改丢失最新请求、过期回调覆盖与 multi-TF 缓存键缺失，升级字节加权 O(1) LRU（`barsLRU` 64/16MiB、`analysisLRU` 128/32MiB、`fullSeriesLRU` 32/32MiB）、waiter 引用计数共享抓取与 `close()`/删除指标清理。
+- **参数迁移、R11 关联修复与验收矩阵**：上线 `waveIndicatorConfig (SchemaVersion = 2)` 与「恢复预设默认」按钮；修复 `1m/1M` 大小写、子小时 fail-closed、父浪失效阻塞子级、仅确认结构冻结快照（含同根 `Ambiguous` 与序号防乱序写盘）及缠波共振校验与重绘缓存；补全 8 组 `1e-6` 黄金深度对齐、`MANIFEST.json` 校验工具、15 市场场景、8 随机属性测试、CI/Release 质量门禁与 [整改可视化报告](docs/elliott-wave/remediation/REPORT.html)。
+
 ## 0.13.1.202612070007 (基于上游 v0.13.1)
 
 - **纯 Go 原生艾略特波浪核心引擎（`work/wave/`，基于 WaveDesk MIT 移植）**：实现 Wilder ATR 自适应拐点检测（显式区分 `PivotTime` / `ConfirmedAt` / `AvailableSince`）、1–5 推动浪与 A–C 调整浪计数、波浪三铁律与结构失效边界、`3M → 1M → 1W → 1D → 4H → 1H` 多周期串联、交易所日历与早期收盘 / DST 因果切分、自动斐波那契黄金分割标尺与三种条件走势推演，以及 `EvaluateSeries` `O(N)` 因果序列接口。

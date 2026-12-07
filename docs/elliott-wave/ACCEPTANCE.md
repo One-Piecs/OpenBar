@@ -1,22 +1,21 @@
 # Acceptance Gate Report (`ACCEPTANCE.md`)
 
-**Branch**: `feat/elliott-wave-engine`
-**Base (`origin/feat/chan-chart-overlay`)**: `ee9d9ae7f12d71d3d5cec50d2a0afc0917d50c94`
+**Active Remediation Branch**: `fix/wave-engine-correctness` (from baseline `1fee4deef222d8611d9debb2f4e64343b1ceb9c2`; see [remediation/ACCEPTANCE.md](./remediation/ACCEPTANCE.md) & [remediation/REPORT.html](./remediation/REPORT.html) for complete V1.1 audit)
 **Reference (`WaveDesk`)**: `824e95695460d845076d3a03347478ac62a3ce8e`
 
 ## Q0 – Q8 Quality Gate Verification Matrix
 
 | Gate | Requirement | Verification Evidence | Status |
 | :--- | :--- | :--- | :--- |
-| **Q0** | Isolated worktree branch; baseline commit & SHA recorded; base & `main` untouched; WaveDesk MIT license preserved | Worktree `.worktrees/elliott-wave` on `feat/elliott-wave-engine`; `work/wave/LICENSE.WaveDesk` & `licenses/WaveDesk/LICENSE`; main repo verified untouched (`git status --short`, `95a0cae`) | **PASS** |
-| **Q1** | Algorithm parity: Wilder ATR, causal pivots, iron rules 1/2/3, ETF 3% overlap config, 6-TF nesting, Fib, 3 conditional scenarios | `TestGoldenParity` (**9 passed**, all 8 WaveDesk golden fixtures exact match) + 32 `-race ./wave` unit tests; unimplemented diagonals/triangles/complex corrections excluded & documented | **PASS** |
-| **Q2** | Zero lookahead & prefix causality: confirmed pivots immutable, unclosed bars excluded from ATR & pivot confirmation, replay equals prefix | `causality_test.go`, `wave_causality_test.go`, `TestWaveBuiltinsZeroLookaheadUnderFutureMutation`, `TestWaveBuiltinsIncrementalMatchesFull` | **PASS** |
-| **Q3** | Market data & multi-TF: RTH/ETH, DST, NYSE holidays & `13:00 ET` Black Friday early close, historical `AsOf`, degradation, revision invalidation, no futures proxy | `calendar_test.go`, `golden_early_close_asof.json`, `golden_degrade_{1m,1w,1d}.json`, `golden_insufficient_10d.json`, `wave_data_test.go` | **PASS** |
-| **Q4** | Native MyGo UI: `EW` & `AutoFib` indicators, light/dark themes, Chan coexistence + read-only Confluence, zh-CN/en localization, offscreen screenshots | `wave_ui_test.go`, `wave_confluence_test.go`, `TestSearchKinds`, `TestEnglishShowsNoChinese`, 5 audited `1440x900` PNGs (`TestWaveCaptureScreenshots`) | **PASS** |
-| **Q5** | Replay & frozen snapshots: replay cache isolation, sub-step closed bar truncation, live `wave_snapshots.json` target/breach/revision lifecycle | `wave_causality_test.go` (`TestWaveSnapshotPersistenceAndLifecycle`, `TestWaveReplayIsolationAndRewindReset`), `wave_replay_snapshot.png` | **PASS** |
-| **Q6** | Pine Script private `wave.*` extensions: all 8 functions, `[k]` history, zero lookahead, `WaveConfig` linkage, 5 runnable examples | `work/pine/wave.go`, `TestWaveBuiltins*` (60 `./pine` tests w/ `-race`), 5/5 `go run ./cmd/pinecheck` OK | **PASS** |
-| **Q7** | Performance & concurrency: 1k–100k benchmarks, race detector, singleflight MTF fetch, bounded LRU (`64`/`128`), cancellation | `BENCHMARK.md` (`EvaluateSeries/100k`: `38.73 ms`, `186.5x` speedup; `PriceSlice/Hourly`: `48.95 ns`, `0 B/op`, `1,831x` speedup), `208` + `7` `-race` tests passed | **PASS** |
-| **Q8** | Build, vet, bilingual tables, licenses & complete docs | `go test -count=1 ./...` (**691 passed, 0 failed**), `go vet` + Windows `go vet` clean, `TestLicensesHaveEveryModule` passed, `darwin/arm64` (`32.9 MB`) & `windows/amd64` (`36.0 MB`) builds succeeded | **PASS** |
+| **Q0** | Isolated worktree branch; baseline commit & SHA recorded; base & `main` untouched; WaveDesk MIT license preserved | Worktree on `fix/wave-engine-correctness`; main checkout untouched; `TestLicensesHaveEveryModule` & `licenses/WaveDesk/LICENSE` pass | **PASS** |
+| **Q1** | Algorithm parity, deep field golden checks, 15 regimes & 8 seeded properties | `TestGoldenParity` (**8/8 exact `1e-6` field parity**), `TestGoldenManifestIntegrity`, `regimes_test.go`, `property_test.go` (`119 passed` in `./wave -race`) | **PASS** |
+| **Q2** | Zero lookahead & prefix causality across Linear / Log / Auto | Prefix & future-mutation invariance (`causality_test.go`, `property_test.go`), forming-bar isolation, Pine Auto lookahead tests | **PASS** |
+| **Q3** | Authoritative calendars, ETH/overnight, `AsOf` / `ObservedAt` semantics & MTF revisions | `openbar-calendar-v4-authoritative` (`XNYS` 1998–2027, `XSHG`/`XSHE`/`XHKG` 2020–2026), fail-closed unknown/out-of-coverage, full `ComputeDataRevisionAll` | **PASS** |
+| **Q4** | Native MyGo UI, 4-layer config precedence, case-sensitive degrees & bilingual UI | `TestEnglishShowsNoChinese`, `TestWaveConfigPrecedence*`, `TestWaveR11*` pass under `-race` (`SchemaVersion=2` + Reset to Preset) | **PASS** |
+| **Q5** | Replay isolation, confirmed-only snapshots, same-bar ambiguity & invalidation propagation | `newWaveSnapshot` (`active` only), `Ambiguous=true`, `res.AsOfMs`, seq-guarded async persistence + `close()` barrier, parent invalidation blocks children | **PASS** |
+| **Q6** | Unified Native / Pine Full kernel (`EvaluateFullSeries`) & fail-closed context | `EvaluateFullSeries` shares `analyzeFromMarketBarsWithCounts`, `wave.mode()` (`full`/`local`/`unavailable`), 5/5 `examples/*.pine` `pinecheck` OK | **PASS** |
+| **Q7** | Performance, byte-weighted LRU, singleflight waiter refcounting & Race Detector | `317` core + `94` root `-race` tests (0 races); same-machine `1fee4de` vs HEAD benchmarks (`remediation/BENCHMARK.md`, `EvaluateFullSeries500`: `31.28 ms/op`, `p50=2.23 ms`) | **PASS** |
+| **Q8** | Full regression, vet, dual builds, CI workflows & deliverables | Local `go test -count=1 ./...` (**878 passed**), `go vet` (`darwin` + `windows`), `darwin` (`33.4M`) & `windows` PE (`36.6M`) builds pass; marked **PARTIAL** strictly because remote CI runners & Windows runtime execution await push | **PARTIAL** |
 
 ## Deliverables Checklist (`docs/elliott-wave/`)
 

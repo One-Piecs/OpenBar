@@ -4,8 +4,9 @@ Package `candle/wave` (`work/wave/`) is a zero-UI, zero-network, zero-lookahead 
 
 ## 1. Engine & Versioning Contracts
 
-- `const AlgorithmVersion = "wave-v1"` — Bumps on any change to structural counting, iron rules, Fibonacci anchors, or scenario logic.
-- `Config.Hash() string` — Canonical SHA-256 hex digest covering `AlgorithmVersion`, `ATRLength`, `MinGap`, `AllowETFOverlap`, `ETFOverlapRatio`, `EnableIntradayExt`, ordered degree multipliers `Factors`, `Degrees`, `RetracementRatios`, and `ExtensionRatios`. Use `(Symbol, Interval, Session, Adjustment, AlgorithmVersion, ConfigHash, DataRev, ReplayCutoff)` as the deterministic cache key.
+- `const AlgorithmVersion = "wave-v5-unified-causal"` (`work/wave/types.go`) — Identifies causal auto-scale, parent invalidation propagation, and unified Native/Pine evaluation rules.
+- `const CalendarVersion = "openbar-calendar-v4-authoritative"` (`work/wave/calendar_data.go`) — Authoritative offline calendars (`XNYS` 1998–2027, `XSHG`/`XSHE`/`XHKG` 2020–2026, `24/7`); unsupported exchanges and out-of-coverage dates fail closed (`ErrUnsupportedCalendar`, `ErrCalendarOutOfCoverage`).
+- `Config.Hash() string` — Canonical SHA-256 hex digest covering `AlgorithmVersion`, `ATRLength`, `MinGap`, `AllowETFOverlap`, `ETFOverlapRatio`, `EnableIntradayExt`, `ScaleMode`, ordered degree multipliers `Factors`, `Degrees`, `RetracementRatios`, and `ExtensionRatios`. Use `(Symbol, Market, Interval, Session, Adjustment, DataSource, CalendarVersion, AlgorithmVersion, ConfigHash, RequestedScale, EffectiveScale, DataRev, ReplayCutoff)` as the deterministic cache key.
 
 ## 2. Sensitivity Presets & Configuration (`work/wave/config.go`)
 
@@ -44,21 +45,23 @@ Inputs:
 
 Returns `AnalysisResult` containing `HighestLevel`, `Chain`, `Order`, `Levels map[Degree]*LevelResult`, `ETFOverlapUsed`, `Quality`, `HourlyCoverage`, `ConfigHash`, `DataRevision`, `AlgorithmVersion`.
 
-### 3.2 O(N) Causal Series Evaluation (`work/wave/engine.go`)
+### 3.2 Unified Full-Series & O(N) Local Series Evaluation (`work/wave/full_series.go`, `work/wave/engine.go`)
 
 ```go
+func EvaluateFullSeries(in FullSeriesInput, cfg Config) ([]BarWaveState, error)
+func ProjectBarWaveState(res AnalysisResult, degree Degree, barClose float64, pivotConfirmed bool) BarWaveState
 func EvaluateSeries(bars []RawBar, parentBars []RawBar, cfg Config, degree Degree, symbol, assetType string, lastClosed bool) []BarWaveState
 ```
 
 Designed for Pine Script `wave.*` built-ins and vectorized/step-by-step Quant Workbench backtesting:
-- Runs strictly causally in `O(N)` time (`~3.9 ms` for 10,000 bars, `~38.7 ms` for 100,000 bars on Apple M5) with zero lookahead.
-- Consumes `parentBars[pIdx]` ONLY when `parentBars[pIdx].CloseTime <= bar.CloseTime` (and `<= bar.Time` when forming).
-- Returns `[]BarWaveState` aligned 1:1 with `bars` (`Ready`, `Direction`, `Phase`, `Confirmed`, `PivotConfirmed`, `Invalidation`, `HasInvalidation`, `Target1..3`, `Fib236..Fib1618`, `ParentDirection`, `Status`).
+- **`EvaluateFullSeries`**: Executes strictly causally with incremental prefix pruning around the exact `analyzeFromMarketBarsWithCounts` core shared with `Analyze()` (`31.28 ms` on `Daily_500`, Apple M5), guaranteeing bit-for-bit parity between Native multi-timeframe analysis, Pine charts/alerts, and bar replay. Fails closed on unsupported calendars or missing daily inputs.
+- **`EvaluateSeries` (`Local` fallback)**: Evaluates fixed Linear and Log causal tracks independently (`ScaleAuto` never inspects future bars) with sticky invalidation latching, `BoundsForWithScale` validation, and suppressed targets on `"invalidated"`/`"conflict"`.
+- Returns `[]BarWaveState` aligned 1:1 with `bars` (`Ready`, `Direction`, `Phase`, `Confirmed`, `PivotConfirmed`, `Invalidation`, `HasInvalidation`, `Target1..3`, `Fib236..Fib1618`, `ParentDirection`, `Status`, `EffectiveScale`, `ScaleTransition`, `ScaleTransitionAt`, `ScaleModeVersion`).
 
 ### 3.3 Low-Level Primitives
 
 - **ATR (`work/wave/atr.go`)**: `WilderATR(bars []Bar, length int) map[string]float64` and streaming `NewATRState(length int)` (`Update(Bar) (float64, bool)`, `Value() (float64, bool)`).
 - **Pivot Detection (`work/wave/pivots.go`)**: Batch `Detect(bars []Bar, factor float64, minGap int, atrLen int, seed *Pivot, atrByPeriod map[string]float64) Detection` and streaming `NewPivotDetector(factor float64, minGap int, seed *Pivot)` (`StepClosed(Bar, atr, hasATR) bool`, `Snapshot(forming ...Bar) Detection`).
-- **Exchange Calendar & Resampling (`work/wave/calendar.go`)**: `CalendarForSymbol(symbol)`, `LookupCalendar(name)`, `NormalizeBars(raw, hourly, loc)`, `NewMarketBars(...)`, `MarketBars.PriceSlice(level, start, end, closedOnly)`.
+- **Exchange Calendar & Resampling (`work/wave/calendar.go`, `calendar_data.go`)**: `CalendarForSymbol(symbol)`, `LookupCalendar(name)`, `ResolveBarCloseTimeForSession(calName, session, interval, open)`, `NormalizeBars(raw, hourly, loc)`, `ComputeDataRevisionAll(daily, hourly, intraday)`, `NewMarketBars(...)`, `MarketBars.PriceSlice(level, start, end, closedOnly)`.
 - **Rules & Invalidation (`work/wave/rules.go`, `validation.go`)**: `ImpulseViolation`, `ReadCount`, `RootCandidates`, `ChildCandidates`, `ActiveBoundary`, `BoundsFor`, `Crossed`, `CompletedLegsViolation`.
 - **Fibonacci & Conditional Scenarios (`work/wave/fibonacci.go`, `scenarios.go`)**: `BuildRuler`, `FibPricePosition`, `LevelRuler`, `Projections`, `DescribeScenarios`, `Waiting`.

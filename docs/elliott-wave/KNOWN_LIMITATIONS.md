@@ -27,4 +27,10 @@ When market price action forms a non-standard triangle or complex sideways combi
 
 ## 5. Pine Script `wave.*` Multi-Degree Context
 
-- In standalone Pine execution (`work/pine/wave.go`), `wave.*` operates causally using the chart's own bar slice (`m.bars`) and causally resamples one immediately higher parent timeframe (`1H -> 4H`, `4H -> 1D`, `1D -> 1W`, etc.) from those chart bars. It does not perform external multi-symbol network fetches inside Pine runs.
+- Inside OpenBar charts and alerts (`attachWaveFullEnv` / `attachWaveAlertFullEnv`), Pine `wave.*` consumes precomputed causal `EvaluateFullSeries` state sharing `analyzeFromMarketBarsWithCounts` with native analysis; when MTF history is still loading, unsupported, or misaligned, Full mode fails closed (`wave.mode() == "unavailable"`).
+- Standalone `cmd/pinecheck` without MTF daily/hourly injection runs in `Local` single-series mode unless precomputed states are supplied.
+
+## 6. Authoritative Calendar Coverage & Legacy v1 Preset Migration
+
+- Bundled offline calendar schedules (`openbar-calendar-v4-authoritative`) cover `XNYS` (`1998–2027`) and `XSHG`/`XSHE`/`XHKG` (`2020–2026`), plus `24/7` crypto. Unsupported exchanges and historical bars outside those years fail closed cleanly (`ErrUnsupportedCalendar` / `ErrCalendarOutOfCoverage`).
+- Saved legacy v1 indicator `Params` arrays without a `SchemaVersion = 2` `Wave` object cannot distinguish user-edited default `2` on `Fine` preset from the old untouched generic default `2` on first load (`remediation/KNOWN_LIMITATIONS.md`).

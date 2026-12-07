@@ -48,7 +48,10 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 | OpenBar Private Pine Extensions (`wave.*`) | `work/pine/wave.go`, `work/pine/run.go`, `work/scripts.go` | `work/pine/wave_test.go`, `cmd/pinecheck` | done |
 | Chan + Wave Independent Confluence | `work/wave_confluence.go`, `work/wave_detail_view.go` | `wave_confluence_test.go` | done |
 | Bilingual zh-CN / en Localization | `work/lang/en.go` | `work/lang/lang_test.go`, `TestEnglishShowsNoChinese` | done |
-| Offline UI Screenshots & HTML Report | `docs/elliott-wave/screenshots/*.png`, `docs/elliott-wave/REPORT.html` | `wave_ui_test.go` | done |
+| Cached Full-Series Native/Pine Kernel (`EvaluateFullSeries`) | `work/wave/full_series.go`, `work/wave_indicator.go` (`attachWaveFullEnv`) | `full_series_test.go`, `wave_pine_parity_test.go` | done |
+| Authoritative Offline Calendars & ETH Overnight (`openbar-calendar-v4-authoritative`) | `work/wave/calendar_data.go`, `work/wave/calendar.go` | `calendar_test.go`, `wave_time_semantics_test.go` | done |
+| Golden SHA-256 Manifest, 15 Regimes & 8 Property Tests | `tools/wave_golden_manifest.go`, `work/wave/{parity,regimes,property}_test.go` | `parity_test.go`, `regimes_test.go`, `property_test.go` | done |
+| Offline UI Screenshots & HTML Reports | `docs/elliott-wave/REPORT.html`, `docs/elliott-wave/remediation/REPORT.html` | `wave_ui_test.go`, `wave_r11_test.go` | done |
 
 ## 4. Documented Intentional Deltas & Upstream Bug Fixes
 
@@ -56,4 +59,4 @@ Status Legend: `pending` | `in_progress` | `done` | `intentional-delta`
 2. **Guard Against Empty `HourPrices` in `Crossed` (`backend/engine.py:39`)**: Python's `market.hour_prices.index[0][:10]` raises `IndexError` when hourly history is absent during an hourly breach scan. `work/wave/validation.go` (`Crossed`) checks `FirstHourDay()` safely without panicking.
 3. **Configurable `ATRLength` (`backend/pivots.py:detect`)**: WaveDesk hardcoded `14` inside `detect()` despite accepting an ATR period elsewhere; `work/wave/pivots.go` honors `cfg.ATRLength` everywhere (`DefaultATRLength = 14` matches WaveDesk defaults).
 4. **Daily UTC Midnight Normalization (`work/wave/calendar.go:NormalizeBars`)**: Preserves calendar dates for `00:00 UTC` daily bars alongside exchange-local session timestamps (`09:30 NY`) so date keys match both exchange feeds and synthetic daily series.
-5. **Typed UI Schema Additions (`GoldenZone`, `Scenario.Code`)**: Go explicitly exports sorted `GoldenZone` `[2]float64` (derived from `0.382`/`0.618` retracement bounds) and stable `Scenario.Code` (`normal`/`alternate`/`invalidation`) alongside WaveDesk's numeric IDs and routes.
+6. **Unified Native/Pine Kernel & Causal `ScaleAuto` (`V1.1 Remediation`)**: `EvaluateFullSeries` shares `analyzeFromMarketBarsWithCounts` with `Analyze`, `ScaleAuto` runs causal prefix-only track selection without scanning future bars, parent invalidations propagate to block child degrees, and unsupported/out-of-coverage calendars fail closed cleanly (`remediation/REPORT.html`).
