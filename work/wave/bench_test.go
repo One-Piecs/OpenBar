@@ -245,3 +245,84 @@ func BenchmarkPriceSlice(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkAutoScaleSwitch(b *testing.B) {
+	cfg := DefaultConfig()
+	cfg.ScaleMode = ScaleAuto
+	for _, n := range []int{10000, 100000} {
+		bars := genBenchRawBars(n, 3_600_000, true)
+		// Escalate recent closes >20x to trigger causal Auto->Log switch mid-series.
+		half := n / 2
+		for i := half; i < len(bars); i++ {
+			mul := 1.0 + 25.0*float64(i-half)/float64(max(1, len(bars)-half))
+			bars[i].Open *= mul
+			bars[i].High *= mul
+			bars[i].Low *= mul
+			bars[i].Close *= mul
+		}
+		b.Run(fmt.Sprintf("%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				out := EvaluateSeries(bars, nil, cfg, Degree1H, "BTCUSDT", "", true)
+				if out[len(out)-1].EffectiveScale != ScaleLog {
+					b.Fatalf("expected ScaleLog at tail, got %s", out[len(out)-1].EffectiveScale)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkNormalizeBars(b *testing.B) {
+	base := genBenchRawBars(5000, 86_400_000, false)
+	dirty := make([]RawBar, 0, len(base)+200)
+	dirty = append(dirty, base...)
+	for i := 0; i < 100; i++ {
+		dirty = append(dirty, base[i*40]) // duplicates
+	}
+	// Swap adjacent chunks out of order.
+	for i := 10; i+1 < 500; i += 20 {
+		dirty[i], dirty[i+1] = dirty[i+1], dirty[i]
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		norm, _ := NormalizeBars(dirty, false, time.UTC)
+		if len(norm) != len(base) {
+			b.Fatalf("unexpected len %d want %d", len(norm), len(base))
+		}
+	}
+}
+
+func BenchmarkCalendarResolveCloseTime(b *testing.B) {
+	openUS := time.Date(2025, 3, 12, 14, 30, 0, 0, time.UTC)
+	openCN := time.Date(2025, 3, 12, 1, 30, 0, 0, time.UTC)
+	openHK := time.Date(2025, 3, 12, 2, 0, 0, 0, time.UTC)
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _, _ = ResolveBarCloseTimeForSession("XNYS", "rth", "1h", openUS)
+		_, _, _ = ResolveBarCloseTimeForSession("XNYS", "eth", "1h", openUS)
+		_, _, _ = ResolveBarCloseTimeForSession("XSHG", "rth", "1d", openCN)
+		_, _, _ = ResolveBarCloseTimeForSession("XHKG", "rth", "1h", openHK)
+	}
+}
+
+func BenchmarkReplayStepByStep(b *testing.B) {
+	daily := genBenchRawBars(220, 86_400_000, false)
+	cfg := DefaultConfig()
+	obsEnd := time.UnixMilli(daily[len(daily)-1].CloseTime)
+	b.ReportAllocs()
+	for b.Loop() {
+		for idx := 120; idx < len(daily); idx += 5 {
+			asOf := time.UnixMilli(daily[idx].CloseTime)
+			_, err := Analyze(AnalysisInput{
+				Symbol:     "BTCUSDT",
+				Calendar:   "24/7",
+				ObservedAt: obsEnd,
+				AsOf:       asOf,
+				Daily:      daily,
+			}, cfg)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}
