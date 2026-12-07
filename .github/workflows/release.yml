@@ -245,6 +245,13 @@ jobs:
             echo "Linux test and packaging dependencies are already installed"
           fi
 
+      - name: P0 Wave Correctness Gate (non-skippable)
+        run: |
+          go run tools/wave_golden_manifest.go -verify
+          cd work
+          go vet ./...
+          go test -race -count=1 ./wave ./pine ./lang
+
       - name: Run Go tests
         if: steps.meta.outputs.skip_tests != 'true'
         run: cd work && go test ./...
