@@ -515,14 +515,17 @@ func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, cl
 	}
 }
 
-// quotedSymbols are the markets whose prices are followed: the watchlist's
-// and those an alert watches.
+// quotedSymbols are the markets whose prices are followed: the watchlist's,
+// those an alert watches, and the active chart's symbol.
 func (a *application) quotedSymbols() []string {
 	list := a.watchedSymbols()
 	for _, s := range a.activeAlertSymbols() {
 		if !slices.Contains(list, s) {
 			list = append(list, s)
 		}
+	}
+	if a.symbol != "" && !slices.Contains(list, a.symbol) {
+		list = append(list, a.symbol)
 	}
 	return list
 }

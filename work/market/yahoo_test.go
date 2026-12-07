@@ -621,3 +621,53 @@ func TestParseExtended(t *testing.T) {
 		t.Fatalf("pre-market: %+v", q)
 	}
 }
+
+func TestUS235ScheduleHelpers(t *testing.T) {
+	if got := US235Start(); !got.Equal(time.Date(2026, 12, 6, 20, 0, 0, 0, newYork)) {
+		t.Fatalf("US235Start = %s", got)
+	}
+	et := func(y int, m time.Month, d, h, min int) time.Time {
+		return time.Date(y, m, d, h, min, 0, 0, newYork)
+	}
+
+	if got := USOvernightStartHour(et(2026, 12, 3, 20, 0)); got != 20 {
+		t.Fatalf("pre-23/5 overnight start hour = %d, want 20", got)
+	}
+	if got := USOvernightStartHour(et(2026, 12, 6, 20, 0)); got != 21 {
+		t.Fatalf("cutover overnight start hour = %d, want 21", got)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		at        time.Time
+		wantPause bool
+		wantOvn   bool
+		wantSess  Session
+	}{
+		{"pre-cutover Thu 20:30", et(2026, 12, 3, 20, 30), false, true, SessionOvernight},
+		{"cutover Sun 19:59", et(2026, 12, 6, 19, 59), false, false, SessionPost},
+		{"cutover Sun 20:00 pause", et(2026, 12, 6, 20, 0), true, false, SessionOvernight},
+		{"cutover Sun 20:59 pause", et(2026, 12, 6, 20, 59), true, false, SessionOvernight},
+		{"cutover Sun 21:00 open", et(2026, 12, 6, 21, 0), false, true, SessionOvernight},
+		{"Mon 03:59 overnight", et(2026, 12, 7, 3, 59), false, true, SessionOvernight},
+		{"Mon 04:00 pre", et(2026, 12, 7, 4, 0), false, false, SessionPre},
+		{"Mon 09:30 regular", et(2026, 12, 7, 9, 30), false, false, SessionRegular},
+		{"Mon 16:00 post", et(2026, 12, 7, 16, 0), false, false, SessionPost},
+		{"Mon 20:30 pause", et(2026, 12, 7, 20, 30), true, false, SessionOvernight},
+		{"Mon 21:00 overnight", et(2026, 12, 7, 21, 0), false, true, SessionOvernight},
+		{"Fri 20:00 weekend", et(2026, 12, 11, 20, 0), true, false, SessionOvernight},
+		{"Sat 12:00 weekend", et(2026, 12, 12, 12, 0), false, false, SessionRegular},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsUSMaintenancePause(tc.at); got != tc.wantPause {
+				t.Fatalf("IsUSMaintenancePause = %v, want %v", got, tc.wantPause)
+			}
+			if got := IsUSOvernightTime(tc.at); got != tc.wantOvn {
+				t.Fatalf("IsUSOvernightTime = %v, want %v", got, tc.wantOvn)
+			}
+			if got := USSession(tc.at.UnixMilli()); got != tc.wantSess {
+				t.Fatalf("USSession = %v, want %v", got, tc.wantSess)
+			}
+		})
+	}
+}

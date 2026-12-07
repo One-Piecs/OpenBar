@@ -165,10 +165,10 @@ var en = map[string]string{
 	"%d分":                 "%dm",
 
 	// The top bar, the chart and its menu.
-	"全时段：CME 电子盘整个交易时段，纽约时间 18:00 到第二天 17:00":                                                           "ETH: CME's whole electronic session, 18:00 to 17:00 the next day, New York time",
-	"常规时段：纽约时间 9:30–16:15（你这里 %s），和 TradingView 的 RTH 一样":                                               "RTH: 9:30–16:15 New York time (%s here), as TradingView's RTH",
-	"延长时段：加上纽约时间 4:00–9:30 的盘前和 16:00–20:00 的盘后；使用 Longbridge Hub 时还含 20:00–4:00 的夜盘（雅虎回落源无夜盘），各时段底色不同": "ETH: with the pre-market (4:00–9:30) and after-hours (16:00–20:00) New York time, plus the 20:00–4:00 overnight session via Longbridge Hub (Yahoo fallback has no overnight), each shaded",
-	"常规时段：纽约时间 9:30–16:00（你这里 %s）":                                                                      "RTH: 9:30–16:00 New York time (%s here)",
+	"全时段：CME 电子盘整个交易时段，纽约时间 18:00 到第二天 17:00":                                                                          "ETH: CME's whole electronic session, 18:00 to 17:00 the next day, New York time",
+	"常规时段：纽约时间 9:30–16:15（你这里 %s），和 TradingView 的 RTH 一样":                                                              "RTH: 9:30–16:15 New York time (%s here), as TradingView's RTH",
+	"延长时段：加上纽约时间 4:00–9:30 的盘前和 16:00–20:00 的盘后；使用 Longbridge Hub 时还含 21:00–4:00 的夜盘（20:00–21:00 休市，雅虎回落源无夜盘），各时段底色不同": "ETH: with the pre-market (4:00–9:30) and after-hours (16:00–20:00) New York time, plus the 21:00–4:00 overnight session via Longbridge Hub (20:00–21:00 maintenance pause; Yahoo fallback has no overnight), each shaded",
+	"常规时段：纽约时间 9:30–16:00（你这里 %s）":                                                                                     "RTH: 9:30–16:00 New York time (%s here)",
 	"盘前": "Pre-market",
 	"盘后": "After-hours",
 	"夜盘": "Overnight",

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -248,4 +250,120 @@ func axisHas(tt *ui.Tester, a *application, col ui.Color) bool {
 		}
 	}
 	return false
+}
+
+type fakeExtQuoteFeed struct {
+	watchFn func(context.Context, []string, func(market.Ticker)) error
+}
+
+func (f *fakeExtQuoteFeed) Klines(context.Context, string, string, int64, int) ([]market.Bar, error) {
+	return nil, nil
+}
+func (f *fakeExtQuoteFeed) Stream(ctx context.Context, _ string, _ string, _ func(market.Bar, bool, int64)) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (f *fakeExtQuoteFeed) Symbols(context.Context, ...string) ([]market.Symbol, error) {
+	return nil, nil
+}
+func (f *fakeExtQuoteFeed) Watch(ctx context.Context, syms []string, fn func(market.Ticker)) error {
+	if f.watchFn != nil {
+		return f.watchFn(ctx, syms, fn)
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestLiveOvernightQuoteUpdatesChartHeaderDetailAndExt(t *testing.T) {
+	ny, _ := time.LoadLocation("America/New_York")
+	prevDelay := followFlushDelay
+	followFlushDelay = 5 * time.Millisecond
+	t.Cleanup(func() { followFlushDelay = prevDelay })
+
+	a := yahooApp("US:SOXL", "1m", 60_000)
+	a.set.Watch = []string{"US:SOXL"}
+	a.set.Chart.WatchDetail = true
+	a.set.StocksETH = true
+	a.infos["US:SOXL"] = market.Symbol{Name: "US:SOXL", Base: "SOXL", Quote: "USD", Tick: 0.01}
+
+	t2105 := time.Date(2026, 12, 6, 21, 5, 0, 0, ny).UnixMilli()
+	a.bars = []market.Bar{
+		{T: t2105 - 60_000, O: 38.24, H: 38.29, L: 38.10, C: 38.20, V: 66641, Session: "Overnight"},
+		{T: t2105, O: 38.20, H: 38.20, L: 38.20, C: 38.20, V: 100, Session: "Overnight"},
+	}
+	a.quotes["US:SOXL"] = market.Ticker{Symbol: "US:SOXL", Open: 38.20, Last: 38.20}
+	a.ext["US:SOXL"] = extState{
+		q:     market.ExtQuote{Session: market.SessionOvernight, Price: 38.20, Base: 38.20},
+		ok:    true,
+		asked: time.Now(),
+	}
+
+	tt := newTester(a, true)
+	delivered := make(chan struct{}, 1)
+	a.post = func(f func()) {
+		f()
+		select {
+		case delivered <- struct{}{}:
+		default:
+		}
+	}
+
+	feed := &fakeExtQuoteFeed{
+		watchFn: func(ctx context.Context, syms []string, fn func(market.Ticker)) error {
+			fn(market.Ticker{
+				Symbol:   "US:SOXL",
+				Open:     38.20,
+				Last:     38.45,
+				Ext:      &market.ExtQuote{Session: market.SessionOvernight, Price: 38.45, Base: 38.20, At: t2105 + 15_000},
+				ExtKnown: true,
+			})
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		a.follow(ctx, feed, []string{"US:SOXL"})
+		close(done)
+	}()
+
+	select {
+	case <-delivered:
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("timed out waiting for live extended quote batch")
+	}
+	cancel()
+	<-done
+
+	if got := a.ext["US:SOXL"]; !got.ok || got.q.Session != market.SessionOvernight || got.q.Price != 38.45 {
+		t.Fatalf("a.ext[US:SOXL] = %+v, want Overnight 38.45", got)
+	}
+	// When live Overnight candle bar advances in sync, headline + detail show the updated price and % move.
+	a.bars[len(a.bars)-1].C = 38.45
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("38.45") || !tt.HasText("+0.65%") {
+		t.Fatalf("updated overnight price/move missing from UI: %v", tt.Texts())
+	}
+
+	// quotedSymbols includes active chart symbol when outside watchlist, and syncWatchQuotes avoids redundant restarts.
+	var stopped atomic.Int32
+	a.stopWatch = func() { stopped.Add(1) }
+	a.watchedQuoted = slices.Clone(a.quotedSymbols())
+	a.open("US:SOXL", "5m")
+	if stopped.Load() != 0 {
+		t.Fatalf("switching interval on already-watched symbol restarted watchQuotes (%d)", stopped.Load())
+	}
+
+	a.open("US:NVDA", "1m")
+	if !slices.Contains(a.quotedSymbols(), "US:NVDA") {
+		t.Fatalf("quotedSymbols() = %v, missing active non-watchlist symbol US:NVDA", a.quotedSymbols())
+	}
+	if stopped.Load() != 1 || !slices.Contains(a.watchedQuoted, "US:NVDA") {
+		t.Fatalf("opening non-watchlist symbol did not sync watchQuotes: stopped=%d watched=%v", stopped.Load(), a.watchedQuoted)
+	}
 }

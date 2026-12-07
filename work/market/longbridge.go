@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	json "encoding/json/v2"
@@ -414,7 +415,38 @@ func (h Longbridge) usSession(symbol, interval string) string {
 
 var hubPeriods = []string{"1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h", "1d", "1w", "1M"}
 
+var (
+	hubNow                   = time.Now
+	hubOvernightStartDelay   = 300 * time.Millisecond
+	hubOvernightIdleCheck    = 15 * time.Second
+	hubOvernightRolloverWait = 1500 * time.Millisecond
+	hubOvernightPollOverride time.Duration
+)
+
+func isUSClosedFlatBar(symbol, interval string, b Bar) bool {
+	if !IsUSStock(symbol) {
+		return false
+	}
+	iv, ok := ParseInterval(interval)
+	if !ok || !iv.Intraday() {
+		return false
+	}
+	if b.V > 0 || b.O != b.H || b.H != b.L || b.L != b.C {
+		return false
+	}
+	local := time.UnixMilli(b.T).In(newYork)
+	if IsUSMaintenancePause(local) {
+		return true
+	}
+	wd, h := local.Weekday(), local.Hour()
+	return wd == time.Saturday || (wd == time.Friday && h >= 20) || (wd == time.Sunday && h < 20)
+}
+
 func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	return h.hubKlinesDepth(ctx, symbol, interval, end, limit, 0)
+}
+
+func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string, end int64, limit, depth int) ([]Bar, error) {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return nil, fmt.Errorf("unsupported market")
@@ -443,7 +475,7 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 					return nil, err
 				}
 				source = append(page, source...)
-				if len(page) < count {
+				if len(page) < count || len(page) == 0 {
 					break
 				}
 				end = page[0].T - 1
@@ -468,7 +500,11 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 		}
 		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
 	}
-	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(min(limit, 1000))}, "adjust": {"forward"}}
+	reqCount := min(limit, 1000)
+	if end > 0 {
+		reqCount = min(limit+1, 1000)
+	}
+	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(reqCount)}, "adjust": {"forward"}}
 	if s := h.usSession(symbol, interval); s != "" {
 		q.Set("session", s)
 	}
@@ -480,7 +516,6 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 		// Hub's offset API takes exchange-local minute precision. Include the
 		// containing minute and filter against the precise requested boundary.
 		q.Set("datetime", time.UnixMilli(end).In(in.clock()).Format("2006-01-02T15:04:05"))
-		q.Set("count", strconv.Itoa(min(limit+1, 1000)))
 	}
 	var response struct {
 		Candles []hubCandle `json:"candles"`
@@ -489,17 +524,32 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 		return nil, err
 	}
 	bars := make([]Bar, 0, len(response.Candles))
+	var earliestT int64
+	filtered := 0
 	for _, c := range response.Candles {
 		b := c.bar(in, interval)
 		if c.Time <= 0 || b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 {
 			return nil, fmt.Errorf("invalid longbridge candle")
 		}
 		if end == 0 || b.T <= end {
+			if earliestT == 0 || b.T < earliestT {
+				earliestT = b.T
+			}
+			if isUSClosedFlatBar(symbol, interval, b) {
+				filtered++
+				continue
+			}
 			bars = append(bars, b)
 		}
 	}
 	if len(bars) == 0 && end == 0 {
-		return nil, fmt.Errorf("empty longbridge candles")
+		if filtered == 0 {
+			return nil, fmt.Errorf("empty longbridge candles")
+		}
+		if limit <= 5 || earliestT == 0 || depth >= 2 {
+			return []Bar{}, nil
+		}
+		return h.hubKlinesDepth(ctx, symbol, interval, earliestT-1, limit, depth+1)
 	}
 	slices.SortFunc(bars, func(a, b Bar) int {
 		if a.T < b.T {
@@ -510,15 +560,25 @@ func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end 
 		}
 		return 0
 	})
-	// A full history page can include the candle just beyond end. Fetch
-	// the missing oldest bar so callers do not mistake 999 for the start.
-	if len(response.Candles) == 1000 && len(bars) < limit && len(bars) > 0 {
-		older, err := h.hubKlines(ctx, symbol, interval, bars[0].T-1, limit-len(bars))
-		if err != nil {
-			return nil, err
+	// A full history page can include the candle just beyond end, or filtered
+	// maintenance bars may shrink a page below limit. Fetch earlier bars up to
+	// a bounded depth so callers do not mistake a partial page for the start.
+	needOlder := len(response.Candles) == 1000 || (filtered > 0 && len(response.Candles) >= reqCount)
+	if depth < 2 && needOlder && len(bars) < limit && earliestT > 0 {
+		nextEnd := earliestT - 1
+		if len(bars) > 0 && bars[0].T-1 < nextEnd {
+			nextEnd = bars[0].T - 1
 		}
-		if len(older) > 0 && older[len(older)-1].T < bars[0].T {
-			bars = append(older, bars...)
+		if end == 0 || nextEnd < end {
+			older, err := h.hubKlinesDepth(ctx, symbol, interval, nextEnd, limit-len(bars), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			if len(bars) == 0 {
+				bars = older
+			} else if len(older) > 0 && older[len(older)-1].T < bars[0].T {
+				bars = append(older, bars...)
+			}
 		}
 	}
 	return bars[max(0, len(bars)-limit):], nil
@@ -541,15 +601,30 @@ func (h Longbridge) Klines(ctx context.Context, symbol, interval string, end int
 }
 
 type hubQuote struct {
-	Symbol    string    `json:"symbol"`
-	Last      *float64  `json:"lastDone"`
-	Prev      *float64  `json:"prevClose"`
-	Time      int64     `json:"time"`
-	Turnover  *float64  `json:"turnover"`
-	Pre       *hubQuote `json:"preMarketQuote"`
-	Post      *hubQuote `json:"postMarketQuote"`
-	Overnight *hubQuote `json:"overnightQuote"`
-	Session   string    `json:"tradeSession"`
+	Symbol     string    `json:"symbol"`
+	Last       *float64  `json:"lastDone"`
+	Prev       *float64  `json:"prevClose"`
+	Time       int64     `json:"time"`
+	Volume     int64     `json:"volume"`
+	CurrentVol int64     `json:"currentVolume"`
+	Turnover   *float64  `json:"turnover"`
+	Pre        *hubQuote `json:"preMarketQuote"`
+	Post       *hubQuote `json:"postMarketQuote"`
+	Overnight  *hubQuote `json:"overnightQuote"`
+	Session    string    `json:"tradeSession"`
+}
+
+func parseHubExtSession(name string) (Session, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "pre":
+		return SessionPre, true
+	case "post":
+		return SessionPost, true
+	case "overnight":
+		return SessionOvernight, true
+	default:
+		return SessionRegular, false
+	}
 }
 
 func (q hubQuote) latest() (hubQuote, bool) {
@@ -728,6 +803,12 @@ func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) 
 			for _, q := range r.Quotes {
 				if id, ok := bySymbol[q.Symbol]; ok {
 					if t, ok := q.ticker(id); ok {
+						if IsUSStock(id) {
+							if ext, ok := q.extended(); ok {
+								t.Ext = &ext
+							}
+							t.ExtKnown = true
+						}
 						out = append(out, t)
 						days = append(days, usQuoteDay(q))
 						delete(bySymbol, q.Symbol)
@@ -855,10 +936,332 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		}
 	}
 }
+
+type usOvernightState struct {
+	lastNativePush atomic.Int64
+	mu             sync.Mutex
+	curBar         Bar
+	hasCurBar      bool
+	curQuoteTime   int64
+}
+
+func isUSOvernightLiveWindow(t time.Time) bool {
+	local := t.In(newYork)
+	wd, h := local.Weekday(), local.Hour()
+	if wd == time.Saturday || (wd == time.Friday && h >= 20) || (wd == time.Sunday && h < 20) {
+		return false
+	}
+	return h < 4 || h >= 20
+}
+
+func hubOvernightPollInterval(interval string) time.Duration {
+	if hubOvernightPollOverride > 0 {
+		return hubOvernightPollOverride
+	}
+	switch interval {
+	case "1m":
+		return 4 * time.Second
+	case "2m", "3m", "5m":
+		return 6 * time.Second
+	case "10m", "15m", "20m", "30m", "45m":
+		return 12 * time.Second
+	case "1h", "2h", "3h", "4h":
+		return 22 * time.Second
+	default:
+		return 10 * time.Second
+	}
+}
+
+func hubOvernightCacheWindowSec(interval string) int64 {
+	switch interval {
+	case "1m":
+		return 4
+	case "2m", "3m", "5m":
+		return 6
+	case "10m", "15m", "20m", "30m", "45m":
+		return 11
+	case "1h", "2h", "3h", "4h":
+		return 21
+	default:
+		return 11
+	}
+}
+
+func usOvernightBarStart(unixSec, ivMs int64) int64 {
+	local := time.Unix(unixSec, 0).In(newYork)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, newYork)
+	mins := max(1, int(ivMs/60_000))
+	curMin := local.Hour()*60 + local.Minute()
+	startMin := (curMin / mins) * mins
+	return midnight.Add(time.Duration(startMin) * time.Minute).UnixMilli()
+}
+
+// runUSOvernightBridge supplies real-time US Overnight bars because
+// longbridge-hub intentionally quarantines Overnight ticks in its candlestick
+// synthesizer (calendarSkipOvernight). It combines sub-second quote push updates
+// with periodic /v1/kline reconciliation until regular-hours pushes resume.
+func (h Longbridge) runUSOvernightBridge(
+	ctx context.Context,
+	symbol, hs, interval string,
+	iv Interval,
+	state *usOvernightState,
+	emit func(Bar, bool, int64),
+) {
+	timer := time.NewTimer(hubOvernightStartDelay)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return
+	case <-timer.C:
+	}
+
+	emittedClosed := make(map[int64]Bar, 8)
+	for ctx.Err() == nil {
+		now := hubNow()
+		if !isUSOvernightLiveWindow(now) || now.Unix()-state.lastNativePush.Load() < 10 {
+			wait := time.NewTimer(hubOvernightIdleCheck)
+			select {
+			case <-ctx.Done():
+				wait.Stop()
+				return
+			case <-wait.C:
+			}
+			continue
+		}
+
+		sessCtx, cancelSess := context.WithCancel(ctx)
+		rolloverCh := make(chan struct{}, 1)
+		signalRollover := func() {
+			select {
+			case rolloverCh <- struct{}{}:
+			default:
+			}
+		}
+
+		var quoteWG sync.WaitGroup
+		quoteWG.Go(func() {
+			req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
+			for sessCtx.Err() == nil {
+				_ = h.stream(sessCtx, req, func(msg []byte) error {
+					var v struct {
+						Type string   `json:"type"`
+						Data hubQuote `json:"data"`
+					}
+					if err := json.Unmarshal(msg, &v); err != nil {
+						return err
+					}
+					if v.Type != "quote" && v.Type != "quote_snapshot" {
+						return nil
+					}
+					nowT := hubNow()
+					if !isUSOvernightLiveWindow(nowT) || nowT.Unix()-state.lastNativePush.Load() < 10 {
+						return nil
+					}
+					var price float64
+					var tickSec int64
+					var curVol int64
+					hasTradeActivity := false
+					switch v.Type {
+					case "quote_snapshot":
+						latest, overnight := v.Data.latest()
+						if !overnight || latest.Last == nil || *latest.Last <= 0 {
+							return nil
+						}
+						price, tickSec = *latest.Last, latest.Time
+					case "quote":
+						if !strings.EqualFold(v.Data.Session, "overnight") || v.Data.Last == nil || *v.Data.Last <= 0 {
+							return nil
+						}
+						price, tickSec, curVol = *v.Data.Last, v.Data.Time, v.Data.CurrentVol
+						hasTradeActivity = v.Data.CurrentVol > 0 || v.Data.Volume > 0
+					}
+					if price <= 0 || tickSec <= 0 {
+						return nil
+					}
+					tickTime := time.Unix(tickSec, 0)
+					if !isUSOvernightLiveWindow(tickTime) {
+						return nil
+					}
+					tickMs := tickSec * 1000
+					var toEmit *Bar
+					shouldRollover := false
+
+					state.mu.Lock()
+					switch {
+					case state.hasCurBar && tickMs >= state.curBar.T && tickMs < state.curBar.T+iv.Ms():
+						b := state.curBar
+						b.C = price
+						if price > b.H {
+							b.H = price
+						}
+						if price < b.L {
+							b.L = price
+						}
+						if curVol > 0 {
+							b.V += float64(curVol)
+						}
+						state.curBar = b
+						state.curQuoteTime = tickSec
+						toEmit = &b
+					case iv.Ms() <= 3_600_000 && (!state.hasCurBar || tickMs >= state.curBar.T+iv.Ms()) && tickSec >= nowT.Unix()-120:
+						if !IsUSMaintenancePause(tickTime) || hasTradeActivity {
+							newT := usOvernightBarStart(tickSec, iv.Ms())
+							b := Bar{
+								T:       newT,
+								O:       price,
+								H:       price,
+								L:       price,
+								C:       price,
+								V:       float64(max(0, curVol)),
+								Session: "Overnight",
+							}
+							state.curBar = b
+							state.hasCurBar = true
+							state.curQuoteTime = tickSec
+							toEmit = &b
+							shouldRollover = true
+						}
+					case state.hasCurBar && tickMs >= state.curBar.T+iv.Ms():
+						shouldRollover = true
+					}
+					state.mu.Unlock()
+
+					if shouldRollover {
+						signalRollover()
+					}
+					if toEmit != nil {
+						emit(*toEmit, false, nowT.UnixMilli())
+					}
+					return nil
+				})
+				if sessCtx.Err() != nil {
+					return
+				}
+				retry := time.NewTimer(time.Second)
+				select {
+				case <-sessCtx.Done():
+					retry.Stop()
+					return
+				case <-retry.C:
+				}
+			}
+		})
+
+		pollOnce := func() {
+			pollStartSec := hubNow().Unix()
+			bars, err := h.hubKlines(sessCtx, symbol, interval, 0, 3)
+			if err != nil || len(bars) == 0 {
+				return
+			}
+			nowMs := hubNow().UnixMilli()
+			type closedItem struct {
+				bar    Bar
+				closed bool
+			}
+			var toEmit []closedItem
+			last := bars[len(bars)-1]
+
+			for _, b := range bars[:len(bars)-1] {
+				if prev, seen := emittedClosed[b.T]; !seen || prev != b {
+					emittedClosed[b.T] = b
+					toEmit = append(toEmit, closedItem{bar: b, closed: true})
+				}
+			}
+			if len(emittedClosed) > 8 {
+				for ts := range emittedClosed {
+					if ts < bars[0].T {
+						delete(emittedClosed, ts)
+					}
+				}
+			}
+
+			state.mu.Lock()
+			switch {
+			case !state.hasCurBar || last.T > state.curBar.T:
+				state.curBar = last
+				state.hasCurBar = true
+				state.curQuoteTime = 0
+				toEmit = append(toEmit, closedItem{bar: last, closed: false})
+			case last.T < state.curBar.T:
+				// Poll caught the just-finished bucket slightly before the new bar opened upstream.
+				toEmit = append(toEmit, closedItem{bar: last, closed: false})
+			default:
+				cur := state.curBar
+				cur.O = last.O
+				if last.H > cur.H {
+					cur.H = last.H
+				}
+				if last.L < cur.L || cur.L == 0 {
+					cur.L = last.L
+				}
+				if last.Session != "" {
+					cur.Session = last.Session
+				}
+				cacheWin := hubOvernightCacheWindowSec(interval)
+				if state.curQuoteTime > 0 && state.curQuoteTime >= pollStartSec-cacheWin {
+					cur.V = max(last.V, cur.V)
+				} else {
+					cur.C = last.C
+					cur.V = last.V
+				}
+				state.curBar = cur
+				toEmit = append(toEmit, closedItem{bar: cur, closed: false})
+			}
+			state.mu.Unlock()
+
+			for _, item := range toEmit {
+				emit(item.bar, item.closed, nowMs)
+			}
+		}
+
+		pollOnce()
+		pollTicker := time.NewTicker(hubOvernightPollInterval(interval))
+		var rolloverTimer *time.Timer
+		var rolloverC <-chan time.Time
+
+		for sessCtx.Err() == nil {
+			now = hubNow()
+			if !isUSOvernightLiveWindow(now) || now.Unix()-state.lastNativePush.Load() < 10 {
+				break
+			}
+			select {
+			case <-sessCtx.Done():
+			case <-pollTicker.C:
+				pollOnce()
+			case <-rolloverCh:
+				if rolloverTimer == nil {
+					rolloverTimer = time.NewTimer(hubOvernightRolloverWait)
+					rolloverC = rolloverTimer.C
+				}
+			case <-rolloverC:
+				rolloverTimer = nil
+				rolloverC = nil
+				pollOnce()
+			}
+		}
+
+		if rolloverTimer != nil {
+			rolloverTimer.Stop()
+		}
+		pollTicker.Stop()
+		cancelSess()
+		quoteWG.Wait()
+	}
+}
+
 func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
+	}
+	var emitMu sync.Mutex
+	emit := func(b Bar, closed bool, at int64) {
+		if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
+			return
+		}
+		emitMu.Lock()
+		defer emitMu.Unlock()
+		fn(b, closed, at)
 	}
 	if !slices.Contains(hubPeriods, interval) {
 		for {
@@ -867,7 +1270,7 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 				return err
 			}
 			for _, bar := range bars {
-				fn(bar, false, time.Now().UnixMilli())
+				emit(bar, false, hubNow().UnixMilli())
 			}
 			select {
 			case <-ctx.Done():
@@ -881,6 +1284,18 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 	if s := h.usSession(symbol, interval); s != "" {
 		req["session"] = s
 	}
+	var state usOvernightState
+	if iv, hasIV := ParseInterval(interval); IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
+		var bridgeWG sync.WaitGroup
+		bridgeCtx, stopBridge := context.WithCancel(ctx)
+		bridgeWG.Go(func() {
+			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, emit)
+		})
+		defer func() {
+			stopBridge()
+			bridgeWG.Wait()
+		}()
+	}
 	return h.stream(ctx, req, func(msg []byte) error {
 		var v struct {
 			Type      string      `json:"type"`
@@ -891,14 +1306,43 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
 		}
+		nowMs := hubNow().UnixMilli()
 		if v.Type == "candlestick" && v.Candle.Time > 0 {
-			fn(v.Candle.bar(in, interval), v.Confirmed, time.Now().UnixMilli())
+			b := v.Candle.bar(in, interval)
+			if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 && !isUSClosedFlatBar(symbol, interval, b) {
+				state.lastNativePush.Store(hubNow().Unix())
+				state.mu.Lock()
+				if !state.hasCurBar || b.T >= state.curBar.T {
+					state.curBar = b
+					state.hasCurBar = true
+					state.curQuoteTime = 0
+				}
+				state.mu.Unlock()
+				emit(b, v.Confirmed, nowMs)
+			}
 		}
 		if v.Type == "candlesticks_snapshot" {
+			var toEmit []Bar
+			state.mu.Lock()
 			for _, c := range v.Candles[max(0, len(v.Candles)-2):] {
-				if c.Time > 0 {
-					fn(c.bar(in, interval), false, time.Now().UnixMilli())
+				if c.Time <= 0 {
+					continue
 				}
+				b := c.bar(in, interval)
+				if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
+					continue
+				}
+				if state.hasCurBar && b.T < state.curBar.T {
+					continue
+				}
+				state.curBar = b
+				state.hasCurBar = true
+				state.curQuoteTime = 0
+				toEmit = append(toEmit, b)
+			}
+			state.mu.Unlock()
+			for _, b := range toEmit {
+				emit(b, false, nowMs)
 			}
 		}
 		return nil
@@ -950,6 +1394,7 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 	for ctx.Err() == nil {
 		var prev float64
 		var reference float64
+		var regularClose float64
 		var referenceDay string
 		var retryAfter time.Time
 		req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
@@ -966,6 +1411,12 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 			}
 			if v.Type == "quote_snapshot" {
 				prev = 0
+				regularClose = 0
+				if v.Data.Last != nil && *v.Data.Last > 0 {
+					regularClose = *v.Data.Last
+				}
+			} else if strings.EqualFold(v.Data.Session, "intraday") && v.Data.Last != nil && *v.Data.Last > 0 {
+				regularClose = *v.Data.Last
 			}
 			if v.Data.Prev != nil && *v.Data.Prev > 0 {
 				prev = *v.Data.Prev
@@ -990,6 +1441,29 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 				}
 				if strings.HasPrefix(id, "US:") {
 					t.Open = reference
+					switch v.Type {
+					case "quote_snapshot":
+						if ext, ok := v.Data.extended(); ok {
+							t.Ext = &ext
+						}
+						t.ExtKnown = true
+					case "quote":
+						if strings.EqualFold(v.Data.Session, "intraday") {
+							t.ExtKnown = true
+						} else if sess, ok := parseHubExtSession(v.Data.Session); ok && v.Data.Last != nil && *v.Data.Last > 0 {
+							base := regularClose
+							if base <= 0 {
+								base = reference
+							}
+							if base <= 0 && v.Data.Prev != nil {
+								base = *v.Data.Prev
+							}
+							if base > 0 {
+								t.Ext = &ExtQuote{Session: sess, Price: *v.Data.Last, Base: base, At: v.Data.Time * 1000}
+								t.ExtKnown = true
+							}
+						}
+					}
 				}
 				fn(t)
 			}

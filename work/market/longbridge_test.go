@@ -1008,3 +1008,516 @@ func TestLongbridgeNews(t *testing.T) {
 		}
 	}
 }
+
+func TestLongbridgeFiltersUS235MaintenanceFlatBars(t *testing.T) {
+	et := func(y int, m time.Month, d, h, min int) int64 {
+		return time.Date(y, m, d, h, min, 0, 0, newYork).Unix()
+	}
+
+	// 1. Sun 2026-12-06 20:00-20:59 ET flat V=0 bars are dropped across kline/history/stream; 21:00+ kept; Blue Ocean V>0 kept; pre-cutover kept.
+	sun2000 := et(2026, 12, 6, 20, 0)
+	sun2030 := et(2026, 12, 6, 20, 30)
+	sun2100 := et(2026, 12, 6, 21, 0)
+	thu2000 := et(2026, 12, 3, 20, 0)
+	fri1945 := et(2026, 12, 4, 19, 45)
+	fri2015 := et(2026, 12, 4, 20, 15)
+
+	var srvMode atomic.Int32
+	var historyCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/kline":
+			sym := r.URL.Query().Get("symbol")
+			period := r.URL.Query().Get("period")
+			switch srvMode.Load() {
+			case 0: // SOXL 1m/5m/15m/1h mixed pre+pause+open
+				fmt.Fprintf(w, `{"candles":[
+					{"time":%d,"open":48.46,"high":48.46,"low":48.46,"close":48.46,"volume":0,"session":"Overnight"},
+					{"time":%d,"open":36.20,"high":36.30,"low":36.10,"close":36.11,"volume":548313,"session":"Post"},
+					{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"},
+					{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"},
+					{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"},
+					{"time":%d,"open":36.18,"high":38.81,"low":35.61,"close":38.11,"volume":2973113,"session":"Overnight"}
+				]}`, thu2000, fri1945, fri2015, sun2000, sun2030, sun2100)
+			case 1: // Tail poll during 20:00-20:59 ET where every newest bar is flat V=0
+				fmt.Fprintf(w, `{"candles":[
+					{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"},
+					{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"}
+				]}`, sun2000, sun2030)
+			case 2: // NVDA active Blue Ocean ATS V>0 at Sun 20:00 ET and SOXL 4h at Sun 20:00 ET
+				if period == "4h" && sym == "SOXL.US" {
+					fmt.Fprintf(w, `{"candles":[{"time":%d,"open":36.18,"high":38.81,"low":35.61,"close":37.99,"volume":3720823,"session":"Overnight"}]}`, sun2000)
+					return
+				}
+				fmt.Fprintf(w, `{"candles":[
+					{"time":%d,"open":138.0,"high":138.68,"low":135.51,"close":137.21,"volume":38685,"session":"Overnight"},
+					{"time":%d,"open":137.5,"high":138.0,"low":137.4,"close":137.9,"volume":8950,"session":"Overnight"}
+				]}`, sun2000, sun2100)
+			case 3: // Full-page filtered backfill
+				var parts []string
+				// 10 flat maintenance bars inside requested limit=10
+				for i := range 10 {
+					parts = append(parts, fmt.Sprintf(`{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"}`, sun2000+int64(i)*60))
+				}
+				fmt.Fprintf(w, `{"candles":[%s]}`, strings.Join(parts, ","))
+			}
+		case "/v1/kline/history":
+			historyCalls.Add(1)
+			if srvMode.Load() == 3 {
+				fmt.Fprintf(w, `{"candles":[{"time":%d,"open":36.2,"high":36.3,"low":36.1,"close":36.11,"volume":1000,"session":"Post"}]}`, fri1945)
+				return
+			}
+			fmt.Fprintf(w, `{"candles":[
+				{"time":%d,"open":36.11,"high":36.11,"low":36.11,"close":36.11,"volume":0,"session":"Overnight"},
+				{"time":%d,"open":36.18,"high":38.81,"low":35.61,"close":38.11,"volume":2973113,"session":"Overnight"}
+			]}`, sun2000, sun2100)
+		case "/v1/stream":
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var req map[string]any
+			if wsjson.Read(r.Context(), c, &req) != nil {
+				return
+			}
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "candlesticks_snapshot",
+				"candlesticks": []map[string]any{
+					{"time": sun2030, "open": 36.11, "high": 36.11, "low": 36.11, "close": 36.11, "volume": 0, "session": "Overnight"},
+				},
+			})
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type":        "candlestick",
+				"candlestick": map[string]any{"time": sun2030 + 60, "open": 36.11, "high": 36.11, "low": 36.11, "close": 36.11, "volume": 0, "session": "Overnight"},
+			})
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type":        "candlestick",
+				"isConfirmed": true,
+				"candlestick": map[string]any{"time": sun2100, "open": 36.18, "high": 38.81, "low": 35.61, "close": 38.11, "volume": 2973113, "session": "Overnight"},
+			})
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+
+	fb := &hubFallback{}
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: fb, Session: "all"}
+
+	for _, iv := range []string{"1m", "5m", "15m", "1h"} {
+		bars, err := h.Klines(t.Context(), "US:SOXL", iv, 0, 20)
+		if err != nil {
+			t.Fatalf("interval %s klines err: %v", iv, err)
+		}
+		if len(bars) != 3 || bars[0].T != thu2000*1000 || bars[1].T != fri1945*1000 || bars[2].T != sun2100*1000 {
+			t.Fatalf("interval %s filtered bars = %+v, want [thu2000, fri1945, sun2100]", iv, bars)
+		}
+	}
+
+	// History path also drops Sun 20:00 maintenance flat bar.
+	histBars, err := h.Klines(t.Context(), "US:SOXL", "1m", sun2100*1000+1000, 20)
+	if err != nil || len(histBars) != 1 || histBars[0].T != sun2100*1000 {
+		t.Fatalf("history filtered bars = %+v err=%v", histBars, err)
+	}
+
+	// Stream filters flat maintenance snapshot & tick, delivers 21:00 bar.
+	sctx, scancel := context.WithTimeout(t.Context(), 2*time.Second)
+	var streamed []Bar
+	_ = h.hubStream(sctx, "US:SOXL", "1m", func(b Bar, _ bool, _ int64) {
+		streamed = append(streamed, b)
+		if b.T == sun2100*1000 {
+			scancel()
+		}
+	})
+	scancel()
+	if len(streamed) != 1 || streamed[0].T != sun2100*1000 {
+		t.Fatalf("streamed bars = %+v, want only sun2100", streamed)
+	}
+
+	// Mode 1: tail poll with only flat maintenance bars returns empty slice without Yahoo fallback or history refetch.
+	srvMode.Store(1)
+	historyBefore := historyCalls.Load()
+	tailBars, err := h.Klines(t.Context(), "US:SOXL", "1m", 0, 3)
+	if err != nil || len(tailBars) != 0 || fb.calls.Load() != 0 || historyCalls.Load() != historyBefore {
+		t.Fatalf("tail poll = (%+v, %v) fb=%d histDelta=%d", tailBars, err, fb.calls.Load(), historyCalls.Load()-historyBefore)
+	}
+
+	// Mode 2: Blue Ocean V>0 during 20:00-20:59 ET and SOXL 4h with V>0 are preserved.
+	srvMode.Store(2)
+	nvdaBars, err := h.Klines(t.Context(), "US:NVDA", "1m", 0, 10)
+	if err != nil || len(nvdaBars) != 2 || nvdaBars[0].T != sun2000*1000 {
+		t.Fatalf("NVDA Blue Ocean V>0 bars = %+v err=%v", nvdaBars, err)
+	}
+	soxl4h, err := h.Klines(t.Context(), "US:SOXL", "4h", 0, 10)
+	if err != nil || len(soxl4h) != 1 || soxl4h[0].V == 0 {
+		t.Fatalf("SOXL 4h active overnight bar = %+v err=%v", soxl4h, err)
+	}
+
+	// Mode 3: page completely filtered when limit=10 triggers bounded history backfill.
+	srvMode.Store(3)
+	backfillBars, err := h.Klines(t.Context(), "US:SOXL", "1m", 0, 10)
+	if err != nil || len(backfillBars) != 1 || backfillBars[0].T != fri1945*1000 {
+		t.Fatalf("backfill bars = %+v err=%v", backfillBars, err)
+	}
+}
+
+func TestLongbridgeUSOvernightLiveBridge(t *testing.T) {
+	prevNow := hubNow
+	prevStart := hubOvernightStartDelay
+	prevPoll := hubOvernightPollOverride
+	prevRoll := hubOvernightRolloverWait
+	t.Cleanup(func() {
+		hubNow = prevNow
+		hubOvernightStartDelay = prevStart
+		hubOvernightPollOverride = prevPoll
+		hubOvernightRolloverWait = prevRoll
+	})
+
+	t2053 := time.Date(2026, 12, 6, 20, 53, 0, 0, newYork).Unix()
+	t2104 := time.Date(2026, 12, 6, 21, 4, 0, 0, newYork).Unix()
+	t2105 := time.Date(2026, 12, 6, 21, 5, 0, 0, newYork).Unix()
+	t2106 := time.Date(2026, 12, 6, 21, 6, 0, 0, newYork).Unix()
+
+	var nowSec atomic.Int64
+	nowSec.Store(t2105 + 10)
+	hubNow = func() time.Time { return time.Unix(nowSec.Load(), 0) }
+	hubOvernightStartDelay = 5 * time.Millisecond
+	hubOvernightPollOverride = 35 * time.Millisecond
+	hubOvernightRolloverWait = 20 * time.Millisecond
+
+	var stage atomic.Int32
+	quoteSubReady := make(chan struct{})
+	sendSecondTick := make(chan struct{})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/kline":
+			if stage.Load() == 0 {
+				fmt.Fprintf(w, `{"candles":[
+					{"time":%d,"open":38.24,"high":38.29,"low":38.10,"close":38.10,"volume":66641,"session":"Overnight"},
+					{"time":%d,"open":38.10,"high":38.13,"low":37.81,"close":37.93,"volume":34799,"session":"Overnight"}
+				]}`, t2104, t2105)
+				return
+			}
+			fmt.Fprintf(w, `{"candles":[
+				{"time":%d,"open":38.10,"high":38.13,"low":37.80,"close":37.95,"volume":38000,"session":"Overnight"},
+				{"time":%d,"open":37.96,"high":38.05,"low":37.94,"close":38.02,"volume":1200,"session":"Overnight"}
+			]}`, t2105, t2106)
+		case "/v1/stream":
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var req map[string]any
+			if wsjson.Read(r.Context(), c, &req) != nil {
+				return
+			}
+			if req["action"] == "subscribe_candlesticks" {
+				// Emit frozen pre-21:00 flat maintenance snapshot and ZERO live candlestick pushes (hub quarantines Overnight).
+				_ = wsjson.Write(r.Context(), c, map[string]any{
+					"type": "candlesticks_snapshot",
+					"candlesticks": []map[string]any{
+						{"time": t2053, "open": 36.11, "high": 36.11, "low": 36.11, "close": 36.11, "volume": 0, "session": "Overnight"},
+					},
+				})
+				<-r.Context().Done()
+				return
+			}
+			if req["action"] == "subscribe" {
+				close(quoteSubReady)
+				// Live 21:05:25 Overnight quote tick arrives before poll updates.
+				nowSec.Store(t2105 + 25)
+				_ = wsjson.Write(r.Context(), c, map[string]any{
+					"type": "quote",
+					"data": map[string]any{
+						"symbol": "SOXL.US", "lastDone": 38.25, "time": t2105 + 25,
+						"volume": 2000200, "currentVolume": 200, "tradeSession": "Overnight",
+					},
+				})
+				select {
+				case <-sendSecondTick:
+				case <-r.Context().Done():
+					return
+				}
+				nowSec.Store(t2106 + 2)
+				_ = wsjson.Write(r.Context(), c, map[string]any{
+					"type": "quote",
+					"data": map[string]any{
+						"symbol": "SOXL.US", "lastDone": 38.00, "time": t2106 + 1,
+						"volume": 2000350, "currentVolume": 150, "tradeSession": "Overnight",
+					},
+				})
+				<-r.Context().Done()
+			}
+		}
+	}))
+	defer srv.Close()
+
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}, Session: "all"}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	type ev struct {
+		b      Bar
+		closed bool
+	}
+	evCh := make(chan ev, 32)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- h.hubStream(ctx, "US:SOXL", "1m", func(b Bar, closed bool, _ int64) {
+			select {
+			case evCh <- ev{b: b, closed: closed}:
+			default:
+			}
+		})
+	}()
+
+	waitFor := func(desc string, pred func(ev) bool) ev {
+		t.Helper()
+		for {
+			select {
+			case e := <-evCh:
+				if e.b.T == t2053*1000 {
+					t.Fatalf("stale 20:53 flat bar leaked into stream: %+v", e)
+				}
+				if pred(e) {
+					return e
+				}
+			case err := <-errCh:
+				t.Fatalf("stream ended prematurely while waiting for %s: %v", desc, err)
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for %s", desc)
+			}
+		}
+	}
+
+	// Wait until quote bridge updates 21:05 bar with 38.25 & +200 volume -> V=34999.
+	waitFor("21:05 live quote update", func(e ev) bool {
+		return e.b.T == t2105*1000 && !e.closed && e.b.C == 38.25 && e.b.H == 38.25 && e.b.V == 34999
+	})
+
+	// Advance to stage 1 and trigger 21:06:01 rollover tick.
+	<-quoteSubReady
+	stage.Store(1)
+	close(sendSecondTick)
+
+	var closed2105, reconciled2106 bool
+	for !(closed2105 && reconciled2106) {
+		e := waitFor("21:05 finalized + 21:06 reconciled", func(e ev) bool {
+			return (e.b.T == t2105*1000 && e.closed && e.b.V == 38000) ||
+				(e.b.T == t2106*1000 && !e.closed && e.b.O == 37.96 && e.b.H == 38.05)
+		})
+		if e.b.T == t2105*1000 && e.closed {
+			closed2105 = true
+		}
+		if e.b.T == t2106*1000 && !e.closed && e.b.O == 37.96 {
+			reconciled2106 = true
+		}
+	}
+
+	cancel()
+	<-errCh
+}
+
+func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
+	friDay := time.Date(2026, 12, 4, 0, 0, 0, 0, newYork).Unix()
+	friClose := time.Date(2026, 12, 4, 16, 0, 0, 0, newYork).Unix()
+	sun2105 := time.Date(2026, 12, 6, 21, 5, 0, 0, newYork).Unix()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/kline":
+			fmt.Fprintf(w, `{"candles":[{"time":%d,"open":99,"high":103,"low":98,"close":100,"volume":10000}]}`, friDay)
+		case "/v1/stream":
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var req map[string]any
+			if wsjson.Read(r.Context(), c, &req) != nil {
+				return
+			}
+			// 1. Snapshot: regular lastDone=102, overnightQuote=103.5
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "quote_snapshot",
+				"data": map[string]any{
+					"symbol": "SOXL.US", "lastDone": 102, "time": friClose,
+					"overnightQuote": map[string]any{"lastDone": 103.5, "time": sun2105},
+				},
+			})
+			// 2. Post live push: base must be regularClose=102, not previous-day close 100
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "quote",
+				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 102.8, "time": friClose + 300, "tradeSession": "Post"},
+			})
+			// 3. Overnight live push
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "quote",
+				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 104.25, "time": sun2105 + 60, "tradeSession": "Overnight"},
+			})
+			// 4. Intraday live push clears Ext while keeping ExtKnown=true
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "quote",
+				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 105, "time": sun2105 + 45000, "tradeSession": "Intraday"},
+			})
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	gotCh := make(chan Ticker, 8)
+	done := make(chan error, 1)
+	go func() {
+		done <- h.watchOne(ctx, "US:SOXL", func(tk Ticker) {
+			gotCh <- tk
+		})
+	}()
+
+	var got []Ticker
+	for len(got) < 4 {
+		select {
+		case tk := <-gotCh:
+			got = append(got, tk)
+		case <-ctx.Done():
+			t.Fatalf("timed out after %d tickers: %+v", len(got), got)
+		}
+	}
+	cancel()
+	<-done
+
+	if !got[0].ExtKnown || got[0].Ext == nil || got[0].Ext.Session != SessionOvernight || got[0].Ext.Price != 103.5 || got[0].Ext.Base != 102 || got[0].Open != 100 {
+		t.Fatalf("ticker[0] snapshot = %+v ext=%+v", got[0], got[0].Ext)
+	}
+	if !got[1].ExtKnown || got[1].Ext == nil || got[1].Ext.Session != SessionPost || got[1].Ext.Price != 102.8 || got[1].Ext.Base != 102 {
+		t.Fatalf("ticker[1] Post = %+v ext=%+v", got[1], got[1].Ext)
+	}
+	if !got[2].ExtKnown || got[2].Ext == nil || got[2].Ext.Session != SessionOvernight || got[2].Ext.Price != 104.25 || got[2].Ext.Base != 102 {
+		t.Fatalf("ticker[2] Overnight = %+v ext=%+v", got[2], got[2].Ext)
+	}
+	if !got[3].ExtKnown || got[3].Ext != nil || got[3].Last != 105 {
+		t.Fatalf("ticker[3] Intraday = %+v ext=%+v", got[3], got[3].Ext)
+	}
+}
+
+func TestLongbridgeUSOvernightPollPreservesQuoteWithinCacheWindow(t *testing.T) {
+	prevNow := hubNow
+	prevStart := hubOvernightStartDelay
+	prevPoll := hubOvernightPollOverride
+	prevRoll := hubOvernightRolloverWait
+	t.Cleanup(func() {
+		hubNow = prevNow
+		hubOvernightStartDelay = prevStart
+		hubOvernightPollOverride = prevPoll
+		hubOvernightRolloverWait = prevRoll
+	})
+
+	t2105 := time.Date(2026, 12, 6, 21, 5, 0, 0, newYork).Unix()
+	var nowSec atomic.Int64
+	nowSec.Store(t2105 + 10)
+	hubNow = func() time.Time { return time.Unix(nowSec.Load(), 0) }
+	hubOvernightStartDelay = 5 * time.Millisecond
+	hubOvernightPollOverride = 25 * time.Millisecond
+	hubOvernightRolloverWait = 20 * time.Millisecond
+
+	var klineStage atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/kline":
+			switch klineStage.Load() {
+			case 0:
+				fmt.Fprintf(w, `{"candles":[{"time":%d,"open":38.10,"high":38.13,"low":37.81,"close":37.90,"volume":34799,"session":"Overnight"}]}`, t2105)
+			case 1:
+				// Stale cached close 37.85, lower Low 37.80 to prove this poll reconciled OHLC without rolling C back.
+				fmt.Fprintf(w, `{"candles":[{"time":%d,"open":38.10,"high":38.15,"low":37.80,"close":37.85,"volume":34900,"session":"Overnight"}]}`, t2105)
+			default:
+				fmt.Fprintf(w, `{"candles":[{"time":%d,"open":38.10,"high":38.15,"low":37.79,"close":37.95,"volume":35100,"session":"Overnight"}]}`, t2105)
+			}
+		case "/v1/stream":
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var req map[string]any
+			if wsjson.Read(r.Context(), c, &req) != nil {
+				return
+			}
+			if req["action"] == "subscribe_candlesticks" {
+				_ = wsjson.Write(r.Context(), c, map[string]any{"type": "candlesticks_snapshot", "candlesticks": []any{}})
+				<-r.Context().Done()
+				return
+			}
+			if req["action"] == "subscribe" {
+				nowSec.Store(t2105 + 20)
+				_ = wsjson.Write(r.Context(), c, map[string]any{
+					"type": "quote",
+					"data": map[string]any{
+						"symbol": "SOXL.US", "lastDone": 38.25, "time": t2105 + 20,
+						"volume": 2000200, "currentVolume": 200, "tradeSession": "Overnight",
+					},
+				})
+				<-r.Context().Done()
+			}
+		}
+	}))
+	defer srv.Close()
+
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &hubFallback{}, Session: "all"}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	evCh := make(chan Bar, 32)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- h.hubStream(ctx, "US:SOXL", "1m", func(b Bar, _ bool, _ int64) {
+			select {
+			case evCh <- b:
+			default:
+			}
+		})
+	}()
+
+	waitBar := func(desc string, pred func(Bar) bool) Bar {
+		t.Helper()
+		for {
+			select {
+			case b := <-evCh:
+				if pred(b) {
+					return b
+				}
+			case err := <-errCh:
+				t.Fatalf("stream exited early while waiting for %s: %v", desc, err)
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for %s", desc)
+			}
+		}
+	}
+
+	// Wait for live quote 38.25 (at t2105+20).
+	waitBar("live quote 38.25", func(b Bar) bool { return b.T == t2105*1000 && b.C == 38.25 })
+
+	// Advance 2s (within 4s 1m cache window) and trigger stage 1 stale kline close 37.85 with L=37.80.
+	nowSec.Store(t2105 + 22)
+	klineStage.Store(1)
+	within := waitBar("stage-1 poll L=37.80", func(b Bar) bool { return b.T == t2105*1000 && b.L == 37.80 })
+	if within.C != 38.25 || within.H != 38.25 || within.V != 34999 {
+		t.Fatalf("poll within cache window overwrote fresher quote: got %+v, want C=38.25 H=38.25 V=34999", within)
+	}
+
+	// Advance past 4s cache window (26 - 20 = 6 > 4): stage 2 authoritative kline must reconcile C & V.
+	nowSec.Store(t2105 + 26)
+	klineStage.Store(2)
+	after := waitBar("stage-2 poll L=37.79", func(b Bar) bool { return b.T == t2105*1000 && b.L == 37.79 })
+	if after.C != 37.95 || after.V != 35100 {
+		t.Fatalf("poll after cache window did not reconcile close/volume: got %+v, want C=37.95 V=35100", after)
+	}
+
+	cancel()
+	<-errCh
+}

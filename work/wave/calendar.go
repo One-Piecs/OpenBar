@@ -23,10 +23,11 @@ var ErrCalendarOutOfCoverage = fmt.Errorf("%w（超出日历覆盖范围）", Er
 var ErrUnsupportedCalendar = fmt.Errorf("%w（不支持的市场交易日历）", ErrNoDailyBars)
 
 var (
-	locNY  = mustLoadLoc("America/New_York")
-	locSH  = mustLoadLoc("Asia/Shanghai")
-	locHK  = mustLoadLoc("Asia/Hong_Kong")
-	locUTC = time.UTC
+	locNY        = mustLoadLoc("America/New_York")
+	locSH        = mustLoadLoc("Asia/Shanghai")
+	locHK        = mustLoadLoc("Asia/Hong_Kong")
+	locUTC       = time.UTC
+	us235StartNY = time.Date(2026, 12, 6, 20, 0, 0, 0, locNY)
 )
 
 func mustLoadLoc(name string) *time.Location {
@@ -386,7 +387,7 @@ func (c CalendarSpec) projectedSessionWindowFor(date time.Time) (SessionWindow, 
 
 func isExtendedSessionTag(session string) bool {
 	switch strings.ToLower(strings.TrimSpace(session)) {
-	case "eth", "extended", "overnight", "all":
+	case "eth", "extended", "overnight", "all", "pre", "post":
 		return true
 	default:
 		return false
@@ -471,8 +472,18 @@ func resolveUSExtendedIntradayClose(cal CalendarSpec, open time.Time, span time.
 		return time.Date(day.Year(), day.Month(), day.Day(), closeHour, 0, 0, 0, cal.Loc).UTC()
 	}
 
-	// Overnight continuation 20:00-23:59 ET belongs to the next open NYSE session day (T+1).
-	if hour >= 20 {
+	// From 2026-12-06 20:00 ET onward, US equities follow 23/5 trading:
+	// 20:00-21:00 ET is a daily maintenance pause (closed) and overnight
+	// continuation starts at 21:00 ET belonging to the next NYSE session (T+1).
+	overnightStart := 20
+	if !local.Before(us235StartNY) {
+		if hour == 20 {
+			today := time.Date(y, m, d, 12, 0, 0, 0, cal.Loc)
+			return time.Time{}, cal.SessionStatus(today), false
+		}
+		overnightStart = 21
+	}
+	if hour >= overnightStart {
 		nextDay := time.Date(y, m, d+1, 12, 0, 0, 0, cal.Loc)
 		nextStatus := cal.SessionStatus(nextDay)
 		if nextStatus != SessionOpen && nextStatus != SessionHalfDay {
@@ -1024,6 +1035,10 @@ func (m *MarketBars) loadExtendedHours(hourly []RawBar, observed time.Time, hist
 	for _, b := range hourly {
 		start := time.UnixMilli(b.Time).UTC()
 		local := start.In(m.Cal.Loc)
+		if m.Cal.Name == "XNYS" && !local.Before(us235StartNY) && local.Hour() == 20 &&
+			b.Volume <= 0 && b.Open == b.High && b.High == b.Low && b.Low == b.Close {
+			continue
+		}
 		var end time.Time
 		if b.CloseTime > b.Time {
 			end = time.UnixMilli(b.CloseTime).UTC()
@@ -1598,8 +1613,30 @@ func (m *MarketBars) FutureDates(level Degree, lastBar Bar, count int) []string 
 					for hour := step; hour <= 24; hour += step {
 						st := base.Add(time.Duration(hour-1) * time.Hour)
 						wd, h := st.Weekday(), st.Hour()
-						if wd == time.Saturday || (wd == time.Sunday && h < 18) || (wd == time.Friday && h >= 17) {
-							continue
+						if st.Before(us235StartNY) {
+							if wd == time.Saturday || (wd == time.Sunday && h < 18) || (wd == time.Friday && h >= 17) {
+								continue
+							}
+						} else {
+							if wd == time.Saturday {
+								continue
+							}
+							if level == Degree1H {
+								if h == 20 || (wd == time.Sunday && h < 21) || (wd == time.Friday && h >= 20) {
+									continue
+								}
+							} else {
+								if (wd == time.Sunday && h < 20) || (wd == time.Friday && h >= 20) {
+									continue
+								}
+							}
+							dayRef := time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, m.Cal.Loc)
+							if (level == Degree1H && h >= 21) || (level == Degree4H && h >= 20) {
+								dayRef = dayRef.AddDate(0, 0, 1)
+							}
+							if _, open := m.Cal.projectedSessionWindowFor(dayRef); !open {
+								continue
+							}
 						}
 						end := base.Add(time.Duration(hour) * time.Hour).UTC()
 						if end.After(lastT) {

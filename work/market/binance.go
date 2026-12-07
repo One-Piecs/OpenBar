@@ -116,6 +116,8 @@ type Ticker struct {
 	Symbol      string
 	Open, Last  float64
 	QuoteVolume float64 // in the quote asset
+	Ext         *ExtQuote
+	ExtKnown    bool
 }
 
 // Change is the move over the 24 hours, as a fraction.

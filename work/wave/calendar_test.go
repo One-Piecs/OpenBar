@@ -602,3 +602,81 @@ func TestWaveTimeSemanticsCalendarsDSTExtendedOvernightAndQuarterly(t *testing.T
 			resA.DataRevision, resB.DataRevision, resA.LatestClose, resB.LatestClose)
 	}
 }
+
+func TestWaveUS235ScheduleCutover(t *testing.T) {
+	ny := LookupCalendar("XNYS").Loc
+
+	for _, tc := range []struct {
+		name, sess, open, want string
+		wantOK                 bool
+	}{
+		{"pre-cutover 20:00 accepted", "eth", "2026-12-03T20:00:00-05:00", "2026-12-03T21:00:00-05:00", true},
+		{"post-cutover 20:00 pause rejected", "eth", "2026-12-06T20:00:00-05:00", "", false},
+		{"post-cutover 21:00 overnight accepted", "overnight", "2026-12-06T21:00:00-05:00", "2026-12-06T22:00:00-05:00", true},
+		{"monday Pre session tag accepted", "Pre", "2026-12-07T04:00:00-05:00", "2026-12-07T05:00:00-05:00", true},
+		{"monday Post session tag accepted", "Post", "2026-12-07T16:00:00-05:00", "2026-12-07T17:00:00-05:00", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			openT, err := time.Parse(time.RFC3339, tc.open)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _, ok := ResolveBarCloseTimeForSession("XNYS", tc.sess, "1h", openT)
+			if ok != tc.wantOK {
+				t.Fatalf("ok=%t, want %t (got=%s)", ok, tc.wantOK, got)
+			}
+			if ok {
+				wantT, err := time.Parse(time.RFC3339, tc.want)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !got.Equal(wantT) {
+					t.Fatalf("got %s, want %s", got.In(ny), wantT)
+				}
+			}
+		})
+	}
+
+	// loadExtendedHours filters flat V=0 maintenance bar at 2026-12-06 20:00 ET even with CloseTime set.
+	daily := buildMarketDF(t, "2026-11-10", "2026-12-07", nil)
+	fri19 := time.Date(2026, 12, 4, 19, 0, 0, 0, ny)
+	sun20 := time.Date(2026, 12, 6, 20, 0, 0, 0, ny)
+	sun21 := time.Date(2026, 12, 6, 21, 0, 0, 0, ny)
+	hourly := []RawBar{
+		{Time: fri19.UnixMilli(), CloseTime: fri19.Add(time.Hour).UnixMilli(), Open: 36.39, High: 36.51, Low: 36.10, Close: 36.11, Volume: 1443201, Session: "Post"},
+		{Time: sun20.UnixMilli(), CloseTime: sun20.Add(time.Hour).UnixMilli(), Open: 36.11, High: 36.11, Low: 36.11, Close: 36.11, Volume: 0, Session: "Overnight"},
+		{Time: sun21.UnixMilli(), CloseTime: sun21.Add(time.Hour).UnixMilli(), Open: 36.18, High: 38.81, Low: 35.61, Close: 38.05, Volume: 3622486, Session: "Overnight"},
+	}
+	asOf := time.Date(2026, 12, 6, 22, 0, 0, 0, ny)
+	mb, err := NewMarketBars(daily, hourly, asOf, asOf, MarketOpts{CalendarName: "XNYS", Extended: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range mb.Frames[Degree1H] {
+		if time.UnixMilli(b.Time).In(ny).Equal(sun20) {
+			t.Fatalf("flat maintenance bar 20:00 ET leaked into 1H frames: %+v", b)
+		}
+	}
+	if len(mb.Frames[Degree1H]) != 2 {
+		t.Fatalf("got %d 1H bars, want 2 (19:00 + 21:00 ET)", len(mb.Frames[Degree1H]))
+	}
+
+	// FutureDates(Degree1H) skips 20:00-21:00 ET maintenance pause and opens future Sundays at 21:00 ET (end 22:00 ET).
+	friLastEnd := time.Date(2026, 12, 11, 20, 0, 0, 0, ny)
+	lastBar := Bar{CloseTime: friLastEnd.UnixMilli(), PeriodEnd: UTCLabel(friLastEnd.UTC())}
+	future := mb.FutureDates(Degree1H, lastBar, 4)
+	if len(future) != 4 {
+		t.Fatalf("future dates = %v, want 4", future)
+	}
+	wantFirst := UTCLabel(time.Date(2026, 12, 13, 22, 0, 0, 0, ny).UTC())
+	if future[0] != wantFirst {
+		t.Fatalf("first future slot after Fri 20:00 close = %s, want %s (Sun 21:00->22:00 ET)", future[0], wantFirst)
+	}
+	// Mon 2026-12-14 19:00->20:00 ET must skip 20:00->21:00 ET maintenance pause and jump to 21:00->22:00 ET.
+	mon19End := time.Date(2026, 12, 14, 20, 0, 0, 0, ny)
+	monFuture := mb.FutureDates(Degree1H, Bar{CloseTime: mon19End.UnixMilli(), PeriodEnd: UTCLabel(mon19End.UTC())}, 2)
+	wantAfterPause := UTCLabel(time.Date(2026, 12, 14, 22, 0, 0, 0, ny).UTC())
+	if len(monFuture) < 1 || monFuture[0] != wantAfterPause {
+		t.Fatalf("future slot after Mon 20:00 close = %v, want %s (skipping 20:00-21:00 pause)", monFuture, wantAfterPause)
+	}
+}

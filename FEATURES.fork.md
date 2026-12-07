@@ -44,8 +44,9 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
   4. **回落原源**：不可用或关闭总开关时自动回落现有数据源（Yahoo / 东方财富 / 腾讯）并定期探测恢复。
 - **「设置 › 数据源」面板扩展**：支持 Longbridge Hub 总开关（`HubOff`）、手工地址与 Token、内嵌开关（`HubEmbeddedOff`）与上游区域选择（Global / CN，`HubRegion`）、一键 OAuth 2.0 网页授权/退出登录、连通性测试及实时市场权限/行情包展示卡片。
 - **美股扩展时段与夜盘**：
-  - 默认启用美股延长时段（`StocksETH: true`），RTH 盘前/盘后/夜盘参考价与详情优先走 Longbridge Hub（Yahoo 回落无夜盘）。
-  - 新增 `SessionOvernight`（纽约时间 `20:00–4:00`），图上以淡紫区分夜盘、橙色区分盘前、蓝色区分盘后。
+  - 默认启用美股延长时段（`StocksETH: true`），RTH 盘前/盘后/夜盘参考价与详情优先走 Longbridge Hub（Yahoo 回落无夜盘），并在实时报价推送时同步更新详情区扩展时段价格。
+  - 支持美股 23/5 交易制度（纽约时间 `2026-12-06 20:00` 切换）：之前日期维持 `20:00–4:00` 夜盘，之后日期将每日 `20:00–21:00` 设为维护休市暂停（仅过滤该时段 `V=0` 零成交平盘占位柱，保留 Blue Ocean 实盘成交柱与多小时跨时段有效柱），夜盘运行 `21:00–4:00`，图上以淡紫区分夜盘、橙色区分盘前、蓝色区分盘后。
+  - 新增 `hubStream` 美股夜盘实时行情桥接（结合实时 `quote` 推送与权威 `/v1/kline` 对账）及当前打开非自选标的自动订阅实时行情，解决 Hub 隔离夜盘 K 线合成期间图表、顶栏现价与详情停滞的问题；波浪日历模块（`work/wave/calendar.go`）同步按 `2026-12-06 20:00 ET` 分界处理休市校验与未来时段预测。
   - `Bar.Session` 标记透传至 Heikin-Ashi、砖形图与小周期步进回放，保证衍生图型和回放形成中 K 线时段一致。
 - **涨跌幅基准与配置同步隔离**：
   - 上市标的仅在 `Open > 0 && Last > 0` 时展示涨跌幅，统一顶部现价与涨跌幅计算口径。
@@ -53,7 +54,7 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 - **新增文件**：
   - `work/market/longbridge.go`、`work/market/longbridge_embedded.go`、`work/market/longbridge_resolver.go`、`work/market/longbridge_test.go`
   - `work/session_draw.go`、`work/session_draw_test.go`
-- **涉及的上游文件**：`work/app.go`、`work/bundle.go`、`work/charttypes.go`、`work/dayopen.go`、`work/draw.go`、`work/extended.go`、`work/main.go`、`work/market/exchange.go`、`work/market/market.go`、`work/market/yahoo.go`、`work/replay_steps.go`、`work/settings.go`、`work/settings_view.go`、`work/view.go`
+- **涉及的上游文件**：`work/alerts.go`、`work/app.go`、`work/bundle.go`、`work/charttypes.go`、`work/dayopen.go`、`work/draw.go`、`work/extended.go`、`work/main.go`、`work/market/binance.go`、`work/market/exchange.go`、`work/market/market.go`、`work/market/yahoo.go`、`work/replay_steps.go`、`work/settings.go`、`work/settings_view.go`、`work/view.go`、`work/wave/calendar.go`
 
 ### 2. 个股详情「行情 | 资讯」与长桥资讯流
 
@@ -131,7 +132,8 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 
 | 文件 | 归属功能域 | 改动摘要 |
 | :--- | :--- | :--- |
-| `work/app.go` | Hub + 资讯 + 缠论 | Hub 配置同步、数据源路由优先、关闭清理、`news` 状态、图元联动 |
+| `work/alerts.go` | Hub/行情 | `quotedSymbols` 自动包含当前活跃图表标的 |
+| `work/app.go` | Hub + 资讯 + 缠论 | Hub 配置同步、数据源路由优先、关闭清理、`news` 状态、实时扩展行情同步、图元联动 |
 | `work/bundle.go` | Hub | 配置同步隔离（`machineOwn` 排除 Hub 字段）、替换前取消 Hub 检测/OAuth |
 | `work/cell.go` | 缠论 | 图表单元状态（`chanShort`、`chanShowPlan`、`chanForecastPick`/`Gen`） |
 | `work/charttypes.go` | Hub/夜盘 | `heikinAshiBars`、`renkoBars` 保留 `Session` 字段 |
@@ -141,15 +143,17 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 | `work/indicator.go` | 缠论 | 注册 `chanIndicator`，`series` 挂载结构/预判/计划/校准缓存 |
 | `work/lang/en.go` | 双语 | 全量新增功能的英文翻译词条 |
 | `work/main.go` | Hub + 资讯 | 注册 `OnQuit` 关闭资源，注入 `openExternal` |
+| `work/market/binance.go` | Hub/夜盘 | `Ticker` 增加可选 `Ext` / `ExtKnown` 实时扩展时段报价字段 |
 | `work/market/exchange.go` | Hub/夜盘 | `joinBar` 合柱时处理跨时段 `Session` |
 | `work/market/market.go` | Hub/夜盘 | `Bar` 结构体增加 `Session` 字段 |
-| `work/market/yahoo.go` | Hub/夜盘 | 导出 `SessionOvernight` 枚举并在 `groupBars` 复用 `joinBar` |
+| `work/market/yahoo.go` | Hub/夜盘 | 导出 `SessionOvernight`、美股 23/5 时间辅助函数并在 `groupBars` 复用 `joinBar` |
 | `work/pane.go` | 缠论 | 叠加层范围、数据新鲜度及预判/计划绘制入口 |
 | `work/settings.go` | Hub/夜盘 | `StocksETH` 默认 `true`；新增 `HubOff`/`URL`/`Token`/`EmbeddedOff`/`Region` |
 | `work/settings_view.go` | Hub | 「设置 › 数据源」Hub 配置项、OAuth 授权按钮与账户权限卡片 |
-| `work/view.go` | 缠论 + 捏合 + 基准 | 放宽 `detailMaxH`、现价涨跌幅口径、缠论浮层开关、`InputZoom` 捏合缩放 |
+| `work/view.go` | 缠论 + 捏合 + 基准 | 放宽 `detailMaxH`、现价涨跌幅口径、23/5 ETH 文案、缠论浮层开关、`InputZoom` 捏合缩放 |
 | `work/vpvr.go` | 缠论 | 绘制 VPVR 时调用 `chanVPVRWidth` 自动避让缠论价位卡片 |
 | `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域、行情/资讯 Tab 切换、统计摘要置顶及缠论详情卡片入口 |
+| `work/wave/calendar.go` | Hub/夜盘 + 波浪 | 美股 23/5（`2026-12-06` 起 `20:00–21:00 ET` 休市、`21:00–04:00 ET` 夜盘）日历收盘与未来时段适配 |
 
 ### C. 可随上游修复收敛的局部补丁与配套测试
 

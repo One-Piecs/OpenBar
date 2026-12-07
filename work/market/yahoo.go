@@ -205,18 +205,59 @@ func ethStart(t int64) int64 {
 // A Session is the part of a US stock's trading day a bar is in.
 type Session int8
 
+// us235Start is when US equities transition to the 23/5 schedule:
+// daily maintenance pause 20:00-21:00 ET, overnight/global 21:00-04:00 ET
+// (first global open Sun 2026-12-06 21:00 ET).
+var us235Start = time.Date(2026, 12, 6, 20, 0, 0, 0, newYork)
+
 const (
 	SessionRegular   Session = iota
 	SessionPre               // 4:00 to 9:30 New York time
 	SessionPost              // 16:00 to 20:00
-	SessionOvernight         // 20:00 to 4:00 (Longbridge Hub)
+	SessionOvernight         // 21:00 to 4:00 since 2026-12-06 (20:00 to 4:00 earlier), via Longbridge Hub
 )
+
+// US235Start returns when US equities transitioned to the 23/5 trading schedule.
+func US235Start() time.Time { return us235Start }
+
+// USOvernightStartHour returns the New York hour (20 before 2026-12-06, 21 from
+// 2026-12-06 20:00 ET onward) when US overnight trading begins.
+func USOvernightStartHour(t time.Time) int {
+	if !t.In(newYork).Before(us235Start) {
+		return 21
+	}
+	return 20
+}
+
+// IsUSMaintenancePause reports whether t falls inside the post-2026-12-06 daily
+// US 20:00-21:00 ET maintenance/settlement pause.
+func IsUSMaintenancePause(t time.Time) bool {
+	local := t.In(newYork)
+	return !local.Before(us235Start) && local.Hour() == 20
+}
+
+// IsUSOvernightTime reports whether t falls inside the scheduled US overnight
+// session window (Sun open through Fri 04:00 ET), accounting for 2026-12-06 23/5.
+func IsUSOvernightTime(t time.Time) bool {
+	local := t.In(newYork)
+	wd, h := local.Weekday(), local.Hour()
+	if wd == time.Saturday || (wd == time.Friday && h >= 20) {
+		return false
+	}
+	start := USOvernightStartHour(local)
+	if wd == time.Sunday {
+		return h >= start
+	}
+	return h < 4 || h >= start
+}
 
 // USSession is the session of a US stock's bar opening at t, Unix ms, by
 // New York's clock. (On a half day the after-hours begin at 13:00, which
 // this counts as regular.)
 func USSession(t int64) Session {
 	switch d := sinceMidnight(t); {
+	case d < 4*3_600_000 || d >= 20*3_600_000:
+		return SessionOvernight
 	case d < (9*60+30)*60_000:
 		return SessionPre
 	case d >= 16*3_600_000:
