@@ -284,7 +284,7 @@ func TestForecastSnapshotRenewalWaitsForValidDraftAndFreshData(t *testing.T) {
 	}
 }
 
-func TestForecastSnapshotHistoryGapNeedsConfirmation(t *testing.T) {
+func TestForecastSnapshotHistoryGapAutoRenews(t *testing.T) {
 	a := testApp()
 	a.symbol, a.interval = "BTCUSDT", "1m"
 	snap, bars := snapshotFixture(t, "long", "close-above")
@@ -295,14 +295,15 @@ func TestForecastSnapshotHistoryGapNeedsConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &series{forecastDraft: snap.Forecast}
+	a.loading = true
 	a.syncChanForecastSnapshot(s, bars, false)
-	if !s.forecastSnapshot.terminal() || len(s.forecastHistory) != 0 {
-		t.Fatal("history gap was silently replaced")
+	if s.forecastSnapshotKey != "" || len(s.forecastHistory) != 1 || len(a.forecastStore.entries) != 0 {
+		t.Fatal("invalidated setup remained active while waiting for fresh data")
 	}
-	s.forecastRefresh = true
+	a.loading = false
 	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.terminal() || len(s.forecastHistory) != 1 || s.forecastHistory[0].Reason != "history-unavailable" {
-		t.Fatal("confirmed recovery failed")
+		t.Fatal("valid fresh draft did not automatically replace the invalidated setup")
 	}
 }
 
@@ -367,5 +368,43 @@ func TestForecastSnapshotHistoryInDetailPanel(t *testing.T) {
 	}
 	if !tt.HasText("生成 " + time.UnixMilli(ended.Created).In(a.set.Chart.loc()).Format("01-02 15:04") + " · 已失效 · 触及止损") {
 		t.Fatalf("missing history details: %v", tt.Texts())
+	}
+	if tt.HasText("确认后生成新方案") || tt.HasText("历史数据异常，请确认后继续") {
+		t.Fatalf("manual confirmation remains in the snapshot panel: %v", tt.Texts())
+	}
+}
+
+func TestForecastSnapshotInvalidatedSetupRemovedFromDetailPanel(t *testing.T) {
+	a := withIndicators("chan")
+	a.interval = "1m"
+	a.bars = fakeBars(120, 60_000)
+	a.loading = true
+	ind := &a.indicators[0]
+	s := a.seriesFor(ind)
+	fixture, _ := snapshotFixture(t, "long", "close-above")
+	f := fixture.Forecast
+	f.Context.Symbol, f.Context.Interval = a.symbol, a.interval
+	bars, _ := splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, false)
+	f.LastClosedTime = bars[len(bars)-1].T
+	snap, ok := newChanForecastSnapshot(f, "long", bars, ind.Params[0] != 0, a.rth(), time.Now().UnixMilli(), chanForecastSnapshot{})
+	if !ok {
+		t.Fatal("invalid panel snapshot")
+	}
+	snap.end("history-unavailable", bars[len(bars)-1], "invalidated")
+	key := chanForecastSnapshotKey(a.symbol, a.interval, ind.Params[0] != 0, a.rth(), "long")
+	a.forecastStore.load("")
+	if err := a.forecastStore.put(key, snap); err != nil {
+		t.Fatal(err)
+	}
+	s.forecastDraft = f
+	s.forecastHistoryOpen = true
+	a.syncChanForecastSnapshot(s, bars, false)
+	tt := newTester(a, true)
+	click(t, tt, "缠论")
+	if tt.HasText("当前方案（价位已冻结）") {
+		t.Fatalf("invalidated setup is still visible: %v", tt.Texts())
+	}
+	if !tt.HasText("方案历史（1）") || !tt.HasText("历史K线断档，无法继续跟踪") {
+		t.Fatalf("invalidated setup was not retained as history: %v", tt.Texts())
 	}
 }

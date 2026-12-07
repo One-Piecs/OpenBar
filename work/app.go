@@ -59,18 +59,18 @@ type hubConfig struct {
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
-	bin              market.Binance
-	yahoo            market.Yahoo                  // CME futures and US stocks
-	east             market.Eastmoney              // the search by Chinese names
-	tq               *market.TqSdk                 // China's futures, with a 快期 account
-	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
-	hubResolver      *market.LongbridgeResolver    // local > manual > embedded priority router
-	post             func(func())                  // runs fn on the main thread
-	spawn            func(func())                  // starts background work; the tests drop it
-	file             string
-	set              settings
-	planStore        chanPlanStore
-	forecastStore    chanForecastSnapshotStore
+	bin           market.Binance
+	yahoo         market.Yahoo                  // CME futures and US stocks
+	east          market.Eastmoney              // the search by Chinese names
+	tq            *market.TqSdk                 // China's futures, with a 快期 account
+	embeddedHub   *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
+	hubResolver   *market.LongbridgeResolver    // local > manual > embedded priority router
+	post          func(func())                  // runs fn on the main thread
+	spawn         func(func())                  // starts background work; the tests drop it
+	file          string
+	set           settings
+	planStore     chanPlanStore
+	forecastStore chanForecastSnapshotStore
 	waveSnapshots waveSnapshotStore
 	waveData      *waveDataManager
 	// saveErr is why the settings last failed to save, "" once they do;
@@ -478,6 +478,8 @@ func (a *application) open(sym, iv string) {
 	}
 	a.symbol, a.interval = sym, iv
 	a.bars, a.loading, a.older, a.atStart, a.err, a.stream, a.drag = nil, true, false, false, "", connecting, dragNone
+	a.streamSource = ""
+	a.streamReceivedAt = time.Time{}
 	a.replay, a.ruler, a.glide = replayState{}, ruler{}, glide{} // a replay is of the bars it cut
 	a.scale = prices{}
 	clear(a.paneViews)
@@ -501,9 +503,9 @@ func (a *application) open(sym, iv string) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}}
-	a.feeds[key], a.share = f, f
 	feed := a.barFeed(sym)
+	f := &sharedFeed{key: key, ctx: ctx, feed: feed, stop: stop, cells: []*cell{a.cell}}
+	a.feeds[key], a.share = f, f
 	_, known := a.infos[sym]
 	a.spawn(func() { a.feed(ctx, f, feed, sym, iv, !known) })
 	if fu, ok := feed.(market.Funder); ok && market.IsPerp(sym) {
@@ -570,6 +572,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		})
 		if err == nil {
 			a.seedIndicatorAlerts(sym, iv, bars)
+			a.recoverFeedBootstrap(f, feed, sym, iv, bars)
 		}
 	})
 	if err != nil {
@@ -578,21 +581,42 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	pause := time.Second
 	for {
 		heard := false
-		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
+		onBar := func(bar market.Bar, closed bool, _ int64, source string) {
 			heard = true
 			a.post(func() {
 				var liveBars []market.Bar
+				var previous int64
 				a.each(f, func() {
-					a.stream = live
+					before := a.live()
+					if len(before) > 0 {
+						previous = before[len(before)-1].T
+					}
+					if len(before) == 0 || bar.T >= before[len(before)-1].T {
+						a.stream = live
+						a.streamSource = source
+						a.streamReceivedAt = time.Now()
+					}
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
 				})
-				a.onPrice(sym, bar.C)
-				if len(liveBars) > 0 {
+				if previous > 0 && bar.T-previous > a.intervalMs() {
+					a.recoverFeedGap(f, feed, sym, iv, previous, bar.T)
+				}
+				if len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {
+					a.onPrice(sym, bar.C)
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
 			})
-		})
+		}
+		if sourced, ok := feed.(interface {
+			StreamWithSource(context.Context, string, string, func(market.Bar, bool, int64, string)) error
+		}); ok {
+			_ = sourced.StreamWithSource(ctx, sym, iv, onBar)
+		} else {
+			_ = feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, at int64) {
+				onBar(bar, closed, at, market.FeedSource(feed))
+			})
+		}
 		if ctx.Err() != nil {
 			return
 		}

@@ -205,6 +205,7 @@ func TestLongbridgeLocal(t *testing.T) {
 	}
 	f := &hubFallback{}
 	h := NewLongbridge(f)
+	h.Reliable = true
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	for _, id := range []string{"US:AAPL", "SSE:600519", "HKEX:00700", "HKEX:HSI"} {
@@ -288,6 +289,32 @@ func TestLongbridgeLocalSOXLReference(t *testing.T) {
 
 type retryFallback struct{ hubFallback }
 
+type namedStreamFallback struct{ hubFallback }
+
+func (*namedStreamFallback) FeedSource() string { return "fallback feed" }
+func (*namedStreamFallback) Stream(_ context.Context, _, _ string, fn func(Bar, bool, int64)) error {
+	fn(Bar{T: 1, O: 1, H: 1, L: 1, C: 1}, false, 1)
+	return nil
+}
+
+func TestLongbridgeStreamReportsActualSource(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	h := Longbridge{Base: srv.URL, HTTP: srv.Client(), Fallback: &namedStreamFallback{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var source string
+	_ = h.StreamWithSource(ctx, "US:SOXL", "1m", func(_ Bar, _ bool, _ int64, got string) {
+		source = got
+		cancel()
+	})
+	if source != "fallback feed" {
+		t.Fatalf("source = %q, want fallback feed", source)
+	}
+}
+
 func (f *retryFallback) Stream(context.Context, string, string, func(Bar, bool, int64)) error {
 	f.calls.Add(1)
 	return fmt.Errorf("fallback unavailable")
@@ -317,9 +344,10 @@ func TestLongbridgeStreamRecoversAfterFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var got Bar
-	_ = h.Stream(ctx, "HKEX:00700", "1m", func(b Bar, _ bool, _ int64) { got = b; cancel() })
-	if got.C != 11 || fallback.calls.Load() != 1 || connections.Load() < 2 {
-		t.Fatalf("bar=%+v fallback=%d connections=%d", got, fallback.calls.Load(), connections.Load())
+	var source string
+	_ = h.StreamWithSource(ctx, "HKEX:00700", "1m", func(b Bar, _ bool, _ int64, name string) { got, source = b, name; cancel() })
+	if got.C != 11 || fallback.calls.Load() != 1 || connections.Load() < 2 || source != "Longbridge Hub" {
+		t.Fatalf("bar=%+v fallback=%d connections=%d source=%q", got, fallback.calls.Load(), connections.Load(), source)
 	}
 }
 

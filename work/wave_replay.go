@@ -14,20 +14,22 @@ func (a *application) splitWaveClosedBars() []market.Bar {
 		return nil
 	}
 	if a.replay.active {
+		bars := waveConfirmedPrefix(a.bars)
 		if a.replay.subbed() {
 			r := &a.replay
 			b := r.bucket(r.subCut)
 			hasNextSubInBucket := r.subCut+1 < len(r.sub) && r.bucket(r.subCut+1) == b
-			if hasNextSubInBucket {
-				return a.bars[:len(a.bars)-1]
+			if hasNextSubInBucket && len(bars) == len(a.bars) {
+				return bars[:len(bars)-1]
 			}
 		}
-		return a.bars
+		return bars
 	}
 	return a.splitWaveLiveClosedBars(a.bars)
 }
 
 func (a *application) splitWaveLiveClosedBars(bars []market.Bar) []market.Bar {
+	bars = waveConfirmedPrefix(bars)
 	if len(bars) == 0 {
 		return nil
 	}
@@ -43,6 +45,15 @@ func (a *application) splitWaveLiveClosedBars(bars []market.Bar) []market.Bar {
 	}
 	closed, _ := splitChanBars(bars, a.interval, nowMs, false)
 	return closed
+}
+
+func waveConfirmedPrefix(bars []market.Bar) []market.Bar {
+	for i, bar := range bars {
+		if bar.Finality == market.FinalityProvisional {
+			return bars[:i]
+		}
+	}
+	return bars
 }
 
 // resetWaveReplayState clears ephemeral replay state when exiting or cutting back replay.

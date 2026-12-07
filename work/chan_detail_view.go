@@ -178,14 +178,7 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 			ui.Text(c, lang.F("上次方案结束：%s", lang.T(chanForecastSnapshotReason(snapshot.PreviousReason)))).FontSize(10.5).TextColor(t.TextMuted)
 		}
 		if snapshot.terminal() && fresh {
-			if snapshot.Reason == "history-changed" || snapshot.Reason == "history-unavailable" {
-				if ui.Button(c.Key("chan-forecast-refresh"), lang.T("确认后生成新方案")).Clicked() {
-					series.forecastRefresh = true
-				}
-				ui.Text(c, lang.T("历史数据异常，请确认后继续")).FontSize(10.5).TextColor(t.TextMuted)
-			} else {
-				ui.Text(c, lang.T("等待有效的最新预判以生成新方案")).FontSize(10.5).TextColor(t.TextMuted)
-			}
+			ui.Text(c, lang.T("等待有效的最新预判以生成新方案")).FontSize(10.5).TextColor(t.TextMuted)
 		}
 	}
 	if series.forecastSaveErr != "" {

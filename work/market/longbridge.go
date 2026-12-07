@@ -30,6 +30,9 @@ type Longbridge struct {
 	HTTP     *http.Client
 	Fallback Feed
 	Resolver *LongbridgeResolver
+	// Reliable is an experimental transport; callers must provide gap recovery
+	// and finality handling before enabling it.
+	Reliable bool
 	// Session selects the US intraday session mode ("intraday" or "all"); empty keeps hub default.
 	Session string
 }
@@ -81,7 +84,7 @@ func NewLongbridge(fallback Feed) Longbridge {
 
 // NewLongbridgeWithResolver routes through a priority resolver (local > manual > embedded).
 func NewLongbridgeWithResolver(fallback Feed, resolver *LongbridgeResolver) Longbridge {
-	return Longbridge{HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback, Resolver: resolver}
+	return Longbridge{HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback, Resolver: resolver, Reliable: os.Getenv("OPENBAR_HUB_RELIABLE") == "1"}
 }
 
 // NewLongbridgeWithConfig configures a Longbridge Hub feed, preferring
@@ -96,7 +99,7 @@ func NewLongbridgeWithConfig(fallback Feed, base, token string) Longbridge {
 	if token == "" {
 		token = localToken
 	}
-	return Longbridge{Base: base, Token: token, HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback}
+	return Longbridge{Base: base, Token: token, HTTP: &http.Client{Timeout: 8 * time.Second}, Fallback: fallback, Reliable: os.Getenv("OPENBAR_HUB_RELIABLE") == "1"}
 }
 
 func hubSymbol(id string) (string, bool) {
@@ -880,6 +883,9 @@ func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte
 	if err != nil && h.Resolver != nil && ctx.Err() == nil {
 		h.Resolver.ReportFailure(ep)
 	}
+	if err != nil && h.Reliable && ctx.Err() == nil && !errors.Is(err, ErrHubStreamUncertain) {
+		return fmt.Errorf("%w: %v", ErrHubStreamUncertain, err)
+	}
 	return err
 }
 
@@ -894,6 +900,11 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		u.Scheme = "ws"
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
+	if h.Reliable {
+		q := u.Query()
+		q.Set("protocol", "reliable-v1")
+		u.RawQuery = q.Encode()
+	}
 	hdr := http.Header{}
 	if token != "" {
 		hdr.Set("Authorization", "Bearer "+token)
@@ -906,13 +917,16 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(4 << 20)
-	if err = wsjson.Write(ctx, conn, request); err != nil {
-		return err
+	if !h.Reliable {
+		if err = wsjson.Write(ctx, conn, request); err != nil {
+			return err
+		}
 	}
 	readctx, stop := context.WithCancel(ctx)
 	defer stop()
 	timer := time.AfterFunc(12*time.Second, stop)
 	defer timer.Stop()
+	var reliable hubReliableState
 	for {
 		_, msg, err := conn.Read(readctx)
 		if err != nil {
@@ -924,6 +938,16 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		}
 		if err = json.Unmarshal(msg, &envelope); err != nil {
 			return err
+		}
+		if h.Reliable {
+			if err := reliable.accept(msg); err != nil {
+				return err
+			}
+			if reliable.sequence == 1 {
+				if err := wsjson.Write(readctx, conn, request); err != nil {
+					return err
+				}
+			}
 		}
 		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" {
 			timer.Stop()
@@ -1006,6 +1030,7 @@ func (h Longbridge) runUSOvernightBridge(
 	iv Interval,
 	state *usOvernightState,
 	emit func(Bar, bool, int64),
+	fail func(error),
 ) {
 	timer := time.NewTimer(hubOvernightStartDelay)
 	select {
@@ -1112,7 +1137,7 @@ func (h Longbridge) runUSOvernightBridge(
 		quoteWG.Go(func() {
 			req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
 			for sessCtx.Err() == nil {
-				_ = h.stream(sessCtx, req, func(msg []byte) error {
+				err := h.stream(sessCtx, req, func(msg []byte) error {
 					var v struct {
 						Type string   `json:"type"`
 						Data hubQuote `json:"data"`
@@ -1207,6 +1232,10 @@ func (h Longbridge) runUSOvernightBridge(
 				if sessCtx.Err() != nil {
 					return
 				}
+				if h.Reliable && err != nil {
+					fail(err)
+					return
+				}
 				retry := time.NewTimer(time.Second)
 				select {
 				case <-sessCtx.Done():
@@ -1257,6 +1286,12 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		return fmt.Errorf("unsupported stream")
 	}
 	var emitMu sync.Mutex
+	var correctionMu sync.Mutex
+	var correctionWG sync.WaitGroup
+	correcting := make(map[int64]bool)
+	corrected := make(map[int64]bool)
+	streamCtx, stopStream := context.WithCancel(ctx)
+	defer func() { stopStream(); correctionWG.Wait() }()
 	emit := func(b Bar, closed bool, at int64) {
 		if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
 			return
@@ -1264,6 +1299,57 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		emitMu.Lock()
 		defer emitMu.Unlock()
 		fn(b, closed, at)
+	}
+	scheduleCorrection := func(b Bar) {
+		if !IsUSStock(symbol) || interval != "1m" || b.Finality != FinalityProvisional {
+			return
+		}
+		now := hubNow().UnixMilli()
+		if b.T < now-120_000 || b.T > now+60_000 {
+			return
+		}
+		correctionMu.Lock()
+		if correcting[b.T] || corrected[b.T] {
+			correctionMu.Unlock()
+			return
+		}
+		correcting[b.T] = true
+		correctionMu.Unlock()
+		correctionWG.Go(func() {
+			defer func() { correctionMu.Lock(); delete(correcting, b.T); correctionMu.Unlock() }()
+			wait := time.Until(time.UnixMilli(b.T + 65_000))
+			if wait > 0 {
+				timer := time.NewTimer(wait)
+				defer timer.Stop()
+				select {
+				case <-streamCtx.Done():
+					return
+				case <-timer.C:
+				}
+			}
+			for attempt := 0; attempt < 6 && streamCtx.Err() == nil; attempt++ {
+				bar, err := h.reconcileClosedUSMinute(streamCtx, symbol, b)
+				if err == nil {
+					correctionMu.Lock()
+					corrected[b.T] = true
+					for ts := range corrected {
+						if ts < b.T-3_600_000 {
+							delete(corrected, ts)
+						}
+					}
+					correctionMu.Unlock()
+					emit(bar, true, hubNow().UnixMilli())
+					return
+				}
+				timer := time.NewTimer(10 * time.Second)
+				select {
+				case <-streamCtx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+		})
 	}
 	if !slices.Contains(hubPeriods, interval) {
 		for {
@@ -1287,30 +1373,97 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		req["session"] = s
 	}
 	var state usOvernightState
+	bridgeErr := make(chan error, 1)
 	if iv, hasIV := ParseInterval(interval); IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
 		var bridgeWG sync.WaitGroup
-		bridgeCtx, stopBridge := context.WithCancel(ctx)
+		bridgeCtx, stopBridge := context.WithCancel(streamCtx)
 		bridgeWG.Go(func() {
-			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, emit)
+			bridgeEmit := func(b Bar, closed bool, at int64) {
+				correctionMu.Lock()
+				alreadyCorrected := corrected[b.T]
+				correctionMu.Unlock()
+				if alreadyCorrected {
+					return
+				}
+				if interval == "1m" {
+					if closed {
+						b.Finality = FinalityConfirmed
+						correctionMu.Lock()
+						corrected[b.T] = true
+						correctionMu.Unlock()
+					} else {
+						b.Finality = FinalityProvisional
+					}
+				}
+				emit(b, closed, at)
+				scheduleCorrection(b)
+			}
+			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, bridgeEmit, func(err error) {
+				select {
+				case bridgeErr <- err:
+				default:
+				}
+				stopStream()
+			})
 		})
 		defer func() {
 			stopBridge()
 			bridgeWG.Wait()
 		}()
 	}
-	return h.stream(ctx, req, func(msg []byte) error {
+	err := h.stream(streamCtx, req, func(msg []byte) error {
 		var v struct {
 			Type      string      `json:"type"`
 			Candle    hubCandle   `json:"candlestick"`
 			Candles   []hubCandle `json:"candlesticks"`
 			Confirmed bool        `json:"isConfirmed"`
 		}
-		if err := json.Unmarshal(msg, &v); err != nil {
+		var finality []uint8
+		if h.Reliable {
+			var raw struct {
+				Type    string    `json:"type"`
+				Candle  hubCandle `json:"candlestick"`
+				Candles []struct {
+					Candle     hubCandle `json:"candlestick"`
+					FinalKnown bool      `json:"finalKnown"`
+					Confirmed  bool      `json:"isConfirmed"`
+				} `json:"candlesticks"`
+				Confirmed bool `json:"isConfirmed"`
+			}
+			if err := json.Unmarshal(msg, &raw); err != nil {
+				return err
+			}
+			v.Type, v.Candle, v.Confirmed = raw.Type, raw.Candle, raw.Confirmed
+			for _, row := range raw.Candles {
+				if row.Confirmed != row.FinalKnown {
+					return fmt.Errorf("%w: invalid snapshot finality", ErrHubStreamUncertain)
+				}
+				v.Candles = append(v.Candles, row.Candle)
+				if row.Confirmed {
+					finality = append(finality, 2)
+				} else {
+					finality = append(finality, 1)
+				}
+			}
+		} else if err := json.Unmarshal(msg, &v); err != nil {
 			return err
 		}
 		nowMs := hubNow().UnixMilli()
 		if v.Type == "candlestick" && v.Candle.Time > 0 {
 			b := v.Candle.bar(in, interval)
+			if h.Reliable || (IsUSStock(symbol) && interval == "1m") {
+				if v.Confirmed {
+					b.Finality = FinalityConfirmed
+				} else {
+					b.Finality = FinalityProvisional
+				}
+			}
+			correctionMu.Lock()
+			alreadyCorrected := corrected[b.T]
+			correctionMu.Unlock()
+			if alreadyCorrected {
+				return nil
+			}
 			if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 && !isUSClosedFlatBar(symbol, interval, b) {
 				state.lastNativePush.Store(hubNow().Unix())
 				state.mu.Lock()
@@ -1321,16 +1474,23 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 				}
 				state.mu.Unlock()
 				emit(b, v.Confirmed, nowMs)
+				scheduleCorrection(b)
 			}
 		}
 		if v.Type == "candlesticks_snapshot" {
 			var toEmit []Bar
 			state.mu.Lock()
-			for _, c := range v.Candles[max(0, len(v.Candles)-2):] {
+			start := max(0, len(v.Candles)-2)
+			for i, c := range v.Candles[start:] {
 				if c.Time <= 0 {
 					continue
 				}
 				b := c.bar(in, interval)
+				if h.Reliable {
+					b.Finality = finality[start+i]
+				} else if IsUSStock(symbol) && interval == "1m" && b.T >= nowMs-120_000 {
+					b.Finality = FinalityProvisional
+				}
 				if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
 					continue
 				}
@@ -1345,18 +1505,32 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 			state.mu.Unlock()
 			for _, b := range toEmit {
 				emit(b, false, nowMs)
+				scheduleCorrection(b)
 			}
 		}
 		return nil
 	})
+	select {
+	case err := <-bridgeErr:
+		return err
+	default:
+		return err
+	}
 }
 func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
+	return h.StreamWithSource(ctx, symbol, interval, func(b Bar, closed bool, at int64, _ string) { fn(b, closed, at) })
+}
+
+// StreamWithSource identifies the feed that actually supplied each candle.
+func (h Longbridge) StreamWithSource(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64, string)) error {
 	for ctx.Err() == nil {
-		if err := h.hubStream(ctx, symbol, interval, fn); err == nil || ctx.Err() != nil {
+		if err := h.hubStream(ctx, symbol, interval, func(b Bar, closed bool, at int64) { fn(b, closed, at, "Longbridge Hub") }); err == nil || ctx.Err() != nil {
 			return ctx.Err()
+		} else if h.Reliable {
+			return err
 		}
 		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
-		_ = h.Fallback.Stream(fallback, symbol, interval, fn)
+		_ = h.Fallback.Stream(fallback, symbol, interval, func(b Bar, closed bool, at int64) { fn(b, closed, at, FeedSource(h.Fallback)) })
 		cancel()
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1369,6 +1543,7 @@ func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func
 	}
 	return ctx.Err()
 }
+
 func (h Longbridge) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {
 	// Isolating subscriptions lets one unsupported security fall back without
 	// moving the other securities away from the hub.
@@ -1473,6 +1648,9 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 		})
 		if err == nil || ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if h.Reliable {
+			return err
 		}
 		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
 		_ = h.Fallback.Watch(fallback, []string{id}, fn)

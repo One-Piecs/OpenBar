@@ -93,6 +93,35 @@ func newTester(a *application, dark bool) *ui.Tester {
 	return tt
 }
 
+func TestStreamStatusShowsActualCandleSource(t *testing.T) {
+	a := testApp()
+	a.streamSource = "Longbridge Hub"
+	a.streamReceivedAt = time.Date(2026, 12, 7, 14, 35, 20, 0, time.Local)
+	a.bars[len(a.bars)-1].Finality = market.FinalityProvisional
+	tt := newTester(a, true)
+	r, ok := tt.Find("实时")
+	if !ok {
+		t.Fatal("missing live status")
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("K线行情来源：Longbridge Hub") {
+		t.Fatalf("missing hub tooltip: %v", tt.Texts())
+	}
+	if !tt.HasText("当前K线暂定，收盘后校正") {
+		t.Fatalf("missing provisional notice: %v", tt.Texts())
+	}
+	if !tt.HasText("K线最近推送：14:35:20") {
+		t.Fatalf("missing update time: %v", tt.Texts())
+	}
+	a.streamSource = "Yahoo Finance"
+	tt.Frame()
+	if !tt.HasText("K线行情来源：Yahoo Finance") {
+		t.Fatalf("missing fallback tooltip: %v", tt.Texts())
+	}
+}
+
 // pickInterval shows the bar size labeled label, from the top bar's menu.
 func pickInterval(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()

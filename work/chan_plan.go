@@ -167,7 +167,7 @@ func rebuildChanPlans(bars []market.Bar, old bool) [2]chanPlan {
 func chanBarsHash(bars []market.Bar) uint64 {
 	h := uint64(14695981039346656037)
 	for _, b := range bars {
-		for _, v := range []uint64{uint64(b.T), math.Float64bits(b.O), math.Float64bits(b.H), math.Float64bits(b.L), math.Float64bits(b.C), math.Float64bits(b.V)} {
+		for _, v := range []uint64{uint64(b.T), math.Float64bits(b.O), math.Float64bits(b.H), math.Float64bits(b.L), math.Float64bits(b.C), math.Float64bits(b.V), uint64(b.Finality)} {
 			h = (h ^ v) * 1099511628211
 		}
 	}

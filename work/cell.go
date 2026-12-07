@@ -39,6 +39,8 @@ type cell struct {
 	olderFailed      time.Time
 	err              string
 	stream           int
+	streamSource     string
+	streamReceivedAt time.Time
 	drag             int // dragNone, dragChart…
 	dragX, dragY     float32
 	dragPane         int64  // the indicator whose pane, or its price axis, is dragged
@@ -83,19 +85,19 @@ type cell struct {
 	gotoAt     int64
 
 	// The indicators, each chart its own, and their values and panes.
-	indicators       []indicator
-	series           map[int64]*series
-	paneViews        map[int64]*paneView // the indicators' panes' prices
-	chanShort        bool
-	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
-	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short
-	chanForecastGen  int     // chart gen when chanForecastPick was chosen
+	indicators         []indicator
+	series             map[int64]*series
+	paneViews          map[int64]*paneView // the indicators' panes' prices
+	chanShort          bool
+	chanShowPlan       bool // false: forward forecast (default); true: frozen trade plan
+	chanForecastPick   int  // 0: follow forecast direction, 1: long, -1: short
+	chanForecastGen    int  // chart gen when chanForecastPick was chosen
 	waveDegree         wave.Degree
 	waveScenarioHidden [3]bool
 	waveDetailTab      int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
 	waveReplayGen      int
-	indCollapsed     bool    // the rows of those over the candles folded away
-	legendBox        ui.Rect // the legend over the candles in the chart, as the last frame had it
+	indCollapsed       bool    // the rows of those over the candles folded away
+	legendBox          ui.Rect // the legend over the candles in the chart, as the last frame had it
 
 	// The comparison symbols overlaid on this chart.
 	compares       []*compareSeries
@@ -185,9 +187,13 @@ func (a *application) activeCell() *cell { return a.cells[a.active] }
 // A sharedFeed loads a market's bars in an interval and follows them, for
 // every cell showing them: two cells on BTC's hours ask Binance once.
 type sharedFeed struct {
-	key   string
-	stop  context.CancelFunc
-	cells []*cell
+	key              string
+	ctx              context.Context
+	feed             market.Feed
+	stop             context.CancelFunc
+	cells            []*cell
+	recovering       bool
+	bootstrapChecked bool
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME
@@ -242,6 +248,8 @@ func (a *application) joinFeed(key string) bool {
 			continue
 		}
 		a.bars, a.atStart, a.err, a.stream = slices.Clone(peer.live()), peer.atStart, peer.err, peer.stream
+		a.streamSource = peer.streamSource
+		a.streamReceivedAt = peer.streamReceivedAt
 		a.funding, a.fundingOf = peer.funding, peer.fundingOf
 		a.loading = false
 		break

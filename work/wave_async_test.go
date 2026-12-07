@@ -633,3 +633,24 @@ func TestWaveRefreshingResultRequiresMatchingContext(t *testing.T) {
 		})
 	}
 }
+
+func TestProvisionalBarExcludedFromClosedAnalysis(t *testing.T) {
+	a := testApp()
+	a.interval = "1h"
+	a.bars = makeClosedMarketBars(10, 3_600_000, 0)
+	a.bars[7].Finality = market.FinalityProvisional
+	if got := a.splitWaveClosedBars(); len(got) != 7 {
+		t.Fatalf("wave closed bars = %d, want 7", len(got))
+	}
+	if got, _ := splitChanBars(a.bars, a.interval, time.Now().UnixMilli(), false); len(got) != 7 {
+		t.Fatalf("chan closed bars = %d, want 7", len(got))
+	}
+	a.replay.active = true
+	if got := a.splitWaveClosedBars(); len(got) != 7 {
+		t.Fatalf("replay closed bars = %d, want 7", len(got))
+	}
+	a.bars[7].Finality = market.FinalityConfirmed
+	if got := a.splitWaveClosedBars(); len(got) != 10 {
+		t.Fatalf("corrected replay bars = %d, want 10", len(got))
+	}
+}

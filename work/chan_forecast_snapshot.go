@@ -324,6 +324,22 @@ func (s *chanForecastSnapshotStore) replace(key string, snap chanForecastSnapsho
 	}
 	s.entries[key] = snap
 	s.prune()
+	return s.save()
+}
+
+func (s *chanForecastSnapshotStore) archive(key string, snap chanForecastSnapshot) error {
+	if !snap.valid() || !snap.terminal() {
+		return fmt.Errorf("invalid forecast snapshot")
+	}
+	if s.loadErr != nil {
+		return s.loadErr
+	}
+	s.history[key] = appendChanForecastHistory(s.history[key], snap)
+	delete(s.entries, key)
+	return s.save()
+}
+
+func (s *chanForecastSnapshotStore) save() error {
 	if s.path == "" {
 		return nil
 	}
@@ -415,7 +431,6 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		s.forecastReplay = nil
 		s.forecastReplayHistory = nil
 		s.forecastReplayThrough = 0
-		s.forecastRefresh = false
 	}
 	if len(bars) == 0 {
 		return
@@ -460,6 +475,11 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 				if side == draft.Direction {
 					break
 				}
+			} else if len(history[key]) > 0 && s.forecastPreferred == "" {
+				s.forecastPreferred = side
+				if side == draft.Direction {
+					break
+				}
 			}
 		}
 		if s.forecastPreferred == "" && (draft.Direction == "long" || draft.Direction == "short") {
@@ -485,10 +505,14 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	if exists && snap.resume(bars) {
 		changed = true
 	}
-	var previous *chanForecastSnapshot
-	autoRenew := exists && snap.terminal() && snap.Reason != "history-changed" && snap.Reason != "history-unavailable"
+	var archivedPrevious *chanForecastSnapshot
+	autoRenew := exists && snap.terminal()
 	currentDraft := draft.LastClosedTime == bars[len(bars)-1].T
-	if (!exists || snap.terminal() && (autoRenew || s.forecastRefresh)) && a.chanDataFresh() && currentDraft {
+	if (!exists || autoRenew) && a.chanDataFresh() && currentDraft {
+		snapshotPrevious := snap
+		if !exists && len(history[key]) > 0 {
+			snapshotPrevious = history[key][len(history[key])-1]
+		}
 		created := chanForecastSnapshotNow() + a.clock
 		if a.replay.active {
 			if iv, ok := intervalOf(a.interval); ok {
@@ -497,28 +521,40 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 				created = bars[len(bars)-1].T + 1
 			}
 		}
-		if next, ok := newChanForecastSnapshot(draft, s.forecastPreferred, bars, old, a.chanRTH(), created, snap); ok {
+		if next, ok := newChanForecastSnapshot(draft, s.forecastPreferred, bars, old, a.chanRTH(), created, snapshotPrevious); ok {
 			if exists {
 				ended := snap
-				previous = &ended
+				archivedPrevious = &ended
 			}
 			snap, exists, changed = next, true, true
-			s.forecastRefresh = false
 		}
+	}
+	if exists && snap.terminal() {
+		if a.replay.active {
+			history[key] = appendChanForecastHistory(history[key], snap)
+			delete(entries, key)
+		} else if err := a.forecastStore.archive(key, snap); err != nil {
+			s.forecastSaveErr = err.Error()
+		} else {
+			s.forecastSaveErr = ""
+		}
+		exists = false
+		changed = false
 	}
 	if !exists {
 		if s.forecast.Status == "ready" && s.forecast.Direction != "neutral" {
 			s.forecast.Status = "insufficient"
 		}
+		s.forecastHistory = history[key]
 		return
 	}
 	if changed {
 		if a.replay.active {
-			if previous != nil {
-				history[key] = appendChanForecastHistory(history[key], *previous)
+			if archivedPrevious != nil {
+				history[key] = appendChanForecastHistory(history[key], *archivedPrevious)
 			}
 			entries[key] = snap
-		} else if err := a.forecastStore.replace(key, snap, previous); err != nil {
+		} else if err := a.forecastStore.replace(key, snap, archivedPrevious); err != nil {
 			s.forecastSaveErr = err.Error()
 		} else {
 			s.forecastSaveErr = ""

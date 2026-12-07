@@ -398,8 +398,33 @@ func (a *application) status(c *ui.Context, t *ui.Theme, k palette) {
 		}
 	})
 	if d := a.delay(); d > 0 {
-		row.Tooltip(lang.F("%s的行情免费的都晚 %d 分钟：价格是交易所的真实成交，只是晚到", lateWhat(a.symbol), int(d.Minutes())))
+		row.Tooltip(a.streamTooltip() + "\n" + lang.F("%s的行情免费的都晚 %d 分钟：价格是交易所的真实成交，只是晚到", lateWhat(a.symbol), int(d.Minutes())))
+	} else {
+		row.Tooltip(a.streamTooltip())
 	}
+}
+
+func (a *application) streamTooltip() string {
+	source := a.streamSource
+	if source == "" {
+		source = lang.T("等待行情")
+	}
+	text := lang.F("K线行情来源：%s", source)
+	if !a.streamReceivedAt.IsZero() {
+		text += "\n" + lang.F("K线最近推送：%s", a.streamReceivedAt.Format("15:04:05"))
+	}
+	if bars := a.live(); len(bars) > 0 {
+		for _, bar := range bars[:len(bars)-1] {
+			if bar.Finality == market.FinalityProvisional {
+				text += "\n" + lang.T("历史K线待校正")
+				break
+			}
+		}
+		if bars[len(bars)-1].Finality == market.FinalityProvisional {
+			text += "\n" + lang.T("当前K线暂定，收盘后校正")
+		}
+	}
+	return text
 }
 
 // streamState is how the chart's prices come, in a word and a color: 实时,

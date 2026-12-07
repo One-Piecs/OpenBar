@@ -153,6 +153,9 @@ func chanMarketOf(symbol string) string {
 
 // splitChanBars separates completed bars from an in-progress trailing candle.
 func splitChanBars(bars []market.Bar, interval string, nowMs int64, replay bool) (closed []market.Bar, forming *market.Bar) {
+	if prefix := waveConfirmedPrefix(bars); len(prefix) < len(bars) {
+		return prefix, &bars[len(bars)-1]
+	}
 	if !replay && len(bars) > 0 {
 		if iv, ok := intervalOf(interval); ok && barClose(bars[len(bars)-1].T, iv) > nowMs {
 			return bars[:len(bars)-1], &bars[len(bars)-1]
