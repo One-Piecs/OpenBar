@@ -1,0 +1,400 @@
+//@version=6
+// OpenBar Chan structures — port of work/chan_structure.go and work/chan_draw.go.
+// Source snapshot: 7134632 (upstream v0.12.11 + OpenBar fork).
+// MIT License
+// Copyright (c) 2026 margbug01
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// Only closed candles enter the calculation. Historical anchors are drawn back
+// at their original timestamps after confirmation; the final leg is developing.
+indicator("OpenBar 缠论结构", "Chan", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 200)
+
+oldStrokes = input.bool(false, "使用老笔规则")
+showFractals = input.bool(true, "显示分型")
+showPens = input.bool(true, "显示笔")
+showSegments = input.bool(true, "显示线段")
+showPenZones = input.bool(true, "显示笔中枢")
+showSegmentZones = input.bool(true, "显示线段中枢")
+showCandidates = input.bool(true, "显示类三买卖候选")
+historyBars = input.int(2400, "计算窗口（已收盘 K 线）", minval = 200, maxval = 4000)
+keepFractals = input.int(160, "最多显示分型", minval = 0, maxval = 160)
+keepPens = input.int(200, "最多显示笔", minval = 1, maxval = 300)
+keepSegments = input.int(80, "最多显示线段", minval = 1, maxval = 150)
+keepZones = input.int(60, "每级最多显示中枢", minval = 1, maxval = 80)
+penColor = input.color(#4285df, "笔 / 笔中枢颜色")
+segmentColor = input.color(#e49d27, "线段 / 线段中枢颜色")
+
+type ChanPoint
+    int i
+    float price
+
+type ChanRange
+    ChanPoint low
+    ChanPoint high
+
+type ChanBar
+    int t
+    float o
+    float h
+    float l
+    float c
+    float v
+
+type ChanMerged
+    ChanRange span
+    int last
+
+type ChanPivot
+    ChanPoint point
+    bool top
+    int merged
+    int known
+
+type ChanLeg
+    ChanPoint first
+    ChanPoint last
+    ChanRange span
+    int known
+    bool confirmed
+
+type ChanZone
+    int first
+    int last
+    float low
+    float high
+    bool broken
+    int candidateI = -1
+    float candidateP = na
+
+f_contains(ChanRange a, ChanRange b) =>
+    (a.low.price <= b.low.price and a.high.price >= b.high.price) or (b.low.price <= a.low.price and b.high.price >= a.high.price)
+
+f_overlaps(ChanRange a, ChanRange b) =>
+    math.max(a.low.price, b.low.price) <= math.min(a.high.price, b.high.price)
+
+f_merge(ChanRange a, ChanRange b, bool up) =>
+    lo = (up and b.low.price >= a.low.price) or (not up and b.low.price <= a.low.price) ? b.low : a.low
+    hi = (up and b.high.price >= a.high.price) or (not up and b.high.price <= a.high.price) ? b.high : a.high
+    ChanRange.new(lo, hi)
+
+f_turn(ChanRange a, ChanRange b, ChanRange c, bool top) =>
+    top ? b.high.price > math.max(a.high.price, c.high.price) and b.low.price > math.max(a.low.price, c.low.price) : b.high.price < math.min(a.high.price, c.high.price) and b.low.price < math.min(a.low.price, c.low.price)
+
+f_fractals(array<ChanBar> bars) =>
+    merged = array.new<ChanMerged>()
+    float firstClose = na
+    int prevTime = na
+    if bars.size() > 0
+        for i = 0 to bars.size() - 1
+            b = bars.get(i)
+            valid = b.l > 0 and b.l <= math.min(b.o, b.c) and b.h >= math.max(b.o, b.c) and b.v >= 0
+            if valid and (na(prevTime) or b.t > prevTime)
+                prevTime := b.t
+                r = ChanRange.new(ChanPoint.new(i, b.l), ChanPoint.new(i, b.h))
+                n = merged.size()
+                if n == 0
+                    firstClose := b.c
+                if n > 0 and f_contains(merged.get(n - 1).span, r)
+                    up = n > 1 ? merged.get(n - 1).span.high.price > merged.get(n - 2).span.high.price : b.c >= firstClose
+                    merged.set(n - 1, ChanMerged.new(f_merge(merged.get(n - 1).span, r, up), i))
+                else
+                    merged.push(ChanMerged.new(r, i))
+    out = array.new<ChanPivot>()
+    if merged.size() >= 3
+        for i = 1 to merged.size() - 2
+            a = merged.get(i - 1).span
+            b = merged.get(i).span
+            c = merged.get(i + 1)
+            top = f_turn(a, b, c.span, true)
+            if top or f_turn(a, b, c.span, false)
+                out.push(ChanPivot.new(top ? b.high : b.low, top, i, c.last))
+    out
+
+f_pens(array<ChanPivot> fs, bool old) =>
+    pivots = array.new<ChanPivot>()
+    for f in fs
+        n = pivots.size()
+        if n == 0
+            pivots.push(f)
+        else
+            last = pivots.get(n - 1)
+            if last.top == f.top
+                if (f.top and f.point.price >= last.point.price) or (not f.top and f.point.price <= last.point.price)
+                    pivots.set(n - 1, f)
+            else
+                separated = f.merged - last.merged >= 3 and f.point.i - last.point.i >= 4 and (not old or f.merged - last.merged >= 4)
+                if separated and ((f.top and f.point.price > last.point.price) or (not f.top and f.point.price < last.point.price))
+                    pivots.push(f)
+    out = array.new<ChanLeg>()
+    if pivots.size() >= 2
+        for i = 1 to pivots.size() - 1
+            a = pivots.get(i - 1)
+            b = pivots.get(i)
+            r = b.top ? ChanRange.new(a.point, b.point) : ChanRange.new(b.point, a.point)
+            confirmed = i + 1 < pivots.size()
+            known = confirmed ? pivots.get(i + 1).known : b.known
+            out.push(ChanLeg.new(a.point, b.point, r, known, confirmed))
+    out
+
+f_features(array<ChanRange> fs, ChanRange next, bool up) =>
+    n = fs.size()
+    if n == 0 or not f_contains(fs.get(n - 1), next)
+        fs.push(next)
+    else
+        direction = n > 1 ? fs.get(n - 1).high.price > fs.get(n - 2).high.price : up
+        fs.set(n - 1, f_merge(fs.get(n - 1), next, direction))
+    fs
+
+f_triple(array<ChanLeg> lines, int start) =>
+    a = lines.get(start).span
+    b = lines.get(start + 1).span
+    c = lines.get(start + 2).span
+    [math.max(a.low.price, b.low.price, c.low.price), math.min(a.high.price, b.high.price, c.high.price)]
+
+// Half-open range [first, end), matching the Go slices.
+f_extent(array<ChanLeg> lines, int first, int end) =>
+    r = lines.get(first).span
+    lo = r.low
+    hi = r.high
+    if end > first + 1
+        for j = first + 1 to end - 1
+            next = lines.get(j).span
+            if next.low.price < lo.price
+                lo := next.low
+            if next.high.price > hi.price
+                hi := next.high
+    ChanRange.new(lo, hi)
+
+f_reverse(array<ChanLeg> lines, int end, bool up) =>
+    fs = array.new<ChanRange>()
+    int found = -1
+    int j = end + 1
+    while j < lines.size() and found < 0
+        f_features(fs, lines.get(j).span, up)
+        n = fs.size()
+        if n >= 3 and f_turn(fs.get(n - 3), fs.get(n - 2), fs.get(n - 1), up)
+            found := j
+        j += 2
+    found
+
+f_valid_end(array<ChanLeg> lines, int start, int end, bool up, bool first) =>
+    anchor = lines.get(start).first.price
+    p = lines.get(end).first.price
+    r = f_extent(lines, start, end)
+    up ? p > anchor and r.high.price <= p and (not first or r.low.price >= anchor) : p < anchor and r.low.price >= p and (not first or r.high.price <= anchor)
+
+f_segment_end(array<ChanLeg> lines, int start, bool first, array<int> positions) =>
+    int end = -1
+    int known = lines.size()
+    up = lines.get(start).last.price > lines.get(start).first.price
+    fs = array.new<ChanRange>()
+    int j = start + 1
+    while j < lines.size() and j <= known
+        f_features(fs, lines.get(j).span, up)
+        n = fs.size()
+        if n >= 3 and f_turn(fs.get(n - 3), fs.get(n - 2), fs.get(n - 1), up)
+            mid = fs.get(n - 2)
+            pivot = up ? mid.high : mid.low
+            e = positions.get(pivot.i)
+            if e >= start + 3 and (e - start) % 2 == 1
+                int k = -1
+                if f_overlaps(fs.get(n - 3), mid)
+                    k := j
+                else
+                    reverse = f_reverse(lines, e, not up)
+                    if reverse >= 0 and reverse <= known
+                        r = f_extent(lines, e, reverse + 1)
+                        if (up and r.high.price <= pivot.price) or (not up and r.low.price >= pivot.price)
+                            k := reverse
+                if k >= 0 and (k < known or (k == known and e < end))
+                    if f_valid_end(lines, start, e, up, first)
+                        end := e
+                        known := k
+        j += 2
+    int e = start + 3
+    while e + 2 < lines.size() and e + 2 <= known
+        a = lines.get(e)
+        c = lines.get(e + 2)
+        prior = lines.get(e - 2).span
+        strong = (up and a.last.price < prior.low.price and c.last.price < a.last.price) or (not up and a.last.price > prior.high.price and c.last.price > a.last.price)
+        if strong
+            [lo, hi] = f_triple(lines, e)
+            if lo <= hi and (e + 2 < known or (e + 2 == known and e < end))
+                if f_valid_end(lines, start, e, up, first)
+                    end := e
+                    known := e + 2
+        e += 2
+    [end, known]
+
+f_developing(array<ChanLeg> lines, int start) =>
+    int best = start
+    up = lines.get(start).last.price > lines.get(start).first.price
+    int j = start + 2
+    while j < lines.size()
+        price = lines.get(j).last.price
+        if (up and price > lines.get(best).last.price) or (not up and price < lines.get(best).last.price)
+            best := j
+        j += 2
+    ChanLeg.new(lines.get(start).first, lines.get(best).last, f_extent(lines, start, best + 1), lines.last().known, false)
+
+f_confirmed(array<ChanLeg> source) =>
+    lines = source.copy()
+    if lines.size() > 0 and not lines.last().confirmed
+        lines.pop()
+    lines
+
+f_segments(array<ChanLeg> source, int barCount) =>
+    lines = f_confirmed(source)
+    positions = array.new<int>(barCount, -1)
+    if lines.size() > 0
+        for j = 0 to lines.size() - 1
+            positions.set(lines.get(j).first.i, j)
+    int start = -1
+    int bestKnown = lines.size()
+    provisional = array.new<ChanLeg>()
+    int i = 0
+    while i + 2 < lines.size() and i + 2 < bestKnown
+        [lo, hi] = f_triple(lines, i)
+        if lo <= hi
+            [unusedEnd, known] = f_segment_end(lines, i, true, positions)
+            if known < bestKnown
+                start := i
+                bestKnown := known
+            if start < 0 and provisional.size() == 0
+                leg = f_developing(lines, i)
+                if (leg.last.price > leg.first.price and leg.span.low.price >= leg.first.price) or (leg.last.price < leg.first.price and leg.span.high.price <= leg.first.price)
+                    provisional.push(leg)
+        i += 1
+    out = array.new<ChanLeg>()
+    if start < 0
+        out := provisional
+    else
+        while start + 2 < lines.size()
+            [lo, hi] = f_triple(lines, start)
+            int end = -1
+            int known = 0
+            if lo <= hi
+                [nextEnd, nextKnown] = f_segment_end(lines, start, out.size() == 0, positions)
+                end := nextEnd
+                known := nextKnown
+            if end < 0
+                out.push(f_developing(lines, start))
+                break
+            at = lines.get(known).known
+            if out.size() > 0
+                at := math.max(at, out.last().known)
+            out.push(ChanLeg.new(lines.get(start).first, lines.get(end).first, f_extent(lines, start, end), at, true))
+            start := end
+    out
+
+f_zones(array<ChanLeg> source) =>
+    lines = f_confirmed(source)
+    zones = array.new<ChanZone>()
+    int i = 0
+    while i + 2 < lines.size()
+        [lo, hi] = f_triple(lines, i)
+        if lo >= hi
+            i += 1
+        else
+            int j = i + 3
+            while j < lines.size()
+                r = lines.get(j).span
+                if r.high.price < lo or r.low.price > hi
+                    break
+                j += 1
+            z = ChanZone.new(lines.get(i).first.i, lines.get(j - 1).last.i, lo, hi, j < lines.size())
+            if z.broken
+                retest = lines.get(j)
+                if (retest.span.low.price > hi and retest.last.price < retest.first.price) or (retest.span.high.price < lo and retest.last.price > retest.first.price)
+                    z.candidateI := retest.last.i
+                    z.candidateP := retest.last.price
+            zones.push(z)
+            i := j
+    zones
+
+f_draw_legs(array<ChanLeg> legs, array<ChanBar> bars, color ink, int width, int keep, array<line> ids) =>
+    if legs.size() > 0
+        for i = math.max(0, legs.size() - keep) to legs.size() - 1
+            leg = legs.get(i)
+            ids.push(line.new(bars.get(leg.first.i).t, leg.first.price, bars.get(leg.last.i).t, leg.last.price, xloc = xloc.bar_time, color = ink, width = width, style = leg.confirmed ? line.style_solid : line.style_dashed))
+    ids.size()
+
+f_draw_zones(array<ChanZone> zones, array<ChanBar> bars, color ink, string prefix, bool candidates, int keep, array<box> boxes, array<label> labels) =>
+    if zones.size() > 0
+        for i = math.max(0, zones.size() - keep) to zones.size() - 1
+            z = zones.get(i)
+            boxes.push(box.new(bars.get(z.first).t, z.high, bars.get(z.last).t, z.low, xloc = xloc.bar_time, border_color = color.new(ink, 30), bgcolor = color.new(ink, 88), border_style = z.broken ? line.style_dashed : line.style_solid))
+            text = prefix + str.tostring(i + 1) + " · ZG " + str.tostring(z.high, format.mintick) + "\nZD " + str.tostring(z.low, format.mintick)
+            labels.push(label.new(bars.get(z.first).t, z.high, text, xloc = xloc.bar_time, style = label.style_label_down, color = color.new(ink, 85), textcolor = ink, size = size.tiny))
+            if candidates and z.candidateI >= 0
+                buy = z.candidateP > z.high
+                labels.push(label.new(bars.get(z.candidateI).t, z.candidateP, buy ? "类三买候选" : "类三卖候选", xloc = xloc.bar_time, style = buy ? label.style_label_up : label.style_label_down, color = buy ? #26a69a : #ef5350, textcolor = color.white, size = size.tiny))
+    boxes.size()
+
+// The bounded closed-bar window is intentional. Like OpenBar, changing its
+// starting point can change the earliest structures. Match candles AND window
+// when comparing platforms. No external Hub, request.security or future bars.
+var bars = array.new<ChanBar>()
+if barstate.isconfirmed
+    bars.push(ChanBar.new(time, open, high, low, close, nz(volume, 0)))
+    if bars.size() > historyBars
+        bars.shift()
+
+var pivots = array.new<ChanPivot>()
+var pens = array.new<ChanLeg>()
+var segments = array.new<ChanLeg>()
+var penZones = array.new<ChanZone>()
+var segmentZones = array.new<ChanZone>()
+var drawnLines = array.new<line>()
+var drawnBoxes = array.new<box>()
+var drawnLabels = array.new<label>()
+
+if barstate.islast
+    while drawnLines.size() > 0
+        line.delete(drawnLines.pop())
+    while drawnBoxes.size() > 0
+        box.delete(drawnBoxes.pop())
+    while drawnLabels.size() > 0
+        label.delete(drawnLabels.pop())
+    pivots := f_fractals(bars)
+    pens := f_pens(pivots, oldStrokes)
+    segments := f_segments(pens, bars.size())
+    penZones := f_zones(pens)
+    segmentZones := f_zones(segments)
+    if showPenZones
+        f_draw_zones(penZones, bars, penColor, "笔", false, keepZones, drawnBoxes, drawnLabels)
+    if showSegmentZones
+        f_draw_zones(segmentZones, bars, segmentColor, "段", showCandidates, keepZones, drawnBoxes, drawnLabels)
+    else if showCandidates
+        // Candidate visibility is independent of center-box visibility.
+        if segmentZones.size() > 0
+            for i = math.max(0, segmentZones.size() - keepZones) to segmentZones.size() - 1
+                z = segmentZones.get(i)
+                if z.candidateI >= 0
+                    buy = z.candidateP > z.high
+                    drawnLabels.push(label.new(bars.get(z.candidateI).t, z.candidateP, buy ? "类三买候选" : "类三卖候选", xloc = xloc.bar_time, style = buy ? label.style_label_up : label.style_label_down, color = buy ? #26a69a : #ef5350, textcolor = color.white, size = size.tiny))
+    if showPens
+        f_draw_legs(pens, bars, penColor, 1, keepPens, drawnLines)
+    if showSegments
+        f_draw_legs(segments, bars, segmentColor, 2, keepSegments, drawnLines)
+    if showFractals and keepFractals > 0 and pivots.size() > 0
+        for i = math.max(0, pivots.size() - keepFractals) to pivots.size() - 1
+            f = pivots.get(i)
+            ink = f.top ? #ef5350 : #26a69a
+            drawnLabels.push(label.new(bars.get(f.point.i).t, f.point.price, "", xloc = xloc.bar_time, style = label.style_circle, color = ink, size = size.tiny))
