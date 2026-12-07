@@ -424,3 +424,212 @@ func TestWaveAnalysisStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestWaveFormingTickDoesNotResyncOrInvalidate(t *testing.T) {
+	t.Run("intraday_1m_forming_tick_no_resync", func(t *testing.T) {
+		a := testApp()
+		a.interval = "1m"
+		a.waveFeed = func(string) market.Feed {
+			return &gatedWaveFeed{fn: func(_ context.Context, _, iv string, _ int64, _ int) ([]market.Bar, error) {
+				if iv == "1d" {
+					return makeClosedMarketBars(300, 86_400_000, 0), nil
+				}
+				return makeClosedMarketBars(240, 3_600_000, 0), nil
+			}}
+		}
+		indKind, _ := kindOf("wave")
+		a.addIndicator(indKind)
+		ind := a.findIndicatorByKind("wave")
+
+		nowMin := time.Now().UnixMilli() / 60_000 * 60_000
+		a.clock = nowMin + 30_000 - time.Now().UnixMilli()
+		bars := fakeBars(120, 60_000)
+		shift := nowMin - bars[len(bars)-1].T
+		for i := range bars {
+			bars[i].T += shift
+		}
+		a.bars = bars
+		if got := a.splitWaveClosedBars(); len(got) != len(a.bars)-1 {
+			t.Fatalf("expected 1 forming 1m bar excluded, got closed=%d total=%d", len(got), len(a.bars))
+		}
+
+		s := &series{}
+		a.series[ind.ID] = s
+		var jobs []func()
+		a.spawn = func(fn func()) { jobs = append(jobs, fn) }
+
+		a.syncWaveSeries(ind, s, a.splitWaveClosedBars())
+		if len(jobs) != 1 {
+			t.Fatalf("expected initial 1 worker, got %d", len(jobs))
+		}
+		jobs[0]()
+		if !s.wave.hasResult || s.wave.resultRequestID != s.wave.latestRequestID || s.wave.hasLocal {
+			t.Fatalf("unexpected initial 1m wave state: hasResult=%v hasLocal=%v req=%d/%d",
+				s.wave.hasResult, s.wave.hasLocal, s.wave.resultRequestID, s.wave.latestRequestID)
+		}
+
+		syncKey0 := s.wave.syncKey
+		latest0 := s.wave.latestRequestID
+		resID0 := s.wave.resultRequestID
+		for i := 1; i <= 10; i++ {
+			tick := a.bars[len(a.bars)-1]
+			tick.C += float64(i) * 0.25
+			tick.H = max(tick.H, tick.C)
+			tick.L = min(tick.L, tick.C)
+			tick.V += float64(i * 10)
+			a.addBars([]market.Bar{tick})
+			a.syncWaveSeries(ind, s, a.splitWaveClosedBars())
+			if s.wave.syncKey != syncKey0 || s.wave.latestRequestID != latest0 || s.wave.resultRequestID != resID0 || len(jobs) != 1 {
+				t.Fatalf("tick %d on forming 1m bar re-synced wave: keySame=%v latest=%d->%d jobs=%d",
+					i, s.wave.syncKey == syncKey0, latest0, s.wave.latestRequestID, len(jobs))
+			}
+		}
+
+		// Opening the next bar closes the previous forming bar and must trigger one refresh
+		// while displayWaveResult keeps the prior MTF result visible until the worker commits.
+		nextBar := a.bars[len(a.bars)-1]
+		nextBar.T += 60_000
+		a.clock = nowMin + 95_000 - time.Now().UnixMilli()
+		a.addBars([]market.Bar{nextBar})
+		a.syncWaveSeries(ind, s, a.splitWaveClosedBars())
+		if s.wave.syncKey == syncKey0 || s.wave.latestRequestID <= latest0 || len(jobs) != 2 {
+			t.Fatalf("closed 1m bar transition did not trigger wave refresh: keyChanged=%v latest=%d->%d jobs=%d",
+				s.wave.syncKey != syncKey0, latest0, s.wave.latestRequestID, len(jobs))
+		}
+		if _, ok := a.displayWaveResult(s); !ok {
+			t.Fatal("displayWaveResult collapsed while in-flight MTF refresh was busy")
+		}
+	})
+
+	t.Run("multipane_us_1d_forming_vs_closed", func(t *testing.T) {
+		set := defaultSettings()
+		set.Layout = "2h"
+		set.Charts = []chartSettings{
+			{Symbol: "US:SOXS", Interval: "1h"},
+			{Symbol: "US:SOXS", Interval: "1d"},
+		}
+		a := testAppFrom(set)
+		wk, _ := kindOf("wave")
+		a.on(a.cells[0], func() {
+			a.addIndicator(wk)
+			s0 := &series{wave: &waveSeriesState{
+				syncKey:         "k0",
+				requestSeq:      1,
+				latestRequestID: 1,
+				resultRequestID: 1,
+				resultGen:       a.gen,
+				resultReplayGen: a.waveReplayGen,
+				resultSymbol:    "US:SOXS",
+				resultSession:   "rth",
+				hasResult:       true,
+				mtfLoaded:       true,
+				result:          wave.AnalysisResult{Symbol: "US:SOXS"},
+			}}
+			a.series[a.indicators[0].ID] = s0
+		})
+
+		dailyKey := waveBarKey{Symbol: "US:SOXS", Interval: "1d", Session: "rth", Adjustment: "forward"}
+		a.waveData.mu.Lock()
+		a.waveData.barsLRU.put(dailyKey, waveBarEntry{bars: []wave.RawBar{{Time: 1}}})
+		a.waveData.mu.Unlock()
+		epochBefore := a.waveData.symbolEpoch("US:SOXS")
+
+		a.on(a.cells[1], func() {
+			cal := wave.LookupCalendar("XNYS")
+			day := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
+			var w wave.SessionWindow
+			for back := 0; back < 10; back++ {
+				cand := time.Date(day.Year(), day.Month(), day.Day()-back, 0, 0, 0, 0, time.UTC)
+				if win, ok := cal.SessionWindowFor(cand); ok {
+					w = win
+					break
+				}
+			}
+			// Pin virtual clock inside the active session so the last daily bar is strictly unclosed.
+			midSession := w.Open.Add(time.Hour)
+			a.clock = midSession.UnixMilli() - time.Now().UnixMilli()
+
+			bars := make([]market.Bar, 20)
+			curDay := time.Date(w.Open.In(cal.Loc).Year(), w.Open.In(cal.Loc).Month(), w.Open.In(cal.Loc).Day(), 0, 0, 0, 0, time.UTC)
+			for i := len(bars) - 1; i >= 0; i-- {
+				bars[i] = market.Bar{
+					T: curDay.UnixMilli(),
+					O: 45, H: 49, L: 44, C: 48, V: 1000,
+				}
+				curDay = curDay.AddDate(0, 0, -1)
+				for st := cal.SessionStatus(curDay); st != wave.SessionOpen && st != wave.SessionHalfDay; st = cal.SessionStatus(curDay) {
+					curDay = curDay.AddDate(0, 0, -1)
+				}
+			}
+			a.bars = bars
+			a.loading = false
+			if closed := a.splitWaveClosedBars(); len(closed) != len(bars)-1 {
+				t.Fatalf("expected last daily bar forming, got closed=%d total=%d", len(closed), len(bars))
+			}
+
+			forming := a.bars[len(a.bars)-1]
+			forming.C += 0.5
+			forming.H += 0.5
+			a.addBars([]market.Bar{forming})
+		})
+
+		s0 := a.cells[0].series[a.cells[0].indicators[0].ID]
+		if _, ok := a.waveData.barsLRU.get(dailyKey); !ok {
+			t.Fatal("forming 1d tick unexpectedly evicted cached MTF daily bars")
+		}
+		if a.waveData.symbolEpoch("US:SOXS") != epochBefore {
+			t.Fatal("forming 1d tick unexpectedly bumped waveData symbol epoch")
+		}
+		if s0.wave.syncKey != "k0" || s0.wave.resultRequestID != 1 {
+			t.Fatalf("forming 1d tick invalidated sibling 1h wave state: %+v", s0.wave)
+		}
+
+		// Revising an earlier closed daily bar MUST invalidate barsLRU, bump epoch, and invalidate sibling 1h state.
+		a.on(a.cells[1], func() {
+			closedUpd := a.bars[len(a.bars)-2]
+			closedUpd.C += 2.0
+			a.addBars([]market.Bar{closedUpd})
+		})
+		if _, ok := a.waveData.barsLRU.get(dailyKey); ok {
+			t.Fatal("closed 1d revision retained stale MTF daily bars")
+		}
+		if a.waveData.symbolEpoch("US:SOXS") == epochBefore {
+			t.Fatal("closed 1d revision failed to bump symbol epoch")
+		}
+		if s0.wave.syncKey != "" || s0.wave.resultRequestID != 0 {
+			t.Fatalf("closed 1d revision did not invalidate sibling 1h wave state: %+v", s0.wave)
+		}
+	})
+}
+
+func TestWaveRefreshingResultRequiresMatchingContext(t *testing.T) {
+	a := testApp()
+	s := &series{wave: &waveSeriesState{
+		hasResult: true, busy: true, latestRequestID: 2, resultRequestID: 1,
+		resultGen: a.gen, resultReplayGen: a.waveReplayGen,
+		resultSymbol: a.symbol, resultInterval: a.interval,
+		resultSession:    waveMarketSessionTag(a, a.symbol),
+		resultAdjustment: waveAdjustmentTag(a, a.symbol),
+		resultDataSource: waveSourceTag(a, a.symbol),
+	}}
+	if _, ok := a.displayWaveResult(s); !ok {
+		t.Fatal("matching result should remain visible during refresh")
+	}
+	for _, change := range []struct {
+		name  string
+		apply func(*waveSeriesState)
+	}{
+		{"interval", func(w *waveSeriesState) { w.resultInterval = "1d" }},
+		{"session", func(w *waveSeriesState) { w.resultSession = "other" }},
+		{"adjustment", func(w *waveSeriesState) { w.resultAdjustment = "other" }},
+		{"source", func(w *waveSeriesState) { w.resultDataSource = "other" }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			state := *s.wave
+			change.apply(&state)
+			if _, ok := a.displayWaveResult(&series{wave: &state}); ok {
+				t.Fatal("result from a different context remained visible")
+			}
+		})
+	}
+}

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 	"candle/wave"
 )
 
@@ -290,4 +293,175 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 	tt5.Scroll(1320, 650, 0, 720)
 	tt5.Frame()
 	shot(t, tt5, "wave_replay_snapshot")
+}
+
+func TestWaveMultiDegreeHoverNoLayoutJitter(t *testing.T) {
+	a := testApp()
+	a.waveFeed = func(string) market.Feed {
+		return &gatedWaveFeed{fn: func(_ context.Context, _, iv string, _ int64, _ int) ([]market.Bar, error) {
+			if iv == "1d" {
+				return makeClosedMarketBars(300, 86_400_000, 0), nil
+			}
+			return makeClosedMarketBars(240, 3_600_000, 0), nil
+		}}
+	}
+	a.spawn = func(fn func()) { fn() }
+	wk, _ := kindOf("wave")
+	a.addIndicator(wk)
+	a.bars = makeClosedMarketBars(240, 3_600_000, 0)
+	a.set.Chart.WatchDetailH = 720
+	a.detailTab = detailTabWave
+
+	tt := newTester(a, true)
+	tt.Move(0, 0)
+	tt.Frame()
+	tt.Frame()
+
+	ind := a.findIndicatorByKind("wave")
+	s := a.seriesFor(ind)
+	res, ok := a.displayWaveResult(s)
+	if !ok || len(res.Order) < 4 {
+		t.Fatalf("expected multi-degree wave result, ok=%v order=%v", ok, res.Order)
+	}
+	selDeg := a.selectedWaveDegree(res)
+
+	watchLabels := []string{"精细", "标准", "宏观", "自动", "线性", "对数"}
+	var hoverTarget string
+	for _, d := range res.Order {
+		lbl := string(d)
+		if _, found := tt.Find(lbl); found {
+			watchLabels = append(watchLabels, lbl)
+			if d != selDeg && hoverTarget == "" {
+				hoverTarget = lbl
+			}
+		}
+	}
+	if hoverTarget == "" {
+		t.Fatalf("expected at least one visible unselected degree button in %v", res.Order)
+	}
+
+	baseline := make(map[string]ui.Rect, len(watchLabels))
+	for _, lbl := range watchLabels {
+		r, found := tt.Find(lbl)
+		if !found {
+			t.Fatalf("expected visible Wave control %q", lbl)
+		}
+		baseline[lbl] = r
+	}
+
+	assertUnchanged := func(step string, labels []string) {
+		t.Helper()
+		for _, lbl := range labels {
+			got, found := tt.Find(lbl)
+			if !found {
+				t.Fatalf("%s: %q disappeared", step, lbl)
+			}
+			want := baseline[lbl]
+			if math.Abs(float64(got.X-want.X)) > 0.01 ||
+				math.Abs(float64(got.Y-want.Y)) > 0.01 ||
+				math.Abs(float64(got.W-want.W)) > 0.01 ||
+				math.Abs(float64(got.H-want.H)) > 0.01 {
+				t.Fatalf("%s: layout shifted for %q: got=%+v want=%+v", step, lbl, got, want)
+			}
+		}
+	}
+
+	rDeg := baseline[hoverTarget]
+	tt.Move(rDeg.X+rDeg.W/2, rDeg.Y+rDeg.H/2)
+	tt.Frame()
+	assertUnchanged("hover degree "+hoverTarget, watchLabels)
+
+	for _, lbl := range []string{"精细", "对数"} {
+		rBtn := baseline[lbl]
+		tt.Move(rBtn.X+rBtn.W/2, rBtn.Y+rBtn.H/2)
+		tt.Frame()
+		assertUnchanged("hover toggle "+lbl, watchLabels)
+	}
+}
+
+func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
+	a := testApp()
+	a.interval = "1m"
+	a.waveFeed = func(string) market.Feed {
+		return &gatedWaveFeed{fn: func(_ context.Context, _, iv string, _ int64, _ int) ([]market.Bar, error) {
+			if iv == "1d" {
+				return makeClosedMarketBars(300, 86_400_000, 0), nil
+			}
+			return makeClosedMarketBars(240, 3_600_000, 0), nil
+		}}
+	}
+	nowMin := time.Now().UnixMilli() / 60_000 * 60_000
+	a.clock = nowMin + 30_000 - time.Now().UnixMilli()
+	bars := fakeBars(120, 60_000)
+	shift := nowMin - bars[len(bars)-1].T
+	for i := range bars {
+		bars[i].T += shift
+	}
+	a.bars = bars
+	a.set.Chart.WatchDetailH = 520
+	a.detailTab = detailTabWave
+
+	tt := newTester(a, true)
+	var jobs []func()
+	a.spawn = func(fn func()) { jobs = append(jobs, fn) }
+	wk, _ := kindOf("wave")
+	a.addIndicator(wk)
+	a.detailTab = detailTabWave
+	tt.Frame()
+	if len(jobs) != 1 {
+		t.Fatalf("expected 1 initial wave worker, got %d", len(jobs))
+	}
+	jobs[0]()
+	tt.Frame()
+	tt.Frame()
+
+	ind := a.findIndicatorByKind("wave")
+	s := a.seriesFor(ind)
+	if s.wave == nil || s.wave.hasLocal || !s.wave.hasResult || s.wave.resultRequestID != s.wave.latestRequestID {
+		t.Fatalf("unexpected 1m post-MTF state: %+v", s.wave)
+	}
+	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1M") || !tt.HasText("条件走势方案") {
+		t.Fatalf("expected full MTF cards on Wave tab, got %v", tt.Texts())
+	}
+
+	rAnchor0, ok := tt.Find("3M")
+	if !ok {
+		t.Fatal("missing 3M card before scroll")
+	}
+	rFib0, ok := tt.Find("条件走势方案")
+	if !ok {
+		t.Fatal("missing scenario card before scroll")
+	}
+	tt.Scroll(rAnchor0.X+rAnchor0.W/2, rAnchor0.Y+rAnchor0.H/2, 0, 120)
+	tt.Frame()
+	tt.Frame()
+
+	rFibScrolled, ok := tt.Find("条件走势方案")
+	if !ok || rFibScrolled.Y >= rFib0.Y-20 {
+		t.Fatalf("expected detail-content to scroll upward: before=%+v after=%+v ok=%v", rFib0, rFibScrolled, ok)
+	}
+
+	// Trigger a legitimate refresh (preset switch) while keeping the worker in-flight (busy=true).
+	click(t, tt, "精细")
+	if len(jobs) != 2 || !s.wave.busy || s.wave.resultRequestID == s.wave.latestRequestID {
+		t.Fatalf("expected in-flight refresh on preset change: jobs=%d busy=%v req=%d/%d",
+			len(jobs), s.wave.busy, s.wave.resultRequestID, s.wave.latestRequestID)
+	}
+	if got := waveAnalysisStatus(s.wave); got != "波浪结果等待更新" {
+		t.Fatalf("expected pending update status, got %q", got)
+	}
+	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("条件走势方案") {
+		t.Fatalf("Wave tab collapsed during busy MTF refresh: %v", tt.Texts())
+	}
+	rFibBusy, ok := tt.Find("条件走势方案")
+	if !ok || math.Abs(float64(rFibBusy.Y-rFibScrolled.Y)) > 1.0 {
+		t.Fatalf("scroll position jumped during busy MTF refresh: scrolled=%+v busy=%+v ok=%v", rFibScrolled, rFibBusy, ok)
+	}
+
+	// Verify strict cross-symbol isolation while busy.
+	a.symbol = "ETHUSDT"
+	a.gen++
+	if _, ok := a.displayWaveResult(s); ok {
+		t.Fatal("displayWaveResult leaked stale symbol result after symbol switch while busy")
+	}
 }

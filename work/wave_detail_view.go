@@ -220,7 +220,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		return false
 	}
 	s := a.seriesFor(ind)
-	res, ok := a.activeWaveResult(s)
+	res, ok := a.displayWaveResult(s)
 
 	col := ui.Column(c.Key("watch-detail-wave")).FillWidth().Padding(10, 14, 10, 14).Gap(10)
 	if hasAbove {
@@ -253,8 +253,10 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 							btn.Background(k.bg).Border(1, k.line)
 							fg, w = k.text, 600
 						} else if btn.Hovered() {
-							btn.Background(k.hover)
+							btn.Background(k.hover).Border(1, ui.Color{})
 							fg = k.text
+						} else {
+							btn.Border(1, ui.Color{})
 						}
 						if btn.Children(func() { ui.Text(c, lang.T(p.label)).FontSize(10.5).FontWeight(w).TextColor(fg).SingleLine() }).Clicked() {
 							switchWaveIndicatorPreset(ind, wavePresetForChoice(p.idx))
@@ -291,8 +293,10 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						btn.Background(k.bg).Border(1, k.line)
 						fg, w = k.text, 600
 					} else if btn.Hovered() {
-						btn.Background(k.hover)
+						btn.Background(k.hover).Border(1, ui.Color{})
 						fg = k.text
+					} else {
+						btn.Border(1, ui.Color{})
 					}
 					if btn.Children(func() { ui.Text(c, lang.T(p.label)).FontSize(10.5).FontWeight(w).TextColor(fg).SingleLine() }).Clicked() {
 						applyWaveIndicatorParamChange(ind, scaleIdx, float64(p.idx))
@@ -354,7 +358,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				if selected {
 					btn.Background(k.bg).Border(1, k.accent.Alpha(0.65))
 				} else if btn.Hovered() {
-					btn.Background(k.hover)
+					btn.Background(k.hover).Border(1, k.line)
 				} else {
 					btn.Background(k.bg).Border(1, k.line)
 				}
@@ -453,7 +457,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						FontSize(10.5).TextColor(k.amber)
 				}
 				srcTag := lang.T("本地当前周期快照")
-				if s.wave != nil && s.wave.mtfLoaded && s.wave.resultRequestID == s.wave.latestRequestID {
+				if s.wave != nil && s.wave.mtfLoaded && (s.wave.resultRequestID == s.wave.latestRequestID || a.waveResultRefreshing(s.wave)) {
 					srcTag = lang.T("多周期串联已同步")
 				}
 				ui.Text(c, fmt.Sprintf("%s · %s · %s", srcTag, res.Timezone, res.AsOf)).FontSize(10).TextColor(t.TextMuted)

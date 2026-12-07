@@ -312,7 +312,7 @@ func TestWaveMTFRefreshWithoutChartUpdate(t *testing.T) {
 
 	oldInterval, oldBars := a.interval, a.bars
 	a.interval = "1d"
-	a.bars = fakeBars(10, 86_400_000)
+	a.bars = makeClosedMarketBars(10, 86_400_000, 0)
 	updated := a.bars[len(a.bars)-1]
 	updated.C += 2
 	a.addBars([]market.Bar{updated})

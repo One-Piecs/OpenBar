@@ -70,7 +70,7 @@ func wavePointX(cv canvas, row *wave.LevelResult, pt wave.ChartPoint) (float32, 
 // drawWave renders Elliott Wave skeleton, subwaves, pivot marks, pending legs,
 // defense boundaries, conditional scenario trajectories, and optional Auto Fibonacci.
 func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
-	res, ok := a.activeWaveResult(s)
+	res, ok := a.displayWaveResult(s)
 	if !ok {
 		return
 	}
@@ -146,7 +146,7 @@ func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 
 // drawAutoFib draws the standalone Auto Fibonacci indicator independently of Wave.
 func (a *application) drawAutoFib(cv canvas, ind *indicator, s *series) {
-	res, ok := a.activeWaveResult(s)
+	res, ok := a.displayWaveResult(s)
 	if !ok {
 		return
 	}

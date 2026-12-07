@@ -535,7 +535,7 @@ func waveDirWord(dir int) string {
 }
 
 func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k palette, s *series) {
-	res, hasWaveRes := a.activeWaveResult(s)
+	res, hasWaveRes := a.displayWaveResult(s)
 	var wavePtr *wave.AnalysisResult
 	var waveDeg wave.Degree
 	if hasWaveRes {

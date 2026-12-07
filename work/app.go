@@ -71,9 +71,8 @@ type application struct {
 	set              settings
 	planStore        chanPlanStore
 	forecastStore    chanForecastSnapshotStore
-	waveSnapshots    waveSnapshotStore
-	waveData         *waveDataManager
-	waveBarsRevision uint64
+	waveSnapshots waveSnapshotStore
+	waveData      *waveDataManager
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
@@ -565,7 +564,6 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				return
 			}
 			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
-			a.waveBarsRevision++
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
 				a.invalidateWaveInputs(sym, iv)
 			}
@@ -619,7 +617,6 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						a.resetWaveReplayState()
 						a.replay, a.glide = replayState{}, glide{}
 						a.bars, a.atStart, a.view.offset = slices.Clone(got), len(got) < 1000, a.home()
-						a.waveBarsRevision++
 						if (iv == "1h" || iv == "1d") && a.waveData != nil {
 							a.invalidateWaveInputs(sym, iv)
 						}
@@ -636,18 +633,30 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 // view stays put; looking at the newest bar, it follows new ones. In a
 // replay they go behind the cut, shown once it ends.
 func (a *application) addBars(got []market.Bar) {
+	trackWave := (a.interval == "1h" || a.interval == "1d") && a.waveData != nil
 	if a.replay.active {
-		changed := barsChanged(a.replay.full, got)
+		var beforeLen int
+		var beforeHash uint64
+		if trackWave {
+			before := a.splitWaveLiveClosedBars(a.replay.full)
+			beforeLen, beforeHash = len(before), chanBarsHash(before)
+		}
 		a.replay.full, _ = merge(a.replay.full, got)
-		if changed {
-			a.waveBarsRevision++
-			if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
-				a.invalidateWaveInputs(a.symbol, a.interval)
+		if trackWave {
+			after := a.splitWaveLiveClosedBars(a.replay.full)
+			if len(after) != beforeLen || chanBarsHash(after) != beforeHash {
+				a.waveData.invalidateInterval(a.symbol, a.interval)
 			}
 		}
 		return
 	}
-	changed := barsChanged(a.bars, got)
+	var beforeLen int
+	var beforeHash uint64
+	if trackWave {
+		// Snapshot closed bars before merge because merge mutates slice entries in place.
+		before := a.splitWaveClosedBars()
+		beforeLen, beforeHash = len(before), chanBarsHash(before)
+	}
 	renkoScrolled := a.view.offset < 0 && a.set.Chart.Type == "renko"
 	beforeN := 0
 	if renkoScrolled {
@@ -656,9 +665,9 @@ func (a *application) addBars(got []market.Bar) {
 	}
 	var added int
 	a.bars, added = merge(a.bars, got)
-	if changed {
-		a.waveBarsRevision++
-		if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
+	if trackWave {
+		after := a.splitWaveClosedBars()
+		if len(after) != beforeLen || chanBarsHash(after) != beforeHash {
 			a.invalidateWaveInputs(a.symbol, a.interval)
 		}
 	}
@@ -705,16 +714,6 @@ func (a *application) invalidateWaveInputs(symbol, interval string) {
 			}
 		}
 	}
-}
-
-func barsChanged(have, got []market.Bar) bool {
-	for _, bar := range got {
-		i := sort.Search(len(have), func(i int) bool { return have[i].T >= bar.T })
-		if i == len(have) || have[i].T != bar.T || have[i] != bar {
-			return true
-		}
-	}
-	return false
 }
 
 // manualScale fixes the price axis at the prices on screen, for scaling or
@@ -793,7 +792,6 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		}
 	}
 	a.bars = append(got, a.bars...)
-	a.waveBarsRevision++
 	if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
 		a.invalidateWaveInputs(a.symbol, a.interval)
 	}

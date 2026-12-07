@@ -24,17 +24,24 @@ func (a *application) splitWaveClosedBars() []market.Bar {
 		}
 		return a.bars
 	}
+	return a.splitWaveLiveClosedBars(a.bars)
+}
+
+func (a *application) splitWaveLiveClosedBars(bars []market.Bar) []market.Bar {
+	if len(bars) == 0 {
+		return nil
+	}
 	nowMs := time.Now().UnixMilli() + a.clock
 	calName := wave.CalendarForSymbol(a.symbol)
 	session := waveMarketSessionTag(a, a.symbol)
-	last := a.bars[len(a.bars)-1]
+	last := bars[len(bars)-1]
 	if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(calName, session, a.interval, time.UnixMilli(last.T)); ok {
 		if closeAt.UnixMilli() > nowMs {
-			return a.bars[:len(a.bars)-1]
+			return bars[:len(bars)-1]
 		}
-		return a.bars
+		return bars
 	}
-	closed, _ := splitChanBars(a.bars, a.interval, nowMs, false)
+	closed, _ := splitChanBars(bars, a.interval, nowMs, false)
 	return closed
 }
 

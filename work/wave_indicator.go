@@ -107,6 +107,13 @@ type waveSeriesState struct {
 	activeRequestID  uint64
 	pendingRequest   *waveAnalysisRequest
 	resultRequestID  uint64
+	resultGen        int
+	resultReplayGen  int
+	resultSymbol     string
+	resultInterval   string
+	resultSession    string
+	resultAdjustment string
+	resultDataSource string
 	latestConfigHash string
 	latestDataRev    string
 	cancel           context.CancelFunc
@@ -151,7 +158,7 @@ type waveAnalysisRequest struct {
 }
 
 func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
-	res, ok := a.activeWaveResult(s)
+	res, ok := a.displayWaveResult(s)
 	if !ok || *lo >= *hi {
 		return
 	}
@@ -198,6 +205,54 @@ func (a *application) activeWaveResult(s *series) (wave.AnalysisResult, bool) {
 		return wave.AnalysisResult{}, false
 	}
 	if s.wave.hasResult && s.wave.resultRequestID == s.wave.latestRequestID {
+		return s.wave.result, true
+	}
+	if s.wave.hasLocal {
+		return s.wave.localResult, true
+	}
+	return wave.AnalysisResult{}, false
+}
+
+func (a *application) waveResultMatchesContext(s *waveSeriesState) bool {
+	if s == nil || !s.hasResult {
+		return false
+	}
+	if s.resultGen != a.gen || s.resultReplayGen != a.waveReplayGen {
+		return false
+	}
+	if s.resultSymbol != "" && a.symbol != "" && s.resultSymbol != a.symbol {
+		return false
+	}
+	if s.resultInterval != "" && s.resultInterval != a.interval {
+		return false
+	}
+	if s.resultSession != "" && s.resultSession != waveMarketSessionTag(a, a.symbol) {
+		return false
+	}
+	if s.resultAdjustment != "" && s.resultAdjustment != waveAdjustmentTag(a, a.symbol) {
+		return false
+	}
+	if s.resultDataSource != "" && s.resultDataSource != waveSourceTag(a, a.symbol) {
+		return false
+	}
+	return true
+}
+
+func (a *application) waveResultRefreshing(s *waveSeriesState) bool {
+	return s != nil && (s.busy || (s.syncKey == "" && s.err == "")) && a.waveResultMatchesContext(s)
+}
+
+// displayWaveResult keeps the previous same-context MTF result visible while
+// an async refresh is in flight so the Wave tab and chart overlay do not
+// collapse or reset scroll position on closed-bar or preset updates.
+func (a *application) displayWaveResult(s *series) (wave.AnalysisResult, bool) {
+	if s == nil || s.wave == nil {
+		return wave.AnalysisResult{}, false
+	}
+	if s.wave.resultRequestID == s.wave.latestRequestID && a.waveResultMatchesContext(s.wave) {
+		return s.wave.result, true
+	}
+	if a.waveResultRefreshing(s.wave) {
 		return s.wave.result, true
 	}
 	if s.wave.hasLocal {
@@ -260,6 +315,13 @@ func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRe
 	s.wave.result = *result
 	s.wave.hasResult = true
 	s.wave.resultRequestID = request.RequestID
+	s.wave.resultGen = request.ChartGeneration
+	s.wave.resultReplayGen = request.ReplayGeneration
+	s.wave.resultSymbol = request.Symbol
+	s.wave.resultInterval = request.Interval
+	s.wave.resultSession = request.Session
+	s.wave.resultAdjustment = request.Adjustment
+	s.wave.resultDataSource = request.DataSource
 	s.wave.mtfLoaded = true
 	s.wave.err = ""
 	s.wave.updatedAt = updatedAt
@@ -966,14 +1028,10 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	session := waveMarketSessionTag(a, a.symbol)
 	adj := waveAdjustmentTag(a, a.symbol)
 	dataSource := waveSourceTag(a, a.symbol)
-	var lastT int64
-	var lastC float64
-	if len(rawClosed) > 0 {
-		lastT = rawClosed[len(rawClosed)-1].T
-		lastC = rawClosed[len(rawClosed)-1].C
-	}
-	syncKey := fmt.Sprintf("%d|%s|%s|%s|%s|%s|%d|%d|%d|%.8g|%t|%s",
-		a.gen, a.symbol, a.interval, session, adj, dataSource, a.waveBarsRevision, len(rawClosed), lastT, lastC, a.replay.active, cfg.Hash())
+	inputEpoch := a.waveData.symbolEpoch(a.symbol)
+	syncKey := fmt.Sprintf("%d|%d|%s|%s|%s|%s|%s|%d|%d|%x|%t|%s",
+		a.gen, a.waveReplayGen, a.symbol, a.interval, session, adj, dataSource,
+		inputEpoch, len(rawClosed), chanBarsHash(rawClosed), a.replay.active, cfg.Hash())
 	if s.wave.syncKey == syncKey {
 		return
 	}
