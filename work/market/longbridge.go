@@ -1038,6 +1038,76 @@ func (h Longbridge) runUSOvernightBridge(
 			}
 		}
 
+		pollOnce := func() {
+			pollStartSec := hubNow().Unix()
+			bars, err := h.hubKlines(sessCtx, symbol, interval, 0, 3)
+			if err != nil || len(bars) == 0 {
+				return
+			}
+			nowMs := hubNow().UnixMilli()
+			type closedItem struct {
+				bar    Bar
+				closed bool
+			}
+			var toEmit []closedItem
+			last := bars[len(bars)-1]
+
+			for _, b := range bars[:len(bars)-1] {
+				if prev, seen := emittedClosed[b.T]; !seen || prev != b {
+					emittedClosed[b.T] = b
+					toEmit = append(toEmit, closedItem{bar: b, closed: true})
+				}
+			}
+			if len(emittedClosed) > 8 {
+				for ts := range emittedClosed {
+					if ts < bars[0].T {
+						delete(emittedClosed, ts)
+					}
+				}
+			}
+
+			state.mu.Lock()
+			switch {
+			case !state.hasCurBar || last.T > state.curBar.T:
+				state.curBar = last
+				state.hasCurBar = true
+				state.curQuoteTime = 0
+				toEmit = append(toEmit, closedItem{bar: last, closed: false})
+			case last.T < state.curBar.T:
+				// Poll caught the just-finished bucket slightly before the new bar opened upstream.
+				toEmit = append(toEmit, closedItem{bar: last, closed: false})
+			default:
+				cur := state.curBar
+				cur.O = last.O
+				if last.H > cur.H {
+					cur.H = last.H
+				}
+				if last.L < cur.L || cur.L == 0 {
+					cur.L = last.L
+				}
+				if last.Session != "" {
+					cur.Session = last.Session
+				}
+				cacheWin := hubOvernightCacheWindowSec(interval)
+				if state.curQuoteTime > 0 && state.curQuoteTime >= pollStartSec-cacheWin {
+					cur.V = max(last.V, cur.V)
+				} else {
+					cur.C = last.C
+					cur.V = last.V
+				}
+				state.curBar = cur
+				toEmit = append(toEmit, closedItem{bar: cur, closed: false})
+			}
+			state.mu.Unlock()
+
+			for _, item := range toEmit {
+				emit(item.bar, item.closed, nowMs)
+			}
+		}
+
+		// Seed authoritative bar state before live quote pushes begin mutating curBar.
+		pollOnce()
+
 		var quoteWG sync.WaitGroup
 		quoteWG.Go(func() {
 			req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
@@ -1147,74 +1217,6 @@ func (h Longbridge) runUSOvernightBridge(
 			}
 		})
 
-		pollOnce := func() {
-			pollStartSec := hubNow().Unix()
-			bars, err := h.hubKlines(sessCtx, symbol, interval, 0, 3)
-			if err != nil || len(bars) == 0 {
-				return
-			}
-			nowMs := hubNow().UnixMilli()
-			type closedItem struct {
-				bar    Bar
-				closed bool
-			}
-			var toEmit []closedItem
-			last := bars[len(bars)-1]
-
-			for _, b := range bars[:len(bars)-1] {
-				if prev, seen := emittedClosed[b.T]; !seen || prev != b {
-					emittedClosed[b.T] = b
-					toEmit = append(toEmit, closedItem{bar: b, closed: true})
-				}
-			}
-			if len(emittedClosed) > 8 {
-				for ts := range emittedClosed {
-					if ts < bars[0].T {
-						delete(emittedClosed, ts)
-					}
-				}
-			}
-
-			state.mu.Lock()
-			switch {
-			case !state.hasCurBar || last.T > state.curBar.T:
-				state.curBar = last
-				state.hasCurBar = true
-				state.curQuoteTime = 0
-				toEmit = append(toEmit, closedItem{bar: last, closed: false})
-			case last.T < state.curBar.T:
-				// Poll caught the just-finished bucket slightly before the new bar opened upstream.
-				toEmit = append(toEmit, closedItem{bar: last, closed: false})
-			default:
-				cur := state.curBar
-				cur.O = last.O
-				if last.H > cur.H {
-					cur.H = last.H
-				}
-				if last.L < cur.L || cur.L == 0 {
-					cur.L = last.L
-				}
-				if last.Session != "" {
-					cur.Session = last.Session
-				}
-				cacheWin := hubOvernightCacheWindowSec(interval)
-				if state.curQuoteTime > 0 && state.curQuoteTime >= pollStartSec-cacheWin {
-					cur.V = max(last.V, cur.V)
-				} else {
-					cur.C = last.C
-					cur.V = last.V
-				}
-				state.curBar = cur
-				toEmit = append(toEmit, closedItem{bar: cur, closed: false})
-			}
-			state.mu.Unlock()
-
-			for _, item := range toEmit {
-				emit(item.bar, item.closed, nowMs)
-			}
-		}
-
-		pollOnce()
 		pollTicker := time.NewTicker(hubOvernightPollInterval(interval))
 		var rolloverTimer *time.Timer
 		var rolloverC <-chan time.Time

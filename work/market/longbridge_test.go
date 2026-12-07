@@ -1187,6 +1187,7 @@ func TestLongbridgeUSOvernightLiveBridge(t *testing.T) {
 
 	var stage atomic.Int32
 	quoteSubReady := make(chan struct{})
+	sendFirstTick := make(chan struct{})
 	sendSecondTick := make(chan struct{})
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1226,7 +1227,12 @@ func TestLongbridgeUSOvernightLiveBridge(t *testing.T) {
 			}
 			if req["action"] == "subscribe" {
 				close(quoteSubReady)
-				// Live 21:05:25 Overnight quote tick arrives before poll updates.
+				select {
+				case <-sendFirstTick:
+				case <-r.Context().Done():
+					return
+				}
+				// Live 21:05:25 Overnight quote tick arrives after initial 21:05 bar is seeded.
 				nowSec.Store(t2105 + 25)
 				_ = wsjson.Write(r.Context(), c, map[string]any{
 					"type": "quote",
@@ -1262,13 +1268,13 @@ func TestLongbridgeUSOvernightLiveBridge(t *testing.T) {
 		b      Bar
 		closed bool
 	}
-	evCh := make(chan ev, 32)
+	evCh := make(chan ev, 256)
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- h.hubStream(ctx, "US:SOXL", "1m", func(b Bar, closed bool, _ int64) {
 			select {
 			case evCh <- ev{b: b, closed: closed}:
-			default:
+			case <-ctx.Done():
 			}
 		})
 	}()
@@ -1291,6 +1297,12 @@ func TestLongbridgeUSOvernightLiveBridge(t *testing.T) {
 			}
 		}
 	}
+
+	// Wait for initial seeded 21:05 bar before releasing first live quote tick.
+	waitFor("initial seeded 21:05 bar", func(e ev) bool {
+		return e.b.T == t2105*1000 && !e.closed && e.b.C == 37.93 && e.b.V == 34799
+	})
+	close(sendFirstTick)
 
 	// Wait until quote bridge updates 21:05 bar with 38.25 & +200 volume -> V=34999.
 	waitFor("21:05 live quote update", func(e ev) bool {
@@ -1426,6 +1438,7 @@ func TestLongbridgeUSOvernightPollPreservesQuoteWithinCacheWindow(t *testing.T) 
 	hubOvernightRolloverWait = 20 * time.Millisecond
 
 	var klineStage atomic.Int32
+	sendFirstTick := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/kline":
@@ -1454,6 +1467,11 @@ func TestLongbridgeUSOvernightPollPreservesQuoteWithinCacheWindow(t *testing.T) 
 				return
 			}
 			if req["action"] == "subscribe" {
+				select {
+				case <-sendFirstTick:
+				case <-r.Context().Done():
+					return
+				}
 				nowSec.Store(t2105 + 20)
 				_ = wsjson.Write(r.Context(), c, map[string]any{
 					"type": "quote",
@@ -1472,13 +1490,13 @@ func TestLongbridgeUSOvernightPollPreservesQuoteWithinCacheWindow(t *testing.T) 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	evCh := make(chan Bar, 32)
+	evCh := make(chan Bar, 256)
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- h.hubStream(ctx, "US:SOXL", "1m", func(b Bar, _ bool, _ int64) {
 			select {
 			case evCh <- b:
-			default:
+			case <-ctx.Done():
 			}
 		})
 	}()
@@ -1498,6 +1516,10 @@ func TestLongbridgeUSOvernightPollPreservesQuoteWithinCacheWindow(t *testing.T) 
 			}
 		}
 	}
+
+	// Wait for initial seeded 21:05 bar before releasing live quote tick.
+	waitBar("initial seeded 21:05 bar", func(b Bar) bool { return b.T == t2105*1000 && b.C == 37.90 && b.V == 34799 })
+	close(sendFirstTick)
 
 	// Wait for live quote 38.25 (at t2105+20).
 	waitBar("live quote 38.25", func(b Bar) bool { return b.T == t2105*1000 && b.C == 38.25 })
