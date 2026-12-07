@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布（艾略特波浪引擎 V1.1 全面正确性整改）
+## 0.13.1.202612070941 (基于上游 v0.13.1)
 
 - **因果零未来函数与算法统一（`wave-v5-unified-causal`）**：消除 `ScaleAuto` 扫描未来 K 线的泄漏，统一 Native 与 Pine Full 计算核心（`EvaluateFullSeries` / `ProjectBarWaveState`），上下文未对齐时按 fail-closed 返回 `unavailable`；同步修复 Local 模式粘性失效锁存与 Log 斐波插值。
 - **权威离线交易日历（`openbar-calendar-v4-authoritative`）**：内置 2020–2026 沪深（含拒识调休补班与午休裁剪）、港股（含半日市及 SWT 前风球停市）与 1998–2027 美股（含提前收盘与哀悼日）离线日历，统一 RTH / ETH 04:00–20:00 / 跨午夜 20:00–04:00 `T+1` 收盘推算；不支持市场及超界历史日期 fail closed。
