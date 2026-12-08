@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, feat/v3-research-feed]
+    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, feat/v3-research-feed, feat/v3-unified-deployment]
   pull_request:
 
 concurrency:

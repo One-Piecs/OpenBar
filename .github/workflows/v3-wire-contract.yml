@@ -1,7 +1,7 @@
 name: V3 cross-repository wire contract
 on:
   push:
-    branches: [feat/v3-research-feed]
+    branches: [feat/v3-research-feed, feat/v3-unified-deployment]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: ebbd1f89b9ce9360b59e12730cd814dc45bafc59
+          ref: f57b772172e44b8ab9b7dbd8ccd2648566ae70de
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5

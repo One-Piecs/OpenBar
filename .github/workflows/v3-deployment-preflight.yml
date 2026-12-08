@@ -1,0 +1,39 @@
+name: V3 deployment preflight
+on:
+  push:
+    branches: [feat/v3-unified-deployment]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v3-deployment-preflight-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: f57b772172e44b8ab9b7dbd8ccd2648566ae70de
+          path: hub-capability-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache: false
+      - name: Produce actual Hub capability transcript
+        working-directory: hub-capability-source/live
+        env:
+          HUB_SYNTHETIC_CAPABILITIES_OUT: ${{ runner.temp }}/hub-capabilities.json
+        run: go test -count=1 -run '^TestOpenBarCapabilitiesWireContract$' .
+      - name: Verify OpenBar preflight and actual Hub transcript
+        working-directory: work
+        env:
+          HUB_SYNTHETIC_CAPABILITIES_OUT: ${{ runner.temp }}/hub-capabilities.json
+        run: |
+          go test -race -count=1 ./market/v3feed
+          go vet ./market/v3feed ./cmd/v3preflight
+          go build -o "$RUNNER_TEMP/v3preflight" ./cmd/v3preflight
