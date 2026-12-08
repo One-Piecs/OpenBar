@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: c87860f053c816554975a2a1fd5e31c3b2dc030e
+          ref: a3196e31de0fa4e58f05fefa36c7ba2fed187559
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -120,3 +120,15 @@ jobs:
         env:
           HUB_SYNTHETIC_SYNC_OUT: ${{ github.workspace }}/hub-sync-contract.json
         run: go test -count=1 -run '^TestPinnedHubSyncWireContract$' ./market/v3feed
+      - name: Generate actual Hub online factor rollover transcript
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_ROLL_OUT: ${{ github.workspace }}/hub-rollover-contract.json
+        run: go test -count=1 -run '^TestOpenBarFactorRolloverWireContract$' .
+      - name: Consume pinned online factor rollover transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_ROLL_OUT: ${{ github.workspace }}/hub-rollover-contract.json
+        run: go test -count=1 -run '^TestPinnedHubFactorRolloverContract$' .
