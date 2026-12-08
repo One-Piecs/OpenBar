@@ -23,6 +23,10 @@ import (
 )
 
 func main() {
+	if len(os.Args)>1 && os.Args[1]=="--v3-replay-workspace" {
+		if err:=runV3ReplayWindow(os.Args[2:]);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
+		return
+	}
 	if len(os.Args)>1 && os.Args[1]=="--v3-journal" {
 		if err:=runV3Journal(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
 		return
@@ -198,6 +202,23 @@ func runV3ResearchWindow(args []string) error {
 		w.notify=func(){win.Update(func(){})}
 		win.OnClosed(w.close)
 		w.start(1)
+	})
+	return mygo.App.Run()
+}
+
+func runV3ReplayWindow(args []string)error{
+	w,seq,e:=openV3ReplayWorkspace(context.Background(),args,os.Stderr)
+	if e!=nil{return e}
+	defer w.close()
+	mygo.App.SetLanguages("en","zh-Hans","zh-Hant")
+	mygo.App.OnLocaleChanged(func(tag string){lang.Set(tag)})
+	mygo.App.OnQuit(w.close)
+	mygo.App.WhenReady(func(){
+		lang.Set(mygo.App.Locale())
+		win:=mygo.NewWindow(mygo.WindowOptions{Title:"V3 Replay Workspace",Width:1120,Height:800,MinWidth:960,MinHeight:650,Content:ui.View(w.render)})
+		w.notify=func(){win.Update(func(){})}
+		win.OnClosed(w.close)
+		w.start(seq)
 	})
 	return mygo.App.Run()
 }

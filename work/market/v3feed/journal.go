@@ -310,3 +310,35 @@ func ResumeJournal(ctx context.Context,dir string)(*Journal,JournalSpec,error){
 	if len(loaded.Records)==0{return nil,JournalSpec{},ErrJournal}
 	return j,JournalSpec{d.Dataset,d.Interval,d.MaxBars},nil
 }
+
+// JournalBoundary is timeline metadata, not a publishable analysis. FactorPin
+// describes the last admitted factor; projection may still be unavailable.
+type JournalBoundary struct {
+	Sequence int
+	ObservedAt int64
+	Kind string
+	Generation uint64
+	Cursor string
+	NeedsResync bool
+	More bool
+	RawBarCount int
+	FactorPin string
+}
+
+// JournalTimeline verifies the entire exact pinned transcript, keeping only
+// bounded metadata for navigation. It does not compute native geometry.
+func JournalTimeline(ctx context.Context,raw []byte,pin string)([]JournalBoundary,error){
+	if !hexID(pin,32)||digest(raw)!=pin{return nil,ErrJournal}
+	d,e:=decodeJournal(raw)
+	if e!=nil{return nil,e}
+	var r journalReplay
+	out:=make([]JournalBoundary,0,len(d.Records))
+	for i,rec:=range d.Records{
+		if e=ctx.Err();e!=nil{return nil,e}
+		if e=r.apply(d,rec,i+1);e!=nil{return nil,e}
+		f:=r.frame
+		out=append(out,JournalBoundary{f.Sequence,f.ObservedAt,f.Kind,f.State.Generation,f.State.Checkpoint.Cursor,f.State.NeedsResync,f.More,len(f.State.Checkpoint.Bars),r.pin})
+	}
+	if e=ctx.Err();e!=nil{return nil,e}
+	return out,nil
+}

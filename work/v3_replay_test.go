@@ -65,6 +65,14 @@ func TestV3ReplayNativeBoundaries(t *testing.T){
 	if !reflect.DeepEqual(b,run(2)){t.Fatal("nondeterministic replay")}
 	file:=filepath.Join(t.TempDir(),"journal.json")
 	if e=os.WriteFile(file,raw,0600);e!=nil{t.Fatal(e)}
+	timeline,e:=v3feed.JournalTimeline(ctx,raw,hash)
+	if e!=nil||len(timeline)!=4||timeline[0].FactorPin!=""||timeline[1].FactorPin!=pin||!timeline[3].NeedsResync||timeline[3].FactorPin!=""{t.Fatal(timeline,e)}
+	v,e:=newV3ReplayView(ctx,raw,hash,3,cfg,"fixture-build")
+	if e!=nil||!reflect.DeepEqual(v.report,x)||v.bars[10].H!=180||!strings.Contains(v.comparison,"Input revised"){t.Fatal(v,e)}
+	v,e=newV3ReplayView(ctx,raw,hash,2,cfg,"fixture-build")
+	if e!=nil||!reflect.DeepEqual(v.report,b)||v.bars[10].H!=151{t.Fatal(v,e)}
+	v,e=newV3ReplayView(ctx,raw,hash,4,cfg,"fixture-build")
+	if e!=nil||v.report.Geometry!=nil||len(v.bars)!=0||!strings.Contains(v.comparison,"discontinuity"){t.Fatal(v,e)}
 	var out,stderr bytes.Buffer
 	args:=[]string{"-journal",file,"-sha256",hash,"-sequence","2","-wave-atr","2","-wave-gap","1","-wave-factor","0.5"}
 	if e=runV3ResearchReplay(ctx,args,&out,&stderr);e!=nil{t.Fatal(e,stderr.String())}

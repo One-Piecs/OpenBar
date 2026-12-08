@@ -7,7 +7,7 @@ go run . --v3-research-replay -journal "$JOURNAL_FILE" -sha256 "$JOURNAL_SHA256"
 Requires an independently trusted exact journal pin. No network, token,
 settings, checkpoint creation, or live provider call. Sequence 0 selects
 the last record. Existing journal library capture/export is required;
-capture CLI is now available as --v3-journal; replay GUI remains separate. See V3_CAUSAL_JOURNAL.md.
+capture CLI is now available as --v3-journal; replay GUI is available as --v3-replay-workspace. See V3_CAUSAL_JOURNAL.md.
 
 The output wrapper binds the exact journal digest, sequence, local observed
 time, kind, raw identity/range/cursor/generation, resync and more flags,
@@ -33,3 +33,20 @@ indicator evaluation; history indexing, strategies, nested contexts,
 mixed research modes, wrong ticker/bar and ordinary live runs cannot
 access these builtins. No geometry/empty bars means null diagnostic.
 No historical per-bar Pine series or signal reconstruction.
+
+## Offline replay workspace
+
+Run from work/: `go run . --v3-replay-workspace -journal replay.json -sha256 VERIFIED_DIGEST`.
+Optional -sequence (default 1, 0 final) and the same geometry parameters
+as replay CLI. The entire pinned transcript is validated before opening;
+one immutable in-memory byte slice is retained, no file following or live
+network/token. Logical sequence navigation (first/previous/next/last and
+integer jump), observed UTC, generation, pending revisions, gap status,
+K-line pagination and Chan/Wave layers. Each selection recomputes the
+selected frame and directly preceding logical frame, with same build/config.
+Comparison checks exact analytical input, factor record, basis and structure
+changes; no cross-basis price difference, no comparison across resync or
+snapshot replacement. No geometry shown at a gap or unavailable projection.
+One bounded worker at a time, clear on selection/error/stop; late results
+rejected after cancellation/close. No auto playback or historical signal.
+UI labels initially English. No desktop GUI execution claimed by CI.

@@ -41,26 +41,31 @@ type v3ReplayReport struct {
 }
 
 func replayV3Geometry(ctx context.Context,raw []byte,pin string,sequence int,cfg researchStructureConfig,build string)(v3ReplayReport,error){
-	if !validResearchGeometryConfig(cfg)||build==""{return v3ReplayReport{},errV3NativeInput}
+	report,_,e:=replayV3Frame(ctx,raw,pin,sequence,cfg,build)
+	return report,e
+}
+
+func replayV3Frame(ctx context.Context,raw []byte,pin string,sequence int,cfg researchStructureConfig,build string)(v3ReplayReport,[]market.Bar,error){
+	if !validResearchGeometryConfig(cfg)||build==""{return v3ReplayReport{},nil,errV3NativeInput}
 	f,e:=v3feed.ReplayJournal(ctx,raw,pin,sequence)
-	if e!=nil{return v3ReplayReport{},e}
+	if e!=nil{return v3ReplayReport{},nil,e}
 	p:=f.State.Checkpoint
 	out:=v3ReplayReport{Version:2,Mode:"recorded_observation_recomputed_geometry",JournalSHA256:pin,Sequence:f.Sequence,ObservedAt:f.ObservedAt,
 		Kind:f.Kind,RawDataset:p.Dataset,Interval:p.Interval,Cursor:p.Cursor,Generation:f.State.Generation,NeedsResync:f.State.NeedsResync,
 		More:f.More,RawBarCount:len(p.Bars),Status:"projection_unavailable",Build:build,Config:cfg}
-	if f.State.NeedsResync{out.Status="resync_required";return out,ctx.Err()}
-	if f.Projection==nil{return out,ctx.Err()}
+	if f.State.NeedsResync{out.Status="resync_required";return out,nil,ctx.Err()}
+	if f.Projection==nil{return out,nil,ctx.Err()}
 	g,e:=computeV3Geometry(ctx,*f.Projection,cfg,build)
-	if e!=nil{return v3ReplayReport{},e}
+	if e!=nil{return v3ReplayReport{},nil,e}
 	g.Mode="recorded_observation_geometry_only"
 	g.FactorOrigin="journal_recorded_selection"
 	a,b:=compareV3Geometry(&g)
 	bars,_,e:=v3NativeBars(*f.Projection)
-	if e!=nil{return v3ReplayReport{},e}
-	if e=attachReplayPine(ctx,&out,&g,bars,a,b);e!=nil{return v3ReplayReport{},e}
+	if e!=nil{return v3ReplayReport{},nil,e}
+	if e=attachReplayPine(ctx,&out,&g,bars,a,b);e!=nil{return v3ReplayReport{},nil,e}
 	out.Geometry=&g
 	out.Status="recomputed"
-	return out,ctx.Err()
+	return out,bars,ctx.Err()
 }
 
 func readV3JournalInput(path string)([]byte,error){
