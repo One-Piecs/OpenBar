@@ -1,0 +1,105 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+	"time"
+
+	"candle/market/v3feed"
+)
+
+const autoSyncMaxAttempts = 4
+const autoSyncMinInterval = time.Minute
+const autoSyncMaxSpan = int64(7*24*time.Hour/time.Millisecond)
+
+type autoSyncPolicy struct {
+	allowed bool
+	scope string
+}
+
+func chartAutoSyncPolicy()autoSyncPolicy{
+	return autoSyncPolicy{os.Getenv("OPENBAR_V3_ALLOW_AUTO_SYNC")=="1",os.Getenv("OPENBAR_V3_AUTO_SYNC_SCOPE")}
+}
+
+type autoSyncKey struct {
+	dataset v3feed.Dataset
+	interval v3feed.Interval
+}
+type autoSyncFlight struct{
+	done chan struct{}
+	err error
+}
+type autoSyncGate struct{
+	mu sync.Mutex
+	attempts int
+	last time.Time
+	active *autoSyncFlight
+	key autoSyncKey
+	seen map[autoSyncKey]bool
+}
+var chartAutoSyncGate autoSyncGate
+
+// A single process-wide mutation lane. Identical in-flight requests join;
+// different keys are rejected while occupied, rather than silently queued.
+// Every admitted attempt counts, including cancellation or a failed receipt.
+func(g *autoSyncGate) run(ctx context.Context,key autoSyncKey,now time.Time,fn func()error)error{
+	if e:=ctx.Err();e!=nil{return e}
+	g.mu.Lock()
+	if g.active!=nil&&g.key==key{
+		f:=g.active
+		g.mu.Unlock()
+		select{case <-ctx.Done():return ctx.Err();case <-f.done:return f.err}
+	}
+	if g.active!=nil||g.attempts>=autoSyncMaxAttempts||g.seen[key]||(!g.last.IsZero()&&now.Sub(g.last)<autoSyncMinInterval){
+		g.mu.Unlock()
+		return errors.New("V3 auto-sync local budget or duplicate request; use explicit sync if needed")
+	}
+	if g.seen==nil{g.seen=map[autoSyncKey]bool{}}
+	g.seen[key]=true
+	g.attempts++
+	g.last=now
+	f:=&autoSyncFlight{done:make(chan struct{})}
+	g.active,g.key=f,key
+	g.mu.Unlock()
+	e:=fn()
+	g.mu.Lock()
+	f.err=e
+	g.active=nil
+	close(f.done)
+	g.mu.Unlock()
+	return e
+}
+
+// Only a validated empty raw snapshot is eligible. A nonempty snapshot is
+// not a calendar completeness claim; do not infer gaps or stale sessions.
+// Doctor, Klines and research callers never invoke this method.
+func(s *v3ChartSession) fillEmptyCache(ctx context.Context,p autoSyncPolicy,g *autoSyncGate)error{
+	if !p.allowed||len(s.prior.Bars)!=0{return nil}
+	d,i:=s.prior.Dataset,s.prior.Interval
+	if d.Session!="regular"||(d.Period!="1m"&&d.Period!="1d"){return nil}
+	if p.scope==""||p.scope!=d.Scope{return errors.New("V3 auto-sync requires matching explicit owner scope")}
+	now:=time.Now()
+	if i.End>now.UnixMilli(){return errors.New("V3 auto-sync cannot request future factor coverage")}
+	want:=i
+	want.Start=max(i.Start,i.End-autoSyncMaxSpan)
+	ctx,cancel:=context.WithTimeout(ctx,45*time.Second)
+	defer cancel()
+	e:=g.run(ctx,autoSyncKey{d,want},now,func()error{
+		result,e:=s.client.Sync(ctx,d,want,300,"interactive")
+		// A validated receipt can contain committed pages even on budget
+		// failure. Reload those rows without retrying or claiming coverage.
+		if result.Dataset==d&&result.Pages>0{return nil}
+		return e
+	})
+	if e!=nil{return e}
+	if e=ctx.Err();e!=nil{return e}
+	next,e:=s.client.Load(ctx,d,i)
+	if e!=nil{return e}
+	// Validate the new snapshot under the original factor bytes and pin
+	// before replacing the old session cursor.
+	if _,e=s.bars(ctx,next);e!=nil{return e}
+	s.prior=next
+	return nil
+}

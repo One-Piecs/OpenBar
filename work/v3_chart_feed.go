@@ -13,8 +13,8 @@ import (
 	"candle/market/v3feed"
 )
 
-// v3ChartFeed is a snapshot-only ordinary chart adapter. No live append,
-// history pagination, provider sync or synthetic quote is permitted.
+// v3ChartFeed is a cache-first ordinary chart adapter. Only the shared
+// chart loader may invoke explicitly authorized empty-cache auto-fill.
 type v3ChartFeed struct {
 	base, token string
 	extended bool
@@ -215,6 +215,9 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 	s,e:=v.open(ctx,sym,iv,0,10000)
 	if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
 	defer s.client.Close()
+	if e=s.fillEmptyCache(ctx,chartAutoSyncPolicy(),&chartAutoSyncGate);e!=nil{
+		a.publishV3Chart(ctx,f,v,nil,e);return
+	}
 	bars,e:=s.bars(ctx,s.prior)
 	a.publishV3Chart(ctx,f,v,bars,e)
 	if e!=nil{return}
