@@ -121,6 +121,7 @@ type waveSeriesState struct {
 	err              string
 	updatedAt        time.Time
 	mtfLoaded        bool
+	basisBlocked     bool
 	usedReplay       bool
 	snapshot         *waveSnapshot
 	snapshotKey      string
@@ -204,7 +205,7 @@ func (a *application) activeWaveResult(s *series) (wave.AnalysisResult, bool) {
 	if s == nil || s.wave == nil {
 		return wave.AnalysisResult{}, false
 	}
-	if s.wave.hasResult && s.wave.resultRequestID == s.wave.latestRequestID {
+	if s.wave.hasResult && s.wave.resultRequestID == s.wave.latestRequestID && !a.v3MixedWaveBasis(a.symbol) {
 		return s.wave.result, true
 	}
 	if s.wave.hasLocal {
@@ -214,7 +215,7 @@ func (a *application) activeWaveResult(s *series) (wave.AnalysisResult, bool) {
 }
 
 func (a *application) waveResultMatchesContext(s *waveSeriesState) bool {
-	if s == nil || !s.hasResult {
+	if s == nil || !s.hasResult || a.v3MixedWaveBasis(a.symbol) {
 		return false
 	}
 	if s.resultGen != a.gen || s.resultReplayGen != a.waveReplayGen {
@@ -229,7 +230,7 @@ func (a *application) waveResultMatchesContext(s *waveSeriesState) bool {
 	if s.resultSession != "" && s.resultSession != waveMarketSessionTag(a, a.symbol) {
 		return false
 	}
-	if s.resultAdjustment != "" && s.resultAdjustment != waveAdjustmentTag(a, a.symbol) {
+	if s.resultAdjustment != "" && s.resultAdjustment != waveAdjustmentForInterval(a, a.symbol,a.interval) {
 		return false
 	}
 	if s.resultDataSource != "" && s.resultDataSource != waveSourceTag(a, a.symbol) {
@@ -265,6 +266,7 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 	if s == nil {
 		return "波浪分析加载中"
 	}
+	if s.basisBlocked{return "价格基准不一致：仅当前周期分析"}
 	if s.hasResult && s.resultRequestID == s.latestRequestID {
 		return "波浪多周期分析就绪"
 	}
@@ -289,7 +291,7 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 // acceptWaveAnalysisResult is the single commit gate for asynchronous results.
 // Cache and UI state are changed only after the complete request identity matches.
 func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRequest, key waveAnalysisKey, result *wave.AnalysisResult, err error, updatedAt time.Time) bool {
-	if s == nil || s.wave == nil || s.wave.detached || request.RequestID == 0 || request.RequestID != s.wave.latestRequestID ||
+	if a.v3MixedWaveBasis(request.Symbol)||s == nil || s.wave == nil || s.wave.detached || request.RequestID == 0 || request.RequestID != s.wave.latestRequestID ||
 		request.ChartGeneration != a.gen || request.ReplayGeneration != a.waveReplayGen ||
 		request.InputEpoch != a.waveData.symbolEpoch(request.Symbol) ||
 		(request.Symbol != "" && a.symbol != "" && request.Symbol != a.symbol) ||
@@ -1026,15 +1028,17 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	}
 	cfg := waveConfigFromIndicator(ind, a.set.Wave)
 	session := waveMarketSessionTag(a, a.symbol)
-	adj := waveAdjustmentTag(a, a.symbol)
+	adj := waveAdjustmentForInterval(a, a.symbol,a.interval)
 	dataSource := waveSourceTag(a, a.symbol)
+	mixedBasis:=a.v3MixedWaveBasis(a.symbol)
 	inputEpoch := a.waveData.symbolEpoch(a.symbol)
 	syncKey := fmt.Sprintf("%d|%d|%s|%s|%s|%s|%s|%d|%d|%x|%t|%s",
 		a.gen, a.waveReplayGen, a.symbol, a.interval, session, adj, dataSource,
 		inputEpoch, len(rawClosed), chanBarsHash(rawClosed), a.replay.active, cfg.Hash())
-	if s.wave.syncKey == syncKey {
+	if s.wave.syncKey == syncKey && s.wave.basisBlocked==mixedBasis {
 		return
 	}
+	s.wave.basisBlocked=mixedBasis
 	if len(rawClosed) == 0 {
 		s.wave.hasLocal = false
 		s.wave.hasResult = false
@@ -1064,11 +1068,25 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		replayAt = asOf.UnixMilli()
 	}
 
+	s.wave.hasLocal=false
 	if local, ok := waveLocalFallback(rawClosed, a.symbol, a.interval, session, adj, cfg, now, asOf); ok {
 		s.wave.localResult = local
 		s.wave.hasLocal = true
 	}
 
+	if mixedBasis{
+		// Invalidate outstanding work and all cached MTF display results.
+		s.wave.requestSeq++
+		s.wave.latestRequestID=s.wave.requestSeq
+		s.wave.resultRequestID=0
+		s.wave.hasResult=false
+		s.wave.mtfLoaded=false
+		s.wave.pendingRequest=nil
+		if s.wave.cancel!=nil{s.wave.cancel();s.wave.cancel=nil}
+		s.wave.err=""
+		s.wave.syncKey=syncKey
+		return
+	}
 	s.wave.requestSeq++
 	dataRevision := s.wave.localResult.DataRevision
 	request := waveAnalysisRequest{
@@ -1358,7 +1376,7 @@ func (a *application) waveFullEnvMeta(sym, ivKey string, bars []market.Bar, env 
 	if session == "" {
 		session = waveMarketSessionTag(a, sym)
 	}
-	adj := waveAdjustmentTag(a, sym)
+	adj := waveAdjustmentForInterval(a,sym,ivKey)
 	dataSource := waveSourceTag(a, sym)
 	var replayAt int64
 	if a.replay.active && a.symbol == sym && len(bars) > 0 {
@@ -1455,6 +1473,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 	env.WaveMode = "full"
 	env.WaveStates = nil
 	env.WaveStateTimes = nil
+	if a.v3MixedWaveBasis(a.symbol){return env,envKey+"|full=basis_mismatch"}
 	if len(bars) == 0 {
 		return env, envKey + "|full=empty"
 	}
@@ -1547,6 +1566,7 @@ func (a *application) attachWaveAlertFullEnv(sym, ivKey string, bars []market.Ba
 	env.WaveMode = "full"
 	env.WaveStates = nil
 	env.WaveStateTimes = nil
+	if a.v3MixedWaveBasis(sym){return env,envKey+"|full=basis_mismatch"}
 	if len(bars) == 0 || a.waveData == nil {
 		return env, envKey + "|full=unavailable"
 	}

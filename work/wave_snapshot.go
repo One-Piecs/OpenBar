@@ -505,7 +505,7 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 	row := res.Levels[deg]
 	mkt := chanMarketOf(a.symbol)
 	session := waveMarketSessionTag(a, a.symbol)
-	adj := waveAdjustmentTag(a, a.symbol)
+	adj := waveAdjustmentForInterval(a,a.symbol,a.interval)
 	cfg := waveConfigFromIndicator(ind, a.set.Wave)
 	key := waveSnapshotKey(a.symbol, mkt, a.interval, session, adj, cfg.Hash())
 

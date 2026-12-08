@@ -565,6 +565,23 @@ func waveMarketSessionTag(a *application, symbol string) string {
 	return "default"
 }
 
+// Interval-aware tags must describe the actual chart/consumer, not merely
+// the stock symbol. The old legacy tag remains for non-V3 feeds.
+func waveAdjustmentForInterval(a *application,symbol,interval string)string{
+	if f,ok:=a.waveFeedFor(symbol).(v3ChartFeed);ok{
+		if v3ChartMinutes(interval)>0&&f.intradayAdjustment!="forward"{return "none"}
+		return "forward"
+	}
+	return waveAdjustmentTag(a,symbol)
+}
+
+// V3 raw hourly and adjusted daily series cannot be admitted into the same
+// MTF engine until a common price basis is explicitly established.
+func(a *application)v3MixedWaveBasis(symbol string)bool{
+	f,ok:=a.waveFeedFor(symbol).(v3ChartFeed)
+	return ok&&f.intradayAdjustment!="forward"
+}
+
 func waveAdjustmentTag(a *application, symbol string) string {
 	switch {
 	case market.IsUSStock(symbol) && a.set.HubOff:

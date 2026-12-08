@@ -266,6 +266,10 @@ func (a *application) seriesFor(ind *indicator) *series {
 			rth := a.chanRTH()
 			planPath := a.chanPlansPath()
 			store := &a.planStore
+			// Legacy persisted Chan plans lack a price-basis identity.
+			// V3 may use raw or forward snapshots; do not read/write those plans.
+			persistPlans:=!a.v3SnapshotChart()
+			adj:=waveAdjustmentForInterval(a,a.symbol,a.interval)
 			s.planBusy = true
 			s.planReady = false
 			snapshot := slices.Clone(bars)
@@ -280,6 +284,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 				Market:     mkt,
 				Interval:   interval,
 				Symbol:     symbol,
+				Adjustment: adj,
 				Count:      len(snapshot),
 				FirstTime:  snapshot[0].T,
 				LastBar:    snapshot[len(snapshot)-1],
@@ -291,7 +296,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 				if canResume {
 					plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
 				}
-				if !resumed && !replaying {
+				if !resumed && !replaying && persistPlans {
 					if saved, ok := store.get(planPath, symbol, interval, old, rth); ok {
 						plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
 					}
@@ -299,7 +304,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 				if !resumed {
 					plans = rebuildChanPlans(snapshot, old)
 				}
-				if !replaying {
+				if !replaying && persistPlans {
 					_ = store.put(planPath, symbol, interval, old, rth, plans, snapshot)
 				}
 				calibration := calibrateChan(snapshot, old, assessChan(snapshot, analyzeChan(snapshot, old)))
@@ -429,6 +434,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 					Market:     ctx.Market,
 					Interval:   ctx.Interval,
 					Symbol:     ctx.Symbol,
+					Adjustment: waveAdjustmentForInterval(a,a.symbol,a.interval),
 					Count:      len(bars),
 					FirstTime:  bars[0].T,
 					LastBar:    bars[len(bars)-1],
