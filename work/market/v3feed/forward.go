@@ -255,3 +255,15 @@ func ProjectSnapshot(ctx context.Context,p Checkpoint,raw []byte,pin string,now 
 	if e=ctx.Err();e!=nil{return ForwardProjection{},e}
 	return out,nil
 }
+
+// ResolveForwardWindow selects a bounded suffix of the exact registered
+// factor record. It never extrapolates factor coverage or moves the end
+// to the wall clock. Existing preview/workspace defaults are unchanged.
+func ResolveForwardWindow(raw []byte,pin string,d Dataset,days int,now time.Time)(Dataset,Interval,error){
+	if days<1||days>31{return Dataset{},Interval{},ErrFactors}
+	r,e:=readFactors(raw,pin)
+	if e!=nil{return Dataset{},Interval{},e}
+	end:=r.Factors.Interval.End
+	start:=max(r.Factors.Interval.Start,end-int64(days)*24*60*60*1000)
+	return ResolveForwardInput(raw,pin,d,&start,&end,now)
+}

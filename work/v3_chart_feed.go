@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,12 +19,13 @@ type v3ChartFeed struct {
 	base, token string
 	extended bool
 	websocket bool
+	historyDays string
 }
 
 func newV3ChartFeed(extended bool) v3ChartFeed {
 	base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
 	if base==""{base="http://127.0.0.1:44131"}
-	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),extended:extended,websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws"}
+	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),extended:extended,websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS")}
 }
 
 func (a *application) useV3Hub(sym string)bool{
@@ -77,6 +79,8 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	if v3ChartMinutes(iv)==0||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
 		return nil,errors.New("Hub V3 cache requires a supported regular intraday interval and no history paging; use explicit V2 for other modes")
 	}
+	days,e:=v3ChartHistoryDays(v.historyDays)
+	if e!=nil{return nil,e}
 	symbol,e:=v3ChartSymbol(sym)
 	if e!=nil{return nil,e}
 	ctx,cancel:=context.WithTimeout(ctx,30*time.Second)
@@ -87,7 +91,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	defer func(){if !ok{c.Close()}}()
 	raw,pin,e:=c.FetchFactorRecord(ctx,symbol)
 	if e!=nil{return nil,e}
-	d,i,e:=v3feed.ResolveForwardInput(raw,pin,v3feed.Dataset{Symbol:symbol,Period:"1m",Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},nil,nil,time.Now())
+	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:"1m",Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
 	if e!=nil{return nil,e}
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
@@ -208,4 +212,13 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
 		a.each(f,func(){a.streamSource=v.FeedSource()+"; refresh budget exhausted, reopen chart"})
 	})
+}
+
+// Parse before any HTTP call. The setting is an elapsed-day upper bound,
+// not a guarantee of cache coverage or a provider history request.
+func v3ChartHistoryDays(raw string)(int,error){
+	if raw==""{return 7,nil}
+	d,e:=strconv.Atoi(raw)
+	if e!=nil||d<1||d>31||strconv.Itoa(d)!=raw{return 0,errors.New("OPENBAR_V3_HISTORY_DAYS must be an integer from 1 to 31")}
+	return d,nil
 }

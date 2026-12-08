@@ -6,10 +6,13 @@ import(
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"strconv"
 	"sync/atomic"
+	"time"
 	"testing"
 
 	"candle/market"
+	"candle/market/v3feed"
 )
 
 func TestDefaultV3ChartRouting(t *testing.T){
@@ -123,4 +126,63 @@ func TestV3ChartAggregateCompleteBuckets(t *testing.T){
 	if e!=nil||len(got)!=1||got[0].T!=600000{t.Fatal(got,e)}
 	got,e=aggregateV3ChartBars(bars,ends,"5m",14*60_000)
 	if e!=nil||len(got)!=0{t.Fatal(got,e)}
+}
+
+func TestV3ExplicitHistoryRange(t *testing.T){
+	d,_,_,r:=nativeV3Fixture(t)
+	const day=int64(86400000)
+	r.Factors.Interval=v3feed.Interval{Start:day,End:day*32}
+	r.Factors.Bands=[]v3feed.FactorBand{{Interval:r.Factors.Interval,Factor:"1"}}
+	r.Factors.KnownAt=r.Factors.Interval.End+1
+	r.RegisteredAt=r.Factors.KnownAt+1
+	raw,pin:=v3TestFactors(t,r)
+	now:=time.UnixMilli(r.RegisteredAt+1)
+	for _,tc:=range []struct{days int;start int64}{{1,31*day},{7,25*day},{31,day}}{
+		got,i,e:=v3feed.ResolveForwardWindow(raw,pin,d,tc.days,now)
+		if e!=nil||got!=d||i.Start!=tc.start||i.End!=32*day{t.Fatal(tc,got,i,e)}
+	}
+	// A shorter factor record clamps the selected history, never extrapolates.
+	r.Factors.Interval.Start=30*day
+	r.Factors.Bands[0].Interval=r.Factors.Interval
+	raw,pin=v3TestFactors(t,r)
+	_,i,e:=v3feed.ResolveForwardWindow(raw,pin,d,31,now)
+	if e!=nil||i!=r.Factors.Interval{t.Fatal(i,e)}
+	for _,v:=range []string{"0","32","-1","07"," 7","x"}{
+		if _,e:=v3ChartHistoryDays(v);e==nil{t.Fatal(v)}
+	}
+	if n,e:=v3ChartHistoryDays("");e!=nil||n!=7{t.Fatal(n,e)}
+	for _,n:=range []int{1,7,31}{if got,e:=v3ChartHistoryDays(strconv.Itoa(n));e!=nil||got!=n{t.Fatal(got,e)}}
+}
+
+func TestV3HistoryRangeWireRequest(t *testing.T){
+	d,_,_,r:=nativeV3Fixture(t)
+	const day=int64(86400000)
+	r.Factors.Interval=v3feed.Interval{Start:day,End:32*day}
+	r.Factors.Bands=[]v3feed.FactorBand{{Interval:r.Factors.Interval,Factor:"1"}}
+	r.Factors.KnownAt=r.Factors.Interval.End+1
+	r.RegisteredAt=r.Factors.KnownAt+1
+	raw,pin:=v3TestFactors(t,r)
+	key,_:=json.Marshal(d)
+	cursor:="e1."+strings.Repeat("a",32)+"."+v3TestDigest(key)+".0"
+	var calls atomic.Int32
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,q *http.Request){
+		calls.Add(1)
+		switch q.URL.Path{
+		case "/v3/factors":
+			w.Header().Set("X-Factor-SHA256",pin)
+			_,_=w.Write(raw)
+		case "/v3/snapshot":
+			if q.URL.Query().Get("from")!=strconv.FormatInt(day,10)||q.URL.Query().Get("to")!=strconv.FormatInt(32*day,10){t.Error("wrong requested range")}
+			_=json.NewEncoder(w).Encode(map[string]any{"dataset":d,"cursor":"s1"+cursor[2:]+".0","event_cursor":cursor,"bars":[]v3feed.Observation{}})
+		default:t.Error("unexpected endpoint",q.URL);w.WriteHeader(500)
+		}
+	}))
+	defer srv.Close()
+	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123",historyDays:"32"}
+	if s,e:=v.open(context.Background(),"US:AAPL","1m",0,10000);e==nil||s!=nil||calls.Load()!=0{t.Fatal(s,e,calls.Load())}
+	v.historyDays="31"
+	s,e:=v.open(context.Background(),"US:AAPL","1m",0,10000)
+	if e!=nil{t.Fatal(e)}
+	defer s.client.Close()
+	if s.prior.Interval!=r.Factors.Interval||s.pin!=pin||calls.Load()!=2{t.Fatal(s.prior.Interval,calls.Load())}
 }
