@@ -23,6 +23,12 @@ import (
 )
 
 func main() {
+	if len(os.Args)>1 && os.Args[1]=="--v3-doctor" {
+		if err:=runV3Doctor(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){
+			fmt.Fprintln(os.Stderr,err);os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args)>1 && os.Args[1]=="--v3-replay-workspace" {
 		if err:=runV3ReplayWindow(os.Args[2:]);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
 		return
