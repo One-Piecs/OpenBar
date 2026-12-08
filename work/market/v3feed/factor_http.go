@@ -21,9 +21,14 @@ func (c *Client) FetchFactorRecord(ctx context.Context,symbol string)([]byte,str
 // FetchFactorRecordForPeriod requires the response's raw period to match.
 // Omit the minute query parameter for backward-compatible research clients.
 func (c *Client) FetchFactorRecordForPeriod(ctx context.Context,symbol,period string)([]byte,string,error){
-	if !symbolPattern.MatchString(symbol)||(period!="1m"&&period!="1d"&&!longPeriod(period)){return nil,"",ErrInvalid}
+	return c.FetchFactorRecordForSession(ctx,symbol,period,"regular")
+}
+
+func (c *Client) FetchFactorRecordForSession(ctx context.Context,symbol,period,session string)([]byte,string,error){
+	if !symbolPattern.MatchString(symbol)||(period!="1m"&&period!="1d"&&!longPeriod(period))||!validSession(symbol,period,session){return nil,"",ErrInvalid}
 	q:=url.Values{"symbol":{symbol}}
 	if period!="1m"{q.Set("period",period)}
+	if session!="regular"{q.Set("session",session)}
 	req,e:=http.NewRequestWithContext(ctx,http.MethodGet,c.base+"/v3/factors?"+q.Encode(),nil)
 	if e!=nil{return nil,"",e}
 	req.Header.Set("Authorization","Bearer "+c.token)
@@ -44,7 +49,7 @@ func (c *Client) FetchFactorRecordForPeriod(ctx context.Context,symbol,period st
 	pins:=resp.Header.Values("X-Factor-SHA256")
 	if len(pins)!=1{return nil,"",ErrFactors}
 	r,e:=readFactors(raw,pins[0])
-	if e!=nil||r.Factors.Raw.Symbol!=symbol||r.Factors.Raw.Period!=period||r.RegisteredAt>time.Now().UnixMilli(){return nil,"",ErrFactors}
+	if e!=nil||r.Factors.Raw.Symbol!=symbol||r.Factors.Raw.Period!=period||r.Factors.Raw.Session!=session||r.RegisteredAt>time.Now().UnixMilli(){return nil,"",ErrFactors}
 	if e=ctx.Err();e!=nil{return nil,"",e}
 	return raw,pins[0],nil
 }

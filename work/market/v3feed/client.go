@@ -90,10 +90,11 @@ func IsResearchSymbol(symbol string) bool { return researchSymbolPattern.MatchSt
 var pricePattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 func (d Dataset) valid() bool {
-	return symbolPattern.MatchString(d.Symbol) && (d.Period == "1m" || d.Period == "1d" || longPeriod(d.Period)) && d.Session == "regular" &&
+	return symbolPattern.MatchString(d.Symbol) && (d.Period == "1m" || d.Period == "1d" || longPeriod(d.Period)) && validSession(d.Symbol,d.Period,d.Session) &&
 		d.Adjustment == "none" && d.Source == "longbridge" && d.Scope != "" && len(d.Scope) <= 128 &&
 		d.Basis != "" && len(d.Basis) <= 128
 }
+func validSession(symbol,period,session string)bool{return session=="regular"||(session=="all"&&period=="1m"&&strings.HasSuffix(symbol,".US"))}
 func longPeriod(period string)bool{return period=="1w"||period=="1M"}
 
 func (i Interval) valid() bool {

@@ -85,7 +85,7 @@ type v3ChartSession struct {
 }
 
 func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)(*v3ChartSession,error){
-	if (v3ChartMinutes(iv)==0&&!v3NativeChartPeriod(iv))||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
+	if (v3ChartMinutes(iv)==0&&!v3NativeChartPeriod(iv))||end!=0||limit<1||limit>10000{
 		return nil,errors.New("Hub V3 cache requires a supported regular intraday or boundary-validated native interval and no history paging; use explicit V2 for other modes")
 	}
 	days,e:=v3ChartDaysForPeriod(v.historyDays,v.dailyHistoryDays,iv)
@@ -100,9 +100,11 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	defer func(){if !ok{c.Close()}}()
 	period:="1m"
 	if v3NativeChartPeriod(iv){period=iv}
-	raw,pin,e:=c.FetchFactorRecordForPeriod(ctx,symbol,period)
+	session:="regular"
+	if v.extended&&market.IsUSStock(sym)&&period=="1m"{session="all"}
+	raw,pin,e:=c.FetchFactorRecordForSession(ctx,symbol,period,session)
 	if e!=nil{return nil,e}
-	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:period,Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
+	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:period,Session:session,Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
 	if e!=nil{return nil,e}
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
@@ -198,6 +200,7 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 			a.loading=false
 			a.atStart=true
 			a.streamSource=v.FeedSource()
+			if a.eth(){a.streamSource+="; all-session coverage unknown"}
 			if e!=nil{a.bars=nil;a.err=shorten(errText(e),160);return}
 			a.err=""
 			start:=v3ChartWindowStart(bars,first)

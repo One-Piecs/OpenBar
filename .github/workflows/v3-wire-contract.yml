@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: b34469a7412739469001218a66d96eb54bde4dbc
+          ref: cd412d34547cf4f5fe4730c095747a5b51ababfc
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -96,3 +96,15 @@ jobs:
         env:
           HUB_SYNTHETIC_CN_OUT: ${{ github.workspace }}/hub-cn-stock-contract.json
         run: go test -count=1 -run '^TestPinnedHubCNStockChartContract$' .
+      - name: Generate independent regular and extended-session transcripts
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_SESSION_OUT: ${{ github.workspace }}/hub-session-contract.json
+        run: go test -count=1 -run '^TestOpenBarExtendedSessionWireContract$' .
+      - name: Consume pinned extended-session transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_SESSION_OUT: ${{ github.workspace }}/hub-session-contract.json
+        run: go test -count=1 -run '^TestPinnedHubExtendedSessionChartContract$' .

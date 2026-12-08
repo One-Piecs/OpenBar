@@ -353,6 +353,7 @@ func (a *application) sessionButtons(c *ui.Context, t *ui.Theme, k palette) {
 	if stock {
 		rth = &stockRTH
 		ethTip = lang.T("延长时段：加上纽约时间 4:00–9:30 的盘前和 16:00–20:00 的盘后；使用 Longbridge Hub 时还含 21:00–4:00 的夜盘（20:00–21:00 休市，雅虎回落源无夜盘），各时段底色不同")
+		if a.useV3Hub(a.symbol){ethTip=lang.T("V3 延长时段：仅显示已登记的美股 all 时段缓存，盘前、盘后及夜盘覆盖未知；不自动回退。")}
 		rthTip = lang.F("常规时段：纽约时间 9:30–16:00（你这里 %s）", local(6*time.Hour+30*time.Minute))
 	}
 	// Folded, the one chosen only, a click switching to the other.
