@@ -195,6 +195,7 @@ type sharedFeed struct {
 	cells            []*cell
 	recovering       bool
 	bootstrapChecked bool
+	v3Bars []market.Bar // full bounded projection, main-thread ownership only
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

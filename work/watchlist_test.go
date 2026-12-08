@@ -334,6 +334,7 @@ func TestWatchSorts(t *testing.T) {
 // the badge of the index they follow.
 func TestListedPriceChangesUseDisplayedPrices(t *testing.T) {
 	a := testApp()
+	a.set.HubV2 = true // legacy regular-session quote and bar semantics
 	a.symbol, a.interval = "US:SOXL", "1m"
 	a.set.Watch = []string{"US:SOXL"}
 	a.set.Chart.WatchDetail = true

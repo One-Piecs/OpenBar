@@ -85,3 +85,25 @@ func (a *application) startV3DisplayQuotes(ctx context.Context,list []string){
 		}
 	})
 }
+
+// Only presentation paths call this helper. Raw provider prices must never
+// change the legacy execution/alert cache or the adjusted candle values.
+func (a *application) chartDisplayPrice()(last,from,chg float64,ok,moved bool){
+	if !a.v3SnapshotChart()&&!a.useV3Hub(a.symbol){return a.lastPrice()}
+	q,has:=a.displayQuote(a.symbol)
+	if has{
+		if q.Open>0{return q.Last,q.Open,q.Last/q.Open-1,true,true}
+		return q.Last,0,0,true,false
+	}
+	if a.v3SnapshotChart(){
+		if bars:=a.live();len(bars)>0{return bars[len(bars)-1].C,0,0,true,false}
+	}
+	return 0,0,0,false,false
+}
+
+func (a *application) chartDisplayPriceLabel()string{
+	if q,ok:=a.v3DisplayQuotes[a.symbol];ok&&a.useV3Hub(a.symbol)&&v3QuoteVisible(q,time.Now()){
+		return v3QuoteLabel(q)
+	}
+	return "Hub V3 adjusted cache close (not a provider quote)"
+}

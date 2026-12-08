@@ -831,7 +831,7 @@ func holdPrices(sc *prices, shown prices) bool {
 // loadOlder fetches the page before the first bar once the view nears it;
 // not in a replay, whose cut counts from the first bar.
 func (a *application) loadOlder() {
-	if !a.replay.active {
+	if !a.replay.active && !a.v3SnapshotChart() {
 		a.loadOlderCompares()
 	}
 	bars, _ := a.displayBars()
@@ -842,6 +842,10 @@ func (a *application) loadOlder() {
 	v := a.view
 	v.clamp(a.plotW, n)
 	if from, _ := v.span(a.plotW, n); from > 200 {
+		return
+	}
+	if a.v3SnapshotChart() {
+		a.loadOlderV3Page()
 		return
 	}
 	a.older = true

@@ -975,7 +975,7 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 		}
 		ui.Scroll(c.Key("detail-content")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 			ui.Text(c, a.describe(a.symbol)).FontSize(12).TextColor(t.TextMuted).SingleLine().FillWidth().Padding(0, 14)
-			last, from, _, ok, moved := a.lastPrice()
+			last, from, _, ok, moved := a.chartDisplayPrice()
 			ui.Row(c).FillWidth().Padding(6, 14, 0, 14).Gap(6).AlignItems(ui.End).Children(func() {
 				if !ok {
 					ui.Text(c, "—").FontSize(26).FontWeight(700).TextColor(t.TextMuted)
@@ -991,6 +991,7 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 						FontFeatures("tnum").TextColor(k.move(chg)).SingleLine().Shrink(0).Margin(0, 0, 4, 4)
 				}
 			})
+			if a.useV3Hub(a.symbol) { ui.Text(c,a.chartDisplayPriceLabel()).FontSize(11).TextColor(t.TextMuted).SingleLine().FillWidth().Padding(0,14) }
 			a.extDetail(c, t, k)
 			text, col := a.streamState(t, k)
 			ui.Row(c).Padding(4, 14, 0, 14).Gap(6).AlignItems(ui.Center).Children(func() {

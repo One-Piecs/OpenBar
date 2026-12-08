@@ -164,7 +164,12 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 	if ctx.Err()!=nil{return}
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+		f.v3Bars = slices.Clone(bars)
+		if e!=nil{f.v3Bars=nil}
+		if len(f.cells)>0 && (f.cells[0].interval=="1h" || f.cells[0].interval=="1d") { a.invalidateWaveInputs(f.cells[0].symbol,f.cells[0].interval) }
 		a.each(f,func(){
+			var first int64
+			if old:=a.live();len(old)>0{first=old[0].T}
 			a.cancelCellWaveRequests()
 			a.resetWaveReplayState()
 			a.gen++
@@ -175,14 +180,16 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 			a.streamSource=v.FeedSource()
 			if e!=nil{a.bars=nil;a.err=shorten(errText(e),160);return}
 			a.err=""
-			a.bars=slices.Clone(bars)
+			start:=v3ChartWindowStart(bars,first)
+			a.bars=slices.Clone(bars[start:])
+			a.atStart=start==0
 		})
 		if e!=nil{delete(a.feeds,f.key)}
 	})
 }
 
 func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3ChartFeed,sym,iv string){
-	s,e:=v.open(ctx,sym,iv,0,1000)
+	s,e:=v.open(ctx,sym,iv,0,10000)
 	if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
 	defer s.client.Close()
 	bars,e:=s.bars(ctx,s.prior)

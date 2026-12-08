@@ -70,7 +70,10 @@ func TestSearchAll(t *testing.T) {
 
 // yahooApp is testApp showing hourly NQ bars on the 0.25 tick.
 func yahooApp(sym, iv string, ivMs int64) *application {
-	a := testApp()
+	// Legacy Yahoo/V2 chart fixtures must select the route before opening.
+	set := defaultSettings()
+	set.HubV2 = true
+	a := testAppFrom(set)
 	a.open(sym, iv)
 	bars := fakeBars(600, ivMs)
 	for i := range bars {

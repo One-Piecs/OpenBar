@@ -316,7 +316,7 @@ func (a *application) headline(c *ui.Context, t *ui.Theme, k palette) {
 			a.openSymSearch("")
 		}
 		a.currentWatchButton(c, t, k)
-		last, _, chg, ok, moved := a.lastPrice()
+		last, _, chg, ok, moved := a.chartDisplayPrice()
 		if !ok {
 			return
 		}
@@ -324,7 +324,8 @@ func (a *application) headline(c *ui.Context, t *ui.Theme, k palette) {
 		if moved {
 			col = k.move(chg)
 		}
-		ui.Text(c, a.commaPrice(a.symbol, last)).FontSize(15.5).FontWeight(600).FontFeatures("tnum").TextColor(col).Width(priceW).Shrink(0).SingleLine()
+		price := ui.Text(c, a.commaPrice(a.symbol, last)).FontSize(15.5).FontWeight(600).FontFeatures("tnum").TextColor(col).Width(priceW).Shrink(0).SingleLine()
+		if a.useV3Hub(a.symbol) { price.Tooltip(a.chartDisplayPriceLabel()) }
 		if moved {
 			ui.Text(c, fmt.Sprintf("%+.2f%%", chg*100)).FontSize(13).FontFeatures("tnum").TextColor(col).Width(pctW).Shrink(0)
 		}

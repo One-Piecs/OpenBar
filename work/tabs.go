@@ -294,7 +294,7 @@ func (a *application) tabSymbol(i int) string {
 func (a *application) tabMove(i int) (last, chg float64, ok, moved bool) {
 	sym := a.symbol
 	if i == a.set.Tab {
-		last, _, chg, ok, moved = a.lastPrice()
+		last, _, chg, ok, moved = a.chartDisplayPrice()
 	} else {
 		sym = a.tabSymbol(i)
 		q, hasQ := a.displayQuote(sym)
