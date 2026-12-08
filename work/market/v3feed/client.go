@@ -85,7 +85,7 @@ var symbolPattern = regexp.MustCompile(`^([A-Z0-9][A-Z0-9.\-]{0,19}\.US|[1-9][0-
 var pricePattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 func (d Dataset) valid() bool {
-	return symbolPattern.MatchString(d.Symbol) && d.Period == "1m" && d.Session == "regular" &&
+	return symbolPattern.MatchString(d.Symbol) && (d.Period == "1m" || d.Period == "1d") && d.Session == "regular" &&
 		d.Adjustment == "none" && d.Source == "longbridge" && d.Scope != "" && len(d.Scope) <= 128 &&
 		d.Basis != "" && len(d.Basis) <= 128
 }

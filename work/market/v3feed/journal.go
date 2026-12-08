@@ -74,7 +74,7 @@ type journalReplay struct {
 }
 
 func OpenJournal(dir string,d Dataset,i Interval,maxBars int)(*Journal,error){
-	if dir==""||!d.valid()||!i.valid()||maxBars<1||maxBars>10000{return nil,ErrInvalid}
+	if dir==""||!d.valid()||d.Period!="1m"||!i.valid()||maxBars<1||maxBars>10000{return nil,ErrInvalid}
 	abs,e:=filepath.Abs(dir)
 	if e!=nil{return nil,e}
 	st,e:=os.Lstat(abs)
@@ -105,7 +105,7 @@ func decodeJournal(raw []byte)(journalData,error){
 	var d journalData
 	var env journalEnvelope
 	if len(raw)==0||len(raw)>MaxJournalBytes||!decodeExact(raw,&env)||env.Version!=1||digest(env.Payload)!=env.SHA256||!decodeExact(env.Payload,&d)||
-		!hexID(d.Epoch,16)||!d.Dataset.valid()||!d.Interval.valid()||d.MaxBars<1||d.MaxBars>10000||len(d.Records)<1||len(d.Records)>MaxJournalRecords{return journalData{},ErrJournal}
+		!hexID(d.Epoch,16)||!d.Dataset.valid()||d.Dataset.Period!="1m"||!d.Interval.valid()||d.MaxBars<1||d.MaxBars>10000||len(d.Records)<1||len(d.Records)>MaxJournalRecords{return journalData{},ErrJournal}
 	return d,nil
 }
 

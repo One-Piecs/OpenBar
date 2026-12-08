@@ -75,7 +75,7 @@ type Store struct {
 }
 
 func OpenStore(dir string, d Dataset, want Interval, maxBars int) (*Store, error) {
-	if dir == "" || !d.valid() || !want.valid() || maxBars < 1 || maxBars > 10000 {
+	if dir == "" || !d.valid() || d.Period != "1m" || !want.valid() || maxBars < 1 || maxBars > 10000 {
 		return nil, ErrInvalid
 	}
 	abs, err := filepath.Abs(dir)

@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 143cdd7b86b93598128bad34c13de71323d6cc47
+          ref: 764a5764bf283391b08e3b3d637ae5c1a7046b0a
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -48,3 +48,15 @@ jobs:
         env:
           HUB_SYNTHETIC_QUOTE_OUT: ${{ github.workspace }}/hub-quote-contract.json
         run: go test -count=1 -run '^TestPinnedHubQuoteWireContract$' ./market/v3feed
+      - name: Generate native daily Hub SQLite wire transcript
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_DAILY_OUT: ${{ github.workspace }}/hub-daily-contract.json
+        run: go test -count=1 -run '^TestOpenBarDailyWireContract$' .
+      - name: Consume pinned native daily transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_DAILY_OUT: ${{ github.workspace }}/hub-daily-contract.json
+        run: go test -count=1 -run '^TestPinnedHubDailyChartContract$' .

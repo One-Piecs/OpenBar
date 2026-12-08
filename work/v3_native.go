@@ -87,6 +87,7 @@ func computeV3Native(ctx context.Context,p v3feed.ForwardProjection,cfg research
 
 // computeV3Geometry does not instantiate any Pine research context.
 func computeV3Geometry(ctx context.Context,p v3feed.ForwardProjection,cfg researchStructureConfig,build string)(v3NativeReport,error){
+	if p.Dataset.Period!="1m"{return v3NativeReport{},errV3NativeInput}
 	bars,ends,e:=v3NativeBars(p)
 	if e!=nil{return v3NativeReport{},e}
 	ch,w,status,e:=nativeResearchGeometry(ctx,bars,ends,p.AsOf,cfg)

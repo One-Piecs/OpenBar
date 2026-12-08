@@ -76,8 +76,8 @@ type v3ChartSession struct {
 }
 
 func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)(*v3ChartSession,error){
-	if v3ChartMinutes(iv)==0||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
-		return nil,errors.New("Hub V3 cache requires a supported regular intraday interval and no history paging; use explicit V2 for other modes")
+	if (v3ChartMinutes(iv)==0&&iv!="1d")||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
+		return nil,errors.New("Hub V3 cache requires a supported regular intraday or native daily interval and no history paging; use explicit V2 for other modes")
 	}
 	days,e:=v3ChartHistoryDays(v.historyDays)
 	if e!=nil{return nil,e}
@@ -89,9 +89,11 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	if e!=nil{return nil,e}
 	ok:=false
 	defer func(){if !ok{c.Close()}}()
-	raw,pin,e:=c.FetchFactorRecord(ctx,symbol)
+	period:="1m"
+	if iv=="1d"{period="1d";if v.historyDays==""{days=31}}
+	raw,pin,e:=c.FetchFactorRecordForPeriod(ctx,symbol,period)
 	if e!=nil{return nil,e}
-	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:"1m",Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
+	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:period,Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
 	if e!=nil{return nil,e}
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
@@ -104,8 +106,13 @@ func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.
 	if e!=nil{return nil,e}
 	bars,ends,e:=v3NativeBars(proj)
 	if e!=nil{return nil,e}
-	bars,e=aggregateV3ChartBars(bars,ends,s.interval,proj.AsOf)
-	if e!=nil{return nil,e}
+	if s.interval=="1d"{
+		if p.Dataset.Period!="1d"{return nil,v3feed.ErrInvalid}
+	}else{
+		if p.Dataset.Period!="1m"{return nil,v3feed.ErrInvalid}
+		bars,e=aggregateV3ChartBars(bars,ends,s.interval,proj.AsOf)
+		if e!=nil{return nil,e}
+	}
 	if len(bars)==0{return nil,errors.New("Hub V3 has no cached rows in the registered factor range")}
 	return slices.Clone(bars[max(0,len(bars)-s.limit):]),ctx.Err()
 }
