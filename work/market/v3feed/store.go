@@ -21,6 +21,7 @@ const checkpointName = "v3-checkpoint-v1.json"
 
 var ErrCheckpoint = errors.New("invalid V3 checkpoint record")
 var ErrGeneration = errors.New("V3 analysis generation exhausted")
+var ErrStaleAnalysis = errors.New("V3 analysis generation is not publishable")
 
 // State couples the exact input and cursor to the analysis generation.
 // Epoch distinguishes newly initialized stores. Generation is monotone
@@ -64,6 +65,7 @@ type checkpointRecord struct {
 // It is not a cross-process lock or a general-purpose historical archive.
 type Store struct {
 	mu      sync.Mutex
+	ready   bool // only a successful Step admits publication in this instance
 	path    string
 	dataset Dataset
 	want    Interval
@@ -237,11 +239,12 @@ func advance(v *State) error {
 // On ANY error, stop publishing analysis and reload before further decisions.
 // No ACK is sent by this HTTP polling stage.
 func (s *Store) Step(ctx context.Context, c *Client, replace bool) (StepResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ready = false
 	if c == nil || c.maxBars != s.maxBars {
 		return StepResult{}, ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	prior, exists, err := s.load(ctx)
 	if err != nil {
 		return StepResult{}, err
@@ -267,6 +270,7 @@ func (s *Store) Step(ctx context.Context, c *Client, replace bool) (StepResult, 
 		if err = s.save(ctx, next); err != nil {
 			return StepResult{}, err
 		}
+		s.ready = true
 		return StepResult{State: next, Invalidated: true}, nil
 	}
 	if prior.NeedsResync {
@@ -299,5 +303,29 @@ func (s *Store) Step(ctx context.Context, c *Client, replace bool) (StepResult, 
 			return StepResult{}, err
 		}
 	}
+	s.ready = true
 	return StepResult{State: next, More: u.More, Invalidated: u.Invalidate}, nil
+}
+
+// PublishIfCurrent serializes the final publication check with Step. A new
+// Store instance must first complete a successful Step, even on reopen.
+// The callback must perform the actual synchronous publication and must not
+// reenter Store, enqueue a later unchecked publication, or perform long work.
+// Engine build/config and exact derived input binding remain caller duties.
+func (s *Store) PublishIfCurrent(ctx context.Context, want AnalysisIdentity, publish func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ready || publish == nil {
+		return ErrStaleAnalysis
+	}
+	v, exists, err := s.load(ctx)
+	if err != nil {
+		s.ready = false
+		return err
+	}
+	actual, ok := v.AnalysisIdentity()
+	if !exists || !ok || actual != want {
+		return ErrStaleAnalysis
+	}
+	return publish()
 }

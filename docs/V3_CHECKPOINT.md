@@ -37,3 +37,12 @@ validate before publishing; missing/corrupt storage is not historical evidence.
 Tests use synthetic httptest traffic only. CI required for platform acceptance;
 macOS not part of the requested check. WebSocket ACK and native recomputation
 remain future steps.
+
+PublishIfCurrent serializes final synchronous publication against Step under
+the same Store mutex. A reopened store requires a successful Step first.
+Any failed Step closes the publication gate, including save failure and
+generation exhaustion; the next successful Step can reopen it. An obsolete
+epoch/generation cannot publish. The callback must not reenter Store or
+schedule unchecked asynchronous publication. This is a caller-facing guard,
+not integration into the actual OpenBar analysis engine. Existing published
+UI state still needs explicit invalidation by its owner.
