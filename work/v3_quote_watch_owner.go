@@ -55,7 +55,18 @@ func(a *application) quoteWatchSymbols(multi bool)[]string{
 	}
 	add(a.activeCell().symbol)
 	if multi{
-		for _,c:=range a.cells[:min(len(a.cells),layoutCells(a.set.Layout))]{add(c.symbol)}
+		visible:=a.cells[:min(len(a.cells),layoutCells(a.set.Layout))]
+		present:=map[string]bool{}
+		for _,c:=range visible{present[c.symbol]=true}
+		// Preserve the still-visible admitted set before filling vacancies.
+		// In a layout with >4 unique symbols this avoids churn when focus
+		// moves among symbols already admitted to the current owner.
+		if a.v3QuoteWatch.key.multi{
+			for _,sym:=range strings.Split(a.v3QuoteWatch.key.symbol,","){
+				if present[sym]{add(sym)}
+			}
+		}
+		for _,c:=range visible{add(c.symbol)}
 	}
 	sort.Strings(out)
 	return out

@@ -475,6 +475,7 @@ func (a *application) setLayout(id string) {
 	if a.active >= n {
 		a.setActive(0)
 	}
+	if v3QuoteSSEEnabled(){a.syncWatchQuotes()}
 	a.save()
 }
 

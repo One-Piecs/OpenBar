@@ -26,9 +26,13 @@ func TestQuoteWatchVisibleSetAndIndependentSnapshots(t *testing.T){
 	a.set.HubOff,a.set.HubV2=false,false
 	a.cells=[]*cell{{symbol:"US:AAPL"},{symbol:"US:MSFT"},{symbol:"US:AAPL"}}
 	a.active=0
-	// Use the application's actual layout names via a known multi-cell layout.
-	// The selection helper must never subscribe a parked cell.
+	a.set.Layout="3h"
 	if got:=a.quoteWatchSymbols(false);!slices.Equal(got,[]string{"US:AAPL"}){t.Fatal(got)}
+	if got:=a.quoteWatchSymbols(true);!slices.Equal(got,[]string{"US:AAPL","US:MSFT"}){t.Fatal(got)}
+	a.active=1
+	if got:=a.quoteWatchSymbols(true);!slices.Equal(got,[]string{"US:AAPL","US:MSFT"}){t.Fatal("focus changed set",got)}
+	a.active=0;a.set.Layout=""
+	if got:=a.quoteWatchSymbols(true);!slices.Equal(got,[]string{"US:AAPL"}){t.Fatal("parked symbol admitted",got)}
 	// Verify aggregation independently of the active-cell layout.
 	now:=time.Now()
 	q:=v3feed.Quote{Symbol:"AAPL.US",Last:"100",EventAt:now.UnixMilli(),ReceivedAt:now.UnixMilli(),Session:"regular",Quality:"unknown",Source:"longbridge"}
@@ -48,4 +52,21 @@ func TestQuoteWatchVisibleSetAndIndependentSnapshots(t *testing.T){
 	a.v3QuoteWatch.stop()
 	a.adoptQuoteBatch(ctx,k,names,b.snapshot())
 	if len(a.v3DisplayQuotes)!=0{t.Fatal("revoked owner adopted")}
+}
+
+func TestMultiQuotePreservesAdmittedSetWhenFocusRemainsInside(t *testing.T){
+	a:=testApp()
+	a.set.HubOff,a.set.HubV2=false,false
+	a.set.Layout="5h"
+	a.cells=[]*cell{{symbol:"US:AAPL"},{symbol:"US:MSFT"},{symbol:"US:NVDA"},{symbol:"US:TSLA"},{symbol:"US:AMZN"}}
+	a.active=4
+	got:=a.quoteWatchSymbols(true)
+	want:=[]string{"US:AAPL","US:AMZN","US:MSFT","US:NVDA"}
+	if !slices.Equal(got,want){t.Fatal(got)}
+	a.v3QuoteWatch.key=quoteWatchKey{symbol:"US:AAPL,US:AMZN,US:MSFT,US:NVDA",multi:true}
+	a.active=0
+	if got=a.quoteWatchSymbols(true);!slices.Equal(got,want){t.Fatal("focus churn",got)}
+	a.active=3
+	got=a.quoteWatchSymbols(true)
+	if len(got)!=4||!slices.Contains(got,"US:TSLA"){t.Fatal("new active not admitted",got)}
 }
