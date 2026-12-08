@@ -274,6 +274,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 			a.each(f,func(){a.streamSource+="; optional cache refresh unavailable"})
 		})
 	}
+	lastPublished:=bars
 	rollEnabled:=os.Getenv("OPENBAR_V3_ALLOW_FACTOR_ROLL")=="1"
 	for k:=0;k<v3ChartMaxPolls;k++{
 		select{
@@ -290,18 +291,29 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 				})
 			}else if changed{
 				a.publishV3Chart(ctx,f,v,rolled,nil,s.quoteBasis())
+				lastPublished=rolled
 				// The replacement snapshot includes all events up to its
 				// cursor; resume the normal drain on the next tick.
 				continue
 			}
 		}
+		before:=s.prior
 		bars,changed,e:=s.poll(ctx)
 		if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
-		if changed{a.publishV3Chart(ctx,f,v,bars,nil,s.quoteBasis())}
+		if changed{
+			basis:=s.quoteBasis()
+			if s.rawMinute&&v3RawRefreshUnchanged(before,s.prior,lastPublished,bars){
+				a.refreshV3QuoteBasis(ctx,f,basis)
+			}else{
+				a.publishV3Chart(ctx,f,v,bars,nil,basis)
+				lastPublished=bars
+			}
+		}
 	}
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
-		a.each(f,func(){a.streamSource=v.FeedSource()+"; refresh budget exhausted, reopen chart"})
+		f.v3QuoteBasis=nil
+		a.each(f,func(){a.streamSource+="; refresh budget exhausted, reopen chart"})
 	})
 }
 

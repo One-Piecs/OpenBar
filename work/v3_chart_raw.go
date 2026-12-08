@@ -4,6 +4,7 @@ import(
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -56,4 +57,22 @@ func(s *v3ChartSession) rollRawMinute(ctx context.Context,now time.Time)([]marke
 	if e=ctx.Err();e!=nil{return nil,false,e}
 	s.prior=next
 	return bars,true,nil
+}
+
+// A rollover may advance only the cursor/range. Do not invalidate analysis,
+// replay or indicators unless the source rows or actual chart projection
+// changed. Compare full raw observations (including receipt and finality),
+// not just float OHLCV: equal displayed prices can hide a real revision.
+// Call only after the ordinary rolling/revision validation has succeeded.
+func v3RawRefreshUnchanged(before,after v3feed.Checkpoint,shown,next []market.Bar)bool{
+	return before.Dataset==after.Dataset&&reflect.DeepEqual(before.Bars,after.Bars)&&slices.Equal(shown,next)
+}
+
+// Keep the latest accepted quote basis attached to the shared feed even
+// when the displayed historical series did not need replacing.
+func(a *application) refreshV3QuoteBasis(ctx context.Context,f *sharedFeed,b *v3feed.QuotePreviewBasis){
+	a.post(func(){
+		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+		f.v3QuoteBasis=b
+	})
 }
