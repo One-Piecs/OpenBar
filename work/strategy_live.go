@@ -77,7 +77,7 @@ func (a *application) armAutoTrade() {
 	at := a.autoState()
 	cfg := &a.set.AutoTrade
 	e, ok := a.autoStrategy()
-	if !ok || !a.realTrade.On {
+	if !ok || !a.realTrade.On || a.replay.active {
 		at.Error = lang.T("请先选择策略，并打开真实交易工具栏")
 		return
 	}
@@ -119,6 +119,20 @@ func (a *application) armAutoTrade() {
 	at.Strategy = lang.T(e.kind.name)
 	a.save()
 	a.notify(lang.T("策略自动交易已启动：只对新收盘的信号下单"), "")
+}
+
+// A duplicated chart can have the same symbol, interval and indicator ID
+// but a different strategy instance. Never transfer an armed session or
+// unsent signals merely by changing the active cell. This does not cancel
+// already submitted orders or stop the independent protection guardian.
+func (a *application) resetTradingChartContext() {
+	at := a.autoState()
+	if at.On || at.Dialog {
+		a.disarmAutoTrade()
+	}
+	at.Queue = nil
+	at.SignalT = 0
+	at.SignalSeen = nil
 }
 
 func (a *application) disarmAutoTrade() {
@@ -181,6 +195,10 @@ func newBarSignals(signals []pine.StrategySignal, cursor, closed, prev int64) []
 func (a *application) pollAutoTrade() {
 	at := a.autoState()
 	if !at.On {
+		return
+	}
+	if a.replay.active {
+		a.disarmAutoTrade()
 		return
 	}
 	now := time.Now()
@@ -643,7 +661,7 @@ func (a *application) strategySignalHook() {
 	cfg := &a.set.AutoTrade
 	at := a.autoState()
 	hook := strings.TrimSpace(cfg.SignalWebhook)
-	if !cfg.SignalHook || hook == "" {
+	if !cfg.SignalHook || hook == "" || a.replay.active {
 		at.SignalT = 0 // re-enabling starts from the bar closed then
 		return
 	}
