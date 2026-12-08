@@ -7,7 +7,7 @@ go run . --v3-research-replay -journal "$JOURNAL_FILE" -sha256 "$JOURNAL_SHA256"
 Requires an independently trusted exact journal pin. No network, token,
 settings, checkpoint creation, or live provider call. Sequence 0 selects
 the last record. Existing journal library capture/export is required;
-capture CLI and replay GUI are not yet available.
+capture CLI is now available as --v3-journal; replay GUI remains separate. See V3_CAUSAL_JOURNAL.md.
 
 The output wrapper binds the exact journal digest, sequence, local observed
 time, kind, raw identity/range/cursor/generation, resync and more flags,

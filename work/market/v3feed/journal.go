@@ -287,3 +287,26 @@ func(j *Journal) Export(ctx context.Context)([]byte,string,error){
 	if e!=nil{return nil,"",e}
 	return raw,digest(raw),ctx.Err()
 }
+
+// JournalSpec is the fixed capture identity; it cannot be widened on resume.
+type JournalSpec struct {
+	Dataset Dataset
+	Interval Interval
+	MaxBars int
+}
+
+// ResumeJournal validates an existing journal and recovers its fixed identity.
+func ResumeJournal(ctx context.Context,dir string)(*Journal,JournalSpec,error){
+	if dir==""{return nil,JournalSpec{},ErrInvalid}
+	if e:=ctx.Err();e!=nil{return nil,JournalSpec{},e}
+	raw,e:=readJournalFile(filepath.Join(dir,journalName))
+	if e!=nil{return nil,JournalSpec{},e}
+	d,e:=decodeJournal(raw)
+	if e!=nil{return nil,JournalSpec{},e}
+	j,e:=OpenJournal(dir,d.Dataset,d.Interval,d.MaxBars)
+	if e!=nil{return nil,JournalSpec{},e}
+	loaded,_,e:=j.load(ctx)
+	if e!=nil{return nil,JournalSpec{},e}
+	if len(loaded.Records)==0{return nil,JournalSpec{},ErrJournal}
+	return j,JournalSpec{d.Dataset,d.Interval,d.MaxBars},nil
+}

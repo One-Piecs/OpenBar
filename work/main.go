@@ -23,6 +23,10 @@ import (
 )
 
 func main() {
+	if len(os.Args)>1 && os.Args[1]=="--v3-journal" {
+		if err:=runV3Journal(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
+		return
+	}
 	if len(os.Args)>1 && os.Args[1]=="--v3-research-replay" {
 		if err:=runV3ResearchReplay(context.Background(),os.Args[2:],os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
 		return

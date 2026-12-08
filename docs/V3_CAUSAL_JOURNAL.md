@@ -50,3 +50,22 @@ stops immediately, sends no ACK, does not retry. Partial committed pages
 remain replayable even if the batch fails. Resync records a gap. The local
 ACK write is not evidence of server receipt; file sync/rename durability
 limits remain unchanged. No current publication from journal.
+
+## Explicit capture CLI
+
+Run from work/. Create a private existing directory (single owner), then
+initialize with --v3-journal -journal-dir DIR -allow-persist -symbol AAPL.US
+-scope SCOPE -from-ms START -to-ms END. All four dataset/range values are
+required for initial capture, max-bars defaults to 10000. The initial
+snapshot does not select a factor. Subsequent invocations recover the
+fixed identity/range/cap and reject conflicting overrides. Default action
+http captures one snapshot/page. -action ws consumes a bounded batch
+(default one session/one ACK). -replace is explicit HTTP only.
+-action factor -allow-persist -hub-factor selects from the authenticated
+Hub, or use -factor-record and -factor-sha256 for an independent local pin.
+No implicit factor selection, or provider sync. -action inspect prints a
+status and exact journal digest without mutation/network. -action export
+writes exact journal bytes to stdout, digest to stderr; redirect ONLY to
+a different file, never the journal itself. Capture errors return nonzero;
+inspect separately to recover any partially committed prefix or gap.
+No interprocess locking, automatic loops, or live provider calls.

@@ -57,8 +57,8 @@ func TestV3ReplayNativeBoundaries(t *testing.T){
 		return v
 	}
 	a,b,x,gap:=run(1),run(2),run(3),run(4)
-	if a.Geometry!=nil||a.Status!="projection_unavailable"||gap.Geometry!=nil||gap.Status!="resync_required"{t.Fatal(a,gap)}
-	if b.Geometry==nil||x.Geometry==nil||b.Geometry.PineCurrent!=nil||x.Geometry.PineCurrent!=nil||b.Geometry.Mode!="recorded_observation_geometry_only"||b.Geometry.Identity.InputSHA256==x.Geometry.Identity.InputSHA256||x.Generation!=b.Generation+1{t.Fatal(b,x)}
+	if a.Geometry!=nil||a.PineReplay!=nil||gap.PineReplay!=nil||a.Status!="projection_unavailable"||gap.Geometry!=nil||gap.Status!="resync_required"{t.Fatal(a,gap)}
+	if b.Geometry==nil||x.Geometry==nil||b.Geometry.PineCurrent!=nil||x.Geometry.PineCurrent!=nil||b.PineReplay==nil||x.PineReplay==nil||b.PineReplay.Sequence!=2||x.PineReplay.Sequence!=3||b.Geometry.Mode!="recorded_observation_geometry_only"||b.Geometry.Identity.InputSHA256==x.Geometry.Identity.InputSHA256||x.Generation!=b.Generation+1{t.Fatal(b,x)}
 	archive,now:=researchGeometryFixture(t,false)
 	want,e:=reportResearch(ctx,archive,now,cfg)
 	if e!=nil||!reflect.DeepEqual(b.Geometry.Pens,want.Pens)||!reflect.DeepEqual(b.Geometry.Wave,want.Wave)||!reflect.DeepEqual(b.Geometry.Fusion,want.Fusion){t.Fatal(b,e)}
