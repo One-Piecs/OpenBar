@@ -11,9 +11,10 @@ import (
 func(a *application)drawV3QuotePreview(p *ui.Painter,r ui.Rect,k palette,bars []market.Bar,x func(int)float32,y func(float64)float32){
 	if !a.v3SnapshotChart()||!a.liveOverlayAllowed(bars){return}
 	if a.share==nil||a.share.v3QuoteBasis==nil||a.feeds[a.share.key]!=a.share{return}
-	symbol,e:=v3ChartSymbol(a.symbol);if e!=nil||symbol!=a.v3QuotePreview.Symbol{return}
+	preview:=a.quotePreviewFor(a.symbol)
+	symbol,e:=v3ChartSymbol(a.symbol);if e!=nil||symbol!=preview.Symbol{return}
 	if !a.useV3Hub(a.symbol){return}
-	v,ok:=a.share.v3QuoteBasis.Project(a.v3QuotePreview,time.Now())
+	v,ok:=a.share.v3QuoteBasis.Project(preview,time.Now())
 	if !ok{return}
 	i,ok:=liveOverlayIndex(bars,v.Minute,true)
 	if !ok{return}

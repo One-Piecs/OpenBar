@@ -16,6 +16,7 @@ type liveSessionPolicy struct {
 	cooldown time.Duration
 	retryPause time.Duration
 	waitForSlot bool
+	units int // requested symbols; zero means one
 }
 
 func liveRenewalEnabled() bool { return os.Getenv("OPENBAR_ALLOW_LIVE_RENEWAL")=="1" }
@@ -51,17 +52,18 @@ func(b *liveSessionBudget) reserve(now time.Time,p liveSessionPolicy)(func(),tim
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.last.IsZero()&&now.Before(b.last){return nil,0,true}
-	if p.lifetimeStarts>0&&b.starts>=p.lifetimeStarts{return nil,0,true}
+	units:=max(p.units,1)
+	if units>4||p.lifetimeStarts>0&&units>p.lifetimeStarts-b.starts{return nil,0,true}
 	cut:=now.Add(-time.Hour)
 	i:=0
 	for i<len(b.recent)&&!b.recent[i].After(cut){i++}
 	b.recent=append(b.recent[:0],b.recent[i:]...)
-	if p.hourlyStarts>0&&len(b.recent)>=p.hourlyStarts{return nil,0,true}
+	if p.hourlyStarts>0&&units>p.hourlyStarts-len(b.recent){return nil,0,true}
 	if b.active{return nil,time.Second,false}
 	if !b.last.IsZero()&&now.Sub(b.last)<p.cooldown{return nil,p.cooldown-now.Sub(b.last),false}
-	b.starts++
+	b.starts+=units
 	b.last=now
-	b.recent=append(b.recent,now)
+	for i:=0;i<units;i++{b.recent=append(b.recent,now)}
 	b.active=true
 	b.epoch++
 	id:=b.epoch

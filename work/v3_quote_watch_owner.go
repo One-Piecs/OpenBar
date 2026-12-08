@@ -2,6 +2,9 @@ package main
 
 import(
 	"context"
+	"os"
+	"sort"
+	"strings"
 
 	"candle/market/v3feed"
 )
@@ -12,7 +15,7 @@ import(
 // changes, so unrelated watchlist edits cannot reset exhausted budgets.
 type quoteWatchKey struct{
 	symbol,base,token string
-	renew bool
+	renew,multi bool
 }
 type quoteWatchOwner struct{
 	key quoteWatchKey
@@ -34,19 +37,40 @@ func(a *application) stopQuoteWatch(){
 	a.v3QuoteWatch.stop()
 	clear(a.v3DisplayQuotes)
 	a.v3QuotePreview=v3feed.QuoteMinutePreview{}
+	clear(a.v3QuotePreviews)
+}
+func multiQuoteEnabled()bool{return os.Getenv("OPENBAR_V3_ALLOW_MULTI_QUOTE_SSE")=="1"}
+
+// Active symbol gets priority when the visible layout exceeds the cap.
+// Sort the admitted set for identity: focus/reorder within the set is
+// not a new subscription. No watchlist/alert or inactive-tab expansion.
+func(a *application) quoteWatchSymbols(multi bool)[]string{
+	if len(a.cells)==0{return nil}
+	seen:=map[string]bool{}
+	var out []string
+	add:=func(sym string){
+		if len(out)>=v3feed.MaxQuoteStreamSymbols||!a.useV3Hub(sym){return}
+		s,e:=v3ChartSymbol(sym);if e!=nil||seen[s]{return}
+		seen[s]=true;out=append(out,sym)
+	}
+	add(a.activeCell().symbol)
+	if multi{
+		for _,c:=range a.cells[:min(len(a.cells),layoutCells(a.set.Layout))]{add(c.symbol)}
+	}
+	sort.Strings(out)
+	return out
 }
 func(a *application) syncQuoteWatch(){
-	sym:=a.activeCell().symbol
-	if !v3QuoteSSEEnabled()||!a.useV3Hub(sym){
-		a.stopQuoteWatch()
-		return
-	}
-	if _,e:=v3ChartSymbol(sym);e!=nil{a.stopQuoteWatch();return}
+	multi:=multiQuoteEnabled()
+	if !v3QuoteSSEEnabled(){a.stopQuoteWatch();return}
+	ss:=a.quoteWatchSymbols(multi)
+	if len(ss)==0{a.stopQuoteWatch();return}
 	v:=newV3ChartFeed(false)
-	key:=quoteWatchKey{symbol:sym,base:v.base,token:v.token,renew:liveRenewalEnabled()}
+	key:=quoteWatchKey{symbol:strings.Join(ss,","),base:v.base,token:v.token,renew:liveRenewalEnabled(),multi:multi}
 	ctx,changed:=a.v3QuoteWatch.reconcile(key)
 	if !changed{return}
 	clear(a.v3DisplayQuotes)
+	clear(a.v3QuotePreviews)
 	a.v3QuotePreview=v3feed.QuoteMinutePreview{}
-	a.startV3QuoteSSE(ctx,sym)
+	a.startV3QuoteSSE(ctx,key,ss)
 }

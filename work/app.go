@@ -118,7 +118,8 @@ type application struct {
 	infos         map[string]market.Symbol
 	quotes        map[string]market.Ticker
 	v3DisplayQuotes map[string]v3feed.Quote
-	v3QuotePreview v3feed.QuoteMinutePreview // raw display samples, never a bar
+	v3QuotePreview v3feed.QuoteMinutePreview // legacy single-preview test compatibility
+	v3QuotePreviews map[string]v3feed.QuoteMinutePreview // per canonical symbol, UI-thread only
 	v3WatchSymbol string
 	v3QuoteWatch quoteWatchOwner // UI-thread owned, separate from legacy watchlist
 	all           []market.Ticker
@@ -958,7 +959,9 @@ func (a *application) watchQuotes() {
 // syncWatchQuotes expands live quote subscriptions when the active chart's
 // symbol is outside the existing watchlist or alert set.
 func (a *application) syncWatchQuotes() {
-	if a.stopWatch == nil || (slices.Equal(a.quotedSymbols(), a.watchedQuoted) && (!v3QuoteSSEEnabled() || a.v3WatchSymbol == a.activeCell().symbol)) {
+	if a.stopWatch==nil{return}
+	if slices.Equal(a.quotedSymbols(),a.watchedQuoted){
+		if v3QuoteSSEEnabled(){a.syncQuoteWatch()}
 		return
 	}
 	a.watchQuotes()

@@ -7,7 +7,7 @@ import(
 
 func TestQuoteWatchOwnerRetainsSameRouteAndRevokesReplacement(t *testing.T){
 	var o quoteWatchOwner
-	k:=quoteWatchKey{"US:AAPL","http://127.0.0.1:44131","synthetic",false}
+	k:=quoteWatchKey{symbol:"US:AAPL",base:"http://127.0.0.1:44131",token:"synthetic"}
 	ctx,changed:=o.reconcile(k)
 	if !changed||ctx==nil{t.Fatal("first owner")}
 	if c,changed:=o.reconcile(k);c!=nil||changed||ctx.Err()!=nil{t.Fatal("unrelated edit restarted")}

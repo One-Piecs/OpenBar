@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"time"
 
@@ -10,48 +11,65 @@ import (
 )
 
 func v3QuoteSSEEnabled()bool{return os.Getenv("OPENBAR_V3_ALLOW_QUOTE_SSE")=="1"}
-
 var v3SSEBudget liveSessionBudget
 
-// Single active symbol, no pull fallback. All GUI writes stay display-only.
-// Cancellation or any failure revokes the displayed observation.
-func (a *application) startV3QuoteSSE(ctx context.Context,sym string){
-	if !a.useV3Hub(sym){return}
-	symbol,e:=v3ChartSymbol(sym);if e!=nil{return}
-	v:=newV3ChartFeed(false)
+type quoteDisplayBatch struct{
+	quotes map[string]v3feed.Quote
+	previews map[string]v3feed.QuoteMinutePreview
+}
+func(b *quoteDisplayBatch) observe(q v3feed.Quote,now time.Time){
+	if b.quotes==nil{b.quotes=map[string]v3feed.Quote{};b.previews=map[string]v3feed.QuoteMinutePreview{}}
+	b.quotes[q.Symbol]=q
+	p:=b.previews[q.Symbol]
+	p.Observe(q,now)
+	b.previews[q.Symbol]=p
+}
+func(b quoteDisplayBatch) snapshot()quoteDisplayBatch{return quoteDisplayBatch{maps.Clone(b.quotes),maps.Clone(b.previews)}}
+func(a *application) adoptQuoteBatch(ctx context.Context,key quoteWatchKey,names map[string]string,b quoteDisplayBatch){
+	if ctx.Err()!=nil||a.v3QuoteWatch.key!=key||a.set.HubV2||a.set.HubOff{return}
+	a.v3DisplayQuotes=map[string]v3feed.Quote{}
+	a.v3QuotePreviews=map[string]v3feed.QuoteMinutePreview{}
+	a.v3QuotePreview=v3feed.QuoteMinutePreview{}
+	for s,q:=range b.quotes{
+		if sym,ok:=names[s];ok{a.v3DisplayQuotes[sym]=q}
+	}
+	for s,p:=range b.previews{
+		if _,ok:=names[s];ok{a.v3QuotePreviews[s]=p}
+	}
+}
+// One watch owner, one mailbox with immutable per-symbol snapshots.
+// Multi-symbol expansion requires separate explicit authorization.
+func(a *application) startV3QuoteSSE(ctx context.Context,key quoteWatchKey,ss []string){
+	names:=map[string]string{}
+	var symbols []string
+	for _,sym:=range ss{
+		s,e:=v3ChartSymbol(sym);if e!=nil{return}
+		names[s]=sym;symbols=append(symbols,s)
+	}
+	if len(symbols)==0||len(symbols)>v3feed.MaxQuoteStreamSymbols||len(names)!=len(symbols){return}
 	a.spawn(func(){
-		c,e:=v3feed.New(v.base,v.token,1);if e!=nil{return}
+		c,e:=v3feed.New(key.base,key.token,1);if e!=nil{return}
 		defer c.Close()
-		type displaySample struct{
-			quote v3feed.Quote
-			preview v3feed.QuoteMinutePreview
-		}
-		// One mailbox for the entire watch context, not per connection.
-		// A queued clear from a previous epoch cannot overwrite a new sample.
-		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(sample displaySample){
-			if ctx.Err()!=nil||a.set.HubV2||a.set.HubOff||a.activeCell().symbol!=sym{return}
-			if sample.quote.Symbol==""{
-				delete(a.v3DisplayQuotes,sym)
-				a.v3QuotePreview=v3feed.QuoteMinutePreview{}
-				return
-			}
-			if a.v3DisplayQuotes==nil{a.v3DisplayQuotes=map[string]v3feed.Quote{}}
-			a.v3DisplayQuotes[sym]=sample.quote
-			a.v3QuotePreview=sample.preview
-		},func(offer func(displaySample))error{
-			renew:=liveRenewalEnabled()
-			runLiveSessionsClassified(ctx,&v3SSEBudget,quoteSessionPolicy(renew),func()liveSessionEnd{
-				var preview v3feed.QuoteMinutePreview
+		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(b quoteDisplayBatch){
+			a.adoptQuoteBatch(ctx,key,names,b)
+		},func(offer func(quoteDisplayBatch))error{
+			policy:=quoteSessionPolicy(key.renew)
+			policy.units=len(symbols)
+			runLiveSessionsClassified(ctx,&v3SSEBudget,policy,func()liveSessionEnd{
+				var batch quoteDisplayBatch
 				heard:=false
-				e:=c.WatchQuoteSSE(ctx,symbol,func(q v3feed.Quote){
-					heard=heard||v3QuoteVisible(q,time.Now())
-					preview.Observe(q,time.Now())
-					offer(displaySample{quote:q,preview:preview})
-				})
-				offer(displaySample{})
+				observe:=func(q v3feed.Quote){
+					now:=time.Now()
+					heard=heard||v3QuoteVisible(q,now)
+					batch.observe(q,now)
+					offer(batch.snapshot())
+				}
+				var e error
+				if key.multi{e=c.WatchQuotesSSE(ctx,symbols,observe)}else{e=c.WatchQuoteSSE(ctx,symbols[0],observe)}
+				offer(quoteDisplayBatch{})
 				if !heard||ctx.Err()!=nil{return liveStop}
 				if errors.Is(e,v3feed.ErrQuoteStreamEnded)||errors.Is(e,context.DeadlineExceeded){return liveRenew}
-				if renew&&errors.Is(e,v3feed.ErrQuoteStreamInterrupted){return liveInterrupted}
+				if key.renew&&errors.Is(e,v3feed.ErrQuoteStreamInterrupted){return liveInterrupted}
 				return liveStop
 			})
 			return nil

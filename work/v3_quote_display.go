@@ -106,7 +106,7 @@ func (a *application) chartDisplayPrice()(last,from,chg float64,ok,moved bool){
 func (a *application) chartDisplayPriceLabel()string{
 	if q,ok:=a.v3DisplayQuotes[a.symbol];ok&&a.useV3Hub(a.symbol)&&v3QuoteVisible(q,time.Now()){
 		label:=v3QuoteLabel(q)
-		p:=a.v3QuotePreview
+		p:=a.quotePreviewFor(a.symbol)
 		if a.v3SnapshotChart()&&!a.replay.active&&a.interval=="1m"&&!a.eth()&&a.err==""&&p.Visible(q.Symbol,time.Now()){
 			label+=fmt.Sprintf(" | raw quote samples: %g–%g (%d); not candle OHLCV",p.Low,p.High,p.Samples)
 		}
@@ -114,4 +114,11 @@ func (a *application) chartDisplayPriceLabel()string{
 	}
 	if a.v3SnapshotChart()&&v3ChartMinutes(a.interval)>0{if f,ok:=a.share.feed.(v3ChartFeed);ok&&f.intradayAdjustment!="forward"{return "Hub V3 raw cache close (not a provider quote)"}}
 	return "Hub V3 adjusted cache close (not a provider quote)"
+}
+
+func(a *application) quotePreviewFor(sym string)v3feed.QuoteMinutePreview{
+	s,e:=v3ChartSymbol(sym);if e!=nil{return v3feed.QuoteMinutePreview{}}
+	if a.v3QuotePreviews!=nil{return a.v3QuotePreviews[s]}
+	if a.v3QuotePreview.Symbol==s{return a.v3QuotePreview}
+	return v3feed.QuoteMinutePreview{}
 }
