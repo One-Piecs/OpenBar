@@ -121,8 +121,14 @@ func (planOfflineTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 func newPlanTestApp(settingsFile, sym, iv string) *application {
+	return newPlanTestAppWithBasis(settingsFile,sym,iv,true)
+}
+
+func newPlanTestAppWithBasis(settingsFile,sym,iv string,legacy bool)*application{
 	bin := market.Binance{HTTP: &http.Client{Transport: planOfflineTransport{}}}
-	a := newApplication(defaultSettings(), settingsFile, bin, func(f func()) { f() })
+	cfg:=defaultSettings()
+	cfg.HubOff,cfg.HubV2=false,legacy
+	a := newApplication(cfg, settingsFile, bin, func(f func()) { f() })
 	a.spawn = func(func()) {}
 	a.open(sym, iv)
 	k, _ := kindOf("chan")
@@ -547,4 +553,21 @@ func TestChanPlanStoreCorruptionPruningAndOrdering(t *testing.T) {
 	if aNoFile.chanPlansPath() != "" {
 		t.Fatalf("expected empty chanPlansPath, got %q", aNoFile.chanPlansPath())
 	}
+}
+
+func TestV3ChanPlanDoesNotReuseLegacyFile(t *testing.T){
+	t.Setenv("OPENBAR_V3_INTRADAY_ADJUSTMENT","")
+	dir:=t.TempDir()
+	path:=filepath.Join(dir,"chan_plans.json")
+	bars:=closedTestBars(100,3600000)
+	var writer chanPlanStore
+	if e:=writer.put(path,"US:AAPL","1h",false,false,rebuildChanPlans(bars[:80],false),bars[:80]);e!=nil{t.Fatal(e)}
+	before,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
+	a:=newPlanTestAppWithBasis(filepath.Join(dir,"settings.json"),"US:AAPL","1h",false)
+	if !a.v3SnapshotChart(){t.Fatal("V3 fixture not active")}
+	a.bars=slices.Clone(bars[10:90])
+	result:=a.seriesFor(&a.indicators[0])
+	if !result.planReady{t.Fatal("local plan unavailable")}
+	after,e:=os.ReadFile(path);if e!=nil||!bytes.Equal(before,after){t.Fatal("legacy plan overwritten",e)}
+	if a.planStore.loadedPath!=""{t.Fatal("legacy plan was read")}
 }
