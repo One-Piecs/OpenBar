@@ -284,15 +284,28 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 	var provisionalTick <-chan time.Time
 	var state v3feed.ProvisionalState
 	var reads int
+	var provisionalEvents <-chan v3feed.ProvisionalState
 	if os.Getenv("OPENBAR_V3_ALLOW_PROVISIONAL_DISPLAY")=="1"&&s.rawMinute&&iv=="1m"&&s.prior.Dataset.Session=="regular"&&strings.HasSuffix(s.prior.Dataset.Symbol,".US"){
-		t:=time.NewTicker(5*time.Second)
-		defer t.Stop()
-		provisionalTick=t.C
+		switch os.Getenv("OPENBAR_V3_PROVISIONAL_TRANSPORT"){
+		case "","sse":
+			var stop func()
+			provisionalEvents,stop=startProvisionalSSE(ctx,v,s.prior.Dataset)
+			defer stop()
+		case "http":
+			t:=time.NewTicker(5*time.Second)
+			defer t.Stop()
+			provisionalTick=t.C
+		}
 	}
 	defer a.publishProvisionalTicket(ctx,f,v3feed.DisplayTicket{})
 	for k:=0;k<v3ChartMaxPolls;{
 		select{
 		case <-ctx.Done():return
+		case state,ok:=<-provisionalEvents:
+			if !ok{provisionalEvents=nil}
+			ticket,_:=state.Ticket(s.prior,time.Now())
+			a.publishProvisionalTicket(ctx,f,ticket)
+			continue
 		case <-provisionalTick:
 			reads++
 			ticket,err:=s.readProvisionalTicket(ctx,&state)
@@ -305,7 +318,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		case <-historyTick.C:
 			k++
 		}
-		if !s.rawMinute&&rollEnabled&&v3ShouldRollFactor(s.prior.Dataset.Period,k+1){
+		if !s.rawMinute&&rollEnabled&&v3ShouldRollFactor(s.prior.Dataset.Period,k){
 			rolled,changed,err:=s.rollFactor(ctx)
 			if ctx.Err()!=nil{return}
 			if err!=nil{

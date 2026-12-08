@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: b4e2fcc5be4c729cb2b0b6de1c9f07610b6d38f2
+          ref: 86190e853cad099aaba43a64b57ef60d79c1c9b8
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -145,3 +145,16 @@ jobs:
         env:
           HUB_SYNTHETIC_PROVISIONAL_OUT: ${{ github.workspace }}/hub-provisional-contract.json
         run: go test -count=1 -run '^TestPinnedHubProvisionalContract$' ./market/v3feed
+
+      - name: Generate actual Hub provisional SSE transcript
+        working-directory: hub-contract-source
+        shell: bash
+        env:
+          HUB_SYNTHETIC_PROVISIONAL_SSE_OUT: ${{ github.workspace }}/hub-provisional-sse.txt
+        run: go test -count=1 -run '^TestOpenBarProvisionalSSEContract$' ./realtime
+      - name: Consume pinned provisional SSE transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_PROVISIONAL_SSE_OUT: ${{ github.workspace }}/hub-provisional-sse.txt
+        run: go test -count=1 -run '^TestPinnedHubProvisionalSSEContract$' ./market/v3feed
