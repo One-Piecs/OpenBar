@@ -19,6 +19,8 @@ func TestV3RawMinuteDefaultAndWindowReplacement(t *testing.T){
 	t.Setenv("OPENBAR_V3_INTRADAY_ADJUSTMENT","")
 	t.Setenv("OPENBAR_V3_EXPECTED_SCOPE","")
 	t.Setenv("OPENBAR_V3_HISTORY_DAYS","1")
+	// This fixture intentionally exercises the explicit full-window path.
+	t.Setenv("OPENBAR_V3_INCREMENTAL_RAW_ROLL","0")
 	now:=time.Now()
 	at:=now.Truncate(time.Minute).Add(-10*time.Minute).UnixMilli()
 	d:=v3feed.Dataset{Symbol:"AAPL.US",Period:"1m",Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1",Scope:"synthetic"}

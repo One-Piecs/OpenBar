@@ -91,3 +91,7 @@ Hub producer pin: ebbd1f89b9ce9360b59e12730cd814dc45bafc59. The Linux/Windows cr
 ## Optional owner identity pin
 
 OPENBAR_V3_EXPECTED_SCOPE pins the ordinary V3 raw dataset scope before snapshot load. Empty/unset preserves the original owner-selected scope behavior. Factor rollover retains that admitted dataset. Doctor additionally accepts -expect-scope, -expect-factor-sha256 and -max-bar-age-seconds; mismatches are explicit nonzero exits, and scope values are not included in reports. The elapsed last-bar-open age is not provider freshness or finality. The optional expected factor SHA is Doctor-only, not a persistent chart setting or automatic factor acquisition. Quote transport identity and trading remain separate.
+
+## Current raw minute window default
+
+For ordinary raw intraday charts, OPENBAR_V3_INCREMENTAL_RAW_ROLL is unset/1 by default and selects pinned tail plus bounded HTTP revision drain. Set OPENBAR_V3_INCREMENTAL_RAW_ROLL=0 before opening the chart for explicit full-window compatibility. Other values are invalid. The initial load still reads the complete cache window, and forward-adjusted/native charts are unaffected. Recovery is bounded and must preserve all observed rows and the tail cursor. See V3_HYBRID_REALTIME.md for the current contract; preceding sections describe historical implementation stages.

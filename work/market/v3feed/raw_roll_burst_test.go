@@ -59,3 +59,31 @@ func TestRawRollRevisionBurstAndAtomicBudget(t *testing.T){
 		})
 	}
 }
+
+func TestRawRollRecoveryRejectsLostPartialRevision(t *testing.T){
+	d:=fixture();d.Basis="date-v1"
+	p:=Checkpoint{d,Interval{0,180000},token(d,1),[]Observation{observation(60000,"1","1")}}
+	want:=Interval{1,240000}
+	events:=make([]event,256)
+	for i:=range events{
+		id:=int64(i+2);s:=strconv.FormatInt(id,10)
+		o:=observation(60000,s,s);o.ReceivedAt+=id
+		events[i]=event{s,"bar.revised",o}
+	}
+	calls:=0
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		calls++
+		switch calls{
+		case 1:_=json.NewEncoder(w).Encode(snapshotPage{Dataset:d,Cursor:"s1"+token(d,258)[2:]+".258",EventCursor:token(d,258),Bars:[]Observation{}})
+		case 2:_=json.NewEncoder(w).Encode(eventPage{Dataset:d,Cursor:token(d,257),Events:events,More:true})
+		case 3:w.WriteHeader(409)
+		case 4:_=json.NewEncoder(w).Encode(snapshotPage{Dataset:d,Cursor:"s1"+token(d,258)[2:]+".258",EventCursor:token(d,258),Bars:p.Bars})
+		default:t.Error("unexpected request");w.WriteHeader(500)
+		}
+	}));defer srv.Close()
+	c,e:=New(srv.URL,"synthetic-token-123",5);if e!=nil{t.Fatal(e)};defer c.Close()
+	ctx:=context.Background()
+	_,failure:=c.RollRawMinute(ctx,p,want)
+	if !RawRollRecoverable(failure){t.Fatal(failure)}
+	if out,e:=c.RecoverRawMinute(ctx,p,want,failure);!errors.Is(e,ErrResync)||out.Bars!=nil{t.Fatal(out,e)}
+}

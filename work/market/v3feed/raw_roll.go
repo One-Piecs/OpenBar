@@ -3,6 +3,7 @@ package v3feed
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sort"
 	"strconv"
 )
@@ -36,12 +37,21 @@ func(c *Client) RollRawMinute(ctx context.Context,prior Checkpoint,want Interval
 		if o.Bar.OpenAt>=want.Start{rows[o.Bar.OpenAt]=o}
 	}
 	work:=Checkpoint{Dataset:d,Interval:Interval{Start:want.Start,End:prior.Interval.End},Cursor:prior.Cursor}
+	// Bind recovery to every observation already admitted during this attempt.
+	// Only build the partial checkpoint when recovery becomes necessary.
+	recoveryError:=func(cause error)error{
+		partial:=work
+		partial.Bars=make([]Observation,0,len(rows))
+		for _,o:=range rows{partial.Bars=append(partial.Bars,clone(o))}
+		sort.Slice(partial.Bars,func(i,j int)bool{return partial.Bars[i].Bar.OpenAt<partial.Bars[j].Bar.OpenAt})
+		return &rawRollRecoveryError{cause:cause,dataset:d,prior:prior.Cursor,previous:prior.Interval,want:want,tail:tail,partial:partial}
+	}
 	var lastCommit int64
 	for n:=0;work.Cursor!=tail.Cursor;n++{
-		if n>=maxRollingRevisionPages{return Checkpoint{},&rawRollRecoveryError{cause:ErrLimit,dataset:d,prior:prior.Cursor,previous:prior.Interval,want:want,floor:tail.Cursor}}
+		if n>=maxRollingRevisionPages{return Checkpoint{},recoveryError(ErrLimit)}
 		page,e:=c.readRevisionPage(ctx,d,work.Cursor)
 		if e!=nil{
-			if errors.Is(e,ErrResync){return Checkpoint{},&rawRollRecoveryError{cause:e,dataset:d,prior:prior.Cursor,previous:prior.Interval,want:want,floor:tail.Cursor}}
+			if errors.Is(e,ErrResync){return Checkpoint{},recoveryError(e)}
 			return Checkpoint{},e
 		}
 		page,e=rollingPagePrefix(work,page,tail.Cursor)
@@ -111,8 +121,9 @@ func rollingPagePrefix(prior Checkpoint,p eventPage,targetToken string)(eventPag
 type rawRollRecoveryError struct{
 	cause error
 	dataset Dataset
-	prior,floor string
+	prior string
 	previous,want Interval
+	tail,partial Checkpoint
 }
 func(e *rawRollRecoveryError)Error()string{return "raw rolling revision recovery required: "+e.cause.Error()}
 func(e *rawRollRecoveryError)Unwrap()error{return e.cause}
@@ -131,10 +142,19 @@ func(c *Client) RecoverRawMinute(ctx context.Context,prior Checkpoint,want Inter
 	if e:=ctx.Err();e!=nil{return Checkpoint{},e}
 	next,e:=c.Load(ctx,prior.Dataset,want)
 	if e!=nil{return Checkpoint{},e}
-	floor,ok:=parseCursor(prior.Dataset,r.floor,false)
+	floor,ok:=parseCursor(prior.Dataset,r.tail.Cursor,false)
 	n,valid:=parseCursor(prior.Dataset,next.Cursor,false)
 	if !ok||!valid||n.db!=floor.db||n.event<floor.event{return Checkpoint{},ErrResync}
 	if e=ValidateRollingSnapshot(prior,next);e!=nil{return Checkpoint{},e}
+	if e=ValidateRollingSnapshot(r.partial,next);e!=nil{return Checkpoint{},e}
+	if e=ValidateRollingSnapshot(r.tail,next);e!=nil{return Checkpoint{},e}
+	// At the exact same pin, the newly admitted range must be identical,
+	// including absence of rows. Later revisions may legitimately add rows.
+	if next.Cursor==r.tail.Cursor{
+		i:=sort.Search(len(next.Bars),func(i int)bool{return next.Bars[i].Bar.OpenAt>=r.tail.Interval.Start})
+		if len(next.Bars)-i!=len(r.tail.Bars){return Checkpoint{},ErrResync}
+		for j,o:=range r.tail.Bars{if !reflect.DeepEqual(o,next.Bars[i+j]){return Checkpoint{},ErrResync}}
+	}
 	if e=ctx.Err();e!=nil{return Checkpoint{},e}
 	return next,nil
 }

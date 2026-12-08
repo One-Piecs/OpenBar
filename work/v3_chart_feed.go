@@ -87,7 +87,7 @@ type v3ChartSession struct {
 	days int
 	websocket bool
 	rawMinute bool
-	incrementalRawRoll bool // explicit development opt-in
+	incrementalRawRoll bool // default on; explicit full-window rollback
 	rawRecoveryAttempts,rawRecoverySuccesses int
 	rawRecoveryLast time.Time
 }
@@ -117,6 +117,8 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	if v.extended&&market.IsUSStock(sym)&&period=="1m"{session="all"}
 	if period=="1m"&&v.intradayAdjustment!="forward"{
 		if v.expectedPin!=""{return nil,errV3ChartPin}
+		incremental,e:=rawRollMode(os.Getenv("OPENBAR_V3_INCREMENTAL_RAW_ROLL"))
+		if e!=nil{return nil,e}
 		now:=time.Now()
 		i:=rawMinuteWindow(days,now)
 		d:=v3feed.Dataset{Symbol:symbol,Period:period,Session:session,Adjustment:"none",Source:"longbridge",Basis:"date-v1",Scope:v.expectedScope}
@@ -124,7 +126,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 		if e!=nil{return nil,e}
 		if e=v3feed.ValidateRawMinuteCheckpoint(p,time.Now());e!=nil{return nil,e}
 		ok=true
-		return &v3ChartSession{client:c,prior:p,limit:limit,interval:iv,days:days,websocket:v.websocket,rawMinute:true,incrementalRawRoll:os.Getenv("OPENBAR_V3_INCREMENTAL_RAW_ROLL")=="1"},nil
+		return &v3ChartSession{client:c,prior:p,limit:limit,interval:iv,days:days,websocket:v.websocket,rawMinute:true,incrementalRawRoll:incremental},nil
 	}
 	raw,pin,e:=c.FetchFactorRecordForSession(ctx,symbol,period,session)
 	if e!=nil{return nil,e}

@@ -43,8 +43,8 @@ func(s *v3ChartSession) rawBars(ctx context.Context,p v3feed.Checkpoint,now time
 	return slices.Clone(bars[max(0,len(bars)-s.limit):]),ctx.Err()
 }
 
-// Full local cache reload on minute rollover avoids losing events that
-// the old fixed-range cursor has already skipped. No provider fetch.
+// Incremental rollover is the default. The explicit full-window option
+// uses the same rolling integrity checks. Neither path fetches providers.
 func(s *v3ChartSession) rollRawMinute(ctx context.Context,now time.Time)([]market.Bar,bool,error){
 	if !s.rawMinute{return nil,false,v3feed.ErrInvalid}
 	i:=rawMinuteWindow(s.days,now)
@@ -94,4 +94,12 @@ func(s *v3ChartSession) reserveRawRecovery(now time.Time)bool{
 	s.rawRecoveryAttempts++
 	s.rawRecoveryLast=now
 	return true
+}
+
+func rawRollMode(value string)(bool,error){
+	switch value{
+	case "","1":return true,nil
+	case "0":return false,nil
+	default:return false,errors.New("OPENBAR_V3_INCREMENTAL_RAW_ROLL must be 0 or 1")
+	}
 }
