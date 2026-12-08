@@ -198,3 +198,19 @@ func (s *Store) PublishForwardIfCurrent(ctx context.Context,want ProjectionIdent
 	if !exists || !ok || key!=want.Analysis{return ErrStaleAnalysis}
 	return publish()
 }
+
+// ValidateForwardRecord is a no-I/O preflight for explicit current consumers.
+// It does not establish factor authority or availability of any raw rows.
+// Selection revalidates the same record against the committed checkpoint.
+func ValidateForwardRecord(raw []byte, pin string, dataset Dataset, interval Interval, now time.Time) error {
+	r, err := readFactors(raw, pin)
+	if err != nil {
+		return err
+	}
+	if !interval.valid() || r.Factors.Raw != dataset ||
+		interval.Start < r.Factors.Interval.Start || interval.End > r.Factors.Interval.End ||
+		r.RegisteredAt > now.UnixMilli() {
+		return ErrFactors
+	}
+	return nil
+}
