@@ -212,6 +212,7 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
 		f.v3QuoteBasis=nil
+		f.v3Provisional=v3feed.DisplayTicket{}
 		if e==nil&&len(basis)==1{f.v3QuoteBasis=basis[0]}
 		f.v3Bars = slices.Clone(bars)
 		if e!=nil{f.v3Bars=nil}
@@ -276,10 +277,33 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 	}
 	lastPublished:=bars
 	rollEnabled:=os.Getenv("OPENBAR_V3_ALLOW_FACTOR_ROLL")=="1"
-	for k:=0;k<v3ChartMaxPolls;k++{
+	// Separate finite local read cadence. No extra goroutine, provider
+	// request, implicit subscription, or automatic reconnect.
+	historyTick:=time.NewTicker(v3ChartPollInterval)
+	defer historyTick.Stop()
+	var provisionalTick <-chan time.Time
+	var state v3feed.ProvisionalState
+	var reads int
+	if os.Getenv("OPENBAR_V3_ALLOW_PROVISIONAL_DISPLAY")=="1"&&s.rawMinute&&iv=="1m"&&s.prior.Dataset.Session=="regular"&&strings.HasSuffix(s.prior.Dataset.Symbol,".US"){
+		t:=time.NewTicker(5*time.Second)
+		defer t.Stop()
+		provisionalTick=t.C
+	}
+	defer a.publishProvisionalTicket(ctx,f,v3feed.DisplayTicket{})
+	for k:=0;k<v3ChartMaxPolls;{
 		select{
 		case <-ctx.Done():return
-		case <-time.After(v3ChartPollInterval):
+		case <-provisionalTick:
+			reads++
+			ticket,err:=s.readProvisionalTicket(ctx,&state)
+			a.publishProvisionalTicket(ctx,f,ticket)
+			if err!=nil||reads>=720{
+				provisionalTick=nil
+				a.publishProvisionalTicket(ctx,f,v3feed.DisplayTicket{})
+			}
+			continue
+		case <-historyTick.C:
+			k++
 		}
 		if !s.rawMinute&&rollEnabled&&v3ShouldRollFactor(s.prior.Dataset.Period,k+1){
 			rolled,changed,err:=s.rollFactor(ctx)
@@ -313,6 +337,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
 		f.v3QuoteBasis=nil
+		f.v3Provisional=v3feed.DisplayTicket{}
 		a.each(f,func(){a.streamSource+="; refresh budget exhausted, reopen chart"})
 	})
 }

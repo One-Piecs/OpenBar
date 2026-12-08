@@ -131,3 +131,17 @@ func(s *ProvisionalState) Display(p Checkpoint,now time.Time)(ProvisionalCandle,
 	}
 	return zero,false
 }
+
+// DisplayTicket is an immutable, short-lived display-only projection. It
+// must still be compared with the currently published history tail at paint
+// time; a historical publication may have arrived after the local read.
+type DisplayTicket struct {
+	Reference Dataset
+	Candle ProvisionalCandle
+	ExpiresAt int64
+}
+func(s *ProvisionalState) Ticket(p Checkpoint,now time.Time)(DisplayTicket,bool){
+	c,ok:=s.Display(p,now)
+	if !ok{return DisplayTicket{},false}
+	return DisplayTicket{Reference:p.Dataset,Candle:c,ExpiresAt:min(s.current.AsOf,c.ReceivedAt)+15000},true
+}
