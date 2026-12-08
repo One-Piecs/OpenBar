@@ -12,7 +12,7 @@ bounded cache-only snapshot of the registered factor range (up to seven
 days, latest 1000 rows). No historical paging, rolling range, quote/metadata/
 news endpoints, live stream or implicit raw/factor-1/V2 fallback. Missing
 factor, unsupported interval or empty cached rows yields a visible error.
-Reopen the chart to refresh; dedicated V3 workspace remains revision-aware.
+The ordinary chart polls /v3/revisions every 30s for at most 120 rounds, up to four pages per round. It retains the exact factor pin and fixed range; no moving coverage or new factor selection. Only a fully drained, validated revision batch replaces the whole projection. On a gap, malformed response or drain exhaustion, clear the displayed projection and require reopening. On poll budget exhaustion, retain the last cache snapshot with an explicit source status. Dedicated V3 workspace remains revision-aware.
 No provider sync or OpenBar checkpoint persistence; no assertion of complete
 coverage or historical availability. Legacy live forecast and Wave snapshot
 writes, chart bootstrap alerts, automatic trading and strategy webhooks

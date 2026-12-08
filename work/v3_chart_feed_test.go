@@ -59,3 +59,50 @@ func TestV3OrdinaryChartSnapshotOnly(t *testing.T){
 	bad.Store(true)
 	if bars,e=v.Klines(ctx,"US:AAPL","1m",0,1000);e==nil||bars!=nil||calls.Load()!=3{t.Fatal("missing factor fallback",e)}
 }
+
+func TestV3ChartSessionRevisionAndGap(t *testing.T){
+	d,_,rows,r:=nativeV3Fixture(t)
+	raw,pin:=v3TestFactors(t,r)
+	key,_:=json.Marshal(d)
+	cursor:=func(n string)string{return "e1."+strings.Repeat("a",32)+"."+v3TestDigest(key)+"."+n}
+	var phase atomic.Int32
+	var factors atomic.Int32
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,q *http.Request){
+		switch q.URL.Path{
+		case "/v3/factors":
+			factors.Add(1)
+			w.Header().Set("X-Factor-SHA256",pin)
+			_,_=w.Write(raw)
+		case "/v3/snapshot":
+			_ = json.NewEncoder(w).Encode(map[string]any{"dataset":d,"cursor":"s1"+cursor("60")[2:]+".60","event_cursor":cursor("60"),"bars":rows})
+		case "/v3/revisions":
+			switch phase.Add(1){
+			case 1:
+				if q.URL.Query().Get("cursor")!=cursor("60"){t.Error("wrong initial cursor")}
+				o:=rows[10]
+				o.Bar.High="180"
+				o.Revision,o.CommitID="2","61"
+				_ = json.NewEncoder(w).Encode(map[string]any{"dataset":d,"cursor":cursor("61"),"events":[]any{map[string]any{"event_id":"61","type":"bar.revised","observation":o}},"more":false})
+			case 2:
+				if q.URL.Query().Get("cursor")!=cursor("61"){t.Error("wrong committed cursor")}
+				_ = json.NewEncoder(w).Encode(map[string]any{"dataset":d,"cursor":cursor("61"),"events":[]any{},"more":false})
+			default:w.WriteHeader(409)
+			}
+		default:t.Error("unexpected path",q.URL);w.WriteHeader(500)
+		}
+	}))
+	defer srv.Close()
+	ctx:=context.Background()
+	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
+	s,e:=v.open(ctx,"US:AAPL","1m",0,1000)
+	if e!=nil{t.Fatal(e)}
+	defer s.client.Close()
+	before,e:=s.bars(ctx,s.prior)
+	if e!=nil||before[10].H!=151{t.Fatal(e)}
+	after,changed,e:=s.poll(ctx)
+	if e!=nil||!changed||after[10].H!=180||before[10].H!=151||s.pin!=pin{t.Fatal(changed,e)}
+	after,changed,e=s.poll(ctx)
+	if e!=nil||changed||after!=nil{t.Fatal(changed,e)}
+	after,changed,e=s.poll(ctx)
+	if e==nil||changed||after!=nil||s.prior.Cursor!=cursor("61")||factors.Load()!=1{t.Fatal(changed,e)}
+}

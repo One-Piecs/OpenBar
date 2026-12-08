@@ -51,7 +51,23 @@ func v3ChartSymbol(sym string)(string,error){
 	return "",errors.New("Hub V3 snapshot supports US/HK stocks only; explicitly select V2 for other markets")
 }
 
-func (v v3ChartFeed) Klines(ctx context.Context,sym,iv string,end int64,limit int)([]market.Bar,error){
+const (
+	v3ChartPollInterval = 30*time.Second
+	v3ChartMaxPolls = 120
+	v3ChartMaxPages = 4
+)
+
+// A session holds one factor pin and one fixed range. A revision page
+// is never published separately from the rest of its bounded drain.
+type v3ChartSession struct {
+	client *v3feed.Client
+	prior v3feed.Checkpoint
+	factor []byte
+	pin string
+	limit int
+}
+
+func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)(*v3ChartSession,error){
 	if iv!="1m"||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
 		return nil,errors.New("Hub V3 cache snapshot requires regular 1m and no history paging; use explicit V2 for other modes")
 	}
@@ -61,19 +77,55 @@ func (v v3ChartFeed) Klines(ctx context.Context,sym,iv string,end int64,limit in
 	defer cancel()
 	c,e:=v3feed.New(v.base,v.token,10000)
 	if e!=nil{return nil,e}
-	defer c.Close()
+	ok:=false
+	defer func(){if !ok{c.Close()}}()
 	raw,pin,e:=c.FetchFactorRecord(ctx,symbol)
 	if e!=nil{return nil,e}
 	d,i,e:=v3feed.ResolveForwardInput(raw,pin,v3feed.Dataset{Symbol:symbol,Period:"1m",Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},nil,nil,time.Now())
 	if e!=nil{return nil,e}
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
-	proj,e:=v3feed.ProjectSnapshot(ctx,p,raw,pin,time.Now())
+	ok=true
+	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,limit:limit},nil
+}
+
+func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.Bar,error){
+	proj,e:=v3feed.ProjectSnapshot(ctx,p,s.factor,s.pin,time.Now())
 	if e!=nil{return nil,e}
 	bars,_,e:=v3NativeBars(proj)
 	if e!=nil{return nil,e}
 	if len(bars)==0{return nil,errors.New("Hub V3 has no cached rows in the registered factor range")}
-	return slices.Clone(bars[max(0,len(bars)-limit):]),ctx.Err()
+	return slices.Clone(bars[max(0,len(bars)-s.limit):]),ctx.Err()
+}
+
+func (s *v3ChartSession) poll(ctx context.Context)([]market.Bar,bool,error){
+	ctx,cancel:=context.WithTimeout(ctx,30*time.Second)
+	defer cancel()
+	next:=s.prior
+	changed:=false
+	for k:=0;k<v3ChartMaxPages;k++{
+		u,e:=s.client.Poll(ctx,next)
+		if e!=nil{return nil,false,e}
+		next=u.Checkpoint
+		changed=changed||u.Invalidate
+		if u.More{continue}
+		if e=ctx.Err();e!=nil{return nil,false,e}
+		var bars []market.Bar
+		if changed{
+			bars,e=s.bars(ctx,next)
+			if e!=nil{return nil,false,e}
+		}
+		s.prior=next
+		return bars,changed,nil
+	}
+	return nil,false,errors.New("Hub V3 revision drain limit reached; reopen chart for a new snapshot")
+}
+
+func (v v3ChartFeed) Klines(ctx context.Context,sym,iv string,end int64,limit int)([]market.Bar,error){
+	s,e:=v.open(ctx,sym,iv,end,limit)
+	if e!=nil{return nil,e}
+	defer s.client.Close()
+	return s.bars(ctx,s.prior)
 }
 
 func (v v3ChartFeed) Stream(ctx context.Context,_ string,_ string,_ func(market.Bar,bool,int64))error{
@@ -88,20 +140,48 @@ func (v v3ChartFeed) Symbols(ctx context.Context,_ ...string)([]market.Symbol,er
 	return nil,errors.New("Hub V3 cache does not serve symbol metadata")
 }
 
-// Adopt the entire snapshot once. Do not seed alerts, bootstrap gap recovery,
-// start legacy streams or join data from a second factor basis.
-func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3ChartFeed,sym,iv string){
-	bars,e:=v.Klines(ctx,sym,iv,0,1000)
+// Adopt a whole validated projection; do not run legacy live append, alert
+// seeding, gap recovery or history paging. On a correction, revoke pending
+// derived analysis and replay before replacing every subscribed cell.
+func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3ChartFeed,bars []market.Bar,e error){
 	if ctx.Err()!=nil{return}
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
 		a.each(f,func(){
+			a.cancelCellWaveRequests()
+			a.resetWaveReplayState()
+			a.gen++
+			clear(a.series)
+			a.replay,a.glide=replayState{},glide{}
 			a.loading=false
 			a.atStart=true
 			a.streamSource=v.FeedSource()
 			if e!=nil{a.bars=nil;a.err=shorten(errText(e),160);return}
+			a.err=""
 			a.bars=slices.Clone(bars)
 		})
 		if e!=nil{delete(a.feeds,f.key)}
+	})
+}
+
+func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3ChartFeed,sym,iv string){
+	s,e:=v.open(ctx,sym,iv,0,1000)
+	if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
+	defer s.client.Close()
+	bars,e:=s.bars(ctx,s.prior)
+	a.publishV3Chart(ctx,f,v,bars,e)
+	if e!=nil{return}
+	for k:=0;k<v3ChartMaxPolls;k++{
+		select{
+		case <-ctx.Done():return
+		case <-time.After(v3ChartPollInterval):
+		}
+		bars,changed,e:=s.poll(ctx)
+		if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
+		if changed{a.publishV3Chart(ctx,f,v,bars,nil)}
+	}
+	a.post(func(){
+		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+		a.each(f,func(){a.streamSource=v.FeedSource()+"; refresh budget exhausted, reopen chart"})
 	})
 }

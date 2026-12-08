@@ -768,7 +768,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		a.hubTestErr = ""
 	}
 	section(c, t, "Longbridge Hub")
-	ui.Text(c, lang.T("默认 Hub V3：仅美股/港股常规时段 1m 已登记因子缓存快照，不支持实时推送，缺失时不自动回退。")).
+	ui.Text(c, lang.T("默认 Hub V3：美股/港股常规时段 1m 已登记因子缓存与有界修订轮询，非实时推送，缺失时不自动回退。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
 	row(c, "启用", func() {
 		hubOn := !a.set.HubOff
