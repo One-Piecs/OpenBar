@@ -47,41 +47,60 @@ func previewResearchStructure(ctx context.Context, feed *market.ResearchFeed, as
 	if err := ctx.Err(); err != nil {
 		return researchStructurePreview{}, err
 	}
-	if cfg.WaveATRLength < 2 || cfg.WaveATRLength > 200 || cfg.WaveMinGap < 1 || cfg.WaveMinGap > 20 || math.IsNaN(cfg.WaveFactor) || cfg.WaveFactor < 0.2 || cfg.WaveFactor > 8 {
+	if !validResearchGeometryConfig(cfg) {
 		return researchStructurePreview{}, market.ErrResearchUnavailable
 	}
 	f, err := feed.Frame(asOf)
 	if err != nil {
 		return researchStructurePreview{}, err
 	}
-	out := researchStructurePreview{Identity: f.Identity, Config: cfg, Version: 1, WaveAlgorithm: wave.AlgorithmVersion, AvailableAt: f.Identity.SavedAt, Chan: analyzeChan(f.Bars, cfg.ChanOld), WaveStatus: "insufficient"}
-	wb := make([]wave.Bar, 0, len(f.Bars))
-	for i, b := range f.Bars {
-		closeAt := f.CloseAt[i]
-		// The native Wave detector processes elapsed bars; never supply an
-		// inferred close or silently drop an unknown-boundary row.
-		if closeAt <= b.T || closeAt-b.T != 60_000 || closeAt > f.Identity.AsOf || (i+1 < len(f.Bars) && closeAt > f.Bars[i+1].T) {
-			out.WaveStatus = "missing_close_boundary"
-			if err = ctx.Err(); err != nil {
-				return researchStructurePreview{}, err
-			}
-			return out, nil
+	chanResult, points, status, err := nativeResearchGeometry(ctx, f.Bars, f.CloseAt, f.Identity.AsOf, cfg)
+	if err != nil {
+		return researchStructurePreview{}, err
+	}
+	return researchStructurePreview{Identity: f.Identity, Config: cfg, Version: 1, WaveAlgorithm: wave.AlgorithmVersion, AvailableAt: f.Identity.SavedAt, Chan: chanResult, Wave: points, WaveStatus: status}, nil
+}
+
+func validResearchGeometryConfig(cfg researchStructureConfig) bool {
+	return cfg.WaveATRLength >= 2 && cfg.WaveATRLength <= 200 && cfg.WaveMinGap >= 1 && cfg.WaveMinGap <= 20 && !math.IsNaN(cfg.WaveFactor) && cfg.WaveFactor >= 0.2 && cfg.WaveFactor <= 8
+}
+
+// nativeResearchGeometry is a shared numerical kernel, not an archive or
+// live provenance adapter. Cancellation is checked between native stages.
+func nativeResearchGeometry(ctx context.Context, bars []market.Bar, closeAt []int64, asOf int64, cfg researchStructureConfig) (chanChart, []researchWavePoint, string, error) {
+	if err := ctx.Err(); err != nil {
+		return chanChart{}, nil, "", err
+	}
+	if !validResearchGeometryConfig(cfg) || len(bars) != len(closeAt) {
+		return chanChart{}, nil, "", market.ErrResearchUnavailable
+	}
+	chanResult := analyzeChan(bars, cfg.ChanOld)
+	if err := ctx.Err(); err != nil {
+		return chanChart{}, nil, "", err
+	}
+	wb := make([]wave.Bar, 0, len(bars))
+	for i, b := range bars {
+		end := closeAt[i]
+		if end <= b.T || end-b.T != 60_000 || end > asOf || (i+1 < len(bars) && end > bars[i+1].T) {
+			return chanResult, nil, "missing_close_boundary", ctx.Err()
 		}
 		label := fmt.Sprintf("%019d", b.T)
-		wb = append(wb, wave.Bar{Time: b.T, CloseTime: closeAt, Label: label, PeriodEnd: label, Open: b.O, High: b.H, Low: b.L, Close: b.C, Volume: b.V, HighOn: label, LowOn: label, HighTime: b.T, LowTime: b.T})
+		wb = append(wb, wave.Bar{Time: b.T, CloseTime: end, Label: label, PeriodEnd: label, Open: b.O, High: b.H, Low: b.L, Close: b.C, Volume: b.V, HighOn: label, LowOn: label, HighTime: b.T, LowTime: b.T})
 	}
-	if err = ctx.Err(); err != nil {
-		return researchStructurePreview{}, err
+	if err := ctx.Err(); err != nil {
+		return chanChart{}, nil, "", err
 	}
 	d := wave.DetectWithScale(wb, cfg.WaveFactor, cfg.WaveMinGap, cfg.WaveATRLength, nil, nil, cfg.WaveLogScale)
-	if err = ctx.Err(); err != nil {
-		return researchStructurePreview{}, err
+	if err := ctx.Err(); err != nil {
+		return chanChart{}, nil, "", err
 	}
+	var points []researchWavePoint
 	for _, p := range d.Pivots {
-		out.Wave = append(out.Wave, researchWavePoint{OpenAt: p.EventTime, Price: p.Price, Kind: p.Kind})
+		points = append(points, researchWavePoint{OpenAt: p.EventTime, Price: p.Price, Kind: p.Kind})
 	}
-	if len(out.Wave) > 0 {
-		out.WaveStatus = "reconstructed"
+	status := "insufficient"
+	if len(points) > 0 {
+		status = "reconstructed"
 	}
-	return out, nil
+	return chanResult, points, status, nil
 }
