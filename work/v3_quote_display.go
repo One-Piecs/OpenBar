@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strconv"
 	"sync"
@@ -107,7 +108,12 @@ func (a *application) chartDisplayPrice()(last,from,chg float64,ok,moved bool){
 
 func (a *application) chartDisplayPriceLabel()string{
 	if q,ok:=a.v3DisplayQuotes[a.symbol];ok&&a.useV3Hub(a.symbol)&&v3QuoteVisible(q,time.Now()){
-		return v3QuoteLabel(q)
+		label:=v3QuoteLabel(q)
+		p:=a.v3QuotePreview
+		if a.v3SnapshotChart()&&!a.replay.active&&a.interval=="1m"&&!a.eth()&&a.err==""&&p.Visible(q.Symbol,time.Now()){
+			label+=fmt.Sprintf(" | raw quote samples: %g–%g (%d); not candle OHLCV",p.Low,p.High,p.Samples)
+		}
+		return label
 	}
 	return "Hub V3 adjusted cache close (not a provider quote)"
 }

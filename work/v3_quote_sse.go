@@ -47,21 +47,26 @@ func (a *application) startV3QuoteSSE(ctx context.Context,sym string){
 				select{case <-ctx.Done():return;case <-time.After(time.Second):}
 			}
 			var last time.Time
+			var preview v3feed.QuoteMinutePreview
 			e:=func()error{
 				defer releaseV3SSE()
 				return c.WatchQuoteSSE(ctx,symbol,func(q v3feed.Quote){
 					// Display sampling only, never signal execution.
 					now:=time.Now()
-					if now.Sub(last)<250*time.Millisecond{return}
+					// Observe all delivered samples before UI throttling.
+					preview.Observe(q,now)
+					sample:=preview
+					if now.Sub(last)<250*time.Millisecond&&sample.Symbol!=""{return}
 					last=now
 					a.post(func(){
 						if ctx.Err()!=nil||a.set.HubV2||a.set.HubOff||a.activeCell().symbol!=sym{return}
 						if a.v3DisplayQuotes==nil{a.v3DisplayQuotes=map[string]v3feed.Quote{}}
 						a.v3DisplayQuotes[sym]=q
+						a.v3QuotePreview=sample
 					})
 				})
 			}()
-			a.post(func(){if ctx.Err()==nil{delete(a.v3DisplayQuotes,sym)}})
+			a.post(func(){if ctx.Err()==nil{delete(a.v3DisplayQuotes,sym);a.v3QuotePreview=v3feed.QuoteMinutePreview{}}})
 			if ctx.Err()!=nil{return}
 			// Only a clean end or the bounded local session deadline may
 			// restart. Protocol/status failures are terminal.

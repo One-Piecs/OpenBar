@@ -118,6 +118,7 @@ type application struct {
 	infos         map[string]market.Symbol
 	quotes        map[string]market.Ticker
 	v3DisplayQuotes map[string]v3feed.Quote
+	v3QuotePreview v3feed.QuoteMinutePreview // raw display samples, never a bar
 	v3WatchSymbol string
 	all           []market.Ticker
 	allState      int             // 0 not asked, 1 loading, 2 loaded, 3 failed
@@ -920,6 +921,7 @@ func (a *application) watchQuotes() {
 	a.watchedQuoted = slices.Clone(list)
 	a.v3WatchSymbol = a.activeCell().symbol
 	clear(a.v3DisplayQuotes)
+	a.v3QuotePreview=v3feed.QuoteMinutePreview{}
 	if !a.set.HubOff && !a.set.HubV2 {
 		a.startV3DisplayQuotes(ctx,list)
 	}
