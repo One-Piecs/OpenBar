@@ -261,11 +261,17 @@ func (c *Client) Load(ctx context.Context,d Dataset,i Interval)(Checkpoint,error
 // Poll consumes exactly one validated page. No automatic resync, retries,
 // subscriptions, backfill or provider calls. A 409 requires explicit Load.
 func (c *Client) Poll(ctx context.Context,prior Checkpoint)(Update,error) {
-	if err:=prior.validate(c.maxBars);err!=nil{return Update{},err}
+	p,err:=c.pollPage(ctx,prior)
+	if err!=nil{return Update{},err}
+	return c.apply(prior,p)
+}
+
+func (c *Client) pollPage(ctx context.Context,prior Checkpoint)(eventPage,error){
+	if err:=prior.validate(c.maxBars);err!=nil{return eventPage{},err}
 	q:=query(prior.Dataset);q.Set("cursor",prior.Cursor)
 	var p eventPage
-	if err:=c.get(ctx,"/v3/revisions",q,&p);err!=nil{return Update{},err}
-	return c.apply(prior,p)
+	if err:=c.get(ctx,"/v3/revisions",q,&p);err!=nil{return eventPage{},err}
+	return p,nil
 }
 func (c *Client) apply(prior Checkpoint,p eventPage)(Update,error) {
 	return c.applyLimit(prior,p,pageLimit)

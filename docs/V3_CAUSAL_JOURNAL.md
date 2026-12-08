@@ -1,0 +1,36 @@
+# V3 causal event journal (stage 1)
+
+This is a separate opt-in HTTP-only library consumer, not the existing Store,
+CLI or GUI. OpenJournal takes a trusted existing exclusive directory, fixed
+dataset, range and max rows. It refuses a directory with the ordinary latest
+checkpoint. No automatic capture, migration, provider access or new dependency.
+
+One checksummed versioned file is the cursor authority. It contains an initial
+fully validated pinned snapshot, exact decoded revision pages (including
+out-of-range events), explicit factor selections and cursor-expiry markers.
+A snapshot replacement resets factor admission and starts a new observation
+boundary, not reconstructed missing history. All state is replayed from the
+file on reopen. Atomic temp/sync/close/rename has the same platform limits as
+Store (no directory fsync or cross-process lock). Bounds: 128 records, 32 MiB,
+10k rows, existing per-request limits; fail closed, no eviction/truncation.
+This is not a general purpose long-running journal.
+
+A local ObservedAt sample is taken after receipt and before durable adoption.
+It is NOT a commit/publication timestamp. Sequence is the causal authority,
+including same-ms entries. Backwards clock or future Hub receipt is refused.
+A page is one atomic observation boundary; individual ordered events within
+it are retained but no fictional individual OpenBar availability times are
+assigned. An empty page is still a recorded boundary. Non-resync transport
+failures create no record and imply no continuous observation guarantee.
+Explicit selection records local factor admission; old Hub registration is
+not enough to use it before selection. Each replay projection conservatively
+uses the entire frame's ObservedAt as local availability bound. No wall-clock
+as-of query or signal replay is claimed.
+
+ReplayJournal requires independently pinned exact bytes and validates the full
+transcript. Sequence 0 selects the last record; nonzero selects one one-based
+logical boundary. No later correction modifies an earlier frame. If the
+selected factor cannot project later raw rows, projection is unavailable;
+raw state remains retained. Resync marker clears projection; replacement never
+backfills the gap. WebSocket journal/ACK ordering, native replay CLI and
+research UI remain separate tasks. No changes to normal Store publication.
