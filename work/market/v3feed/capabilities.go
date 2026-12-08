@@ -13,6 +13,7 @@ type Capabilities struct {
 	RevisionWS bool `json:"revision_ws"`
 	Factors bool `json:"factors"`
 	ExplicitSync bool `json:"explicit_sync"`
+	SyncScopeGuard bool `json:"sync_scope_guard"`
 	LocalQuota bool `json:"local_quota"`
 	ProviderStatus string `json:"provider_status"`
 	MinuteMaxDays int `json:"minute_max_days"`

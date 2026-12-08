@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 2525674af7521b1ebc85b59cc314d01b1c09a710
+          ref: 2e4db96e5cf89da34cd5967973b47fbe8d77a927
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -108,3 +108,15 @@ jobs:
         env:
           HUB_SYNTHETIC_SESSION_OUT: ${{ github.workspace }}/hub-session-contract.json
         run: go test -count=1 -run '^TestPinnedHubExtendedSessionChartContract$' .
+      - name: Generate actual Hub explicit sync wire transcript
+        working-directory: hub-contract-source
+        shell: bash
+        env:
+          HUB_SYNTHETIC_SYNC_OUT: ${{ github.workspace }}/hub-sync-contract.json
+        run: go test -count=1 -run '^TestOpenBarSyncWireContract$' ./historyapi
+      - name: Consume pinned explicit sync transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_SYNC_OUT: ${{ github.workspace }}/hub-sync-contract.json
+        run: go test -count=1 -run '^TestPinnedHubSyncWireContract$' ./market/v3feed

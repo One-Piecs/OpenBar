@@ -99,7 +99,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
         run: |
           python3 tools/test-v3-candidate-verify.py
-          python3 tools/v3-candidate-verify.py "$RUNNER_TEMP/openbar-v3-candidate" --source "$GITHUB_SHA" --hub 2525674af7521b1ebc85b59cc314d01b1c09a710
+          python3 tools/v3-candidate-verify.py "$RUNNER_TEMP/openbar-v3-candidate" --source "$GITHUB_SHA" --hub 2e4db96e5cf89da34cd5967973b47fbe8d77a927
 
       - name: Upload unsigned V3 candidate executables (not a release)
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
