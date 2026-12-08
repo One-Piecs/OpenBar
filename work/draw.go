@@ -664,7 +664,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
 		a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
-		if to==n-1&&!a.drawV3Provisional(p,plot,k,bars,xAt,y,bw,px){a.drawV3QuotePreview(p,plot,k,bars,xAt,y)}
+		if to==n-1&&!a.drawV3Provisional(p,plot,k,bars,xAt,y,bw,px){a.drawV3QuotePreview(p,plot,k,bars,xAt,y);a.drawYahooNativeSample(p,plot,k,bars,xAt,y)}
 		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
 		drawCompares(p, cmps, xAt, y, from, to)
 		if showLine {

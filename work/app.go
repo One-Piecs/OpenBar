@@ -576,6 +576,7 @@ func (a *application) open(sym, iv string) {
 	a.feeds[key], a.share = f, f
 	_, known := a.infos[sym]
 	a.spawn(func() { a.feed(ctx, f, feed, sym, iv, !known) })
+	if y,ok:=feed.(market.Yahoo);ok&&iv=="1m"&&market.IsUSStock(sym)&&!y.ETH&&yahooNativeEnabled(){a.startYahooNativeQuote(ctx,f,y,sym)}
 	if fu, ok := feed.(market.Funder); ok && market.IsPerp(sym) {
 		a.spawn(func() { a.followFunding(ctx, f, fu, sym) })
 	}

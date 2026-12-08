@@ -201,6 +201,7 @@ type sharedFeed struct {
 	v3Bars []market.Bar // full bounded projection, main-thread ownership only
 	v3QuoteBasis *v3feed.QuotePreviewBasis // immutable; adopted with v3Bars
 	v3Provisional v3feed.DisplayTicket // display-only, UI thread
+	yahooQuoteRange market.YahooQuoteRange // independent sample display
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME
