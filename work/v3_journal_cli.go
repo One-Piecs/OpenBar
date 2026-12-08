@@ -68,6 +68,18 @@ func runV3Journal(ctx context.Context,args []string,token string,out,stderr io.W
 	st,e:=os.Lstat(*dir)
 	if e!=nil{return e}
 	if !st.IsDir(){return v3feed.ErrJournal}
+	if !write{
+		spec,frame,raw,pin,e:=v3feed.ReadJournalSnapshot(ctx,*dir)
+		if e!=nil{return e}
+		if (*symbol!=""&&*symbol!=spec.Dataset.Symbol)||(*scope!=""&&*scope!=spec.Dataset.Scope)||
+			(start!=nil&&*start!=spec.Interval.Start)||(end!=nil&&*end!=spec.Interval.End)||(*maxBars!=0&&*maxBars!=spec.MaxBars){
+			return fmt.Errorf("journal identity/range/cap mismatch: %w",v3feed.ErrJournal)
+		}
+		return writeV3JournalResult(ctx,*action,spec,frame,raw,pin,nil,out,stderr)
+	}
+	owner,e:=v3feed.AcquireOwner(*dir)
+	if e!=nil{return fmt.Errorf("acquire V3 journal owner: %w",e)}
+	defer owner.Release()
 	j,spec,e:=v3feed.ResumeJournal(ctx,*dir)
 	if errors.Is(e,os.ErrNotExist)&&*action=="http"{
 		if *symbol==""||*scope==""||start==nil||end==nil{return fmt.Errorf("new journal requires -symbol, -scope, -from-ms and -to-ms")}
@@ -106,14 +118,19 @@ func runV3Journal(ctx context.Context,args []string,token string,out,stderr io.W
 	if e!=nil{return e}
 	raw,pin,e:=j.Export(ctx)
 	if e!=nil{return e}
-	if *action=="export"{
-		if e=writeV3JournalBytes(out,raw);e!=nil{return e}
-		_,e=fmt.Fprintf(stderr,"journal_sha256=%s\n",pin)
-		return e
-	}
 	f,e:=v3feed.ReplayJournal(ctx,raw,pin,0)
 	if e!=nil{return e}
-	status:=v3JournalStatus{"journal_capture_status",*action,pin,f.Sequence,f.ObservedAt,f.Kind,spec.Dataset,spec.Interval,f.State.Checkpoint.Cursor,f.State.Generation,f.State.NeedsResync,f.More,f.Projection!=nil,stats}
+	return writeV3JournalResult(ctx,*action,spec,f,raw,pin,stats,out,stderr)
+}
+
+func writeV3JournalResult(ctx context.Context,action string,spec v3feed.JournalSpec,f v3feed.JournalFrame,raw []byte,pin string,stats *v3feed.JournalWSStats,out,stderr io.Writer)error{
+	if e:=ctx.Err();e!=nil{return e}
+	if action=="export"{
+		if e:=writeV3JournalBytes(out,raw);e!=nil{return e}
+		_,e:=fmt.Fprintf(stderr,"journal_sha256=%s\n",pin)
+		return e
+	}
+	status:=v3JournalStatus{"journal_capture_status",action,pin,f.Sequence,f.ObservedAt,f.Kind,spec.Dataset,spec.Interval,f.State.Checkpoint.Cursor,f.State.Generation,f.State.NeedsResync,f.More,f.Projection!=nil,stats}
 	body,e:=json.Marshal(status)
 	if e!=nil{return e}
 	if e=ctx.Err();e!=nil{return e}

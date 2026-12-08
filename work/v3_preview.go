@@ -34,6 +34,7 @@ func readV3FactorFile(path string)([]byte,error){
 
 type v3PreviewSession struct{
 	controller *v3NativeController
+	owner *v3feed.OwnerLock
 	client *v3feed.Client
 	factor []byte
 	pin string
@@ -55,7 +56,7 @@ func runV3ResearchPreview(ctx context.Context,args []string,token string,out,std
 	s,e:=openV3PreviewWithCheck(ctx,args,token,stderr,false,out)
 	if e!=nil{return e}
 	if s==nil{return nil} // successful read-only preflight
-	defer s.client.Close()
+	defer s.close()
 	ctx,cancel:=context.WithTimeout(ctx,s.timeout)
 	defer cancel()
 	if e=s.controller.refresh(ctx,s.factor,s.pin,s.cfg,s.replace,s.wsSessions,s.wsPages);e!=nil{return e}
@@ -168,12 +169,14 @@ func openV3PreviewWithCheck(ctx context.Context,args []string,token string,stder
 		*dir,e=defaultV3CheckpointDir(d,interval)
 		if e!=nil{client.Close();return nil,e}
 	}
+	owner,e:=v3feed.AcquireOwner(*dir)
+	if e!=nil{client.Close();return nil,fmt.Errorf("acquire V3 checkpoint owner: %w",e)}
 	s,e:=v3feed.OpenStore(*dir,d,interval,*maxBars)
-	if e!=nil{client.Close();return nil,fmt.Errorf("open checkpoint directory: %w",e)}
+	if e!=nil{owner.Release();client.Close();return nil,fmt.Errorf("open checkpoint directory: %w",e)}
 	c,e:=newV3NativeController(s,client)
-	if e!=nil{client.Close();return nil,e}
+	if e!=nil{owner.Release();client.Close();return nil,e}
 	c.factorOrigin=origin
-	return &v3PreviewSession{controller:c,client:client,factor:raw,pin:*pin,cfg:cfg,replace:*replace,wsSessions:*wsSessions,wsPages:*wsPages,timeout:*timeout,autoInterval:autoInterval,autoBatches:autoBatches},nil
+	return &v3PreviewSession{controller:c,owner:owner,client:client,factor:raw,pin:*pin,cfg:cfg,replace:*replace,wsSessions:*wsSessions,wsPages:*wsPages,timeout:*timeout,autoInterval:autoInterval,autoBatches:autoBatches},nil
 }
 
 func optionalV3Millis(name,value string)(*int64,error){
@@ -200,4 +203,9 @@ func resolvedV3CheckpointDir(d v3feed.Dataset,i v3feed.Interval)(string,error){
 	if e!=nil{return "",e}
 	h:=sha256.Sum256(raw)
 	return filepath.Join(root,"OpenBar","v3-checkpoints",hex.EncodeToString(h[:])),nil
+}
+
+func(s *v3PreviewSession)close(){
+	s.client.Close()
+	_ = s.owner.Release()
 }

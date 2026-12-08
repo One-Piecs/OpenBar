@@ -46,3 +46,11 @@ epoch/generation cannot publish. The callback must not reenter Store or
 schedule unchecked asynchronous publication. This is a caller-facing guard,
 not integration into the actual OpenBar analysis engine. Existing published
 UI state still needs explicit invalidation by its owner.
+
+Production CLI writers now acquire the shared v3-owner.lock OS advisory
+lease before opening a Store/Journal, held through the full session and
+worker shutdown. No lock file unlink; OS releases on process exit. Direct
+library callers must explicitly acquire and retain their own lease. Trusted
+private local filesystem only; no protection against noncooperating writers,
+old versions, or manual unlink/replacement. Read-only preflight remains
+nonmutating; journal inspect/export reads a single validated snapshot.

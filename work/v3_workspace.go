@@ -37,6 +37,7 @@ type v3Workspace struct{
 	autoBatches int
 	busy,closed,stopping bool
 	cancel context.CancelFunc
+	done <-chan struct{}
 	view *v3WorkspaceView
 	status string
 	completed,budget int
@@ -71,8 +72,9 @@ func (w *v3Workspace) start(n int)<-chan struct{}{
 	w.completed,w.budget=0,n
 	replace:=w.replace
 	w.replace=false // explicit replacement is consumed once, never auto-retried
-	w.mu.Unlock()
 	done:=make(chan struct{})
+	w.done=done
+	w.mu.Unlock()
 	go func(){
 		defer close(done)
 		defer cancel()
@@ -193,4 +195,13 @@ func (w *v3Workspace) render(c *ui.Context){
 		if start<end{ui.Text(c,fmt.Sprintf("%s — %s UTC",time.UnixMilli(bars[start].T).UTC().Format("2006-01-02 15:04"),time.UnixMilli(bars[end-1].T).UTC().Format("2006-01-02 15:04"))).FontSize(12)}
 		ui.Text(c,"Observed bars only; gaps are not filled. Fixed interval and pinned factor record.").FontSize(12).TextColor(t.TextMuted)
 	})
+}
+
+// Called after the UI event loop exits, never from an OnClosed callback.
+// The owner lease must outlive the worker even if cancellation is delayed.
+func(w *v3Workspace)wait(){
+	w.mu.Lock()
+	done:=w.done
+	w.mu.Unlock()
+	if done!=nil{<-done}
 }

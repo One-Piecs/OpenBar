@@ -342,3 +342,24 @@ func JournalTimeline(ctx context.Context,raw []byte,pin string)([]JournalBoundar
 	if e=ctx.Err();e!=nil{return nil,e}
 	return out,nil
 }
+
+// ReadJournalSnapshot takes a single bounded read of a published file. It
+// creates no lock/file and returns only validated exact bytes from that read.
+// A concurrent writer may make this read fail on a particular filesystem;
+// it never stitches together multiple reads or promises the latest sequence.
+func ReadJournalSnapshot(ctx context.Context,dir string)(JournalSpec,JournalFrame,[]byte,string,error){
+	if dir==""{return JournalSpec{},JournalFrame{},nil,"",ErrInvalid}
+	if e:=ctx.Err();e!=nil{return JournalSpec{},JournalFrame{},nil,"",e}
+	st,e:=os.Lstat(dir)
+	if e!=nil{return JournalSpec{},JournalFrame{},nil,"",e}
+	if !st.IsDir(){return JournalSpec{},JournalFrame{},nil,"",ErrJournal}
+	raw,e:=readJournalFile(filepath.Join(dir,journalName))
+	if e!=nil{return JournalSpec{},JournalFrame{},nil,"",e}
+	d,e:=decodeJournal(raw)
+	if e!=nil{return JournalSpec{},JournalFrame{},nil,"",e}
+	if _,e=OpenJournal(dir,d.Dataset,d.Interval,d.MaxBars);e!=nil{return JournalSpec{},JournalFrame{},nil,"",e}
+	pin:=digest(raw)
+	f,e:=ReplayJournal(ctx,raw,pin,0)
+	if e!=nil{return JournalSpec{},JournalFrame{},nil,"",e}
+	return JournalSpec{d.Dataset,d.Interval,d.MaxBars},f,raw,pin,nil
+}

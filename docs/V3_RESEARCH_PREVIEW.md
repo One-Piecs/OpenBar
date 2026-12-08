@@ -72,3 +72,11 @@ HTTP responses through actual SQLite stores and handlers, and consumes them
 with OpenBar on Linux and Windows. It verifies factor digest, resolved
 identity, snapshot projection, restart, correction and generation changes.
 This is wire compatibility, not a live provider or entitlement test.
+
+Production CLI writers now acquire the shared v3-owner.lock OS advisory
+lease before opening a Store/Journal, held through the full session and
+worker shutdown. No lock file unlink; OS releases on process exit. Direct
+library callers must explicitly acquire and retain their own lease. Trusted
+private local filesystem only; no protection against noncooperating writers,
+old versions, or manual unlink/replacement. Read-only preflight remains
+nonmutating; journal inspect/export reads a single validated snapshot.

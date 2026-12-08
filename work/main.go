@@ -187,9 +187,9 @@ func runResearchWindow(args []string) error {
 func runV3ResearchWindow(args []string) error {
 	s,err:=openV3Preview(context.Background(),args,os.Getenv("LB_HUB_TOKEN"),os.Stderr,true)
 	if err!=nil{return err}
-	defer s.client.Close()
+	defer s.close()
 	w:=newV3Workspace(s.refresh,s.replace,s.autoInterval,s.autoBatches)
-	defer w.close()
+	defer func(){w.close();w.wait()}()
 	mygo.App.SetLanguages("en","zh-Hans","zh-Hant")
 	mygo.App.OnLocaleChanged(func(tag string){lang.Set(tag)})
 	mygo.App.OnQuit(w.close)

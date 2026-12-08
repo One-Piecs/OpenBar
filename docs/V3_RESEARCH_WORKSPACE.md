@@ -46,3 +46,11 @@ If no local factor file/pin is configured, the workspace selects a registered
 record from the authenticated Hub at startup. The selected range and factor
 record remain fixed for that session. Reopening is required to adopt a newer
 record. The Hub must have factor service enabled and actual evidence registered.
+
+Production CLI writers now acquire the shared v3-owner.lock OS advisory
+lease before opening a Store/Journal, held through the full session and
+worker shutdown. No lock file unlink; OS releases on process exit. Direct
+library callers must explicitly acquire and retain their own lease. Trusted
+private local filesystem only; no protection against noncooperating writers,
+old versions, or manual unlink/replacement. Read-only preflight remains
+nonmutating; journal inspect/export reads a single validated snapshot.
