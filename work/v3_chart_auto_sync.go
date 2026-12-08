@@ -84,10 +84,34 @@ func(s *v3ChartSession) fillEmptyCache(ctx context.Context,p autoSyncPolicy,g *a
 	if i.End>now.UnixMilli(){return errors.New("V3 auto-sync cannot request future factor coverage")}
 	want:=i
 	want.Start=max(i.Start,i.End-autoSyncMaxSpan)
+	return s.fillPinnedRange(ctx,g,want,300)
+}
+
+// Nonempty caches require separate opt-in. The plan is based on persisted
+// evidence rather than bar spacing. The server replans the same bounded
+// interval at admission; recent unknown evidence is not marked complete.
+func(s *v3ChartSession) refreshCachePlan(ctx context.Context,p autoSyncPolicy,g *autoSyncGate,enabled bool)error{
+	if !enabled||!p.allowed||len(s.prior.Bars)==0{return nil}
+	d,i:=s.prior.Dataset,s.prior.Interval
+	if d.Session!="regular"||(d.Period!="1m"&&d.Period!="1d"){return nil}
+	if p.scope==""||p.scope!=d.Scope{return errors.New("V3 refresh requires matching explicit owner scope")}
+	if i.End>time.Now().UnixMilli(){return errors.New("V3 refresh cannot request future factor coverage")}
+	want:=i
+	want.Start=max(i.Start,i.End-autoSyncMaxSpan)
+	ctx,cancel:=context.WithTimeout(ctx,50*time.Second)
+	defer cancel()
+	plan,e:=s.client.PlanSync(ctx,d,want,86400)
+	if e!=nil{return e}
+	if len(plan.RefreshPending)==0{return nil}
+	return s.fillPinnedRange(ctx,g,want,86400)
+}
+
+func(s *v3ChartSession) fillPinnedRange(ctx context.Context,g *autoSyncGate,want v3feed.Interval,age int64)error{
+	d,i:=s.prior.Dataset,s.prior.Interval
 	ctx,cancel:=context.WithTimeout(ctx,45*time.Second)
 	defer cancel()
-	e:=g.run(ctx,autoSyncKey{d,want},now,func()error{
-		result,e:=s.client.Sync(ctx,d,want,300,"interactive")
+	e:=g.run(ctx,autoSyncKey{d,want},time.Now(),func()error{
+		result,e:=s.client.Sync(ctx,d,want,age,"interactive")
 		// A validated receipt can contain committed pages even on budget
 		// failure. Reload those rows without retrying or claiming coverage.
 		if result.Dataset==d&&result.Pages>0{return nil}

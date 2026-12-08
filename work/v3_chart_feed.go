@@ -215,12 +215,24 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 	s,e:=v.open(ctx,sym,iv,0,10000)
 	if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
 	defer s.client.Close()
-	if e=s.fillEmptyCache(ctx,chartAutoSyncPolicy(),&chartAutoSyncGate);e!=nil{
-		a.publishV3Chart(ctx,f,v,nil,e);return
+	policy:=chartAutoSyncPolicy()
+	var refreshErr error
+	if len(s.prior.Bars)==0{
+		if e=s.fillEmptyCache(ctx,policy,&chartAutoSyncGate);e!=nil{
+			a.publishV3Chart(ctx,f,v,nil,e);return
+		}
+	}else{
+		refreshErr=s.refreshCachePlan(ctx,policy,&chartAutoSyncGate,os.Getenv("OPENBAR_V3_ALLOW_GAP_SYNC")=="1")
 	}
 	bars,e:=s.bars(ctx,s.prior)
 	a.publishV3Chart(ctx,f,v,bars,e)
 	if e!=nil{return}
+	if refreshErr!=nil{
+		a.post(func(){
+			if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+			a.each(f,func(){a.streamSource+="; optional cache refresh unavailable"})
+		})
+	}
 	for k:=0;k<v3ChartMaxPolls;k++{
 		select{
 		case <-ctx.Done():return
