@@ -37,8 +37,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  macos-validation:
+    name: Native macOS release validation
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[local-release]')
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+      - name: Native macOS vet and tests
+        working-directory: work
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+      - name: Wave correctness gate
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+      - name: Native macOS race gates
+        working-directory: work
+        run: |
+          go test -race -count=1 ./wave ./pine ./lang ./market ./market/v3feed ./signalbot ./cmd/pinecheck
+          go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
   release:
     name: Build, sign, and release
+    needs: macos-validation
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[local-release]')
     runs-on: ubuntu-latest
     steps:
