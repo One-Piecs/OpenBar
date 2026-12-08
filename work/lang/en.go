@@ -2,6 +2,12 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"上一个归档": "Previous archive",
+	"下一个归档": "Next archive",
+	"归档 %d / %d": "Archive %d / %d",
+	"初始归档": "Initial archive",
+	"复权版本替换 · 已完整重算": "Adjustment basis replaced · fully recomputed",
+	"归档替换 · 已完整重算": "Archive replaced · fully recomputed",
 	"离线研究工作区": "Offline research workspace",
 	"仅回顾性结构预览 · 覆盖及最终性未知 · 不用于实时信号": "Retrospective geometry only · Unknown coverage and finality · Not for live signals",
 	"常规交易时段": "Regular session",

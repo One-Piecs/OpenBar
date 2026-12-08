@@ -142,7 +142,7 @@ func runResearchWindow(args []string) error {
 	if err != nil {
 		return err
 	}
-	w, err := newResearchWorkspace(ctx, opts)
+	w, err := newResearchWorkspaceTimeline(ctx, opts)
 	if err != nil {
 		return err
 	}

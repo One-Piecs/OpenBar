@@ -84,6 +84,7 @@ func (w *researchWorkspace) render(c *ui.Context) {
 		ui.Text(c, lang.F("归档时间（UTC）：%s", time.UnixMilli(id.SavedAt).UTC().Format(time.RFC3339))).FontSize(12)
 		ui.Text(c, "Basis: "+id.Pin.Basis).FontSize(11).SingleLine()
 		ui.Text(c, "Snapshot: "+id.Pin.SnapshotID).FontSize(11).SingleLine()
+		ui.Text(c, "Scope: "+id.Pin.Scope+" · Input: "+id.InputID).FontSize(11).SingleLine()
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c.Key("research-chan"), lang.T("切换缠论结构")).Clicked() {
 				w.chanVisible = !w.chanVisible
@@ -177,6 +178,12 @@ func (w *researchWorkspace) draw(p *ui.Painter, r ui.Rect, k palette, start, end
 		if w.chanVisible {
 			legs(w.report.Pens, pen, 1.2)
 			legs(w.report.Segments, segment, 2)
+			for _, pt := range w.report.Pivots {
+				if i, ok := w.index[pt.Point.OpenAt]; ok && i >= start && i < end {
+					var path ui.Path
+					p.FillPath(path.Circle(x(i), y(pt.Point.Price), 2), pen)
+				}
+			}
 		}
 		if w.waveVisible {
 			for _, pt := range w.report.Wave {

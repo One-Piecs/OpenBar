@@ -15,7 +15,8 @@ import (
 	"candle/market"
 )
 
-func TestResearchTimelineCLI(t *testing.T) {
+func researchTimelineFixture(t *testing.T) (string, researchTimelineManifest) {
+	t.Helper()
 	raw, err := os.ReadFile("market/testdata/hub-research-display-v1.json")
 	if err != nil {
 		t.Fatal(err)
@@ -36,17 +37,24 @@ func TestResearchTimelineCLI(t *testing.T) {
 	}
 	m := researchTimelineManifest{Version: 1, Steps: []researchTimelineStep{{"a.json", pin}, {"b.json", next}}}
 	path := filepath.Join(dir, "manifest.json")
-	save := func() {
-		t.Helper()
-		b, err := json.Marshal(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(path, b, 0600); err != nil {
-			t.Fatal(err)
-		}
+	saveResearchTimelineFixture(t, path, m)
+	return path, m
+}
+
+func saveResearchTimelineFixture(t *testing.T, path string, m researchTimelineManifest) {
+	t.Helper()
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
 	}
-	save()
+	if err = os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResearchTimelineCLI(t *testing.T) {
+	path, m := researchTimelineFixture(t)
+	var err error
 	var out, repeat bytes.Buffer
 	args := []string{"-manifest", path, "-as-of-ms", "300001"}
 	ctx := context.Background()
@@ -70,7 +78,7 @@ func TestResearchTimelineCLI(t *testing.T) {
 	}
 	args[len(args)-1] = "300001"
 	m.Steps[0], m.Steps[1] = m.Steps[1], m.Steps[0]
-	save()
+	saveResearchTimelineFixture(t, path, m)
 	if err = runResearchPreview(ctx, args, &out, io.Discard); err == nil || out.Len() != 0 {
 		t.Fatal("out of order archives", err)
 	}

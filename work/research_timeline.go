@@ -79,48 +79,62 @@ func readResearchManifest(path string) (researchTimelineManifest, error) {
 	return m, nil
 }
 
-// reportResearchTimeline reconstructs each explicitly pinned archive in
-// registration order. It never mixes versions or synthesizes intermediate
-// history; an invalid step discards the entire report.
-func reportResearchTimeline(ctx context.Context, manifestPath string, asOf time.Time, cfg researchStructureConfig) (researchTimelineReport, error) {
+// walkResearchTimeline validates archive availability and transition identity
+// once for both the CLI and graphical consumers. Callers build their results
+// privately and publish only after the entire traversal succeeds.
+func walkResearchTimeline(ctx context.Context, manifestPath string, asOf time.Time, visit func(*market.ResearchFeed, market.ResearchIdentity, string) error) error {
 	if err := ctx.Err(); err != nil {
-		return researchTimelineReport{}, err
+		return err
 	}
 	m, err := readResearchManifest(manifestPath)
 	if err != nil {
-		return researchTimelineReport{}, err
+		return err
 	}
-	out := researchTimelineReport{Version: 1, Mode: "archived_replacements_only", Entries: make([]researchTimelineEntry, 0, len(m.Steps))}
 	var previous market.ResearchIdentity
 	for i, s := range m.Steps {
 		if err = ctx.Err(); err != nil {
-			return researchTimelineReport{}, err
+			return err
 		}
 		feed, err := market.LoadResearchFeed(s.Path, s.Pin, asOf)
 		if err != nil {
-			return researchTimelineReport{}, err
+			return err
 		}
 		frame, err := feed.Frame(asOf)
 		if err != nil {
-			return researchTimelineReport{}, err
+			return err
 		}
 		reason := "initial"
 		if i > 0 {
 			reason, err = market.ResearchTransition(previous, frame.Identity)
 			if err != nil {
-				return researchTimelineReport{}, err
+				return err
 			}
 		}
-		// Each analysis is independently evaluated at its archive availability.
-		report, err := reportResearch(ctx, feed, time.UnixMilli(frame.Identity.SavedAt), cfg)
-		if err != nil {
-			return researchTimelineReport{}, err
+		if err = visit(feed, frame.Identity, reason); err != nil {
+			return err
 		}
-		if report.Identity != frame.Identity {
-			return researchTimelineReport{}, market.ErrResearchUnavailable
+		previous = frame.Identity
+	}
+	return ctx.Err()
+}
+
+// reportResearchTimeline reconstructs each explicitly pinned archive in
+// registration order. An invalid step discards the entire report.
+func reportResearchTimeline(ctx context.Context, manifestPath string, asOf time.Time, cfg researchStructureConfig) (researchTimelineReport, error) {
+	out := researchTimelineReport{Version: 1, Mode: "archived_replacements_only", Entries: []researchTimelineEntry{}}
+	err := walkResearchTimeline(ctx, manifestPath, asOf, func(feed *market.ResearchFeed, id market.ResearchIdentity, reason string) error {
+		report, err := reportResearch(ctx, feed, time.UnixMilli(id.SavedAt), cfg)
+		if err != nil {
+			return err
+		}
+		if report.Identity != id {
+			return market.ErrResearchUnavailable
 		}
 		out.Entries = append(out.Entries, researchTimelineEntry{reason, report})
-		previous = frame.Identity
+		return nil
+	})
+	if err != nil {
+		return researchTimelineReport{}, err
 	}
 	return out, nil
 }
