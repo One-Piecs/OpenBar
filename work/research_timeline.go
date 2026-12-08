@@ -23,10 +23,13 @@ type researchTimelineStep struct {
 type researchTimelineManifest struct {
 	Version int                    `json:"version"`
 	Steps   []researchTimelineStep `json:"steps"`
+	AuditPath string `json:"audit_path,omitempty"`
+	AuditSHA256 string `json:"audit_sha256,omitempty"`
 }
 type researchTimelineEntry struct {
 	Replacement string         `json:"replacement"`
 	Report      researchReport `json:"report"`
+	Audit *market.ResearchAuditDecision `json:"audit,omitempty"`
 }
 type researchTimelineReport struct {
 	Version int                     `json:"version"`
@@ -64,8 +67,14 @@ func readResearchManifest(path string) (researchTimelineManifest, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&m) != nil || dec.Decode(new(any)) != io.EOF || m.Version != 1 || len(m.Steps) < 1 || len(m.Steps) > maxResearchTimeline {
+	if dec.Decode(&m) != nil || dec.Decode(new(any)) != io.EOF || (m.Version != 1 && m.Version != 2) || len(m.Steps) < 1 || len(m.Steps) > maxResearchTimeline {
 		return researchTimelineManifest{}, market.ErrResearchUnavailable
+	}
+	if (m.Version == 1 && (m.AuditPath != "" || m.AuditSHA256 != "")) || (m.Version == 2 && (m.AuditPath == "" || m.AuditSHA256 == "")) {
+		return researchTimelineManifest{}, market.ErrResearchUnavailable
+	}
+	if m.Version == 2 && !filepath.IsAbs(m.AuditPath) {
+		m.AuditPath = filepath.Join(filepath.Dir(path), m.AuditPath)
 	}
 	for i := range m.Steps {
 		s := &m.Steps[i]
@@ -82,13 +91,20 @@ func readResearchManifest(path string) (researchTimelineManifest, error) {
 // walkResearchTimeline validates archive availability and transition identity
 // once for both the CLI and graphical consumers. Callers build their results
 // privately and publish only after the entire traversal succeeds.
-func walkResearchTimeline(ctx context.Context, manifestPath string, asOf time.Time, visit func(*market.ResearchFeed, market.ResearchIdentity, string) error) error {
+func walkResearchTimeline(ctx context.Context, manifestPath string, asOf time.Time, visit func(*market.ResearchFeed, market.ResearchIdentity, string, *market.ResearchAuditDecision) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	m, err := readResearchManifest(manifestPath)
 	if err != nil {
 		return err
+	}
+	var audit *market.ResearchAudit
+	if m.Version == 2 {
+		audit, err = market.LoadResearchAudit(m.AuditPath, m.AuditSHA256, len(m.Steps))
+		if err != nil {
+			return err
+		}
 	}
 	var previous market.ResearchIdentity
 	for i, s := range m.Steps {
@@ -110,7 +126,14 @@ func walkResearchTimeline(ctx context.Context, manifestPath string, asOf time.Ti
 				return err
 			}
 		}
-		if err = visit(feed, frame.Identity, reason); err != nil {
+		var decision *market.ResearchAuditDecision
+		if audit != nil {
+			decision, err = audit.Match(i, feed)
+			if err != nil {
+				return err
+			}
+		}
+		if err = visit(feed, frame.Identity, reason, decision); err != nil {
 			return err
 		}
 		previous = frame.Identity
@@ -122,7 +145,7 @@ func walkResearchTimeline(ctx context.Context, manifestPath string, asOf time.Ti
 // registration order. An invalid step discards the entire report.
 func reportResearchTimeline(ctx context.Context, manifestPath string, asOf time.Time, cfg researchStructureConfig) (researchTimelineReport, error) {
 	out := researchTimelineReport{Version: 1, Mode: "archived_replacements_only", Entries: []researchTimelineEntry{}}
-	err := walkResearchTimeline(ctx, manifestPath, asOf, func(feed *market.ResearchFeed, id market.ResearchIdentity, reason string) error {
+	err := walkResearchTimeline(ctx, manifestPath, asOf, func(feed *market.ResearchFeed, id market.ResearchIdentity, reason string, audit *market.ResearchAuditDecision) error {
 		report, err := reportResearch(ctx, feed, time.UnixMilli(id.SavedAt), cfg)
 		if err != nil {
 			return err
@@ -130,7 +153,10 @@ func reportResearchTimeline(ctx context.Context, manifestPath string, asOf time.
 		if report.Identity != id {
 			return market.ErrResearchUnavailable
 		}
-		out.Entries = append(out.Entries, researchTimelineEntry{reason, report})
+		if audit != nil {
+			out.Version = 2
+		}
+		out.Entries = append(out.Entries, researchTimelineEntry{Replacement: reason, Report: report, Audit: audit})
 		return nil
 	})
 	if err != nil {

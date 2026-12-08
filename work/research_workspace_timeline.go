@@ -35,7 +35,7 @@ func newResearchWorkspaceTimeline(ctx context.Context, opts researchOptions) (*r
 	if opts.Path != "" || opts.Pin != (market.ResearchFeedPin{}) {
 		return nil, market.ErrResearchUnavailable
 	}
-	err := walkResearchTimeline(ctx, opts.Manifest, opts.AsOf, func(feed *market.ResearchFeed, id market.ResearchIdentity, reason string) error {
+	err := walkResearchTimeline(ctx, opts.Manifest, opts.AsOf, func(feed *market.ResearchFeed, id market.ResearchIdentity, reason string, audit *market.ResearchAuditDecision) error {
 		view, err := researchWorkspaceForFeed(ctx, feed, time.UnixMilli(id.SavedAt), opts.Config)
 		if err != nil {
 			return err
@@ -43,6 +43,7 @@ func newResearchWorkspaceTimeline(ctx context.Context, opts researchOptions) (*r
 		if view.frame.Identity != id {
 			return market.ErrResearchUnavailable
 		}
+		view.audit = audit
 		out.entries = append(out.entries, researchWorkspaceEntry{view, reason})
 		return nil
 	})

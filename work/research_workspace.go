@@ -16,6 +16,7 @@ const researchBarsPerPage = 48
 // researchWorkspace owns only a verified immutable frame and its retrospective
 // geometry. It deliberately has no application, live Feed, or signal state.
 type researchWorkspace struct {
+	audit *market.ResearchAuditDecision
 	frame        market.ResearchFrame
 	report       researchReport
 	index        map[int64]int
@@ -85,6 +86,9 @@ func (w *researchWorkspace) render(c *ui.Context) {
 		ui.Text(c, "Basis: "+id.Pin.Basis).FontSize(11).SingleLine()
 		ui.Text(c, "Snapshot: "+id.Pin.SnapshotID).FontSize(11).SingleLine()
 		ui.Text(c, "Scope: "+id.Pin.Scope+" · Input: "+id.InputID).FontSize(11).SingleLine()
+		if w.audit != nil {
+			ui.Text(c, lang.F("审计计划 %s / %s · 已完整重算", w.audit.Action, w.audit.Reason)).FontSize(12).TextColor(t.TextMuted)
+		}
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c.Key("research-chan"), lang.T("切换缠论结构")).Clicked() {
 				w.chanVisible = !w.chanVisible
