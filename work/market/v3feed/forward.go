@@ -244,3 +244,14 @@ func ResolveForwardInput(raw []byte, pin string, d Dataset, start, end *int64, n
 	}
 	return d, i, nil
 }
+
+// ProjectSnapshot computes an ephemeral pinned projection without persistence.
+func ProjectSnapshot(ctx context.Context,p Checkpoint,raw []byte,pin string,now time.Time)(ForwardProjection,error){
+	if e:=ctx.Err();e!=nil{return ForwardProjection{},e}
+	epoch,e:=newEpoch()
+	if e!=nil{return ForwardProjection{},e}
+	out,e:=projectForward(State{Epoch:epoch,Generation:1,Checkpoint:p},raw,pin,now.UnixMilli())
+	if e!=nil{return ForwardProjection{},e}
+	if e=ctx.Err();e!=nil{return ForwardProjection{},e}
+	return out,nil
+}

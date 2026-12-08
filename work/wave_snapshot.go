@@ -489,6 +489,7 @@ func (a *application) waveSnapshotsPath() string {
 
 // syncWaveSnapshot updates active/historical wave snapshots with strict live-vs-replay isolation.
 func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.Bar, asOf time.Time) {
+	if a.v3SnapshotChart() { return }
 	if s == nil || s.wave == nil || len(bars) == 0 {
 		return
 	}

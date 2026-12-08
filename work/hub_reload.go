@@ -12,6 +12,7 @@ import (
 func (a *application) reloadHubCharts() {
 	clear(a.ext)
 	clear(a.news)
+	for sym := range a.quotes { if market.IsUSStock(sym) || market.IsEastmoney(sym) { delete(a.quotes,sym) } }
 	if a.waveData != nil {
 		a.waveData.invalidateAll()
 	}

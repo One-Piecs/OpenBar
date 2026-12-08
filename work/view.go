@@ -457,6 +457,8 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 	switch {
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
+	case a.v3SnapshotChart() && !a.loading:
+		text, col = "V3 Cache Snapshot", k.amber
 	case a.stream == live && a.delay() > 0:
 		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
 	case a.stream == live:

@@ -195,6 +195,7 @@ func (a *application) paneInput(ev ui.InputEvent) bool {
 
 // chanDataFresh reports whether live market data is fresh enough to display a forward forecast.
 func (a *application) chanDataFresh() bool {
+	if a.v3SnapshotChart() { return false }
 	if a.replay.active {
 		return true
 	}

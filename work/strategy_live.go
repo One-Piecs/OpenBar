@@ -77,7 +77,7 @@ func (a *application) armAutoTrade() {
 	at := a.autoState()
 	cfg := &a.set.AutoTrade
 	e, ok := a.autoStrategy()
-	if !ok || !a.realTrade.On || a.replay.active {
+	if !ok || !a.realTrade.On || a.replay.active || a.v3SnapshotChart() {
 		at.Error = lang.T("请先选择策略，并打开真实交易工具栏")
 		return
 	}
@@ -197,7 +197,7 @@ func (a *application) pollAutoTrade() {
 	if !at.On {
 		return
 	}
-	if a.replay.active {
+	if a.replay.active || a.v3SnapshotChart() {
 		a.resetTradingChartContext()
 		return
 	}
@@ -661,7 +661,7 @@ func (a *application) strategySignalHook() {
 	cfg := &a.set.AutoTrade
 	at := a.autoState()
 	hook := strings.TrimSpace(cfg.SignalWebhook)
-	if !cfg.SignalHook || hook == "" || a.replay.active {
+	if !cfg.SignalHook || hook == "" || a.replay.active || a.v3SnapshotChart() {
 		at.SignalT = 0 // re-enabling starts from the bar closed then
 		return
 	}

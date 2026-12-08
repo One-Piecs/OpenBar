@@ -62,6 +62,7 @@ type syncOffer struct {
 func machineOwn(s, from settings) settings {
 	s.TqUser, s.TqPass = from.TqUser, from.TqPass
 	s.HubOff, s.HubURL, s.HubToken = from.HubOff, from.HubURL, from.HubToken
+	s.HubV2 = from.HubV2
 	s.HubEmbeddedOff, s.HubRegion = from.HubEmbeddedOff, from.HubRegion
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt

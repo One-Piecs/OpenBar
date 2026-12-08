@@ -51,6 +51,7 @@ const (
 
 type hubConfig struct {
 	off         bool
+	v2          bool
 	url, token  string
 	embeddedOff bool
 	region      string
@@ -379,13 +380,14 @@ func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
 	return market.LongbridgeResolverConfig{
 		ManualURL:       a.set.HubURL,
 		ManualToken:     a.set.HubToken,
-		EmbeddedEnabled: !a.set.HubOff && !a.set.HubEmbeddedOff,
+		EmbeddedEnabled: !a.set.HubOff && a.set.HubV2 && !a.set.HubEmbeddedOff,
 	}
 }
 
 func (a *application) syncHubConfig() {
 	if a.embeddedHub != nil {
 		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
+		if !a.set.HubV2 || a.set.HubOff { _ = a.embeddedHub.Stop() }
 	}
 	if a.hubResolver != nil {
 		a.hubResolver.Configure(a.hubResolverConfig())
@@ -609,6 +611,7 @@ func (a *application) followFunding(ctx context.Context, f *sharedFeed, perp mar
 // feeds. A first page that does not come ends it, and the next cell to
 // show the market starts another.
 func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string, needInfo bool) {
+	if v3, ok := feed.(v3ChartFeed); ok { a.loadV3ChartSnapshot(ctx, f, v3, sym, iv); return }
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
@@ -955,6 +958,7 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 		mu.Unlock()
 		if len(batch) > 0 {
 			a.post(func() {
+				if ctx.Err() != nil { return }
 				maps.Copy(a.quotes, batch)
 				now := time.Now()
 				for _, t := range batch {
@@ -1284,6 +1288,7 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
+	if a.useV3Hub(sym) { return newV3ChartFeed(a.set.StocksETH) }
 	switch {
 	case strings.HasPrefix(sym, "US:"):
 		if a.set.HubOff {
@@ -1309,6 +1314,7 @@ func (a *application) feedOf(sym string) market.Feed {
 // stock's with extended hours when StocksETH is enabled. It reads the
 // settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
+	if a.useV3Hub(sym) { return newV3ChartFeed(a.set.StocksETH) }
 	if market.IsYahoo(sym) {
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH

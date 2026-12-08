@@ -424,6 +424,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	s.forecastSnapshot = chanForecastSnapshot{}
 	s.forecastSnapshotKey = ""
 	s.forecastHistory = nil
+	if a.v3SnapshotChart() { return }
 	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active)
 	if identity != s.forecastSnapshotIdentity {
 		s.forecastSnapshotIdentity = identity

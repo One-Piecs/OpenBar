@@ -48,6 +48,8 @@ type settings struct {
 	// settings.json. HubEmbeddedOff disables the built-in OAuth Longbridge Hub
 	// fallback, and HubRegion selects its upstream endpoint region ("" or "cn").
 	HubOff           bool   `json:",omitempty"`
+	// HubV2 is explicit legacy opt-in. Missing/false selects the V3 cache-only route.
+	HubV2            bool   `json:",omitempty"`
 	HubURL, HubToken string `json:",omitempty"`
 	HubEmbeddedOff   bool   `json:",omitempty"`
 	HubRegion        string `json:",omitempty"`

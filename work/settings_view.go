@@ -75,6 +75,7 @@ var hubRegions = []option{
 func (a *application) currentHubConfig() hubConfig {
 	return hubConfig{
 		off:         a.set.HubOff,
+		v2:          a.set.HubV2,
 		url:         a.set.HubURL,
 		token:       a.set.HubToken,
 		embeddedOff: a.set.HubEmbeddedOff,
@@ -175,6 +176,7 @@ func (a *application) closeSettings(keep bool) {
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
 		a.set.HubOff, a.set.HubURL, a.set.HubToken = a.beforeHub.off, a.beforeHub.url, a.beforeHub.token
 		a.set.HubEmbeddedOff, a.set.HubRegion = a.beforeHub.embeddedOff, a.beforeHub.region
+		a.set.HubV2 = a.beforeHub.v2
 		a.syncHubConfig()
 		if a.hubAuthChanged {
 			a.reloadHubCharts()
@@ -189,6 +191,7 @@ func (a *application) closeSettings(keep bool) {
 }
 
 func (a *application) queryHubMeta() {
+	if !a.set.HubV2 { return }
 	a.hubTesting = true
 	a.hubSource = market.LongbridgeSourceNone
 	a.hubMeta = nil
@@ -239,7 +242,7 @@ func (a *application) cancelHubOAuth() {
 }
 
 func (a *application) startHubOAuth() {
-	if a.embeddedHub == nil || a.hubOAuthLoggingIn {
+	if !a.set.HubV2 || a.embeddedHub == nil || a.hubOAuthLoggingIn {
 		return
 	}
 	a.cancelHubOAuth()
@@ -755,7 +758,7 @@ func dayStarts(st *style) []option {
 // dataPage configures Longbridge Hub (local > manual > embedded OAuth) for
 // US, A-share and HK, plus the 快期 account China's futures come with.
 func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
-	if !a.set.HubOff && !a.hubAutoQueried {
+	if !a.set.HubOff && a.set.HubV2 && !a.hubAutoQueried {
 		a.hubAutoQueried = true
 		a.queryHubMeta()
 	}
@@ -765,13 +768,20 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		a.hubTestErr = ""
 	}
 	section(c, t, "Longbridge Hub")
-	ui.Text(c, lang.T("美股、A 股和港股的报价、K 线与实时推送优先走 Longbridge Hub，失败自动回落 Yahoo、东方财富或腾讯。优先级：本地服务 > 手工配置服务地址和令牌 > OAuth 登录内嵌服务。")).
+	ui.Text(c, lang.T("默认 Hub V3：仅美股/港股常规时段 1m 已登记因子缓存快照，不支持实时推送，缺失时不自动回退。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
 	row(c, "启用", func() {
 		hubOn := !a.set.HubOff
 		ui.Checkbox(c.Key("hub-on"), &hubOn, lang.T("优先使用 Longbridge Hub"))
 		a.set.HubOff = !hubOn
 	})
+	row(c, "协议", func() {
+		ui.Checkbox(c.Key("hub-v2"), &a.set.HubV2, lang.T("使用旧版 Hub V2（显式回滚）"))
+	})
+	if !a.set.HubV2 {
+		ui.Text(c, lang.T("V3: OPENBAR_V3_HUB_URL（默认 http://127.0.0.1:44131）、LB_HUB_TOKEN。旧版地址、令牌与 OAuth 仅在 V2 模式使用。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+	}
+	if a.set.HubV2 {
 	row(c, "服务地址", func() {
 		ui.TextInput(c.Key("hub-url"), &a.set.HubURL).Width(260).Height(28).FontSize(13).
 			Background(k.field).Placeholder("http://127.0.0.1:44130").Label(lang.T("Longbridge Hub 地址"))
@@ -848,6 +858,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；连接顺序为本地服务（环境变量 / hub.local.env）> 手工配置地址和令牌 > OAuth 登录内嵌服务。关闭总开关后将直接走 Yahoo / 东方财富。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
 
+	}
 	section(c, t, "国内期货")
 	sectionNote(c, t, "上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")
 	row(c, "快期账号", func() {

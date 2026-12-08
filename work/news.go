@@ -34,7 +34,7 @@ type newsState struct {
 }
 
 func (a *application) newsAvailable(sym string) bool {
-	return !a.set.HubOff && market.HubSupportsSymbol(sym)
+	return !a.set.HubOff && a.set.HubV2 && market.HubSupportsSymbol(sym)
 }
 
 func (a *application) newsLang() string {
