@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 3972df62f1ed4a53f1443287ac9155443e737536
+          ref: b34469a7412739469001218a66d96eb54bde4dbc
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -84,3 +84,15 @@ jobs:
         env:
           HUB_SYNTHETIC_LONG_PERIOD_OUT: ${{ github.workspace }}/hub-long-period-contract.json
         run: go test -count=1 -run '^TestPinnedHubLongPeriodChartContract$' .
+      - name: Generate independent Shanghai and Shenzhen stock transcripts
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_CN_OUT: ${{ github.workspace }}/hub-cn-stock-contract.json
+        run: go test -count=1 -run '^TestOpenBarCNStockWireContract$' .
+      - name: Consume pinned Shanghai and Shenzhen stock transcripts
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_CN_OUT: ${{ github.workspace }}/hub-cn-stock-contract.json
+        run: go test -count=1 -run '^TestPinnedHubCNStockChartContract$' .

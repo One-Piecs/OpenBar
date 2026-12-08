@@ -14,6 +14,7 @@ import (
 // The returned record is selected once; callers must not infer freshness
 // or automatically substitute a different record during an existing session.
 func (c *Client) FetchFactorRecord(ctx context.Context,symbol string)([]byte,string,error){
+	if !IsResearchSymbol(symbol){return nil,"",ErrInvalid}
 	return c.FetchFactorRecordForPeriod(ctx,symbol,"1m")
 }
 

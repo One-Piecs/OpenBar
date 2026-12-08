@@ -54,8 +54,16 @@ func v3ChartSymbol(sym string)(string,error){
 	case "HKEX":
 		code=strings.TrimLeft(code,"0")
 		if code!=""{return code+".HK",nil}
+	case "SSE","SZSE":
+		// Conservative ordinary A-share stock code families. Do not map
+		// known indices, funds or B-share families to stock factors.
+		in,valid:=market.InstrumentOf(sym)
+		if !valid||in.Index||len(code)!=6||strings.Trim(code,"0123456789")!=""{break}
+		prefix:=code[:3]
+		if ex=="SSE"&&slices.Contains([]string{"600","601","603","605","688"},prefix){return code+".SH",nil}
+		if ex=="SZSE"&&slices.Contains([]string{"000","001","002","003","300","301"},prefix){return code+".SZ",nil}
 	}
-	return "",errors.New("Hub V3 snapshot supports US/HK stocks only; explicitly select V2 for other markets")
+	return "",errors.New("Hub V3 snapshot supports US/HK and supported SH/SZ stock codes only; explicitly select V2 for other instruments")
 }
 
 const (

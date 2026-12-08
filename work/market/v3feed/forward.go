@@ -11,7 +11,7 @@ import (
 
 // Wire-compatible subset of Hub v3 adjustment at
 // 942c24d2cd594e7ce4aa6d3a8d979aa840b91b91.
-// Only canonical US/HK regular 1m, native 1d and boundary-validated 1w/1M date-v1 inputs are admitted.
+// Only canonical US/HK/SH/SZ regular 1m, native 1d and boundary-validated 1w/1M date-v1 inputs are admitted.
 const MaxFactorRecordBytes = 1 << 20
 const maxFactorBands = 4096
 

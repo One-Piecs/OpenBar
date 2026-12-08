@@ -142,6 +142,7 @@ func openV3PreviewWithCheck(ctx context.Context,args []string,token string,stder
 	}
 	d,interval,e:=v3feed.ResolveForwardInput(raw,*pin,d,start,end,time.Now())
 	if e!=nil{client.Close();return nil,fmt.Errorf("factor record pin, dataset, interval or availability mismatch: %w",e)}
+	if !v3feed.IsResearchSymbol(d.Symbol){client.Close();return nil,errV3NativeInput}
 		if check{
 		defer client.Close()
 		if *dir==""{

@@ -53,7 +53,7 @@ func TestV3OrdinaryChartSnapshotOnly(t *testing.T){
 	defer srv.Close()
 	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
 	ctx:=context.Background()
-	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","2w",0},{"US:AAPL","1m",1},{"SSE:600519","1m",0}}{
+	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","2w",0},{"US:AAPL","1m",1},{"SSE:000001","1m",0}}{
 		if bars,e:=v.Klines(ctx,tc.sym,tc.iv,tc.end,1000);e==nil||bars!=nil{t.Fatal("unsupported accepted",tc,e)}
 	}
 	if calls.Load()!=0{t.Fatal("unsupported request used network")}
