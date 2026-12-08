@@ -105,10 +105,15 @@ func reportResearch(ctx context.Context, feed *market.ResearchFeed, asOf time.Ti
 	return out, nil
 }
 
-// runResearchPreview is an explicit local CLI workspace entry. It does not
-// construct an application, subscribe to feeds, or touch saved live settings.
-func runResearchPreview(ctx context.Context, args []string, out, stderr io.Writer) error {
-	fs := flag.NewFlagSet("research-preview", flag.ContinueOnError)
+type researchOptions struct {
+	Path, Manifest string
+	Pin            market.ResearchFeedPin
+	AsOf           time.Time
+	Config         researchStructureConfig
+}
+
+func parseResearchOptions(ctx context.Context, args []string, stderr io.Writer) (researchOptions, error) {
+	fs := flag.NewFlagSet("research", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	path := fs.String("bundle", "", "trusted local display bundle path")
 	manifest := fs.String("manifest", "", "trusted local timeline manifest (instead of bundle and pin)")
@@ -126,28 +131,37 @@ func runResearchPreview(ctx context.Context, args []string, out, stderr io.Write
 	fs.Float64Var(&cfg.WaveFactor, "wave-factor", 1.8, "Wave ATR multiplier")
 	fs.BoolVar(&cfg.WaveLogScale, "wave-log", false, "Wave log price scale")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return researchOptions{}, err
 	}
 	if (*path == "" && *manifest == "") || (*manifest != "" && (*path != "" || pin != (market.ResearchFeedPin{}))) || *cutoff <= 0 || *cutoff > time.Now().UnixMilli() || fs.NArg() != 0 {
-		return market.ErrResearchUnavailable
+		return researchOptions{}, market.ErrResearchUnavailable
 	}
 	if err := ctx.Err(); err != nil {
+		return researchOptions{}, err
+	}
+	return researchOptions{Path: *path, Manifest: *manifest, Pin: pin, AsOf: time.UnixMilli(*cutoff), Config: cfg}, nil
+}
+
+// runResearchPreview is an explicit local CLI workspace entry. It does not
+// construct an application, subscribe to feeds, or touch saved live settings.
+func runResearchPreview(ctx context.Context, args []string, out, stderr io.Writer) error {
+	opts, err := parseResearchOptions(ctx, args, stderr)
+	if err != nil {
 		return err
 	}
-	asOf := time.UnixMilli(*cutoff)
 	var result any
-	if *manifest != "" {
-		report, err := reportResearchTimeline(ctx, *manifest, asOf, cfg)
+	if opts.Manifest != "" {
+		report, err := reportResearchTimeline(ctx, opts.Manifest, opts.AsOf, opts.Config)
 		if err != nil {
 			return err
 		}
 		result = report
 	} else {
-		f, err := market.LoadResearchFeed(*path, pin, asOf)
+		f, err := market.LoadResearchFeed(opts.Path, opts.Pin, opts.AsOf)
 		if err != nil {
 			return err
 		}
-		report, err := reportResearch(ctx, f, asOf, cfg)
+		report, err := reportResearch(ctx, f, opts.AsOf, opts.Config)
 		if err != nil {
 			return err
 		}

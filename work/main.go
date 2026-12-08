@@ -30,6 +30,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--research-workspace" {
+		if err := runResearchWindow(os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -127,4 +134,26 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		os.Exit(1)
 	}
+}
+
+func runResearchWindow(args []string) error {
+	ctx := context.Background()
+	opts, err := parseResearchOptions(ctx, args, os.Stderr)
+	if err != nil {
+		return err
+	}
+	w, err := newResearchWorkspace(ctx, opts)
+	if err != nil {
+		return err
+	}
+	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
+	mygo.App.OnLocaleChanged(func(tag string) { lang.Set(tag) })
+	mygo.App.WhenReady(func() {
+		lang.Set(mygo.App.Locale())
+		mygo.NewWindow(mygo.WindowOptions{
+			Title: lang.T("离线研究工作区"), Width: 1120, Height: 760, MinWidth: 960, MinHeight: 560,
+			Content: ui.View(w.render),
+		})
+	})
+	return mygo.App.Run()
 }

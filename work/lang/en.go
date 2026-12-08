@@ -2,6 +2,21 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"离线研究工作区": "Offline research workspace",
+	"仅回顾性结构预览 · 覆盖及最终性未知 · 不用于实时信号": "Retrospective geometry only · Unknown coverage and finality · Not for live signals",
+	"常规交易时段": "Regular session",
+	"归档时间（UTC）：%s": "Archived at (UTC): %s",
+	"切换缠论结构": "Toggle Chan geometry",
+	"切换波浪转折点": "Toggle Wave pivots",
+	"分型 %d · 笔 %d · 线段 %d · Wave %d": "Fractals %d · Strokes %d · Segments %d · Wave %d",
+	"蓝色：笔及笔中枢；橙色：线段及线段中枢；紫色：波浪转折点": "Blue: strokes and centers; orange: segments and centers; purple: Wave pivots",
+	"波浪不可用：缺少可靠收盘边界": "Wave unavailable: missing reliable close boundary",
+	"波浪转折点不足": "Insufficient Wave pivots",
+	"快照无可显示行情": "No bars available in this snapshot",
+	"研究上一页": "Research previous page",
+	"研究下一页": "Research next page",
+	"分页仅改变显示范围；横轴按已有K线排列，缺口不补造。": "Pages only change display; the axis follows observed bars without filling gaps.",
+	"前复权": "Forward adjusted",
 	"砖形图暂不显示缠论结构线，方案仍按原始K线计算。":      "Chan structure lines are hidden on Renko charts; setups use the original candles.",
 	"当前方案（价位已冻结）":                   "Current setup (levels frozen)",
 	"等待有效的最新预判以生成新方案":               "Waiting for a valid latest outlook to generate a new setup",
