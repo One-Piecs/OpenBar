@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,13 @@ type Yahoo struct {
 	HTTP  *http.Client
 	Base  string        // the endpoints' host, "" for Yahoo's; for the tests
 	Every time.Duration // how often Stream and Watch ask, 0 for 5 and 10 seconds
+	// Backup takes over when one of Yahoo's own requests fails. NewYahoo
+	// installs Sina/Naver/Cboe; tests of Yahoo itself leave it nil.
+	Backup yahooBackup
+	// rest is shared by the copies the app hands to its charts: once Yahoo
+	// has failed, they all go to the backup for a while rather than retry a
+	// throttled endpoint on every frame.
+	rest *yahooRest
 	// RTH keeps a future's intraday bars to the regular trading hours, 8:30
 	// to 15:15 in Chicago (9:30 to 16:15 New York time), as TradingView's
 	// RTH does for every CME, CBOT, NYMEX and COMEX contract; without it
@@ -39,6 +47,58 @@ type Yahoo struct {
 	// ETH does. Yahoo has nothing from 20:00 to 4:00, and gives the bars
 	// outside the regular hours no volume.
 	ETH bool
+}
+
+// yahooRest is the shared cool-off after a failed request. Yahoo answers
+// 429 for a while once it has throttled an address; asking again at once
+// from every chart only keeps it shut.
+type yahooRest struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+func (r *yahooRest) resting() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return time.Now().Before(r.until)
+}
+
+func (r *yahooRest) fail() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.until = time.Now().Add(15 * time.Minute)
+}
+
+func (r *yahooRest) passed() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.until = time.Time{}
+}
+
+// NewYahoo is the app's Yahoo with the free backup sources installed. The
+// backup only ever runs after one of Yahoo's requests has failed.
+func NewYahoo(h *http.Client) Yahoo {
+	return Yahoo{HTTP: h, Backup: NewBackup(h), rest: &yahooRest{}}
+}
+
+func (y Yahoo) onBackup() bool { return y.rest != nil && y.rest.resting() }
+
+// failedOver is whether err is Yahoo failing, so the backup should answer:
+// a request the caller gave up on (a chart switched away) is not.
+func (y Yahoo) failedOver(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() == nil && y.Backup != nil
+}
+
+func (y Yahoo) failed() {
+	if y.rest != nil {
+		y.rest.fail()
+	}
+}
+
+func (y Yahoo) passed() {
+	if y.rest != nil {
+		y.rest.passed()
+	}
 }
 
 const yahooBase = "https://query1.finance.yahoo.com"
@@ -385,11 +445,28 @@ func (in Instrument) SessionStart(t int64) int64 {
 	return s.UnixMilli()
 }
 
-// Klines returns up to limit bars opening at or before end, oldest first, as
+// Klines asks Yahoo first and falls back to the free sources if it does not
+// answer. The fallback is skipped entirely while Yahoo is cooling off.
+func (y Yahoo) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {
+		return y.Backup.Klines(ctx, symbol, interval, end, limit)
+	}
+	got, err := y.klines(ctx, symbol, interval, end, limit)
+	if y.failedOver(ctx, err) && y.Backup.Has(symbol) {
+		y.failed()
+		return y.Backup.Klines(ctx, symbol, interval, end, limit)
+	}
+	if err == nil {
+		y.passed()
+	}
+	return got, err
+}
+
+// klines returns up to limit bars opening at or before end, oldest first, as
 // Binance.Klines does: end is Unix ms, 0 for now, and fewer than limit means
 // the history Yahoo keeps begins there. It asks back in widening steps until
 // it has limit bars or reaches that beginning.
-func (y Yahoo) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+func (y Yahoo) klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
 	in, ok := InstrumentOf(symbol)
 	if !ok || !IsYahoo(symbol) {
 		return nil, fmt.Errorf("yahoo: no market %q", symbol)
@@ -490,7 +567,13 @@ func groupBars(bars []Bar, n int, ms int64, sessionStart func(int64) int64, from
 // Yahoo gives the bar holding period1 no volume, whatever it traded, so it
 // is asked from a second earlier: that bar opens before from and is left out.
 func (y Yahoo) chart(ctx context.Context, in Instrument, yi yahooInterval, from, to int64, prepost bool) ([]Bar, error) {
-	q := url.Values{"interval": {yi.name}, "period1": {strconv.FormatInt(from-1, 10)}, "period2": {strconv.FormatInt(to, 10)}}
+	// Ask for the split/dividend events and Yahoo's adjusted close: stocks
+	// are drawn 前复权 by default, as Chinese apps show them. The ratio of
+	// adjclose to close scales a bar's whole OHLC onto the latest basis.
+	q := url.Values{
+		"interval": {yi.name}, "period1": {strconv.FormatInt(from-1, 10)}, "period2": {strconv.FormatInt(to, 10)},
+		"events": {"div,split"}, "includeAdjustedClose": {"true"},
+	}
 	if prepost {
 		q.Set("includePrePost", "true")
 	}
@@ -519,6 +602,21 @@ func (y Yahoo) chart(ctx context.Context, in Instrument, yi yahooInterval, from,
 // asks for the last few bars again and again, from a few days back the
 // first time, so that a closed market has its last bar too.
 func (y Yahoo) Stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {
+	if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {
+		return y.Backup.Stream(ctx, symbol, interval, fn)
+	}
+	err := y.stream(ctx, symbol, interval, fn)
+	if y.failedOver(ctx, err) && y.Backup.Has(symbol) {
+		y.failed()
+		return y.Backup.Stream(ctx, symbol, interval, fn)
+	}
+	if err == nil || ctx.Err() != nil {
+		y.passed()
+	}
+	return err
+}
+
+func (y Yahoo) stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {
 	in, ok := InstrumentOf(symbol)
 	if g, cal := calendarGrouping(interval, in.clock()); ok && cal {
 		return g.stream(ctx, y, symbol, fn)
@@ -543,8 +641,11 @@ func (y Yahoo) Stream(ctx context.Context, symbol, interval string, fn func(bar 
 		case yi.ms >= 86_400_000:
 			from = now.Add(-30 * day).UnixMilli()
 		}
-		if last > 0 {
-			from = last - size // the bar before too, in case the newest is the first of a new one
+		// The bar before too, in case the newest is the first of a new one.
+		// Days and longer keep the weeks back: asked from after its last
+		// day, Yahoo answers the latest quote alone, nothing to place it by.
+		if last > 0 && yi.ms < 86_400_000 {
+			from = last - size
 		}
 		got, err := y.chart(ctx, in, yi, from/1000, now.Add(time.Minute).Unix(), p.prepost)
 		if err != nil {
@@ -571,10 +672,45 @@ func (y Yahoo) Stream(ctx context.Context, symbol, interval string, fn func(bar 
 	}
 }
 
-// Symbols looks markets up: a future or a currency pair from the table, a
+func (y Yahoo) Symbols(ctx context.Context, names ...string) ([]Symbol, error) {
+	if y.onBackup() && y.Backup != nil {
+		var all []string
+		for _, n := range names {
+			if y.Backup.Has(n) {
+				all = append(all, n)
+			}
+		}
+		if len(all) == len(names) {
+			return y.Backup.Symbols(ctx, all...)
+		}
+	}
+	got, err := y.symbols(ctx, names...)
+	if err == nil {
+		y.passed()
+		return got, nil
+	}
+	if y.failedOver(ctx, err) {
+		var use []string
+		for _, n := range names {
+			if y.Backup.Has(n) {
+				use = append(use, n)
+			}
+		}
+		if len(use) > 0 {
+			back, berr := y.Backup.Symbols(ctx, use...)
+			if berr == nil {
+				y.failed()
+				return back, nil
+			}
+		}
+	}
+	return got, err
+}
+
+// symbols looks markets up: a future or a currency pair from the table, a
 // stock from its chart's heading, for its name and how many decimals its
 // prices take.
-func (y Yahoo) Symbols(ctx context.Context, names ...string) ([]Symbol, error) {
+func (y Yahoo) symbols(ctx context.Context, names ...string) ([]Symbol, error) {
 	var out []Symbol
 	for _, n := range names {
 		in, ok := InstrumentOf(n)
@@ -629,13 +765,48 @@ func parseMeta(body []byte) (yahooMeta, error) {
 	return r.Chart.Result[0].Meta, nil
 }
 
-// Quotes is the last price and the last session's close of each market, in
+func (y Yahoo) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
+	usable := func() []string {
+		var use []string
+		if y.Backup == nil {
+			return use
+		}
+		for _, id := range ids {
+			if y.Backup.Has(id) {
+				use = append(use, id)
+			}
+		}
+		return use
+	}
+	if y.onBackup() {
+		if use := usable(); len(use) == len(ids) {
+			return y.Backup.Quotes(ctx, use)
+		}
+	}
+	got, err := y.quotes(ctx, ids)
+	if err != nil {
+		if use := usable(); y.failedOver(ctx, err) && len(use) > 0 {
+			back, berr := y.Backup.Quotes(ctx, use)
+			if berr == nil {
+				y.failed()
+				return back, nil
+			}
+		}
+		return got, err
+	}
+	y.passed()
+	return got, nil
+}
+
+// quotes is the last price and the last session's close of each market, in
 // one request a score of them. A currency pair's come from its hours, one
 // request a pair: spark rounds a pair to four decimals (its priceHint), and
-// its days close at the day before's close (see plan).
-func (y Yahoo) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
+// its days close at the day before's close (see plan). A request failing
+// leaves out only its markets: the error comes back with none to show.
+func (y Yahoo) quotes(ctx context.Context, ids []string) ([]Ticker, error) {
 	var rest []string
 	var out []Ticker
+	var failed error
 	for _, id := range ids {
 		in, _ := InstrumentOf(id)
 		if !in.FX {
@@ -644,7 +815,7 @@ func (y Yahoo) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
 		}
 		t, ok, err := y.pairQuote(ctx, in)
 		if err != nil {
-			return nil, err
+			failed = err
 		}
 		if ok {
 			out = append(out, t)
@@ -652,9 +823,12 @@ func (y Yahoo) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
 	}
 	got, err := y.spark(ctx, rest)
 	if err != nil {
-		return nil, err
+		failed = err
 	}
 	out = append(out, got...)
+	if len(out) == 0 && failed != nil {
+		return nil, failed
+	}
 	slices.SortFunc(out, func(a, b Ticker) int { return cmp.Compare(a.Symbol, b.Symbol) })
 	return out, nil
 }
@@ -679,9 +853,11 @@ func (y Yahoo) pairQuote(ctx context.Context, in Instrument) (Ticker, bool, erro
 	return t, true, nil
 }
 
-// spark asks for the quotes of ids over a day of days.
+// spark asks for the quotes of ids over a day of days, a score at a time:
+// those of the requests that came, and the last error of those that did not.
 func (y Yahoo) spark(ctx context.Context, ids []string) ([]Ticker, error) {
 	var out []Ticker
+	var failed error
 	for i := 0; i < len(ids); i += 20 {
 		chunk := ids[i:min(i+20, len(ids))]
 		var tickers []string
@@ -698,15 +874,17 @@ func (y Yahoo) spark(ctx context.Context, ids []string) ([]Ticker, error) {
 		q := url.Values{"symbols": {strings.Join(tickers, ",")}, "range": {"1d"}, "interval": {"1d"}}
 		body, err := get(ctx, y.HTTP, y.base()+"/v8/finance/spark?"+q.Encode())
 		if err != nil {
-			return nil, fmt.Errorf("yahoo quotes: %w", err)
+			failed = fmt.Errorf("yahoo quotes: %w", err)
+			continue
 		}
 		got, err := parseSpark(body, byTicker)
 		if err != nil {
-			return nil, fmt.Errorf("yahoo quotes: %w", err)
+			failed = fmt.Errorf("yahoo quotes: %w", err)
+			continue
 		}
 		out = append(out, got...)
 	}
-	return out, nil
+	return out, failed
 }
 
 // parseSpark reads {"NQ=F": {"close": [...], "chartPreviousClose": p}, ...}:
@@ -744,12 +922,13 @@ func parseSpark(body []byte, byTicker map[string]string) ([]Ticker, error) {
 	return out, nil
 }
 
-// Watch calls fn with each market's quote every ten seconds or so, until ctx
-// ends or a request fails.
+// Watch calls fn with each market's quote every five seconds or so, as
+// often as Stream asks for the chart's bars, until ctx ends or no quote
+// comes.
 func (y Yahoo) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {
-	every := y.Every * 2
+	every := y.Every
 	if every == 0 {
-		every = 10 * time.Second
+		every = 5 * time.Second
 	}
 	for {
 		got, err := y.Quotes(ctx, symbols)
@@ -771,8 +950,23 @@ func (y Yahoo) Watch(ctx context.Context, symbols []string, fn func(Ticker)) err
 // markets, the NYSE, NYSE American and Arca, and Cboe's BZX.
 var usExchanges = map[string]bool{"NMS": true, "NGM": true, "NCM": true, "NYQ": true, "ASE": true, "PCX": true, "BTS": true}
 
-// Search finds US stocks and ETFs by symbol or name.
 func (y Yahoo) Search(ctx context.Context, query string) ([]Instrument, error) {
+	if y.onBackup() && y.Backup != nil {
+		return y.Backup.Search(ctx, query)
+	}
+	got, err := y.search(ctx, query)
+	if y.failedOver(ctx, err) {
+		y.failed()
+		return y.Backup.Search(ctx, query)
+	}
+	if err == nil {
+		y.passed()
+	}
+	return got, err
+}
+
+// search finds US stocks and ETFs by symbol or name.
+func (y Yahoo) search(ctx context.Context, query string) ([]Instrument, error) {
 	q := url.Values{"q": {query}, "quotesCount": {"12"}, "newsCount": {"0"}, "listsCount": {"0"}}
 	base := y.base()
 	if base == yahooBase {
@@ -836,6 +1030,7 @@ type chartResponse struct {
 		Result []struct {
 			Meta struct {
 				Timezone    string  `json:"exchangeTimezoneName"`
+				Type        string  `json:"instrumentType"` // FUTURE for the CME's
 				Granularity string  `json:"dataGranularity"`
 				Regular     float64 `json:"regularMarketPrice"`
 				// Intraday only: see tradingPeriods.
@@ -853,6 +1048,9 @@ type chartResponse struct {
 					Close  []*float64 `json:"close"`
 					Volume []*float64 `json:"volume"`
 				} `json:"quote"`
+				Adjusted []struct {
+					AdjClose []*float64 `json:"adjclose"`
+				} `json:"adjclose"`
 			} `json:"indicators"`
 		} `json:"result"`
 		Error *struct {
@@ -920,6 +1118,10 @@ func parseChart(body []byte, interval string) (Chart, error) {
 		return Chart{}, fmt.Errorf("unexpected chart shape: %.200s", body)
 	}
 	q := res.Indicators.Quote[0]
+	var adj []*float64
+	if len(res.Indicators.Adjusted) > 0 {
+		adj = res.Indicators.Adjusted[0].AdjClose
+	}
 	var sessions [][2]int64
 	for _, p := range tradingPeriods(res.Meta.Sessions) {
 		sessions = append(sessions, [2]int64{p.start, p.end})
@@ -933,7 +1135,16 @@ func parseChart(body []byte, interval string) (Chart, error) {
 			c.Skipped++
 			continue
 		}
-		b := Bar{T: ts * 1000, O: *o, H: *h, L: *l, C: *cl}
+		// Yahoo's adjclose is the close of this same bar on the latest
+		// dividend/split basis. Scaling the whole OHLC by adjclose/close
+		// gives 前复权 prices without shifting with the chart's end date.
+		factor := 1.0
+		if a := at(adj, i); a != nil && *cl > 0 && *a > 0 {
+			if f := *a / *cl; f > 0 && !math.IsNaN(f) && !math.IsInf(f, 0) {
+				factor = f
+			}
+		}
+		b := Bar{T: ts * 1000, O: *o * factor, H: *h * factor, L: *l * factor, C: *cl * factor}
 		if v := at(q.Volume, i); v != nil {
 			b.V = *v
 		}
@@ -953,17 +1164,27 @@ func parseChart(body []byte, interval string) (Chart, error) {
 		c.Bars = append(c.Bars, b)
 	}
 	// While it trades, the last row is the latest quote, at its own time
-	// (12:05:23 among 1-minute bars, or Thursday among weeks beginning on
-	// Monday): it belongs to the bar it falls in. Its volume is not that
-	// bar's: none on a minute, the day's on a week.
+	// (12:05:23 among 1-minute bars, Thursday among weeks beginning on
+	// Monday): it belongs to the bar it falls in, its volume not that bar's
+	// (none on a minute, the day's on a week). Past the last day listed (a
+	// future's Sunday evening) it opens the day Yahoo lists from midnight.
 	if n := len(c.Bars); n >= 2 && size > 0 {
 		last, prev := c.Bars[n-1], &c.Bars[n-2]
-		// A day's or a week's bars open at one time of day (a day after
-		// the clocks go forward, an hour less than a day after the last).
-		quote := size < 86400 || clock(last.T) != clock(prev.T)
-		if last.T-prev.T < size*1000 && quote {
+		open := last.T
+		if size >= 86400 {
+			loc, err := time.LoadLocation(res.Meta.Timezone)
+			if err != nil || res.Meta.Timezone == "" {
+				loc = newYork
+			}
+			open = periodOpen(last.T, prev.T, interval, loc, res.Meta.Type == "FUTURE")
+		} else if last.T-prev.T < size*1000 {
+			open = prev.T
+		}
+		if open <= prev.T {
 			prev.H, prev.L, prev.C = max(prev.H, last.H), min(prev.L, last.L), last.C
 			c.Bars, c.Skipped = c.Bars[:n-1], c.Skipped+1
+		} else {
+			c.Bars[n-1].T = open
 		}
 	}
 	// One left that is no bar's opening, with nothing before it to fold into.
@@ -973,10 +1194,24 @@ func parseChart(body []byte, interval string) (Chart, error) {
 	return c, nil
 }
 
-// clock is the time of day in New York at t, Unix ms, in seconds.
-func clock(t int64) int {
-	n := time.UnixMilli(t).In(newYork)
-	return n.Hour()*3600 + n.Minute()*60 + n.Second()
+// periodOpen is when Yahoo's day, week or month (by interval) holding the
+// quote at t opens, Unix ms: at the time of day prev, a bar of its, opens
+// on loc's clock (so across a change of the clocks too), a week on Monday,
+// a month on the 1st. A future trades from 18:00 New York time for the
+// next day.
+func periodOpen(t, prev int64, interval string, loc *time.Location, future bool) int64 {
+	day, p := time.UnixMilli(t).In(loc), time.UnixMilli(prev).In(loc)
+	if future && time.UnixMilli(t).In(newYork).Hour() >= 18 {
+		day = day.AddDate(0, 0, 1)
+	}
+	y, m, d := day.Date()
+	switch interval {
+	case "1wk":
+		d -= (int(day.Weekday()) + 6) % 7
+	case "1mo":
+		d = 1
+	}
+	return time.Date(y, m, d, p.Hour(), p.Minute(), p.Second(), 0, loc).UnixMilli()
 }
 
 // A tradingPeriod is a session of a day of Yahoo's chart, [start, end) in

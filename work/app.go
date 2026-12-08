@@ -91,6 +91,7 @@ type application struct {
 	cross       crossPoint               // where the crosshair is, this frame
 	splitHeld   string                   // the line between charts being dragged
 	layoutMenu  bool                     // the layout menu is open
+	tabMenu     bool                     // the menu a new tab starts from is open
 	watchMenu   bool                     // the menu of where the watchlist goes is open
 	ivMenu      bool                     // the menu of every bar size is open
 	typeMenu    bool                     // the menu of chart types is open
@@ -148,6 +149,8 @@ type application struct {
 	news          map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
 	newsNow       func() time.Time     // clock for relative news timestamps (time.Now in production)
 	paper         paperForm            // the live paper trading bar's order being made
+	trading tradingState
+	realTrade realTradingState
 
 	searchIdx         int
 	searchReveal      bool
@@ -160,7 +163,8 @@ type application struct {
 	clip    *drawing // what Ctrl+C copied, and on which market
 	clipSym string
 	// The column's text tools under 文字: their menu.
-	textMenu bool
+	textMenu           bool
+	brushMenu, fibMenu bool // and those under 画笔 and 斐波那契回撤
 	// The object tree: open.
 	treeOpen bool
 
@@ -178,7 +182,9 @@ type application struct {
 	indEdit    int64
 	indBefore  indicator
 	stratOpen  bool
+	stratMenu  bool
 	stratID    int64
+	stratRange strategyRangeState // backtest date range and its cached result
 	scr        screenerState
 	ob         orderBookState
 	later      []func()
@@ -229,6 +235,10 @@ type application struct {
 	hubOAuthURL       string
 	hubOAuthErr       string
 	hubOAuthCancel    context.CancelFunc
+	// Inverted order-confirmation switches and local strategy hook settings.
+	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
+	signalHookBefore bool
+	signalWebhookBefore string
 	langBefore        string
 	lang              language
 	page              int
@@ -236,6 +246,15 @@ type application struct {
 	colors            map[string]*choice[ui.Color]
 
 	upd updates
+
+	// The chart area's tabs: the one shown is a.cells, with set.Layout,
+	// set.Active and set.Sync; the others keep their own charts and feeds
+	// (see tabs.go). symTab is the tab the symbol search was opened for, -1
+	// for the chart itself; opening is while the tabs' charts first ask for
+	// their bars.
+	tabs    []*tab
+	symTab  int
+	opening bool
 
 	intra    *intraday // the days' minutes, double-clicked open; nil closed
 	onCharts bool      // the pointer is over the charts, no dialog on top of them
@@ -275,6 +294,11 @@ type application struct {
 	apiErr  string
 	apiAddr string
 
+	// Strategy → live auto trading: see strategy_live.go. The arm flag is
+	// per session only; seen holds the signal ids already mirrored.
+	autoTrade     autoTradeRuntime
+	tradeNotifyOn bool
+
 	// What leaves the window, main.go's: a desktop notification, a PNG
 	// put on the clipboard, and files saved where the user picks, name
 	// suggested ("" when canceled). The tests keep them in.
@@ -287,6 +311,7 @@ type application struct {
 }
 
 func newApplication(set settings, file string, bin market.Binance, post func(func())) *application {
+	set.Tabs = tabsOf(set) // settings from before the tabs have the one chart area
 	tq := &market.TqSdk{HTTP: bin.HTTP}
 	tq.SetLogin(set.TqUser, set.TqPass)
 	oauthPath := ""
@@ -295,7 +320,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	}
 	embeddedHub := market.NewEmbeddedLongbridgeHub(oauthPath, set.HubRegion, "zh-CN")
 	a := &application{
-		bin: bin, yahoo: market.Yahoo{HTTP: bin.HTTP}, east: market.Eastmoney{HTTP: bin.HTTP},
+		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		waveData: newWaveDataManager(),
 		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
@@ -326,10 +351,19 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		menuPrice:      math.NaN(),
 	}
 	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
-	for _, cs := range set.Charts {
-		a.cells = append(a.cells, newCell(cs, set.Chart))
+	for _, ts := range set.Tabs {
+		t := &tab{tabSettings: ts}
+		if len(ts.Charts) == 0 { // a tab the file left empty
+			t.Charts = []chartSettings{{Symbol: "BTCUSDT", Interval: "1h"}}
+		}
+		for _, cs := range t.Charts {
+			t.cells = append(t.cells, newCell(cloneChart(cs), set.Chart))
+		}
+		a.tabs = append(a.tabs, t)
 	}
-	a.active, a.maxed = set.Active, -1
+	a.cells = a.tabs[set.Tab].cells
+	a.symTab = -1
+	a.active, a.maxed = min(max(set.Active, 0), len(a.cells)-1), -1
 	a.cell = a.activeCell()
 	return a
 }
@@ -379,9 +413,11 @@ func maxDrawingID(all map[string][]drawing) (id int64) {
 }
 
 func (a *application) start() {
-	for _, c := range a.cells[:a.shownCells()] {
-		a.on(c, func() { a.open(c.symbol, c.interval) })
+	a.opening = true // the charts ask for their bars: nothing new to keep yet
+	for _, t := range a.tabs {
+		a.openTab(t)
 	}
+	a.opening = false
 	a.watchQuotes()
 	a.loadAll()
 	a.loadPerps()
@@ -392,14 +428,26 @@ func (a *application) start() {
 	a.watchUpdates()
 	a.watchScripts()
 	a.watchSync()
+	a.resumeRealTradingProtection()
 	if a.set.LocalAPI {
 		a.syncLocalAPI()
 	}
 }
 
+// openTab asks for the bars of a tab's charts, the tabs not shown too: they
+// follow their markets while another shows.
+func (a *application) openTab(t *tab) {
+	for _, c := range t.cells[:min(len(t.cells), layoutCells(t.Layout))] {
+		if c.symbol == "" { // a blank tab, its market not chosen yet
+			continue
+		}
+		a.on(c, func() { a.open(c.symbol, c.interval) })
+	}
+}
+
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
-	for _, cl := range a.cells {
+	for _, cl := range a.allCells() {
 		a.on(cl, func() {
 			a.stopCompares()
 			a.cancelCellWaveRequests()
@@ -411,6 +459,8 @@ func (a *application) shutdown() {
 	a.closeScreener()
 	a.stopOrderBook()
 	a.stopLocalAPI()
+	a.stopTrading()
+	a.shutdownRealTrading()
 }
 
 func (a *application) cancelCellWaveRequests() {
@@ -455,11 +505,15 @@ func (a *application) save() {
 
 // current are the settings to keep, the charts' as they are.
 func (a *application) current() settings {
+	if a.opening {
+		return a.set
+	}
 	a.set.Charts = make([]chartSettings, len(a.cells))
 	for i, c := range a.cells {
 		a.set.Charts[i] = c.saved()
 	}
 	a.set.Active = a.active
+	a.captureTab()
 	s := a.set
 	if a.editing {
 		s.Chart = a.before
@@ -598,6 +652,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					}
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
+					// The watchlist's quote keeps up with the chart's newest bar.
+					if q, ok := a.quotes[sym]; ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
+						q.Last = bar.C
+						a.quotes[sym] = q
+					}
 				})
 				if previous > 0 && bar.T-previous > a.intervalMs() {
 					a.recoverFeedGap(f, feed, sym, iv, previous, bar.T)
@@ -836,13 +895,13 @@ func (a *application) watchQuotes() {
 	if a.stopWatch != nil {
 		a.stopWatch()
 	}
+	ctx, stop := context.WithCancel(context.Background())
+	a.stopWatch = stop
 	list := a.quotedSymbols()
 	a.watchedQuoted = slices.Clone(list)
 	if len(list) == 0 {
 		return
 	}
-	ctx, stop := context.WithCancel(context.Background())
-	a.stopWatch = stop
 	var missing []string
 	for _, s := range list {
 		if _, ok := a.infos[s]; !ok {
@@ -1485,14 +1544,21 @@ func (a *application) openSymSearch(seed string) {
 // leaving the watchlist as it is. In compare mode it overlays sym instead.
 func (a *application) choose(sym string) {
 	compare := a.symSearchCompare
-	a.symSearch, a.symSearchCompare = false, false
+	tab := a.symTab
+	a.symSearch, a.symSearchCompare, a.symTab = false, false, -1
 	a.clearSearch()
 	if compare {
 		a.addCompare(sym)
 		return
 	}
+	if tab >= 0 && tab < len(a.tabs) {
+		a.showTab(tab)
+	}
 	if sym != a.symbol {
 		a.openSynced(sym, a.interval)
+	}
+	if tab >= 0 { // the strip's price comes from the quotes, so follow it
+		a.watchQuotes()
 	}
 }
 

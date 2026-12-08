@@ -1,0 +1,572 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"candle/market"
+	"candle/pine"
+	"candle/trading"
+)
+
+// armedAuto sets up an armed strategy → live bridge on a Binance perpetual
+// chart with a strategy whose latest signal has already been consumed, so
+// tests can add one specific signal and check what the bridge does with it.
+func armedAuto(t *testing.T) (*application, *pine.StrategyResult) {
+	t.Helper()
+	a := testApp()
+	a.open("BTCUSDT.P", "1h")
+	a.loading, a.bars, a.atStart, a.stream = false, fakeBars(600, 3_600_000), true, live
+	a.addIndicator(kindOfMust(t, "strat_ma_cross"))
+	res := &pine.StrategyResult{Signals: []pine.StrategySignal{}}
+	a.set.AutoTrade.IndID = a.indicators[0].ID
+	a.set.AutoTrade.SizeMode = "percent"
+	a.set.AutoTrade.SizePct = 0.5
+	a.set.AutoTrade.AllowShort = true
+	a.trading.Profiles = []trading.Config{{
+		ID: "acct", Name: "acct", Default: true, Exchange: trading.Binance,
+		Market: trading.Perpetual, APIKey: "key", Secret: "secret",
+	}}
+	s := &a.realTrade
+	s.On = true
+	s.Kind = "market"
+	s.MarginMode = "cross"
+	s.QuantityUnit = "base"
+	id, err := a.realIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.bindRealIdentity(id)
+	s.Updated = time.Now()
+	s.Balances = []trading.Balance{{Asset: "USDT", Total: "1000", Free: "900"}}
+	// The series is fake: inject a result by replacing the vm's strategy.
+	at := a.autoState()
+	at.On = true
+	at.Symbol, at.Interval = a.symbol, a.interval
+	at.PolledAt = time.Now()
+	return a, res
+}
+
+// closeLastBar moves the chart's bars so the last one closed a second ago,
+// as the 2s poll sees it right after a bar closes.
+func closeLastBar(a *application) market.Bar {
+	bars := a.bars
+	shift := time.Now().UnixMilli() - time.Second.Milliseconds() - 3_600_000 - bars[len(bars)-1].T
+	for i := range bars {
+		bars[i].T += shift
+	}
+	a.clock = 0
+	return bars[len(bars)-1]
+}
+
+// autoFakeAPI records what the bridge sends, and drops the position it closes.
+type autoFakeAPI struct {
+	fakeTradingAPI
+	sent []string
+}
+
+func (f *autoFakeAPI) PlaceEntry(_ context.Context, r trading.OrderRequest, sl, tp string) (trading.EntryResult, error) {
+	f.sent = append(f.sent, "entry "+r.Side+" "+r.Amount+" sl="+sl)
+	return trading.EntryResult{Order: trading.Order{ID: "entry-1", ClientID: r.ClientID}}, nil
+}
+func (f *autoFakeAPI) Close(_ context.Context, p trading.Position) (trading.Order, error) {
+	f.sent = append(f.sent, "close "+p.Side)
+	f.positions = nil
+	return trading.Order{ID: "close-1"}, nil
+}
+func (f *autoFakeAPI) ReplaceProtection(context.Context, trading.Position, []trading.Order, string, string) ([]trading.Order, error) {
+	return nil, nil
+}
+func (f *autoFakeAPI) ProtectWithClientIDs(context.Context, trading.Position, string, string, string, string) ([]trading.Order, error) {
+	return nil, nil
+}
+
+// liveAuto is armedAuto with requests run at once against a fake exchange,
+// so a test sees each order the bridge sends and the refresh after it.
+func liveAuto(t *testing.T) (*application, *pine.StrategyResult, *autoFakeAPI) {
+	t.Helper()
+	a, res := armedAuto(t)
+	f := &autoFakeAPI{}
+	f.balances = a.realTrade.Balances
+	a.trading.makeClient = func(trading.Config, *http.Client) (tradingAPI, error) { return f, nil }
+	a.spawn = func(fn func()) { fn() }
+	a.realTrade.schedule = func(context.Context, func()) {}
+	a.set.AutoTrade.SizeMode, a.set.AutoTrade.Amount = "fixed", "0.002"
+	return a, res, f
+}
+
+// A forming bar must never fire an order: only the last CLOSED bar counts,
+// and only once, even when the same signal is seen on later frames.
+func TestAutoTradeOnlyNewClosedBars(t *testing.T) {
+	a, res := armedAuto(t)
+	at := a.autoState()
+	last := closeLastBar(a)
+	bars, _ := a.displayBars()
+	at.LastBarT = bars[len(bars)-2].T
+	// Two signals: an old one and one on the bar that just closed. Only the
+	// latter may be marked seen, and the cursor advances exactly once.
+	res.Signals = []pine.StrategySignal{
+		{Bar: len(bars) - 4, Time: bars[len(bars)-4].T, Kind: "entry", ID: "old", Side: 1, Price: 1},
+		{Bar: len(bars) - 1, Time: last.T, Kind: "exit", ID: "new", Side: 1, Price: 1},
+	}
+	injectAutoResult(t, a, res)
+	a.pollAutoTrade()
+	if at.LastBarT != last.T {
+		t.Fatalf("cursor = %d, want %d", at.LastBarT, last.T)
+	}
+	if len(at.Seen) != 1 {
+		t.Fatalf("seen = %v, want exactly one signal", at.Seen)
+	}
+	found := false
+	for k := range at.Seen {
+		if strings.HasSuffix(k, "|exit|new|1") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("wrong signal marked seen: %v", at.Seen)
+	}
+	// A second poll on the same frame must not reprocess it.
+	a.pollAutoTrade()
+	if len(at.Seen) != 1 {
+		t.Fatalf("signal reprocessed: %v", at.Seen)
+	}
+}
+
+// Arming refuses to run without live trading, on a spot account, or for a
+// chart other than the live bar's; an OKX perpetual, whose exchange symbol
+// is spelled differently from the chart's, arms.
+func TestAutoTradeArmingGuards(t *testing.T) {
+	a := testApp()
+	a.open("BTCUSDT.P", "1h")
+	a.loading, a.bars = false, fakeBars(600, 3_600_000)
+	a.addIndicator(kindOfMust(t, "strat_ma_cross"))
+	a.set.AutoTrade.IndID = a.indicators[0].ID
+	a.armAutoTrade()
+	if a.autoState().On {
+		t.Fatal("armed without live trading")
+	}
+	bind := func(cfg trading.Config, chart string) {
+		t.Helper()
+		cfg.ID, cfg.Name, cfg.Default, cfg.APIKey, cfg.Secret, cfg.Passphrase = "acct", "acct", true, "key", "secret", "pass"
+		if cfg.Exchange == trading.Binance {
+			cfg.Passphrase = ""
+		}
+		a.trading.Profiles = []trading.Config{cfg}
+		sym, err := realChartSymbol(cfg, chart)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.realTrade.On = true
+		a.bindRealIdentity(realIdentity{cfg, sym, chart})
+	}
+
+	bind(trading.Config{Exchange: trading.OKX, Market: trading.Perpetual}, "BTCUSDT.P")
+	a.armAutoTrade()
+	if !a.autoState().On {
+		t.Fatalf("OKX perpetual did not arm: %q", a.autoState().Error)
+	}
+	a.disarmAutoTrade()
+
+	bind(trading.Config{Exchange: trading.Binance, Market: trading.Perpetual}, "ETHUSDT.P")
+	a.armAutoTrade()
+	if a.autoState().On {
+		t.Fatal("armed across a different live symbol")
+	}
+
+	a.open("BTCUSDT", "1h")
+	bind(trading.Config{Exchange: trading.Binance, Market: trading.Spot}, "BTCUSDT")
+	a.armAutoTrade()
+	if a.autoState().On {
+		t.Fatal("armed on a spot account, which cannot follow exits")
+	}
+}
+
+// A reversal closes the long before it opens the short, one order per poll
+// once the account has refreshed; with shorts off it still closes the long.
+func TestAutoTradeReversalClosesFirst(t *testing.T) {
+	for _, allowShort := range []bool{true, false} {
+		a, res, f := liveAuto(t)
+		a.set.AutoTrade.AllowShort = allowShort
+		long := trading.Position{Symbol: "BTCUSDT", Side: "long", Amount: "0.002", MarkPrice: "80000", MarginMode: "cross", PositionSide: "net"}
+		a.realTrade.Positions, f.positions = []trading.Position{long}, []trading.Position{long}
+		last := closeLastBar(a)
+		bars, _ := a.displayBars()
+		a.autoState().LastBarT = bars[len(bars)-2].T
+		res.Signals = []pine.StrategySignal{
+			{Time: last.T, Kind: "exit", ID: "S", Side: 1, Price: last.O},
+			{Time: last.T, Kind: "entry", ID: "S", Side: -1, Price: last.O, SL: math.NaN(), TP: math.NaN()},
+		}
+		injectAutoResult(t, a, res)
+		for range 3 {
+			a.pollAutoTrade()
+		}
+		want := []string{"close long"}
+		if allowShort {
+			want = append(want, "entry sell 0.002 sl=")
+		}
+		if strings.Join(f.sent, "; ") != strings.Join(want, "; ") {
+			t.Fatalf("allowShort=%v: sent %q, want %q (error %q)", allowShort, f.sent, want, a.autoState().Error)
+		}
+	}
+}
+
+// Signals on bars that closed while the poll was not running (live trading
+// off, the machine asleep) are never sent late.
+func TestAutoTradeSkipsBarsClosedUnwatched(t *testing.T) {
+	a, res, f := liveAuto(t)
+	at := a.autoState()
+	last := closeLastBar(a)
+	bars, _ := a.displayBars()
+	at.LastBarT = bars[len(bars)-30].T
+	at.PolledAt = time.Now().Add(-time.Hour)
+	res.Signals = []pine.StrategySignal{
+		{Time: bars[len(bars)-10].T, Kind: "entry", ID: "old", Side: 1, SL: math.NaN(), TP: math.NaN()},
+		{Time: last.T, Kind: "entry", ID: "L", Side: 1, SL: math.NaN(), TP: math.NaN()},
+	}
+	injectAutoResult(t, a, res)
+	a.pollAutoTrade()
+	a.pollAutoTrade()
+	if len(f.sent) != 0 {
+		t.Fatalf("sent %q for bars that closed unwatched", f.sent)
+	}
+	if at.LastBarT != last.T {
+		t.Fatalf("cursor = %d, want the newest closed bar %d", at.LastBarT, last.T)
+	}
+}
+
+// A mirrored order leaves the manual toolbar's size and stops as they were.
+func TestAutoTradeKeepsManualToolbar(t *testing.T) {
+	a, res, f := liveAuto(t)
+	s := &a.realTrade
+	s.SizeMode, s.Amount, s.SL, s.TP = "percent", "", "", ""
+	a.set.AutoTrade.SL = "70000"
+	last := closeLastBar(a)
+	bars, _ := a.displayBars()
+	a.autoState().LastBarT = bars[len(bars)-2].T
+	res.Signals = []pine.StrategySignal{{Time: last.T, Kind: "entry", ID: "L", Side: 1, SL: math.NaN(), TP: math.NaN()}}
+	injectAutoResult(t, a, res)
+	a.pollAutoTrade()
+	if len(f.sent) != 1 || f.sent[0] != "entry buy 0.002 sl=70000" {
+		t.Fatalf("sent %q (error %q)", f.sent, a.autoState().Error)
+	}
+	if s.SizeMode != "percent" || s.Amount != "" || s.SL != "" || s.TP != "" {
+		t.Fatalf("toolbar changed to mode=%q amount=%q sl=%q tp=%q", s.SizeMode, s.Amount, s.SL, s.TP)
+	}
+}
+
+// Following shorts is off until the user turns it on, and off survives a
+// restart.
+func TestAutoTradeShortsOffByDefaultAndSaved(t *testing.T) {
+	if defaultSettings().AutoTrade.AllowShort {
+		t.Fatal("shorts are followed by default")
+	}
+	set := defaultSettings()
+	set.AutoTrade.AllowShort = true
+	b, _ := json.Marshal(set)
+	if !parseSettings(b).AutoTrade.AllowShort {
+		t.Fatal("on did not survive a restart")
+	}
+	set.AutoTrade.AllowShort = false
+	b, _ = json.Marshal(set)
+	if parseSettings(b).AutoTrade.AllowShort {
+		t.Fatal("off did not survive a restart")
+	}
+}
+
+// Short signals are skipped when 允许做空 is off.
+func TestAutoTradeShortGuard(t *testing.T) {
+	a, res := armedAuto(t)
+	at := a.autoState()
+	a.set.AutoTrade.AllowShort = false
+	last := closeLastBar(a)
+	bars, _ := a.displayBars()
+	at.LastBarT = bars[len(bars)-2].T
+	res.Signals = []pine.StrategySignal{{Bar: len(bars) - 1, Time: last.T, Kind: "entry", ID: "short", Side: -1, Price: last.C}}
+	injectAutoResult(t, a, res)
+	a.pollAutoTrade()
+	if at.Orders != 0 {
+		t.Fatalf("short signal produced %d orders with 做空 disabled", at.Orders)
+	}
+	if at.Error == "" {
+		t.Fatal("no reason recorded for the skipped short signal")
+	}
+}
+
+// The settings dialog opens from the backtest report's apply button.
+func TestStrategyReportApplyOpensAutoDialog(t *testing.T) {
+	a := testApp()
+	a.addIndicator(kindOfMust(t, "strat_ma_cross"))
+	a.stratOpen = true
+	a.stratID = a.indicators[0].ID
+	tt := newTester(a, true)
+	tt.Frame()
+	click(t, tt, "应用到实盘")
+	if !a.autoState().Dialog {
+		t.Fatal("auto dialog did not open")
+	}
+	if a.set.AutoTrade.IndID != a.indicators[0].ID {
+		t.Fatalf("bound ind=%d, want %d", a.set.AutoTrade.IndID, a.indicators[0].ID)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("策略自动交易") {
+		t.Fatalf("no auto dialog text: %v", tt.Texts())
+	}
+	shot(t, tt, "auto-trade-dialog")
+}
+
+// The auto-trade dialog lists all strategies, not just those on the chart,
+// and switching the strategy rebinds the live bridge.
+func TestAutoDialogStrategyPicker(t *testing.T) {
+	a := testApp()
+	a.autoState().Dialog = true
+	tt := newTester(a, true)
+	click(t, tt, "选择自动交易策略")
+	for _, want := range []string{"添加 · 双均线交叉策略", "添加 · 超级趋势策略", "添加 · 趋势跟踪策略"} {
+		if !tt.HasText(want) {
+			t.Fatalf("auto strategy menu missing %q: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "auto-strategy-picker")
+	click(t, tt, "添加 · 双均线交叉策略")
+	if len(a.indicators) != 1 || a.indicators[0].Kind != "strat_ma_cross" {
+		t.Fatalf("picked strategy not added: %+v", a.indicators)
+	}
+	first := a.indicators[0].ID
+	if a.set.AutoTrade.IndID != first {
+		t.Fatalf("auto strategy ind=%d, want %d", a.set.AutoTrade.IndID, first)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("策略：双均线交叉策略") {
+		t.Fatalf("dialog does not show the chosen strategy: %v", tt.Texts())
+	}
+
+	click(t, tt, "选择自动交易策略")
+	click(t, tt, "添加 · 趋势跟踪策略")
+	if len(a.indicators) != 2 || a.set.AutoTrade.IndID != a.indicators[1].ID {
+		t.Fatalf("strategy switch failed: indicators=%+v bound=%d", a.indicators, a.set.AutoTrade.IndID)
+	}
+	click(t, tt, "选择自动交易策略")
+	click(t, tt, "双均线交叉策略")
+	if a.set.AutoTrade.IndID != first || len(a.indicators) != 2 {
+		t.Fatalf("chart strategy reselect failed: bound=%d indicators=%d", a.set.AutoTrade.IndID, len(a.indicators))
+	}
+}
+
+// The live toolbar shows the auto button and its state.
+func TestRealBarAutoButton(t *testing.T) {
+	a, _ := armedAuto(t)
+	tt := newTester(a, true)
+	tt.Frame()
+	if !tt.HasText("自动 0") {
+		t.Fatalf("no auto button on live bar: %v", tt.Texts())
+	}
+	click(t, tt, "自动 0")
+	if !a.autoState().Dialog {
+		t.Fatal("toolbar auto button did not open settings")
+	}
+}
+
+// The default trend strategy compiles, is a strategy and emits signals.
+func TestDefaultTrendStrategyIsUsable(t *testing.T) {
+	k, ok := kindOf("strat_trend")
+	if !ok || k.script == nil {
+		t.Fatal("no built-in trend strategy")
+	}
+	s := k.script
+	if !s.IsStrategy {
+		t.Fatal("trend strategy is not a strategy")
+	}
+	if s.Strategy.InitialCapital <= 0 {
+		t.Fatal("trend strategy has no capital config")
+	}
+	if len(s.Inputs) < 5 {
+		t.Fatalf("trend strategy inputs = %d, want the tunable set", len(s.Inputs))
+	}
+	// Real-history validation is in cmd/stratcheck: as shipped, the script
+	// returned +41.9% net, 1.86 profit factor, 22.8% max drawdown on BTC 4h.
+	// Here we only check it runs without error over synthetic bars.
+	bars := make([]market.Bar, 400)
+	base := time.Now().UnixMilli() - int64(len(bars))*3_600_000
+	for i := range bars {
+		p := 100 + float64(i)*0.2 + 4*math.Sin(float64(i)/9)
+		bars[i] = market.Bar{T: base + int64(i)*3_600_000, O: p, H: p + 2, L: p - 2, C: p + 1, V: 100}
+	}
+	vm := s.Run(nil, bars, nil, 0, pine.Env{Tick: 0.01, IntervalMs: 3_600_000, LastClosed: true})
+	if vm.Err != nil || vm.Strategy == nil {
+		t.Fatalf("trend strategy failed to run: %v", vm.Err)
+	}
+}
+
+var _ = ui.Center
+
+// injectAutoResult replaces the strategy series' result without letting
+// seriesFor recompute it on the next frame.
+func injectAutoResult(t *testing.T, a *application, res *pine.StrategyResult) {
+	t.Helper()
+	ind := &a.indicators[0]
+	k, _ := kindOf(ind.Kind)
+	bars, _ := a.displayBars()
+	s := a.seriesFor(ind)
+	s.vm = &pine.Machine{Strategy: res}
+	s.kind, s.src, s.params, s.gen, s.n = k.key, ind.Source, ind.Params, a.gen, len(bars)
+	if len(bars) > 0 {
+		s.first, s.last = bars[0].T, bars[len(bars)-1]
+	}
+	if len(bars) > 1 {
+		s.prev = bars[len(bars)-2]
+	}
+	_, envKey := a.pineEnv()
+	s.script, s.env = k.script, envKey
+}
+
+// Every live order's result sends a desktop notification when enabled, and
+// posts a JSON webhook when set, regardless of who placed the order.
+func TestNotifyRealTrade(t *testing.T) {
+	a := testApp()
+	a.set.TradeNotify.On = true
+	var desk string
+	a.notifyDesktop = func(title, body string) { desk = title + "|" + body }
+	action := realAction{Kind: "entry", Request: trading.OrderRequest{Symbol: "BTCUSDT", Side: "buy"}}
+	a.notifyRealTrade(action, "order 123", nil)
+	if desk == "" || !strings.Contains(desk, "BTCUSDT") {
+		t.Fatalf("no desktop notification: %q", desk)
+	}
+	if !strings.Contains(desk, "成功") {
+		t.Fatalf("no success status: %q", desk)
+	}
+	// Failure is reported too.
+	desk = ""
+	a.notifyRealTrade(action, "rejected", errors.New("no balance"))
+	if !strings.Contains(desk, "失败") {
+		t.Fatalf("failure not reported: %q", desk)
+	}
+}
+
+func TestOrderConfirmSwitches(t *testing.T) {
+	a := testApp()
+	for _, tc := range []struct {
+		kind, side string
+	}{
+		{"entry", "buy"}, {"entry", "sell"}, {"close", "long"},
+		{"protect", "short"}, {"cancel-protection", "long"}, {"cancel", "buy"},
+	} {
+		if !a.realConfirmNeeded(tc.kind, tc.side) {
+			t.Fatalf("%s/%s: default must ask for confirmation", tc.kind, tc.side)
+		}
+	}
+	c := &a.set.OrderConfirm
+	c.SkipBuy = true
+	if a.realConfirmNeeded("entry", "buy") || !a.realConfirmNeeded("entry", "sell") {
+		t.Fatal("买入确认 did not isolate buys")
+	}
+	c.SkipSell, c.SkipClose, c.SkipStop, c.SkipCancel = true, true, true, true
+	if a.realConfirmNeeded("entry", "sell") || a.realConfirmNeeded("close", "long") ||
+		a.realConfirmNeeded("protect", "short") || a.realConfirmNeeded("cancel", "buy") {
+		t.Fatal("one of the sub-switches did not skip its action")
+	}
+	c.SkipAll = true
+	c.SkipBuy, c.SkipSell, c.SkipClose, c.SkipStop, c.SkipCancel = false, false, false, false, false
+	if a.realConfirmNeeded("entry", "buy") || a.realConfirmNeeded("close", "long") {
+		t.Fatal("master switch must skip every action")
+	}
+}
+
+// Strategy signal alerts use TradingView's common JSON field names and are
+// sent only once for a newly closed bar.
+func TestStrategySignalWebhook(t *testing.T) {
+	a, res := armedAuto(t)
+	posts := 0
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts++
+		body, _ = io.ReadAll(r.Body)
+	}))
+	defer srv.Close()
+	a.webhookHTTP = srv.Client()
+	a.spawn = func(f func()) { f() }
+	a.set.AutoTrade.SignalHook = true
+	a.set.AutoTrade.SignalWebhook = srv.URL
+
+	last := closeLastBar(a)
+	bars, _ := a.displayBars()
+	at := a.autoState()
+	at.SignalT = bars[len(bars)-2].T
+	res.Signals = []pine.StrategySignal{{Bar: len(bars) - 1, Time: last.T, Kind: "entry", ID: "Long", Side: 1, Price: last.C}}
+	injectAutoResult(t, a, res)
+	a.strategySignalHook()
+	if posts != 1 {
+		t.Fatalf("posts = %d, want 1; msg=%q", posts, at.SignalMsg)
+	}
+	var alert struct {
+		Ticker, Action, Signal, ID, Strategy string
+		Price                                float64
+		Timestamp                            int64
+	}
+	if err := json.Unmarshal(body, &alert); err != nil {
+		t.Fatalf("webhook body is not JSON: %s (%v)", body, err)
+	}
+	if alert.Ticker != "BTCUSDT.P" || alert.Action != "buy" || alert.Signal != "entry" || alert.ID != "Long" {
+		t.Fatalf("unexpected alert fields: %+v", alert)
+	}
+	if alert.Price <= 0 || alert.Timestamp != last.T {
+		t.Fatalf("unexpected price/time: %+v", alert)
+	}
+	a.strategySignalHook()
+	if posts != 1 {
+		t.Fatalf("same bar posted again: %d", posts)
+	}
+}
+
+func TestTradeSettingsOrderConfirm(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	openSettings(t, tt, "交易")
+	for _, want := range []string{"下单确认", "启用下单确认", "买入确认", "卖出确认", "平仓确认", "止盈止损确认", "撤单确认", "策略信号通知", "启用策略信号 Webhook"} {
+		if !tt.HasText(want) {
+			t.Fatalf("trade settings missing %q: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "trade-settings")
+	click(t, tt, "买入确认")
+	click(t, tt, "确认")
+	if !a.set.OrderConfirm.SkipBuy {
+		t.Fatalf("buy confirmation not saved: %+v", a.set.OrderConfirm)
+	}
+}
+
+// Switching a confirmation off submits from the button in one step, with no
+// review dialog; with it on, the same button only prepares the action.
+func TestSkippedConfirmationSubmitsDirectly(t *testing.T) {
+	a, _ := armedAuto(t)
+	s := &a.realTrade
+	s.SizeMode, s.Amount = "fixed", "0.001"
+	a.reviewRealEntryUI("buy")
+	if a.set.OrderConfirm.SkipBuy {
+		t.Fatal("test setup: buy confirmation already off")
+	}
+	if s.Pending == nil {
+		t.Fatal("default setting must hold the order for confirmation")
+	}
+	s.Pending, s.Writing = nil, false
+	a.set.OrderConfirm.SkipBuy = true
+	a.reviewRealEntryUI("buy")
+	if s.Pending != nil {
+		t.Fatalf("order still waiting for confirmation: %+v", s.Pending)
+	}
+	if !s.Writing {
+		t.Fatalf("order was not submitted: writing=%v msg=%q", s.Writing, s.Message)
+	}
+}

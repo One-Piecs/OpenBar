@@ -27,14 +27,16 @@ var chartTypeIcons = map[string]*ui.SVG{
 }
 
 var (
-	compareIcon  = svg("<circle cx='8' cy='8' r='5.8'/><path d='M8 5v6M5 8h6'/>")
-	undoIcon     = svg("<path d='M5 3.5 2 6.5l3 3'/><path d='M2 6.5h7.5a3.5 3.5 0 0 1 0 7H7'/>")
-	redoIcon     = svg("<path d='M11 3.5l3 3-3 3'/><path d='M14 6.5H6.5a3.5 3.5 0 0 0 0 7H9'/>")
-	cameraIcon   = svg("<path d='M2 5.5a1 1 0 0 1 1-1h2l1-1.5h4l1 1.5h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z'/><circle cx='8' cy='8.5' r='2.3'/>")
-	saveIcon     = svg("<path d='M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11'/>")
-	toolsIcon    = svg("<rect x='2' y='5' width='12' height='8.5' rx='1.5'/><path d='M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 8.8h12M7 8.8v1.6h2V8.8'/>")
-	screenerIcon = svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.6'/><path d='M8 8l4-3.2'/>")
-	strategyIcon = svg("<path d='M2.5 12.5 6 8.5l2.8 2.2L13.5 4.5'/><path d='M10.5 4.5h3v3'/>")
+	compareIcon    = svg("<circle cx='8' cy='8' r='5.8'/><path d='M8 5v6M5 8h6'/>")
+	undoIcon       = svg("<path d='M5 3.5 2 6.5l3 3'/><path d='M2 6.5h7.5a3.5 3.5 0 0 1 0 7H7'/>")
+	redoIcon       = svg("<path d='M11 3.5l3 3-3 3'/><path d='M14 6.5H6.5a3.5 3.5 0 0 0 0 7H9'/>")
+	cameraIcon     = svg("<path d='M2 5.5a1 1 0 0 1 1-1h2l1-1.5h4l1 1.5h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z'/><circle cx='8' cy='8.5' r='2.3'/>")
+	saveIcon       = svg("<path d='M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11'/>")
+	toolsIcon      = svg("<rect x='2' y='5' width='12' height='8.5' rx='1.5'/><path d='M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 8.8h12M7 8.8v1.6h2V8.8'/>")
+	screenerIcon   = svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.6'/><path d='M8 8l4-3.2'/>")
+	strategyIcon   = svg("<path d='M2.5 12.5 6 8.5l2.8 2.2L13.5 4.5'/><path d='M10.5 4.5h3v3'/>")
+	liveTradeIcon  = svg("<path d='M9.2 1.5 3.4 8.8h3.5L6.4 14.5 12.6 7.1H9.1z'/>")
+	exchangeAPIcon = svg("<circle cx='5' cy='5.2' r='2.7'/><path d='M6.9 7.1 13.2 13.4M10.2 10.2l1.7-1.7M12 12l1.6-1.6'/>")
 )
 
 // chartTypeButton shows the chart type's icon, and a menu of them all.
@@ -135,7 +137,7 @@ func (a *application) toolsButton(c *ui.Context, t *ui.Theme, k palette) {
 		Label(lang.T("工具")).Tooltip(lang.T("工具：盘口深度、技术扫描器、策略回测、交易笔记"))
 	col := t.Text
 	switch {
-	case a.toolsMenu || a.set.OrderBook || a.scr.Open || a.stratOpen || a.notesOpen || a.set.Paper.On:
+	case a.toolsMenu || a.set.OrderBook || a.scr.Open || a.stratOpen || a.notesOpen || a.set.Paper.On || a.trading.Open || a.realTrade.On:
 		b.Background(k.chosen)
 		col = k.accent
 	case b.Hovered():
@@ -160,9 +162,11 @@ func (a *application) toolsButton(c *ui.Context, t *ui.Theme, k palette) {
 			{key: "tool-screener", label: "技术扫描器", shortcut: "Alt+S", icon: screenerIcon, active: a.scr.Open, do: a.openScreener},
 			{key: "tool-strategy", label: "策略回测", shortcut: "Alt+B", icon: strategyIcon, active: a.stratOpen, do: func() { a.openStrategyTester(0) }},
 			{key: "tool-notes", label: "交易笔记", shortcut: "Alt+N", icon: notesIcon, active: a.notesOpen, count: a.notesCount(a.symbol), do: a.openNotes},
+			{key: "tool-real-trading", label: "真实交易", icon: liveTradeIcon, active: a.realTrade.On, do: a.toggleRealTrading},
 			{key: "tool-paper", label: "模拟交易", icon: paperIcon, active: a.set.Paper.On, do: a.togglePaper},
+			{key: "tool-exchange-trading", label: "交易所 API", icon: exchangeAPIcon, active: a.trading.Open, do: a.openTrading},
 			{key: "tool-csv", label: "导出 CSV 数据…", icon: csvIcon, sepBefore: true, do: func() { a.later = append(a.later, func() { a.post(a.exportCSV) }) }},
-			{key: "tool-api", label: "本地 AI / API", icon: apiIcon, dot: a.api != nil, do: a.openDataSettings},
+			{key: "tool-api", label: "本地 AI / API", icon: apiIcon, dot: a.api != nil, do: func() { a.openSettingsPage("本地接口") }},
 		}
 		ui.Column(c).Width(244).Padding(4).Gap(2).Children(func() {
 			for _, it := range items {

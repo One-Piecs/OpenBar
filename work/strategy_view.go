@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 	"candle/pine"
 )
 
@@ -15,6 +17,98 @@ type strategyEntry struct {
 	ind  *indicator
 	kind *indKind
 	res  *pine.StrategyResult
+}
+
+const strategyDateLayout = "2006-01-02"
+
+// strategyRangeState is the report's date filter. Presets resolve to dates
+// from the newest loaded bar, so "last year" follows the chart's data instead
+// of the wall clock. Users can also type their own dates, which switches to
+// the custom preset. The result is cached because the dialog draws every
+// frame and a full Pine run is far too expensive to repeat each time.
+type strategyRangeState struct {
+	Preset, From, To string
+	seenFrom, seenTo string
+	invalid          string
+	cacheKey         string
+	result           *pine.StrategyResult
+}
+
+// strategyRangeBounds resolves the selected range against the loaded bars.
+func (a *application) strategyRangeBounds(bars []market.Bar) (time.Time, time.Time, bool) {
+	r := &a.stratRange
+	if len(bars) == 0 {
+		return time.Time{}, time.Time{}, false
+	}
+	endDay, first := localDay(bars[len(bars)-1].T), localDay(bars[0].T)
+	if r.Preset == "" {
+		r.Preset = "1y"
+	}
+	days := map[string]int{"30d": 30, "60d": 60, "180d": 180, "1y": 365}[r.Preset]
+	if days > 0 {
+		start := endDay.AddDate(0, 0, -days)
+		if start.Before(first) {
+			start = first
+		}
+		r.From, r.To = start.Format(strategyDateLayout), endDay.Format(strategyDateLayout)
+		r.seenFrom, r.seenTo = r.From, r.To
+		r.invalid = ""
+		return start, endDay.AddDate(0, 0, 1).Add(-time.Millisecond), true
+	}
+	from, e1 := time.ParseInLocation(strategyDateLayout, r.From, time.Local)
+	to, e2 := time.ParseInLocation(strategyDateLayout, r.To, time.Local)
+	if e1 != nil || e2 != nil || from.After(to) {
+		r.invalid = lang.T("日期格式应为 YYYY-MM-DD，且开始日期不晚于结束日期")
+		return time.Time{}, time.Time{}, false
+	}
+	r.invalid = ""
+	return from, to.AddDate(0, 0, 1).Add(-time.Millisecond), true
+}
+
+// localDay is the local midnight that starts the day of ms: the range's
+// dates are the days the trade table's local times fall on.
+func localDay(ms int64) time.Time {
+	t := time.UnixMilli(ms).Local()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
+}
+
+// strategyRangedResult reruns the strategy on just the bars in the selected
+// window. The chart's own result stays untouched, so its markers and legend
+// keep showing the full loaded range.
+func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) *pine.StrategyResult {
+	bars, _ := a.displayBars()
+	if len(bars) == 0 || e.kind == nil || e.kind.script == nil {
+		return nil
+	}
+	env, envKey := a.pineEnv()
+	key := fmt.Sprintf("%s|%s|%d|%d|%d|%d|%v|%s|%s|%s", a.symbol, a.interval,
+		len(bars), bars[0].T, bars[len(bars)-1].T, e.ind.ID, e.ind.Params, envKey,
+		from.Format(strategyDateLayout), to.Format(strategyDateLayout))
+	r := &a.stratRange
+	if r.cacheKey == key {
+		return r.result
+	}
+	subset := make([]market.Bar, 0, len(bars))
+	for _, b := range bars {
+		if b.T >= from.UnixMilli() && b.T <= to.UnixMilli() {
+			subset = append(subset, b)
+		}
+	}
+	var res *pine.StrategyResult
+	if len(subset) > 0 {
+		res = e.kind.script.Run(nil, subset, e.ind.Params, 0, env).Strategy
+	}
+	r.cacheKey, r.result = key, res
+	return res
+}
+
+// strategyTradeTime is the entry time of a round-trip trade, in the same
+// local format the other trade tables use.
+func strategyTradeTime(tr pine.StrategyTrade) string {
+	if tr.EntryTime <= 0 {
+		return "—"
+	}
+	return time.UnixMilli(tr.EntryTime).Local().Format("2006-01-02 15:04")
 }
 
 func (a *application) strategyEntries() []strategyEntry {
@@ -33,6 +127,152 @@ func (a *application) strategyEntries() []strategyEntry {
 		out = append(out, strategyEntry{ind: ind, kind: kind, res: res})
 	}
 	return out
+}
+
+// strategyChoice is one selectable strategy: indID > 0 means it is already
+// on the chart, 0 means selecting it adds the script to the chart first.
+type strategyChoice struct {
+	kind  *indKind
+	indID int64
+}
+
+func strategyKindUsable(k *indKind) bool {
+	return k != nil && k.script != nil && k.script.IsStrategy && k.broken == ""
+}
+
+// strategyChoices lists every runnable strategy: the ones on the chart first,
+// then the inbuilt and user Pine strategies that can be added in one click.
+func (a *application) strategyChoices() []strategyChoice {
+	var out []strategyChoice
+	onChart := map[string]bool{}
+	for _, e := range a.strategyEntries() {
+		if !strategyKindUsable(e.kind) {
+			continue
+		}
+		onChart[e.kind.key] = true
+		out = append(out, strategyChoice{kind: e.kind, indID: e.ind.ID})
+	}
+	kinds := make([]*indKind, 0, len(indKinds)+len(customs))
+	for i := range indKinds {
+		kinds = append(kinds, &indKinds[i])
+	}
+	kinds = append(kinds, customList()...)
+	for _, k := range kinds {
+		if !strategyKindUsable(k) || onChart[k.key] {
+			continue
+		}
+		out = append(out, strategyChoice{kind: k})
+	}
+	return out
+}
+
+// strategyEntryByID is the on-chart strategy bound to id, if still there.
+func (a *application) strategyEntryByID(id int64) (strategyEntry, bool) {
+	if id <= 0 {
+		return strategyEntry{}, false
+	}
+	for _, e := range a.strategyEntries() {
+		if e.ind.ID == id {
+			return e, true
+		}
+	}
+	return strategyEntry{}, false
+}
+
+// chooseStrategy binds a strategy to the backtest report and, when live is
+// set, to the strategy → live bridge. A script not yet on the chart is added
+// first. Changing the live strategy stops an armed session: its cursors and
+// dedupe keys belong to the old script's signals.
+func (a *application) chooseStrategy(ch strategyChoice, live bool) {
+	id := ch.indID
+	if id == 0 {
+		if !strategyKindUsable(ch.kind) {
+			return
+		}
+		a.addIndicator(ch.kind)
+		if n := len(a.indicators); n > 0 {
+			id = a.indicators[n-1].ID
+		}
+	}
+	if id == 0 {
+		return
+	}
+	a.stratID = id
+	a.stratRange.cacheKey = ""
+	if !live {
+		a.save()
+		return
+	}
+	a.set.AutoTrade.IndID = id
+	at := a.autoState()
+	if at.On {
+		at.On = false
+		at.LastMessage = lang.T("策略已切换，请重新启动")
+	}
+	at.Seen = map[string]bool{}
+	at.SignalSeen = map[string]bool{}
+	at.SignalT = 0
+	a.save()
+}
+
+// strategyPicker is the dropdown shared by the backtest report and the live
+// auto-trade dialog. It lists every strategy, not just those already on the
+// chart, so neither window can show an empty list.
+func (a *application) strategyPicker(c *ui.Context, t *ui.Theme, k palette, key, tip string, open *bool, currentID int64, live bool) {
+	label := lang.T("选择策略")
+	if e, ok := a.strategyEntryByID(currentID); ok && e.kind != nil {
+		label = lang.F("策略：%s", lang.T(e.kind.name))
+	}
+	b := ui.ButtonBase(c.Key(key)).Height(28).PaddingX(8).Shrink(0).Center().Radius(6).
+		Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
+	switch {
+	case *open:
+		b.Background(k.chosen)
+	case b.Hovered():
+		b.Background(k.hover)
+	}
+	b.Children(func() {
+		fixedText(c, ui.Span{Text: label, Size: 12.5, Weight: 600, Color: t.Text})
+		ui.Icon(c, moreChevron).Size(11, 11).TextColor(t.TextMuted)
+	})
+	if b.Clicked() {
+		*open = !*open
+	}
+	ui.Popover(c, b, open, func() {
+		choices := a.strategyChoices()
+		ui.Column(c).Width(300).Padding(6).Gap(2).Children(func() {
+			for _, group := range []struct {
+				title   string
+				onChart bool
+			}{{lang.T("图表上的策略"), true}, {lang.T("可添加的策略"), false}} {
+				count := 0
+				for _, ch := range choices {
+					if (ch.indID > 0) == group.onChart {
+						count++
+					}
+				}
+				if count == 0 {
+					continue
+				}
+				ui.Text(c, group.title).FontSize(11.5).TextColor(t.TextMuted).Padding(4, 6).Shrink(0)
+				for _, ch := range choices {
+					if (ch.indID > 0) != group.onChart {
+						continue
+					}
+					name := lang.T(ch.kind.name)
+					menuKey := fmt.Sprintf("%s-choice-%s-%d", key, ch.kind.key, ch.indID)
+					if ch.indID == 0 {
+						name = lang.T("添加") + " · " + name
+					}
+					if paperChoice(c, t, k, menuKey, name, ch.indID > 0 && ch.indID == currentID, false) {
+						picked := ch
+						*open = false
+						a.afterBuild(func() { a.chooseStrategy(picked, live) })
+					}
+				}
+			}
+		})
+	})
 }
 
 func (a *application) openStrategyTester(id int64) {
@@ -142,13 +382,16 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 		return
 	}
 	entries := a.strategyEntries()
-	_, wh := c.Size()
+	ww, wh := c.Size()
 	dialogBase(c.Key("strategy-dialog"), &a.stratOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(760).Height(min(680, wh-48)).Radius(10).Background(k.bg).Border(1, k.line).
+		panel.Width(min(900, ww-32)).Height(min(680, wh-48)).Radius(10).Background(k.bg).Border(1, k.line).
 			Shadow(0, 12, 40, 0, ui.RGBA(0, 0, 0, 0.35)).Label(lang.T("策略回测"))
 		ui.Column(c).FillWidth().FillHeight().Children(func() {
-			dialogHeader(c, t, k, "策略回测", "关闭策略回测", func() { a.stratOpen = false })
+			dialogHeader(c, t, k, "策略回测", "关闭策略回测", func() { a.stratOpen, a.stratMenu = false, false })
+			ui.Row(c).FillWidth().Height(42).Shrink(0).Padding(0, 18).AlignItems(ui.Center).Children(func() {
+				a.strategyPicker(c, t, k, "strat-picker", lang.T("选择策略回测"), &a.stratMenu, a.stratID, false)
+			})
 			if len(entries) == 0 {
 				a.strategyEmptyState(c, t, k)
 				return
@@ -195,7 +438,14 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 						})
 					}
 
+					bars, _ := a.displayBars()
+					from, to, ok := a.strategyRangeBounds(bars)
 					res := active.res
+					if ok {
+						if ranged := a.strategyRangedResult(active, from, to); ranged != nil {
+							res = ranged
+						}
+					}
 					if res == nil {
 						res = &pine.StrategyResult{InitialCapital: active.kind.script.Strategy.InitialCapital, Equity: active.kind.script.Strategy.InitialCapital, Cash: active.kind.script.Strategy.InitialCapital}
 					}
@@ -208,7 +458,34 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 						iv.name(),
 						lang.F("初始资金 %s · 手续费 %s", formatWholeUSD(res.InitialCapital), strategyCommissionText(cfg)),
 					)
-					ui.Text(c, sub).FontSize(12).TextColor(t.TextMuted).Padding(0, 24, 10, 24).SingleLine()
+					ui.Text(c, sub).FontSize(12).TextColor(t.TextMuted).Padding(0, 18, 8, 24).SingleLine()
+					ui.Column(c).FillWidth().Shrink(0).Padding(0, 24, 9, 24).Gap(6).Children(func() {
+						ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, lang.T("回测区间")).FontSize(12).FontWeight(600).Width(60).Shrink(0).SingleLine()
+							presets := []tradeOption{
+								{"30d", lang.T("最近30天")}, {"60d", lang.T("最近60天")},
+								{"180d", lang.T("最近180天")}, {"1y", lang.T("最近1年")},
+							}
+							if p, ok := tradeSegments(c, t, k, "strat-range", presets, a.stratRange.Preset, false); ok {
+								a.stratRange.Preset = p
+								a.stratRange.From, a.stratRange.To = "", ""
+								a.stratRange.seenFrom, a.stratRange.seenTo = "", ""
+							}
+							ui.Text(c, lang.T("开始日期")).FontSize(11.5).TextColor(t.TextMuted).Shrink(0).SingleLine()
+							ui.TextInput(c.Key("strat-range-from"), &a.stratRange.From).Width(106).Height(30).FontSize(12).
+								FontFeatures("tnum").Background(k.field).Placeholder(strategyDateLayout).Label(lang.T("开始日期"))
+							ui.Text(c, lang.T("结束日期")).FontSize(11.5).TextColor(t.TextMuted).Shrink(0).SingleLine()
+							ui.TextInput(c.Key("strat-range-to"), &a.stratRange.To).Width(106).Height(30).FontSize(12).
+								FontFeatures("tnum").Background(k.field).Placeholder(strategyDateLayout).Label(lang.T("结束日期"))
+						})
+						if !ok && a.stratRange.invalid != "" {
+							ui.Text(c, a.stratRange.invalid).FontSize(11.5).TextColor(k.accent).SingleLine()
+						}
+						if a.stratRange.From != a.stratRange.seenFrom || a.stratRange.To != a.stratRange.seenTo {
+							a.stratRange.seenFrom, a.stratRange.seenTo = a.stratRange.From, a.stratRange.To
+							a.stratRange.Preset = "custom"
+						}
+					})
 					ui.Box(c).FillWidth().Height(1).Shrink(0).Background(k.line)
 
 					a.strategyKPIs(c, t, k, res)
@@ -232,6 +509,7 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 						ui.Text(c, lang.T("点击任意一笔跳转到图表对应 K 线")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 					})
 					ui.Row(c).FillWidth().Shrink(0).Height(28).Padding(0, 24).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
+						ui.Text(c, lang.T("时间")).FontSize(11.5).TextColor(t.TextMuted).Width(116).Shrink(0).SingleLine()
 						ui.Text(c, "#").FontSize(11.5).TextColor(t.TextMuted).Width(32).Shrink(0).SingleLine()
 						ui.Text(c, lang.T("方向")).FontSize(11.5).TextColor(t.TextMuted).Width(48).Shrink(0).SingleLine()
 						ui.Text(c, lang.T("信号")).FontSize(11.5).TextColor(t.TextMuted).Width(164).Shrink(0).SingleLine()
@@ -262,6 +540,7 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 									row.Background(k.hover)
 								}
 								row.Children(func() {
+									ui.Text(c, strategyTradeTime(trade)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).Width(116).Shrink(0).SingleLine()
 									ui.Text(c, strconv.Itoa(trade.ID)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).Width(32).Shrink(0).SingleLine()
 									ui.Row(c).Width(48).Shrink(0).AlignItems(ui.Center).Children(func() {
 										ui.Box(c).Padding(2, 7).Radius(4).Background(sideTint.Alpha(0.16)).Children(func() {
@@ -289,6 +568,11 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 
 			ui.Row(c).FillWidth().Height(54).Shrink(0).Padding(0, 24).Gap(10).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(k.line).Children(func() {
 				indID := active.ind.ID
+				if ui.PrimaryButton(c.Key("strat-auto"), lang.T("应用到实盘")).Clicked() {
+					a.set.AutoTrade.IndID = indID
+					a.autoState().Dialog = true
+					a.stratOpen = false
+				}
 				if ui.Button(c.Key("strat-settings"), lang.T("参数设置")).Clicked() {
 					a.afterBuild(func() {
 						a.stratOpen = false

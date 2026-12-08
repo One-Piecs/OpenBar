@@ -43,15 +43,18 @@ func TestTradingDialogsScrollAtSmallHeight(t *testing.T) {
 				panelLabel, tradeLabel, footerLabel = "回放交易统计", a.commaPrice(a.symbol, 12345), "重置模拟账户"
 			}
 			tt := newTester(a, true)
-			tt.SetSize(1320, 440)
+			tt.SetSize(1320, 472) // 440, and the strip of tabs above
 			tt.Frame()
 			tt.Frame()
 			panel := findBounds(t, tt, panelLabel)
 			footer := findBounds(t, tt, footerLabel)
-			if panel.H > 392 || !containsBounds(panel, footer) {
+			if panel.H > 424 || !containsBounds(panel, footer) {
 				t.Errorf("footer %v is outside the 440px window's capped panel %v", footer, panel)
 			}
-			tt.Wheel(panel.X+panel.W/2, panel.Y+140, 0, 230)
+			// As far as the first trade is below the pointer: the fonts set
+			// how far that is, a few DIPs more on Windows than on macOS.
+			below := findBounds(t, tt, tradeLabel)
+			tt.Wheel(panel.X+panel.W/2, panel.Y+140, 0, below.Y-(panel.Y+140))
 			tt.Advance(time.Second)
 			if trade, ok := tt.Find(tradeLabel); !ok || !containsBounds(panel, trade) || trade.Y+trade.H > footer.Y {
 				t.Errorf("wheel did not reveal the first trade above the footer: %v", trade)
@@ -164,7 +167,7 @@ func TestStrategyTesterUI(t *testing.T) {
 	}
 
 	// Verify all 8 KPI cards, equity curve canvas pixels, and trade rows.
-	for _, want := range []string{"策略回测", "净利润", "胜率", "盈亏比", "最大回撤", "夏普比率", "总成交", "平均盈利", "平均亏损", "资金曲线与回撤", "成交明细", "方向", "信号", "开仓价", "平仓价", "收益率", "净盈亏", a.commaPrice(a.symbol, res.Trades[0].Entry)} {
+	for _, want := range []string{"策略回测", "净利润", "胜率", "盈亏比", "最大回撤", "夏普比率", "总成交", "平均盈利", "平均亏损", "资金曲线与回撤", "成交明细", "回测区间", "最近30天", "最近60天", "最近180天", "最近1年", "开始日期", "结束日期", "时间", "方向", "信号", "开仓价", "平仓价", "收益率", "净盈亏", strategyTradeTime(res.Trades[0]), a.commaPrice(a.symbol, res.Trades[0].Entry)} {
 		if !tt.HasText(want) {
 			t.Errorf("Strategy Tester modal missing %q in %v", want, tt.Texts())
 		}
@@ -181,6 +184,19 @@ func TestStrategyTesterUI(t *testing.T) {
 	curvePx := countPixels(tt.Image(), curveArea, func(p color.RGBA) bool { return near8(p, curveCol, 70) })
 	if curvePx < 200 {
 		t.Fatalf("expected colored equity curve in Strategy Tester, found only %d pixels in %+v", curvePx, curveArea)
+	}
+	// Presets resolve to dates from the newest loaded bar and can be switched.
+	click(t, tt, "最近30天")
+	tt.Frame()
+	tt.Frame()
+	if a.stratRange.Preset != "30d" || a.stratRange.From == "" || a.stratRange.To == "" {
+		t.Fatalf("30-day preset not applied: %+v", a.stratRange)
+	}
+	click(t, tt, "最近1年")
+	tt.Frame()
+	tt.Frame()
+	if a.stratRange.Preset != "1y" || a.stratRange.From == "" {
+		t.Fatalf("1-year preset not applied: %+v", a.stratRange)
 	}
 	tt.Move(1319, 819)
 	tt.Frame()
@@ -312,5 +328,125 @@ func TestStrategySuperTrendEndToEnd(t *testing.T) {
 	wantPill := lang.F("回测 %s (%d笔)", pctText(res.NetProfitPct, 1), res.TotalTrades)
 	if !tt.HasText(wantPill) {
 		t.Fatalf("legend missing SuperTrend backtest pill %q in %v", wantPill, tt.Texts())
+	}
+}
+
+// The report's date filter reruns the strategy on a subset of bars instead of
+// merely hiding rows, so KPIs, the equity curve and the trade list agree.
+func TestStrategyRangeRerunsBacktest(t *testing.T) {
+	a := testApp()
+	a.bars = fakeBars(500, 86_400_000) // 500 daily bars
+	a.interval = "1d"
+	kind, _ := kindOf("strat_ma_cross")
+	a.addIndicator(kind)
+	entries := a.strategyEntries()
+	if len(entries) == 0 {
+		t.Fatal("no strategy entry")
+	}
+	e := entries[0]
+	a.stratRange = strategyRangeState{}
+
+	from, to, ok := a.strategyRangeBounds(a.bars)
+	if !ok || a.stratRange.Preset != "1y" {
+		t.Fatalf("default range = %+v ok=%v", a.stratRange, ok)
+	}
+	year := a.strategyRangedResult(e, from, to)
+
+	a.stratRange.Preset = "30d"
+	a.stratRange.From, a.stratRange.To = "", ""
+	a.stratRange.seenFrom, a.stratRange.seenTo = "", ""
+	from, to, ok = a.strategyRangeBounds(a.bars)
+	if !ok {
+		t.Fatal("30-day range did not resolve")
+	}
+	month := a.strategyRangedResult(e, from, to)
+	if year == nil || month == nil {
+		t.Fatalf("missing ranged results: year=%+v month=%+v", year, month)
+	}
+	if month.TotalTrades >= year.TotalTrades || len(month.EquityCurve) >= len(year.EquityCurve) {
+		t.Fatalf("30-day range did not narrow the backtest: month=%d/%d year=%d/%d",
+			month.TotalTrades, len(month.EquityCurve), year.TotalTrades, len(year.EquityCurve))
+	}
+
+	a.stratRange.Preset, a.stratRange.From, a.stratRange.To = "custom", "bad-date", "2026-01-01"
+	if _, _, ok := a.strategyRangeBounds(a.bars); ok {
+		t.Fatal("invalid custom dates were accepted")
+	}
+}
+
+// A typed date means the local day the trade table shows, not the UTC one:
+// in UTC+8, 2026-12-01 starts at 16:00 UTC the day before.
+func TestStrategyRangeUsesLocalDays(t *testing.T) {
+	saved := time.Local
+	time.Local = time.FixedZone("UTC+8", 8*3600)
+	t.Cleanup(func() { time.Local = saved })
+	a := testApp()
+	a.stratRange = strategyRangeState{Preset: "custom", From: "2026-12-01", To: "2026-12-01"}
+	from, to, ok := a.strategyRangeBounds(a.bars)
+	if !ok {
+		t.Fatalf("custom range refused: %q", a.stratRange.invalid)
+	}
+	start := time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC)
+	if !from.Equal(start) || !to.Equal(start.Add(24*time.Hour-time.Millisecond)) {
+		t.Fatalf("range = %v .. %v, want the local day from %v", from.UTC(), to.UTC(), start)
+	}
+}
+
+// The backtest window's picker lists every strategy even when the chart is
+// empty; choosing one adds it, reruns the report and can apply it to live.
+func TestStrategyPickerBacktestAndApply(t *testing.T) {
+	a := testApp()
+	a.bars = readmeBars(400, 3_600_000)
+	a.stratOpen = true
+	tt := newTester(a, true)
+	if !tt.HasText("选择策略回测") {
+		t.Fatalf("backtest picker missing: %v", tt.Texts())
+	}
+	click(t, tt, "选择策略回测")
+	for _, want := range []string{"添加 · 双均线交叉策略", "添加 · 超级趋势策略", "添加 · 趋势跟踪策略"} {
+		if !tt.HasText(want) {
+			t.Fatalf("strategy menu missing %q: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "backtest-strategy-picker")
+	click(t, tt, "添加 · 趋势跟踪策略")
+	if len(a.indicators) != 1 || a.indicators[0].Kind != "strat_trend" {
+		t.Fatalf("picked strategy not added: %+v", a.indicators)
+	}
+	if a.stratID != a.indicators[0].ID {
+		t.Fatalf("report bound ind=%d, want %d", a.stratID, a.indicators[0].ID)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("净利润") || !tt.HasText("成交明细") {
+		t.Fatalf("new strategy did not rerun the backtest: %v", tt.Texts())
+	}
+	click(t, tt, "应用到实盘")
+	if !a.autoState().Dialog || a.set.AutoTrade.IndID != a.indicators[0].ID {
+		t.Fatalf("apply to live bound ind=%d dialog=%v", a.set.AutoTrade.IndID, a.autoState().Dialog)
+	}
+}
+
+// Switching strategies from the report reruns with the new script.
+func TestStrategyPickerSwitchBacktest(t *testing.T) {
+	a := testApp()
+	a.bars = readmeBars(400, 3_600_000)
+	a.addIndicator(kindOfMust(t, "strat_ma_cross"))
+	a.addIndicator(kindOfMust(t, "strat_supertrend"))
+	a.stratID, a.stratOpen = a.indicators[1].ID, true
+	tt := newTester(a, true)
+	click(t, tt, "选择策略回测")
+	// Already added strategies are listed by name, not as "添加 · …".
+	for _, want := range []string{"双均线交叉策略", "超级趋势策略"} {
+		if !tt.HasText(want) {
+			t.Fatalf("menu missing chart strategy %q: %v", want, tt.Texts())
+		}
+	}
+	click(t, tt, "双均线交叉策略")
+	if a.stratID != a.indicators[0].ID {
+		t.Fatalf("report did not switch: ind=%d, want %d", a.stratID, a.indicators[0].ID)
+	}
+	if len(a.indicators) != 2 {
+		t.Fatalf("switching added a duplicate: %+v", a.indicators)
 	}
 }

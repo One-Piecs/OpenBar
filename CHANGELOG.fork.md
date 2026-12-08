@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- **同步上游 v0.14.1**：合入 `margbug01/OpenBar:main`（`47ef8bf`），保留 fork 的 Longbridge Hub、缠论/波浪、V3 研究入口与独立更新源；适配上游多标签页的行情配置刷新。合并后的 CI 尚待验收。
+
 - **实验性 V3 研究模式**：显式接入本地 Hub cache-only snapshot/revisions/WebSocket，持久化 Cursor/Generation，采用已登记的可信因子计算独立前复权结构；默认 V2 行情与复权行为不变。
 - **因果研究**：独立有界 Journal、因子采纳与修订页观察边界、离线 Chan/Wave/Fusion/Pine 诊断及回放工作区，不声称重建历史交易信号。
 - **加固与验收**：操作系统 Owner Lock、异常退出及文件提交故障测试、协议边界、固定上游提交 Wire Contract；详见 [迁移与候选版本验收](docs/V3_MIGRATION_RELEASE.md)。权威因子来源仍是外部依赖，尚未正式发布。

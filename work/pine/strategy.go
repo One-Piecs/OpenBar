@@ -39,6 +39,21 @@ type StrategyTrade struct {
 	CumEquity float64
 }
 
+// StrategySignal is one live-tradable event from a strategy run: an entry
+// fill, an exit fill or a close, on the bar it happened. Auto trading watches
+// the newest signals to mirror them onto the connected exchange account.
+type StrategySignal struct {
+	Bar     int     // bar index in the run the signal was produced
+	Time    int64   // bar start, Unix ms
+	Kind    string  // "entry", "exit" or "close"
+	ID      string  // strategy.entry / strategy.exit id
+	Side    int     // +1 long, -1 short, 0 for a full close
+	Price   float64 // fill price the backtest used
+	Qty     float64 // filled quantity, NaN when the close was all
+	SL, TP  float64 // absolute protective prices from strategy.exit, NaN when none
+	Comment string  // the signal's comment, suitable for an order note
+}
+
 // StrategyResult holds the backtest summary, open position, closed trades,
 // and per-bar mark-to-market equity curve.
 type StrategyResult struct {
@@ -69,6 +84,7 @@ type StrategyResult struct {
 	PosEntryID   string
 
 	Trades      []StrategyTrade
+	Signals     []StrategySignal
 	EquityCurve []float64
 }
 
@@ -143,6 +159,7 @@ type strategyState struct {
 	pending []pendingOrder
 	exits   []exitOrder
 	trades  []StrategyTrade
+	signals []StrategySignal
 
 	equityCurve []float64
 	posSizeHist []float64
@@ -173,6 +190,7 @@ func (st *strategyState) clone() *strategyState {
 	cp.pending = slices.Clone(st.pending)
 	cp.exits = slices.Clone(st.exits)
 	cp.trades = slices.Clone(st.trades)
+	cp.signals = slices.Clone(st.signals)
 	cp.equityCurve = slices.Clone(st.equityCurve)
 	cp.posSizeHist = slices.Clone(st.posSizeHist)
 	return &cp
@@ -337,17 +355,19 @@ func (st *strategyState) pruneExitsForEntry(entryID string) {
 	st.exits = kept
 }
 
-func (st *strategyState) openPosition(side int, qty, price float64, barIdx int, barTime int64, id string) {
+// openPosition adds a lot and reports whether it did: an entry past the
+// pyramiding limit, or against an open position, changes nothing.
+func (st *strategyState) openPosition(side int, qty, price float64, barIdx int, barTime int64, id string) bool {
 	if (side != 1 && side != -1) || !validPrice(price) || qty <= 0 || math.IsNaN(qty) || math.IsInf(qty, 0) {
-		return
+		return false
 	}
 	if st.posSide != 0 && st.posSide != side {
-		return
+		return false
 	}
 	if st.posSide == side {
 		maxEntries := max(st.cfg.Pyramiding, 1)
 		if len(st.lots) >= maxEntries {
-			return
+			return false
 		}
 	}
 	st.posSide = side
@@ -360,6 +380,7 @@ func (st *strategyState) openPosition(side int, qty, price float64, barIdx int, 
 		entryTime:  barTime,
 	})
 	st.syncPos()
+	return true
 }
 
 func (st *strategyState) closeLots(entryID string, closeQty, exitPrice float64, barIdx int, barTime int64, exitID string) bool {
@@ -443,6 +464,12 @@ func (st *strategyState) closeLots(entryID string, closeQty, exitPrice float64, 
 		}
 	}
 	st.lots = kept
+	if closed {
+		st.signals = append(st.signals, StrategySignal{
+			Bar: barIdx, Time: barTime, Kind: "exit", ID: exitID, Side: st.posSide,
+			Price: exitPrice, Qty: targetQty, Comment: exitID,
+		})
+	}
 	st.syncPos()
 	return closed
 }
@@ -587,6 +614,28 @@ func (st *strategyState) cancelAll() {
 	st.exits = nil
 }
 
+// entryProtection returns the absolute stop and target a strategy.exit
+// attached to id, so the live bridge can protect the mirrored order too.
+func (st *strategyState) entryProtection(id string, ref float64, tick float64) (float64, float64) {
+	sl, tp := math.NaN(), math.NaN()
+	for _, ex := range st.exits {
+		if ex.fromEntry != id && ex.fromEntry != "" {
+			continue
+		}
+		if validPrice(ex.stop) {
+			sl = ex.stop
+		} else if !math.IsNaN(ex.loss) && ex.loss > 0 {
+			sl = ref - float64(st.posSide)*ex.loss*tick
+		}
+		if validPrice(ex.limit) {
+			tp = ex.limit
+		} else if !math.IsNaN(ex.profit) && ex.profit > 0 {
+			tp = ref + float64(st.posSide)*ex.profit*tick
+		}
+	}
+	return sl, tp
+}
+
 func (st *strategyState) fillEntryOrder(ord pendingOrder, fillPrice float64, barIdx int, barTime int64, tick float64) {
 	buy := ord.side > 0
 	price := st.slipPrice(fillPrice, buy, tick)
@@ -605,7 +654,16 @@ func (st *strategyState) fillEntryOrder(ord pendingOrder, fillPrice float64, bar
 	if math.IsNaN(qty) || qty <= 0 {
 		qty = st.defaultQty(price)
 	}
-	st.openPosition(ord.side, qty, price, barIdx, barTime, ord.id)
+	// Live trading mirrors these signals, so an entry the backtest refused
+	// must not become one.
+	if !st.openPosition(ord.side, qty, price, barIdx, barTime, ord.id) {
+		return
+	}
+	sl, tp := st.entryProtection(ord.id, price, tick)
+	st.signals = append(st.signals, StrategySignal{
+		Bar: barIdx, Time: barTime, Kind: "entry", ID: ord.id, Side: ord.side,
+		Price: price, Qty: qty, SL: sl, TP: tp, Comment: ord.comment,
+	})
 }
 
 func (st *strategyState) beforeBar(i int, bar market.Bar, tick float64) {
@@ -902,6 +960,7 @@ func (st *strategyState) finalize(bars []market.Bar, env Env) *StrategyResult {
 		PosEntryTime:   st.posEntryTime,
 		PosEntryID:     st.posEntryID,
 		Trades:         st.trades,
+		Signals:        st.signals,
 		EquityCurve:    st.equityCurve,
 	}
 }

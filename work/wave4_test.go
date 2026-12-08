@@ -482,7 +482,7 @@ func TestBarReplay(t *testing.T) {
 		t.Fatalf("cut at %d: %d bars shown of %d", r.cut, len(a.bars), len(r.full))
 	}
 	// The top bar says so; the headline and the detail keep the market's price now.
-	if r, ok := tt.Find("回放中"); !ok || r.Y > titleBarHeight {
+	if r, ok := tt.Find("回放中"); !ok || r.Y > topChrome {
 		t.Fatal("the top bar does not say 回放中")
 	}
 	if now := a.commaPrice("BTCUSDT", r.full[n-1].C); !tt.HasText(now) || tt.HasText(a.commaPrice("BTCUSDT", a.bars[at].C)) {
@@ -614,13 +614,12 @@ func TestReplayPickingEscapeAndMarket(t *testing.T) {
 	}
 }
 
-// The top bar keeps every control left of the window's buttons with 回放
-// on it, no two overlapping, and dragRoom empty to drag the window by,
-// folding as far as it needs to.
+// The top bar keeps every control in the window with 回放 on it, no two
+// overlapping, and dragRoom empty to drag the window by, folding as far as
+// it needs to. The window's buttons are on the tabs above it.
 func TestWave4TopBarFits(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, false)
-	limit := func(width int) float32 { return float32(width) - 138 } // newTester's window buttons
 	for _, replaying := range []bool{false, true} {
 		if replaying {
 			click(t, tt, "回放")
@@ -634,7 +633,7 @@ func TestWave4TopBarFits(t *testing.T) {
 			var row []ui.Rect
 			for _, label := range []string{"指标", "警报", "回放", "选择布局", "图表截图", "自选列表的位置", "图表设置"} {
 				r, ok := tt.Find(label)
-				if !ok || r.X < 0 || r.X+r.W > limit(width) || r.Y+r.H > titleBarHeight {
+				if !ok || r.X < 0 || r.X+r.W > float32(width) || r.Y+r.H > topChrome {
 					t.Errorf("%d wide: %s at %+v", width, label, r)
 				}
 				for _, o := range row {
@@ -645,7 +644,7 @@ func TestWave4TopBarFits(t *testing.T) {
 				row = append(row, r)
 			}
 			state := map[bool]string{false: "实时", true: "回放中"}[replaying]
-			if r, ok := tt.Find(state); !ok || r.X+r.W > limit(width) {
+			if r, ok := tt.Find(state); !ok || r.X+r.W > float32(width) {
 				t.Errorf("%d wide: %s at %+v", width, state, r)
 			}
 			last, _ := tt.Find("选择布局")
@@ -668,7 +667,7 @@ func TestWave4TopBarFits(t *testing.T) {
 func TestToolColumnFits(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, false)
-	for _, label := range []string{"光标", "趋势线", "画笔", "空头盈亏比", "文字", "测量", "常用工具栏", "磁吸", "保持绘图模式", "锁定全部画线", "隐藏画线", "对象树", "删除全部画线"} {
+	for _, label := range []string{"光标", "趋势线", "画笔", "斐波那契回撤", "空头盈亏比", "文字", "测量", "常用工具栏", "磁吸", "保持绘图模式", "锁定全部画线", "隐藏画线", "对象树", "删除全部画线"} {
 		if r, ok := tt.Find(label); !ok || r.H < toolBtn || r.Y+r.H > 820 || r.X > toolsW { // a box clipped by the column is short
 			t.Errorf("%s at %+v", label, r)
 		}
@@ -803,11 +802,13 @@ func TestWave4English(t *testing.T) {
 		}
 	}
 	look("chart")
-	click(t, tt, "More text tools")
-	look("text tools")
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	a.textMenu = false
+	for _, menu := range []string{"More text tools", "More brush tools", "More Fibonacci tools"} {
+		click(t, tt, menu)
+		look(menu)
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		a.textMenu, a.brushMenu, a.fibMenu = false, false, false
+	}
 	for _, kind := range []string{"arrow_up", "arrow_down", "callout", "brush"} {
 		d := a.newDrawing(kind, a.newID(), 2)
 		m := a.mapper()
