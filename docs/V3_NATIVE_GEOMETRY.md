@@ -33,3 +33,8 @@ rebuild, factor identity change, stale publication after cancellation, unknown
 close and oversized volume. Existing Linux core-package CI does not execute
 main-package tests; Windows full-module CI is the native integration gate.
 No real provider requests, default feed changes or new dependencies.
+
+A separate channel-synchronized supersession regression holds an initial HTTP
+snapshot request until a second refresh cancels it. Only the newer config
+may publish; the cancelled snapshot must not create a checkpoint. No timing
+sleeps. The test requires the native main-package CI gate.
