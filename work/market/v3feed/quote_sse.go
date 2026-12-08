@@ -27,15 +27,30 @@ type quoteEvent struct{
 	Quote Quote `json:"quote"`
 }
 
-// Consume only the Hub's explicit single-symbol SSE grammar. Global sequence
-// gaps are normal across symbols; within this connection it must increase.
-// A sequence reset is not accepted until an explicitly new session.
+// Global sequence gaps are normal; the shared connection sequence must
+// increase and each symbol's own event time must not regress.
+const MaxQuoteStreamSymbols=4
+
+func quoteStreamSet(symbols []string)(map[string]bool,error){
+	if len(symbols)<1||len(symbols)>MaxQuoteStreamSymbols{return nil,ErrInvalid}
+	want:=map[string]bool{}
+	for _,s:=range symbols{
+		if !symbolPattern.MatchString(s)||want[s]{return nil,ErrInvalid}
+		want[s]=true
+	}
+	return want,nil
+}
 func parseQuoteSSE(ctx context.Context,r io.Reader,symbol string,fn func(Quote))error{
+	return parseQuotesSSE(ctx,r,[]string{symbol},fn)
+}
+func parseQuotesSSE(ctx context.Context,r io.Reader,symbols []string,fn func(Quote))error{
+	want,e:=quoteStreamSet(symbols)
+	if e!=nil||fn==nil{return ErrInvalid}
 	sc:=bufio.NewScanner(r)
 	sc.Buffer(make([]byte,1024),quoteSSEMaxLine)
 	var id,last uint64
 	var data string
-	var prev Quote
+	prev:=map[string]int64{}
 	count:=0
 	for sc.Scan(){
 		if e:=ctx.Err();e!=nil{return e}
@@ -45,12 +60,13 @@ func parseQuoteSSE(ctx context.Context,r io.Reader,symbol string,fn func(Quote))
 			if id==0&&data==""{continue}
 			var ev quoteEvent
 			if id==0||id<=last||data==""||!decodeWire([]byte(data),&ev)||
-				ev.Type!="quote"||ev.Sequence!=id||ev.Quote.Symbol!=symbol||
+				ev.Type!="quote"||ev.Sequence!=id||!want[ev.Quote.Symbol]||
 				!ev.Quote.valid(time.Now().UnixMilli())||
-				(prev.EventAt>0&&ev.Quote.EventAt<prev.EventAt){return ErrInvalid}
+				ev.Quote.EventAt<prev[ev.Quote.Symbol]{return ErrInvalid}
 			count++
 			if count>quoteSSEMaxEvents{return ErrLimit}
-			last,prev=id,ev.Quote
+			last=id
+			prev[ev.Quote.Symbol]=ev.Quote.EventAt
 			id,data=0,""
 			fn(ev.Quote)
 		case line==": heartbeat":
@@ -80,10 +96,21 @@ func parseQuoteSSE(ctx context.Context,r io.Reader,symbol string,fn func(Quote))
 // No redirects, resubscribe, quote pulls, or HTTP fallback. Shares the
 // loopback-only transport but not its short JSON request timeout.
 func (c *Client) WatchQuoteSSE(ctx context.Context,symbol string,fn func(Quote))error{
-	if !symbolPattern.MatchString(symbol)||fn==nil{return ErrInvalid}
+	return c.watchQuotesSSE(ctx,[]string{symbol},false,fn)
+}
+
+// WatchQuotesSSE is an explicit bounded multiplexed subscription. The caller
+// owns authorization and resource budgets. No retries or single-symbol
+// fallback on an older Hub. Every session starts with fresh validation state.
+func(c *Client) WatchQuotesSSE(ctx context.Context,symbols []string,fn func(Quote))error{
+	return c.watchQuotesSSE(ctx,symbols,true,fn)
+}
+func(c *Client) watchQuotesSSE(ctx context.Context,symbols []string,multi bool,fn func(Quote))error{
+	if _,e:=quoteStreamSet(symbols);e!=nil||fn==nil{return ErrInvalid}
 	ctx,cancel:=context.WithTimeout(ctx,QuoteSSELifetime)
 	defer cancel()
-	q:=url.Values{"symbol":{symbol}}
+	q:=url.Values{"symbol":{symbols[0]}}
+	if multi{q=url.Values{"symbols":{strings.Join(symbols,",")}}}
 	req,e:=http.NewRequestWithContext(ctx,http.MethodGet,c.base+"/v3/events?"+q.Encode(),nil)
 	if e!=nil{return e}
 	req.Header.Set("Authorization","Bearer "+c.token)
@@ -96,5 +123,5 @@ func (c *Client) WatchQuoteSSE(ctx context.Context,symbol string,fn func(Quote))
 	if resp.StatusCode!=200{return fmt.Errorf("V3 quote SSE HTTP status %d",resp.StatusCode)}
 	typ,_,e:=mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if e!=nil||typ!="text/event-stream"{return ErrInvalid}
-	return parseQuoteSSE(ctx,resp.Body,symbol,fn)
+	return parseQuotesSSE(ctx,resp.Body,symbols,fn)
 }

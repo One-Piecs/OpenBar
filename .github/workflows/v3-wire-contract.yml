@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: e21bdc9140d22052dcf61c5c0fcf0f37eed4b1e2
+          ref: b6a3921eee4ff7fb0efc5b451cb1563fb07d6fcd
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -171,3 +171,16 @@ jobs:
         env:
           HUB_SYNTHETIC_RAW_ROLL_OUT: ${{ github.workspace }}/hub-raw-roll-contract.json
         run: go test -v -count=1 -run '^TestPinnedHubRawRollWireContract$' ./market/v3feed
+
+      - name: Generate actual Hub multiplexed quote SSE transcript
+        working-directory: hub-contract-source
+        shell: bash
+        env:
+          HUB_SYNTHETIC_MULTI_QUOTE_OUT: ${{ github.workspace }}/hub-multi-quote.json
+        run: go test -count=1 -run '^TestOpenBarMultiQuoteWireContract$' ./hub
+      - name: Consume pinned multiplexed quote SSE transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_MULTI_QUOTE_OUT: ${{ github.workspace }}/hub-multi-quote.json
+        run: go test -count=1 -run '^TestPinnedHubMultiQuoteWireContract$' ./market/v3feed
