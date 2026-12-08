@@ -13,7 +13,7 @@ activate a provider integration. Existing published versions are unchanged.
 - V3 consumer: explicit local HTTP Hub service, default 127.0.0.1:44131,
   separate LB_HUB_TOKEN. Do not copy the V2 settings token/URL automatically.
 - Tested wire producer: One-Piecs/longbridge-hub commit
-  a3196e31de0fa4e58f05fefa36c7ba2fed187559, branch feat/v3-factor-export.
+  ebbd1f89b9ce9360b59e12730cd814dc45bafc59, branch feat/v3-factor-export.
   This is a pinned development revision, not a released SDK module.
   Earlier v3 commit 942c24d2cd594e7ce4aa6d3a8d979aa840b91b91 implements
   raw snapshot/revisions but not the factor service; a trusted pinned
