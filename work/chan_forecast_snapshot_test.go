@@ -256,30 +256,28 @@ func TestForecastSnapshotRenewalWaitsForValidDraftAndFreshData(t *testing.T) {
 	s := &series{forecastDraft: snap.Forecast}
 	s.forecastDraft.Direction = "neutral"
 	a.syncChanForecastSnapshot(s, bars, false)
-	if !s.forecastSnapshot.terminal() || len(s.forecastHistory) != 0 {
-		t.Fatal("renewed with neutral draft")
+	checkArchived := func(stage string) {
+		t.Helper()
+		if s.forecastSnapshotKey != "" || len(a.forecastStore.entries) != 0 || len(s.forecastHistory) != 1 || !s.forecastHistory[0].terminal() || s.forecastHistory[0].Reason != "stop" {
+			t.Fatalf("%s: terminal setup must be archived once, without renewal", stage)
+		}
 	}
+	checkArchived("neutral draft")
 	s.forecastDraft.Direction = "long"
 	s.forecastDraft.Long.Status = "insufficient"
 	a.syncChanForecastSnapshot(s, bars, false)
-	if !s.forecastSnapshot.terminal() {
-		t.Fatal("renewed with unavailable selected side")
-	}
+	checkArchived("unavailable selected side")
 	s.forecastDraft.Long.Status = "ready"
 	s.forecastDraft.LastClosedTime = 999
 	a.syncChanForecastSnapshot(s, bars, false)
-	if !s.forecastSnapshot.terminal() {
-		t.Fatal("renewed with stale draft")
-	}
+	checkArchived("stale draft")
 	s.forecastDraft.LastClosedTime = bars[0].T
 	a.err = "offline"
 	a.syncChanForecastSnapshot(s, bars, false)
-	if !s.forecastSnapshot.terminal() {
-		t.Fatal("renewed while disconnected")
-	}
+	checkArchived("disconnected")
 	a.err = ""
 	a.syncChanForecastSnapshot(s, bars, false)
-	if s.forecastSnapshot.terminal() || len(s.forecastHistory) != 1 {
+	if s.forecastSnapshot.Status != "waiting" || s.forecastSnapshotKey != key || len(s.forecastHistory) != 1 || s.forecastSnapshot.PreviousReason != "stop" {
 		t.Fatal("did not renew when valid data returned")
 	}
 }

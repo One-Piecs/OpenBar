@@ -29,9 +29,10 @@ func (a *application) recoverFeedGap(f *sharedFeed, feed market.Feed, symbol, in
 		ctx, cancel := context.WithTimeout(f.ctx, 30*time.Second)
 		defer cancel()
 		bars, err := feed.Klines(ctx, symbol, interval, current-1, limit)
+		requestErr := ctx.Err()
 		a.post(func() {
 			f.recovering = false
-			if err != nil || ctx.Err() != nil || a.feeds[f.key] != f || f.ctx.Err() != nil {
+			if err != nil || requestErr != nil || a.feeds[f.key] != f || f.ctx.Err() != nil {
 				return
 			}
 			var missed []market.Bar
@@ -65,8 +66,9 @@ func (a *application) recoverFeedBootstrap(f *sharedFeed, feed market.Feed, symb
 		ctx, cancel := context.WithTimeout(f.ctx, 30*time.Second)
 		defer cancel()
 		bars, err := feed.Klines(ctx, symbol, interval, 0, 128)
+		requestErr := ctx.Err()
 		a.post(func() {
-			if err != nil || ctx.Err() != nil || a.feeds[f.key] != f || f.ctx.Err() != nil || len(bars) == 0 {
+			if err != nil || requestErr != nil || a.feeds[f.key] != f || f.ctx.Err() != nil || len(bars) == 0 {
 				return
 			}
 			a.each(f, func() { a.addBars(bars) })
