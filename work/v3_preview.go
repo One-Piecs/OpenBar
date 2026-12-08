@@ -2,9 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"candle/market/v3feed"
@@ -64,20 +70,21 @@ func runV3ResearchPreview(ctx context.Context,args []string,token string,out,std
 // runV3ResearchPreview is an opt-in single batch, not the ordinary application
 // startup. The token is supplied through the environment, never through flags.
 func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writer,workspace bool)(*v3PreviewSession,error){
-	fs:=flag.NewFlagSet("v3-research-preview",flag.ContinueOnError)
+	name:="v3-research-preview"
+	if workspace{name="v3-research-workspace"}
+	fs:=flag.NewFlagSet(name,flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	base:=fs.String("hub","","explicit HTTP loopback address and port")
-	dir:=fs.String("checkpoint-dir","","existing exclusive private checkpoint directory")
+	base:=fs.String("hub","http://127.0.0.1:44131","HTTP loopback address and port")
+	dir:=fs.String("checkpoint-dir","","existing exclusive private directory (default: dataset/range-specific user config directory)")
 	allow:=fs.Bool("allow-persist",false,"explicitly authorize local raw checkpoint retention")
-	factorPath:=fs.String("factor-record","","trusted registered Hub factor record JSON")
-	pin:=fs.String("factor-sha256","","independent exact factor record SHA-256")
+	factorPath:=fs.String("factor-record","","trusted Hub record JSON (or OPENBAR_V3_FACTOR_FILE)")
+	pin:=fs.String("factor-sha256","","independent record SHA-256 (or OPENBAR_V3_FACTOR_SHA256)")
 	var d v3feed.Dataset
 	d.Period,d.Session,d.Adjustment,d.Source,d.Basis="1m","regular","none","longbridge","date-v1"
-	fs.StringVar(&d.Symbol,"symbol","","canonical Hub US/HK symbol")
-	fs.StringVar(&d.Scope,"scope","","explicit Hub data scope")
-	var interval v3feed.Interval
-	fs.Int64Var(&interval.Start,"from-ms",-1,"inclusive Unix millisecond range start")
-	fs.Int64Var(&interval.End,"to-ms",0,"exclusive Unix millisecond range end")
+	fs.StringVar(&d.Symbol,"symbol","","canonical Hub US/HK symbol (default: pinned record)")
+	fs.StringVar(&d.Scope,"scope","","Hub data scope (default: pinned record)")
+	from:=fs.String("from-ms","","inclusive Unix milliseconds (empty: derive from record)")
+	to:=fs.String("to-ms","","exclusive Unix milliseconds (empty: derive from record)")
 	maxBars:=fs.Int("max-bars",10000,"maximum retained observations (1..10000)")
 	replace:=fs.Bool("replace",false,"explicitly replace checkpoint with a fresh pinned snapshot")
 	wsSessions:=fs.Int("ws-sessions",0,"bounded WebSocket session budget (0 = HTTP)")
@@ -96,20 +103,55 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	fs.Float64Var(&cfg.WaveFactor,"wave-factor",1.8,"Wave ATR multiplier")
 	fs.BoolVar(&cfg.WaveLogScale,"wave-log",false,"Wave log price scale")
 	if e:=fs.Parse(args);e!=nil{return nil,e}
-	if fs.NArg()!=0||!*allow||*dir==""||*base==""||*factorPath==""||*pin==""||
-		*timeout<=0||*timeout>4*time.Minute||*wsSessions<0||*wsSessions>8||*wsPages<0||*wsPages>16||
+	if !*allow{return nil,fmt.Errorf("V3 research requires -allow-persist for local raw checkpoint retention")}
+	if fs.NArg()!=0||*timeout<=0||*timeout>4*time.Minute||*wsSessions<0||*wsSessions>8||*wsPages<0||*wsPages>16||
 		(*wsSessions==0)!=(*wsPages==0)||(*replace&&*wsSessions!=0)||!validResearchGeometryConfig(cfg)||autoBatches<0||autoBatches>120||(workspace&&(autoInterval<5*time.Second||autoInterval>time.Minute)){
 		return nil,errV3NativeInput
 	}
 	if e:=ctx.Err();e!=nil{return nil,e}
+	start,e:=optionalV3Millis("from-ms",*from)
+	if e!=nil{return nil,e}
+	end,e:=optionalV3Millis("to-ms",*to)
+	if e!=nil{return nil,e}
+	if *factorPath==""{*factorPath=os.Getenv("OPENBAR_V3_FACTOR_FILE")}
+	if *pin==""{*pin=os.Getenv("OPENBAR_V3_FACTOR_SHA256")}
+	if *factorPath==""{return nil,fmt.Errorf("V3 research requires a registered Hub factor record: set -factor-record or OPENBAR_V3_FACTOR_FILE")}
+	if *pin==""{return nil,fmt.Errorf("V3 research requires an independently pinned factor SHA-256: set -factor-sha256 or OPENBAR_V3_FACTOR_SHA256")}
+	if len(token)<16{return nil,fmt.Errorf("V3 research requires the owner LB_HUB_TOKEN environment variable")}
 	raw,e:=readV3FactorFile(*factorPath)
-	if e!=nil{return nil,e}
-	if e=v3feed.ValidateForwardRecord(raw,*pin,d,interval,time.Now());e!=nil{return nil,e}
-	s,e:=v3feed.OpenStore(*dir,d,interval,*maxBars)
-	if e!=nil{return nil,e}
+	if e!=nil{return nil,fmt.Errorf("read factor record: %w",e)}
+	d,interval,e:=v3feed.ResolveForwardInput(raw,*pin,d,start,end,time.Now())
+	if e!=nil{return nil,fmt.Errorf("factor record pin, dataset, interval or availability mismatch: %w",e)}
 	client,e:=v3feed.New(*base,token,*maxBars)
-	if e!=nil{return nil,e}
+	if e!=nil{return nil,fmt.Errorf("invalid Hub loopback address, token or max-bars: %w",e)}
+	if *dir==""{
+		*dir,e=defaultV3CheckpointDir(d,interval)
+		if e!=nil{client.Close();return nil,e}
+	}
+	s,e:=v3feed.OpenStore(*dir,d,interval,*maxBars)
+	if e!=nil{client.Close();return nil,fmt.Errorf("open checkpoint directory: %w",e)}
 	c,e:=newV3NativeController(s,client)
 	if e!=nil{client.Close();return nil,e}
 	return &v3PreviewSession{controller:c,client:client,factor:raw,pin:*pin,cfg:cfg,replace:*replace,wsSessions:*wsSessions,wsPages:*wsPages,timeout:*timeout,autoInterval:autoInterval,autoBatches:autoBatches},nil
+}
+
+func optionalV3Millis(name,value string)(*int64,error){
+	if value==""{return nil,nil}
+	v,e:=strconv.ParseInt(value,10,64)
+	if e!=nil||v<0{return nil,fmt.Errorf("-%s must be a nonnegative Unix millisecond integer or omitted",name)}
+	return &v,nil
+}
+
+// Dataset/range hash deliberately excludes the factor version. A changed
+// forward basis over the same raw input can resume the same raw cursor.
+// This is a private trusted owner directory, not an interprocess lock.
+func defaultV3CheckpointDir(d v3feed.Dataset,i v3feed.Interval)(string,error){
+	root,e:=os.UserConfigDir()
+	if e!=nil{return "",e}
+	raw,e:=json.Marshal(struct{Dataset v3feed.Dataset;Interval v3feed.Interval}{d,i})
+	if e!=nil{return "",e}
+	h:=sha256.Sum256(raw)
+	dir:=filepath.Join(root,"OpenBar","v3-checkpoints",hex.EncodeToString(h[:]))
+	if e=os.MkdirAll(dir,0700);e!=nil{return "",e}
+	return dir,nil
 }

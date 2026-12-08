@@ -24,3 +24,19 @@ checkpoint commits; resume from saved cursor rather than replaying blindly.
 No provider ownership, refresh, live settings, GUI, strategy or default
 adjustment changes. Synthetic CLI tests exercise preflight and resume,
 not actual authorized data or provider quota. CI pending.
+
+## Simplified launch
+
+The owner may set OPENBAR_V3_FACTOR_FILE and OPENBAR_V3_FACTOR_SHA256 once
+(or pass the equivalent flags). Omitted/empty symbol, scope, from-ms and
+ to-ms are derived only from the independently pinned registered factor
+record. Default interval ends at the record's anchor and covers at most
+seven days; it is not a rolling wall-clock window. Explicit mismatches fail
+before network access. Default hub is http://127.0.0.1:44131. Omitting
+checkpoint-dir creates a dataset/range-specific directory below the OS user
+config directory OpenBar/v3-checkpoints using 0700 creation mode; existing
+explicit directories are never created automatically. Owner must ensure
+privacy and exclusive process ownership (not an interprocess lock).
+No factor discovery or invented factor; the record and independent pin
+are still required. With these and LB_HUB_TOKEN configured, run:
+`go run . --v3-research-preview -allow-persist -symbol AAPL.US`.

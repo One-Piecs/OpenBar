@@ -35,3 +35,9 @@ native GUI run or local gofmt performed in this change.
 Additional regressions verify that copied native chart rows and report share
 one generation across a correction, and stopping during an automatic delay
 prevents the next batch without waiting for the configured interval.
+
+The same simplified startup options as V3_RESEARCH_PREVIEW.md apply:
+omitted/empty scope/range derive from the pinned record, checkpoint directory
+may default to a dataset/range-specific user config directory, and factor
+path/pin may be supplied via OPENBAR_V3_FACTOR_FILE/OPENBAR_V3_FACTOR_SHA256.
+No automatic discovery or replacement of factor records.

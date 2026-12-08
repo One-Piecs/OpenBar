@@ -214,3 +214,33 @@ func ValidateForwardRecord(raw []byte, pin string, dataset Dataset, interval Int
 	}
 	return nil
 }
+
+// ResolveForwardInput derives only omitted fields from a validated, pinned
+// factor record. Explicit caller identity/range restrictions cannot be widened.
+// Default interval is the last seven days of factor coverage, not wall time.
+func ResolveForwardInput(raw []byte, pin string, d Dataset, start, end *int64, now time.Time) (Dataset, Interval, error) {
+	r, err := readFactors(raw, pin)
+	if err != nil {
+		return Dataset{}, Interval{}, err
+	}
+	if d.Symbol == "" {
+		d.Symbol = r.Factors.Raw.Symbol
+	}
+	if d.Scope == "" {
+		d.Scope = r.Factors.Raw.Scope
+	}
+	i := r.Factors.Interval
+	if end != nil {
+		i.End = *end
+	}
+	if start != nil {
+		i.Start = *start
+	} else if i.End >= 7*24*60*60*1000 {
+		i.Start = max(i.Start, i.End-7*24*60*60*1000)
+	}
+	if !i.valid() || d != r.Factors.Raw || i.Start < r.Factors.Interval.Start ||
+		i.End > r.Factors.Interval.End || r.RegisteredAt > now.UnixMilli() {
+		return Dataset{}, Interval{}, ErrFactors
+	}
+	return d, i, nil
+}
