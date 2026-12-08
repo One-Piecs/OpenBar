@@ -77,6 +77,16 @@ func v3NativeBars(p v3feed.ForwardProjection)([]market.Bar,[]int64,error){
 }
 
 func computeV3Native(ctx context.Context,p v3feed.ForwardProjection,cfg researchStructureConfig,build string)(v3NativeReport,error){
+	out,e:=computeV3Geometry(ctx,p,cfg,build)
+	if e!=nil{return v3NativeReport{},e}
+	bars,_,e:=v3NativeBars(p)
+	if e!=nil{return v3NativeReport{},e}
+	if e=attachV3Fusion(ctx,&out,bars);e!=nil{return v3NativeReport{},e}
+	return out,ctx.Err()
+}
+
+// computeV3Geometry does not instantiate any Pine research context.
+func computeV3Geometry(ctx context.Context,p v3feed.ForwardProjection,cfg researchStructureConfig,build string)(v3NativeReport,error){
 	bars,ends,e:=v3NativeBars(p)
 	if e!=nil{return v3NativeReport{},e}
 	ch,w,status,e:=nativeResearchGeometry(ctx,bars,ends,p.AsOf,cfg)
@@ -110,7 +120,6 @@ func computeV3Native(ctx context.Context,p v3feed.ForwardProjection,cfg research
 		return true
 	}
 	if !legs(&out.Pens,ch.pens)||!legs(&out.Segments,ch.segments)||!zones(&out.PenZones,ch.penZones)||!zones(&out.SegmentZones,ch.segmentZones){return v3NativeReport{},errV3NativeInput}
-	if e=attachV3Fusion(ctx,&out,bars);e!=nil{return v3NativeReport{},e}
 	return out,ctx.Err()
 }
 

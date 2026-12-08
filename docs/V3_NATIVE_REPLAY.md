@@ -1,0 +1,27 @@
+# V3 native logical replay
+
+Run from work/:
+```sh
+go run . --v3-research-replay -journal "$JOURNAL_FILE" -sha256 "$JOURNAL_SHA256" -sequence 2
+```
+Requires an independently trusted exact journal pin. No network, token,
+settings, checkpoint creation, or live provider call. Sequence 0 selects
+the last record. Existing journal library capture/export is required;
+capture CLI and replay GUI are not yet available.
+
+The output wrapper binds the exact journal digest, sequence, local observed
+time, kind, raw identity/range/cursor/generation, resync and more flags,
+algorithm build and geometry parameters. An unavailable projection or gap
+returns explicit status and null geometry, not an invented factor.
+For available projection, recompute native Chan/Wave and descriptive Fusion
+from that exact stage. The nested geometry mode is
+recorded_observation_geometry_only and factor_origin is
+journal_recorded_selection. The nested evaluated_at field is the recorded
+input cutoff, NOT historical execution/publication evidence. PineCurrent
+is always null; no live/CurrentResearchContext or archive context is created.
+No strategy, signal, wall-clock historical availability or backfill implied.
+A later engine build can change the recomputation; report binds build and config.
+
+Regression verifies no factor before local admission, correction identity,
+resync gap, deterministic recomputation, agreement with existing offline
+geometry on synthetic fixture, exact pin rejection and CLI network isolation.

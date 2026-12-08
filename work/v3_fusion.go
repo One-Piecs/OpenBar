@@ -20,7 +20,7 @@ type v3PineDiagnostic struct {
 
 const v3Diagnostic = "//@version=6\nindicator(\"Current geometry diagnostic\")\nplot(research.mode() == \"current_geometry\" ? 1 : 0)\nplot(chan.current_direction())\nplot(wave.current_direction())\nplot(fusion.current_relation())\nplot(wave.mode() == \"unavailable\" ? 1 : 0)"
 
-func attachV3Fusion(ctx context.Context,out *v3NativeReport,bars []market.Bar)error{
+func compareV3Geometry(out *v3NativeReport)(*research.Leg,*research.Leg){
 	var a,b *research.Leg
 	if n:=len(out.Pens);n>0{
 		l:=out.Pens[n-1]
@@ -31,6 +31,11 @@ func attachV3Fusion(ctx context.Context,out *v3NativeReport,bars []market.Bar)er
 		b=&research.Leg{From:research.Point{OpenAt:x.OpenAt,Price:x.Price},To:research.Point{OpenAt:y.OpenAt,Price:y.Price}}
 	}
 	out.Fusion=research.Compare(a,b)
+	return a,b
+}
+
+func attachV3Fusion(ctx context.Context,out *v3NativeReport,bars []market.Bar)error{
+	a,b:=compareV3Geometry(out)
 	if e:=ctx.Err();e!=nil{return e}
 	if len(bars)==0{return nil}
 	last:=bars[len(bars)-1]
