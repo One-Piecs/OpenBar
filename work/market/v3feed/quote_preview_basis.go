@@ -15,6 +15,7 @@ type QuotePreviewBasis struct {
 	lastAt,lastReceipt int64
 	lastConfirmed bool
 	pin string
+	raw bool
 }
 type AdjustedQuotePreview struct {
 	Minute int64
@@ -38,9 +39,14 @@ func NewQuotePreviewBasis(p Checkpoint,raw []byte,pin string,now time.Time)(*Quo
 // conservative exclusion, not an inferred upstream event watermark.
 func(b *QuotePreviewBasis) Project(p QuoteMinutePreview,now time.Time)(AdjustedQuotePreview,bool){
 	var out AdjustedQuotePreview
-	if b==nil||!p.Visible(b.record.Factors.Raw.Symbol,now)||p.EventAt<=b.lastReceipt||p.Minute<b.window.Start||p.EventAt>=b.window.End||b.record.RegisteredAt>now.UnixMilli(){return out,false}
+	if b==nil||!p.Visible(b.record.Factors.Raw.Symbol,now)||p.EventAt<=b.lastReceipt||p.Minute<b.window.Start||(!b.raw&&p.EventAt>=b.window.End)||b.record.RegisteredAt>now.UnixMilli(){return out,false}
 	if p.Minute!=b.lastAt&&p.Minute!=b.lastAt+60000{return out,false}
 	if p.Minute==b.lastAt&&b.lastConfirmed{return out,false}
+	if b.raw{
+		for _,v:=range []float64{p.First,p.High,p.Low,p.Last}{if v<=0||math.IsInf(v,0)||math.IsNaN(v){return out,false}}
+		if p.High<max(p.First,p.Last)||p.Low>min(p.First,p.Last){return out,false}
+		return AdjustedQuotePreview{Minute:p.Minute,First:p.First,High:p.High,Low:p.Low,Last:p.Last,Samples:p.Samples},true
+	}
 	for _,band:=range b.record.Factors.Bands{
 		if p.Minute<band.Interval.Start||p.EventAt>=band.Interval.End{continue}
 		f,e:=strconv.ParseFloat(band.Factor,64)

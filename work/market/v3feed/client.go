@@ -249,7 +249,20 @@ type eventPage struct {
 // Load obtains a complete fixed-range snapshot at one pin. Failed pages
 // never expose partially loaded rows. Completeness of market coverage is unknown.
 func (c *Client) Load(ctx context.Context,d Dataset,i Interval)(Checkpoint,error) {
-	if !d.valid() || !i.validFor(d) { return Checkpoint{},ErrInvalid }
+	return c.load(ctx,d,i,false)
+}
+
+// LoadRawMinute discovers only the scope of the authenticated local owner
+// when no scope is supplied. Pin the exact dataset at the first page;
+// every later page and revision retains ordinary strict identity validation.
+func(c *Client) LoadRawMinute(ctx context.Context,d Dataset,i Interval)(Checkpoint,error){
+	if d.Period!="1m"||d.Basis!="date-v1"||d.Adjustment!="none"{return Checkpoint{},ErrInvalid}
+	return c.load(ctx,d,i,d.Scope=="")
+}
+func (c *Client) load(ctx context.Context,d Dataset,i Interval,discover bool)(Checkpoint,error) {
+	probe:=d
+	if discover{probe.Scope="scope-discovery"}
+	if !probe.valid() || !i.validFor(probe) { return Checkpoint{},ErrInvalid }
 	out := Checkpoint{Dataset:d,Interval:i,Bars:[]Observation{}}
 	q := query(d)
 	q.Set("to",strconv.FormatInt(i.End,10))
@@ -259,6 +272,11 @@ func (c *Client) Load(ctx context.Context,d Dataset,i Interval)(Checkpoint,error
 		q.Set("from",strconv.FormatInt(start,10))
 		var p snapshotPage
 		if err:=c.get(ctx,"/v3/snapshot",q,&p);err!=nil{return Checkpoint{},err}
+		if discover&&pin==""{
+			candidate:=d;candidate.Scope=p.Dataset.Scope
+			if !candidate.valid()||candidate!=p.Dataset{return Checkpoint{},ErrInvalid}
+			d=candidate;out.Dataset=d
+		}
 		s,ok:=parseCursor(d,p.Cursor,true)
 		e,eok:=parseCursor(d,p.EventCursor,false)
 		if !ok || !eok || s.db!=e.db || s.event!=e.event || p.Dataset!=d || p.Bars==nil || len(p.Bars)>pageLimit ||

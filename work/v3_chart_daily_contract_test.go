@@ -40,7 +40,7 @@ func TestPinnedHubDailyChartContract(t *testing.T){
 	}))
 	defer srv.Close()
 	ctx:=context.Background()
-	v:=v3ChartFeed{base:srv.URL,token:"synthetic-contract-token"}
+	v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-contract-token"}
 	// The minute request deliberately receives a daily record and must
 	// reject it before snapshot I/O.
 	if s,e:=v.open(ctx,"US:AAPL","1m",0,1000);e==nil||s!=nil||calls.Load()!=1{t.Fatal(s,e,calls.Load())}

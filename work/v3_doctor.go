@@ -22,6 +22,7 @@ type v3DoctorReport struct {
 	Symbol string `json:"symbol,omitempty"`
 	Interval string `json:"interval,omitempty"`
 	Session string `json:"session,omitempty"`
+	Adjustment string `json:"adjustment,omitempty"`
 	FactorSHA256 string `json:"factor_sha256,omitempty"`
 	Rows int `json:"source_rows,omitempty"`
 	ChartBars int `json:"chart_bars,omitempty"`
@@ -50,9 +51,11 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 	session:=fs.String("session","regular","regular or all (US intraday only)")
 	fs.StringVar(&v.expectedScope,"expect-scope",v.expectedScope,"optional exact owner data scope (not printed)")
 	fs.StringVar(&v.expectedPin,"expect-factor-sha256","","optional independently trusted exact factor record SHA-256")
+	fs.StringVar(&v.intradayAdjustment,"adjustment",v.intradayAdjustment,"intraday price basis: none (default) or forward")
 	maxAge:=fs.Int64("max-bar-age-seconds",0,"optional maximum elapsed time since last displayed bar open; 0 disables")
 	integrity:=fs.Bool("minute-integrity",false,"optional read-only regular 1m quality and repair diagnostics")
 	if e:=fs.Parse(args);e!=nil{return e}
+	if v.intradayAdjustment!=""&&v.intradayAdjustment!="none"&&v.intradayAdjustment!="forward"{return v3feed.ErrInvalid}
 	if *integrity&&(*symbol==""||*iv!="1m"||*session!="regular"){return v3feed.ErrInvalid}
 	if fs.NArg()!=0||(*session!="regular"&&*session!="all")||(v3ChartMinutes(*iv)==0&&!v3NativeChartPeriod(*iv)){return v3feed.ErrInvalid}
 	if len(v.expectedScope)>128||strings.ContainsAny(v.expectedScope,"\r\n\x00")||*maxAge<0||*maxAge>730*86400{return v3feed.ErrInvalid}
@@ -83,7 +86,7 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 	if e!=nil{return finish("capabilities_unavailable_or_incompatible",true)}
 	report.Capabilities=&caps
 	if *symbol==""{return finish("configuration_only",false)}
-	if !caps.Factors{return finish("factor_service_disabled",true)}
+	if (v3NativeChartPeriod(*iv)||v.intradayAdjustment=="forward")&&!caps.Factors{return finish("factor_service_disabled",true)}
 	s,e:=v.open(ctx,*symbol,*iv,0,10000)
 	if e!=nil{
 		if errors.Is(e,errV3ChartScope){return finish("expected_scope_mismatch",true)}
@@ -92,6 +95,7 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 		return finish("snapshot_unavailable_or_invalid",true)
 	}
 	defer s.client.Close()
+	report.Adjustment="forward";if s.rawMinute{report.Adjustment="none"}
 	report.FactorSHA256=s.pin
 	report.ScopeChecked=v.expectedScope!=""
 	report.FactorPinChecked=v.expectedPin!=""

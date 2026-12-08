@@ -36,7 +36,7 @@ func TestPinnedHubLongPeriodChartContract(t *testing.T){
 			}))
 			defer srv.Close()
 			ctx:=context.Background()
-			v:=v3ChartFeed{base:srv.URL,token:"synthetic-contract-token"}
+			v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-contract-token"}
 			s,e:=v.open(ctx,"US:AAPL",iv,0,1000)
 			if e!=nil{t.Fatal(e)}
 			defer s.client.Close()

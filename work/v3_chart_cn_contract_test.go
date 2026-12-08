@@ -67,7 +67,7 @@ func TestPinnedHubCNStockChartContract(t *testing.T) {
 			}))
 			defer srv.Close()
 			ctx:=context.Background()
-			v:=v3ChartFeed{base:srv.URL,token:"synthetic-contract-token"}
+			v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-contract-token"}
 			wrong.Store(true)
 			if s,e:=v.open(ctx,tc.ui,"1m",0,1000);e==nil||s!=nil||calls.Load()!=1{t.Fatal(s,e,calls.Load())}
 			wrong.Store(false)

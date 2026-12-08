@@ -51,7 +51,7 @@ func TestV3OrdinaryChartSnapshotOnly(t *testing.T){
 		}
 	}))
 	defer srv.Close()
-	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
+	v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-token-123"}
 	ctx:=context.Background()
 	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","2w",0},{"US:AAPL","1m",1},{"SSE:000001","1m",0}}{
 		if bars,e:=v.Klines(ctx,tc.sym,tc.iv,tc.end,1000);e==nil||bars!=nil{t.Fatal("unsupported accepted",tc,e)}
@@ -96,7 +96,7 @@ func TestV3ChartSessionRevisionAndGap(t *testing.T){
 	}))
 	defer srv.Close()
 	ctx:=context.Background()
-	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
+	v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-token-123"}
 	s,e:=v.open(ctx,"US:AAPL","1m",0,1000)
 	if e!=nil{t.Fatal(e)}
 	defer s.client.Close()
@@ -178,7 +178,7 @@ func TestV3HistoryRangeWireRequest(t *testing.T){
 		}
 	}))
 	defer srv.Close()
-	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123",historyDays:"32"}
+	v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-token-123",historyDays:"32"}
 	if s,e:=v.open(context.Background(),"US:AAPL","1m",0,10000);e==nil||s!=nil||calls.Load()!=0{t.Fatal(s,e,calls.Load())}
 	v.historyDays="31"
 	s,e:=v.open(context.Background(),"US:AAPL","1m",0,10000)

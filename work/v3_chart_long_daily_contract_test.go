@@ -40,7 +40,7 @@ func TestPinnedHubLongDailyChartContract(t *testing.T){
 	}))
 	defer srv.Close()
 	ctx:=context.Background()
-	v:=v3ChartFeed{base:srv.URL,token:"synthetic-contract-token",dailyHistoryDays:"731"}
+	v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-contract-token",dailyHistoryDays:"731"}
 	if s,e:=v.open(ctx,"US:AAPL","1d",0,1000);e==nil||s!=nil||calls.Load()!=0{t.Fatal(s,e,calls.Load())}
 	v.dailyHistoryDays="730"
 	s,e:=v.open(ctx,"US:AAPL","1d",0,1000)

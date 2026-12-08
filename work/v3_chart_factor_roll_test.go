@@ -63,7 +63,7 @@ func TestV3FactorRolloverAtomic(t *testing.T){
 	}))
 	defer srv.Close()
 	ctx:=context.Background()
-	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
+	v:=v3ChartFeed{intradayAdjustment:"forward",base:srv.URL,token:"synthetic-token-123"}
 	s,e:=v.open(ctx,"US:AAPL","1m",0,1000)
 	if e!=nil{t.Fatal(e)}
 	defer s.client.Close()

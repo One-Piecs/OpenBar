@@ -14,6 +14,7 @@ import (
 )
 
 func TestV3DoctorReadOnly(t *testing.T){
+	t.Setenv("OPENBAR_V3_INTRADAY_ADJUSTMENT","forward")
 	t.Setenv("OPENBAR_V3_EXPECTED_SCOPE","")
 	t.Setenv("OPENBAR_V3_HISTORY_DAYS","")
 	t.Setenv("OPENBAR_V3_DAILY_HISTORY_DAYS","")

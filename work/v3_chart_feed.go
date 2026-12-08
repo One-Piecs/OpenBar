@@ -19,6 +19,7 @@ type v3ChartFeed struct {
 	base, token string
 	expectedScope, expectedPin string // optional owner preconditions; pin used by Doctor only
 	extended bool
+	intradayAdjustment string // empty/none: raw; forward: optional retrospective
 	websocket bool
 	historyDays string
 	dailyHistoryDays string
@@ -27,7 +28,7 @@ type v3ChartFeed struct {
 func newV3ChartFeed(extended bool) v3ChartFeed {
 	base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
 	if base==""{base="http://127.0.0.1:44131"}
-	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),expectedScope:os.Getenv("OPENBAR_V3_EXPECTED_SCOPE"),extended:extended,websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS"),dailyHistoryDays:os.Getenv("OPENBAR_V3_DAILY_HISTORY_DAYS")}
+	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),expectedScope:os.Getenv("OPENBAR_V3_EXPECTED_SCOPE"),extended:extended,intradayAdjustment:os.Getenv("OPENBAR_V3_INTRADAY_ADJUSTMENT"),websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS"),dailyHistoryDays:os.Getenv("OPENBAR_V3_DAILY_HISTORY_DAYS")}
 }
 
 func (a *application) useV3Hub(sym string)bool{
@@ -85,12 +86,14 @@ type v3ChartSession struct {
 	interval string
 	days int
 	websocket bool
+	rawMinute bool
 }
 
 var errV3ChartScope = errors.New("Hub V3 factor dataset does not match expected owner scope")
 var errV3ChartPin = errors.New("Hub V3 factor record does not match expected SHA-256")
 
 func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)(*v3ChartSession,error){
+	if v.intradayAdjustment!=""&&v.intradayAdjustment!="none"&&v.intradayAdjustment!="forward"{return nil,v3feed.ErrInvalid}
 	if len(v.expectedScope)>128||strings.ContainsAny(v.expectedScope,"\r\n\x00"){return nil,v3feed.ErrInvalid}
 	if (v3ChartMinutes(iv)==0&&!v3NativeChartPeriod(iv))||end!=0||limit<1||limit>10000{
 		return nil,errors.New("Hub V3 cache requires a supported regular intraday or boundary-validated native interval and no history paging; use explicit V2 for other modes")
@@ -109,6 +112,17 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	if v3NativeChartPeriod(iv){period=iv}
 	session:="regular"
 	if v.extended&&market.IsUSStock(sym)&&period=="1m"{session="all"}
+	if period=="1m"&&v.intradayAdjustment!="forward"{
+		if v.expectedPin!=""{return nil,errV3ChartPin}
+		now:=time.Now()
+		i:=rawMinuteWindow(days,now)
+		d:=v3feed.Dataset{Symbol:symbol,Period:period,Session:session,Adjustment:"none",Source:"longbridge",Basis:"date-v1",Scope:v.expectedScope}
+		p,e:=c.LoadRawMinute(ctx,d,i)
+		if e!=nil{return nil,e}
+		if e=v3feed.ValidateRawMinuteCheckpoint(p,time.Now());e!=nil{return nil,e}
+		ok=true
+		return &v3ChartSession{client:c,prior:p,limit:limit,interval:iv,days:days,websocket:v.websocket,rawMinute:true},nil
+	}
 	raw,pin,e:=c.FetchFactorRecordForSession(ctx,symbol,period,session)
 	if e!=nil{return nil,e}
 	if v.expectedPin!=""&&pin!=v.expectedPin{return nil,errV3ChartPin}
@@ -122,6 +136,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 }
 
 func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.Bar,error){
+	if s.rawMinute{return s.rawBars(ctx,p,time.Now())}
 	proj,e:=v3feed.ProjectSnapshot(ctx,p,s.factor,s.pin,time.Now())
 	if e!=nil{return nil,e}
 	bars,ends,e:=v3NativeBars(proj)
@@ -140,6 +155,7 @@ func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.
 func (s *v3ChartSession) poll(ctx context.Context)([]market.Bar,bool,error){
 	ctx,cancel:=context.WithTimeout(ctx,30*time.Second)
 	defer cancel()
+	if s.rawMinute&&time.Now().UnixMilli()/60000*60000>=s.prior.Interval.End{return s.rollRawMinute(ctx,time.Now())}
 	if s.websocket {
 		u,e:=s.client.DrainRevisionWS(ctx,s.prior,v3ChartMaxPages)
 		if e!=nil{return nil,false,e}
@@ -211,6 +227,7 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 			a.loading=false
 			a.atStart=true
 			a.streamSource=v.FeedSource()
+			if v3ChartMinutes(a.interval)>0&&v.intradayAdjustment!="forward"{a.streamSource+="; raw (no adjustment)"}else{a.streamSource+="; forward adjusted"}
 			if a.eth(){a.streamSource+="; all-session coverage unknown"}
 			if e!=nil{
 				a.bars=nil
@@ -230,6 +247,7 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 }
 
 func (s *v3ChartSession) quoteBasis()*v3feed.QuotePreviewBasis{
+	if s.rawMinute{b,_:=v3feed.NewRawQuotePreviewBasis(s.prior,time.Now());return b}
 	b,_:=v3feed.NewQuotePreviewBasis(s.prior,s.factor,s.pin,time.Now())
 	return b
 }
@@ -262,7 +280,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		case <-ctx.Done():return
 		case <-time.After(v3ChartPollInterval):
 		}
-		if rollEnabled&&v3ShouldRollFactor(s.prior.Dataset.Period,k+1){
+		if !s.rawMinute&&rollEnabled&&v3ShouldRollFactor(s.prior.Dataset.Period,k+1){
 			rolled,changed,err:=s.rollFactor(ctx)
 			if ctx.Err()!=nil{return}
 			if err!=nil{

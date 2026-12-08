@@ -115,5 +115,6 @@ func (a *application) chartDisplayPriceLabel()string{
 		}
 		return label
 	}
+	if a.v3SnapshotChart()&&v3ChartMinutes(a.interval)>0{if f,ok:=a.share.feed.(v3ChartFeed);ok&&f.intradayAdjustment!="forward"{return "Hub V3 raw cache close (not a provider quote)"}}
 	return "Hub V3 adjusted cache close (not a provider quote)"
 }
