@@ -37,6 +37,8 @@ type v3NativeReport struct {
 	SegmentZones []researchReportZone `json:"chan_segment_zones"`
 	Wave []researchWavePoint `json:"wave_pivots"`
 	WaveStatus string `json:"wave_status"`
+	Fusion research.Comparison `json:"fusion"`
+	PineCurrent *v3PineDiagnostic `json:"pine_current"`
 }
 
 func v3NativeBars(p v3feed.ForwardProjection)([]market.Bar,[]int64,error){
@@ -78,7 +80,7 @@ func computeV3Native(ctx context.Context,p v3feed.ForwardProjection,cfg research
 	if e!=nil{return v3NativeReport{},e}
 	ch,w,status,e:=nativeResearchGeometry(ctx,bars,ends,p.AsOf,cfg)
 	if e!=nil{return v3NativeReport{},e}
-	out:=v3NativeReport{Version:1,Mode:"current_retrospective_geometry_only",Identity:p.Identity,Dataset:p.Dataset,Interval:p.Interval,
+	out:=v3NativeReport{Version:2,Mode:"current_retrospective_geometry_only",Identity:p.Identity,Dataset:p.Dataset,Interval:p.Interval,
 		EvaluatedAt:p.AsOf,Coverage:p.Coverage,Config:cfg,Build:build,WaveAlgorithm:wave.AlgorithmVersion,BarCount:len(bars),
 		Pivots:[]researchReportPivot{},Pens:[]researchReportLeg{},Segments:[]researchReportLeg{},PenZones:[]researchReportZone{},
 		SegmentZones:[]researchReportZone{},Wave:append([]researchWavePoint{},w...),WaveStatus:status}
@@ -107,6 +109,7 @@ func computeV3Native(ctx context.Context,p v3feed.ForwardProjection,cfg research
 		return true
 	}
 	if !legs(&out.Pens,ch.pens)||!legs(&out.Segments,ch.segments)||!zones(&out.PenZones,ch.penZones)||!zones(&out.SegmentZones,ch.segmentZones){return v3NativeReport{},errV3NativeInput}
+	if e=attachV3Fusion(ctx,&out,bars);e!=nil{return v3NativeReport{},e}
 	return out,ctx.Err()
 }
 

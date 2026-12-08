@@ -285,6 +285,7 @@ func (m *Machine) secRun(call *secCall, rawTF, rawSym string) *secRun {
 	}
 	env := m.env
 	env.Archive = nil // archives are not historical or aggregated series
+	env.Current = nil // current research is not a historical or aggregated series
 	if tf != "" {
 		env.Period, env.IntervalMs, env.LastClosed = tf, tfMillis(tf, m.env), false
 	}

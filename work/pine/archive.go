@@ -31,7 +31,7 @@ func NewArchiveContext(id market.ResearchIdentity, last market.Bar, chanLeg, wav
 
 func archiveAt(m *Machine) *ArchiveContext {
 	a := m.env.Archive
-	if a == nil || m.parent != nil || len(m.bars) != 1 || m.i != 0 || m.bars[0] != a.last || m.env.Ticker != a.identity.Pin.Symbol || m.env.Period != "1" || m.env.IntervalMs != 60000 || m.env.WaveMode != "unavailable" || m.env.LastClosed {
+	if a == nil || m.env.Current != nil || m.parent != nil || len(m.bars) != 1 || m.i != 0 || m.bars[0] != a.last || m.env.Ticker != a.identity.Pin.Symbol || m.env.Period != "1" || m.env.IntervalMs != 60000 || m.env.WaveMode != "unavailable" || m.env.LastClosed {
 		return nil
 	}
 	return a
@@ -40,10 +40,13 @@ func archiveAt(m *Machine) *ArchiveContext {
 func initArchiveBuiltins() {
 	builtinFuncs["research.mode"] = &bfn{compile: func(_ *compiler, _ []cx, _ *callX) (cx, error) {
 		return cx{k: kStr, s: func(m *Machine) string {
-			if archiveAt(m) == nil {
-				return "unavailable"
+			if archiveAt(m) != nil {
+				return "archived_geometry"
 			}
-			return "archived_geometry"
+			if currentResearchAt(m) != nil {
+				return "current_geometry"
+			}
+			return "unavailable"
 		}}, nil
 	}}
 	number := func(get func(research.Comparison) *int) *bfn {
@@ -72,4 +75,5 @@ func initArchiveBuiltins() {
 	builtinFuncs["chan.archive_direction"] = number(func(c research.Comparison) *int { return c.Chan.Direction })
 	builtinFuncs["wave.archive_direction"] = number(func(c research.Comparison) *int { return c.Wave.Direction })
 	builtinFuncs["fusion.archive_relation"] = number(func(c research.Comparison) *int { return c.Code })
+	initCurrentResearchBuiltins()
 }

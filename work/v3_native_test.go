@@ -82,7 +82,7 @@ func TestV3NativeControllerRebuild(t *testing.T){
 	if e=json.Unmarshal(raw,&a);e!=nil{t.Fatal(e)}
 	archive,now:=researchGeometryFixture(t,false)
 	want,e:=reportResearch(ctx,archive,now,cfg)
-	if e!=nil||!reflect.DeepEqual(a.Pens,want.Pens)||!reflect.DeepEqual(a.Wave,want.Wave)||len(a.Pivots)==0||a.Mode!="current_retrospective_geometry_only"{t.Fatal(a,e)}
+	if e!=nil||!reflect.DeepEqual(a.Pens,want.Pens)||!reflect.DeepEqual(a.Wave,want.Wave)||len(a.Pivots)==0||a.Mode!="current_retrospective_geometry_only"||a.PineCurrent==nil||!reflect.DeepEqual(a.Fusion,want.Fusion){t.Fatal(a,e)}
 	raw[0]=0
 	again,e:=c.current(ctx)
 	if e!=nil||again[0]!='{'{t.Fatal(e)}
@@ -107,13 +107,13 @@ func TestV3NativeControllerRebuild(t *testing.T){
 
 func TestV3NativeBoundaryAndVolume(t *testing.T){
 	d,i,rows,_:=nativeV3Fixture(t)
-	d.Adjustment,d.Basis="forward","basis"
-	p:=v3feed.ForwardProjection{Identity:v3feed.ProjectionIdentity{Basis:d.Basis},Dataset:d,Interval:i,AsOf:i.End+2000,Coverage:"unknown",Bars:[]v3feed.ProjectedBar{}}
+	d.Adjustment,d.Basis="forward","forward-factor-v1:"+strings.Repeat("a",64)
+	p:=v3feed.ForwardProjection{Identity:v3feed.ProjectionIdentity{Analysis:v3feed.AnalysisIdentity{Epoch:strings.Repeat("a",32),Generation:1},Basis:d.Basis,FactorRecordSHA256:strings.Repeat("b",64),InputSHA256:strings.Repeat("c",64)},Dataset:d,Interval:i,AsOf:i.End+2000,Coverage:"unknown",Bars:[]v3feed.ProjectedBar{}}
 	for _,o:=range rows{p.Bars=append(p.Bars,v3feed.ProjectedBar{Bar:o.Bar,Raw:o,Factor:"1",KnownAt:o.ReceivedAt})}
 	p.Bars[len(p.Bars)-1].Bar.CloseAt=nil
 	cfg:=researchStructureConfig{WaveATRLength:2,WaveMinGap:1,WaveFactor:0.5}
 	v,e:=computeV3Native(context.Background(),p,cfg,"fixture")
-	if e!=nil||v.WaveStatus!="missing_close_boundary"||len(v.Wave)!=0||len(v.Pivots)==0{t.Fatal(v,e)}
+	if e!=nil||v.WaveStatus!="missing_close_boundary"||len(v.Wave)!=0||len(v.Pivots)==0||v.PineCurrent==nil||v.PineCurrent.WaveDirection!=nil||v.Fusion.Code!=nil{t.Fatal(v,e)}
 	p.Bars[0].Bar.Volume=9007199254740993
 	p.Bars[0].Raw.Bar.Volume=p.Bars[0].Bar.Volume
 	if _,e=computeV3Native(context.Background(),p,cfg,"fixture");!errors.Is(e,errV3NativeInput){t.Fatal(e)}
