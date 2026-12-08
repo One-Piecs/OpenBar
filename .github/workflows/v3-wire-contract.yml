@@ -1,0 +1,38 @@
+name: V3 cross-repository wire contract
+on:
+  push:
+    branches: [feat/v3-research-feed]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wire-contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: 4edf7754a960dd3a9ce13ab0cfce4938e574afc5
+          path: hub-contract-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache: false
+      - name: Generate actual Hub SQLite/HTTP wire transcript
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_CONTRACT_OUT: ${{ github.workspace }}/hub-wire-contract.json
+        run: go test -count=1 -run '^TestOpenBarWireContract$' .
+      - name: Consume pinned Hub wire transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_CONTRACT_OUT: ${{ github.workspace }}/hub-wire-contract.json
+        run: go test -count=1 -run '^TestPinnedHubWireContract$' ./market/v3feed

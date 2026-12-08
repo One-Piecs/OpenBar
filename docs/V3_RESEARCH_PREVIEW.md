@@ -55,3 +55,20 @@ trust is the authenticated local owner. Report factor_origin distinguishes
  authenticated_local_hub and independently_pinned_file. Record is selected
 once at launch, not on every refresh; reopen to select a newer record.
 With Hub configured: go run . --v3-research-preview -symbol AAPL.US -allow-persist
+
+## Factor-only startup preflight
+
+Use `go run . --v3-research-preview -symbol AAPL.US -check` with the owner
+LB_HUB_TOKEN. This performs factor discovery or local pin validation and
+resolves the dataset, interval and intended checkpoint path. It does not
+require -allow-persist, create or open a checkpoint, compute geometry, or
+call snapshot/revisions/sync. market_checked is always false: success does
+not prove cache coverage, path writability or owner exclusivity. No factor
+payload or token is printed. Normal operation still requires -allow-persist.
+
+The dedicated V3 cross-repository wire contract workflow checks out Hub
+commit 4edf7754a960dd3a9ce13ab0cfce4938e574afc5, generates exact synthetic
+HTTP responses through actual SQLite stores and handlers, and consumes them
+with OpenBar on Linux and Windows. It verifies factor digest, resolved
+identity, snapshot projection, restart, correction and generation changes.
+This is wire compatibility, not a live provider or entitlement test.

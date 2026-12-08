@@ -52,8 +52,9 @@ func (s *v3PreviewSession) refresh(ctx context.Context,replace bool)(v3NativeFra
 }
 
 func runV3ResearchPreview(ctx context.Context,args []string,token string,out,stderr io.Writer)error{
-	s,e:=openV3Preview(ctx,args,token,stderr,false)
+	s,e:=openV3PreviewWithCheck(ctx,args,token,stderr,false,out)
 	if e!=nil{return e}
+	if s==nil{return nil} // successful read-only preflight
 	defer s.client.Close()
 	ctx,cancel:=context.WithTimeout(ctx,s.timeout)
 	defer cancel()
@@ -70,6 +71,10 @@ func runV3ResearchPreview(ctx context.Context,args []string,token string,out,std
 // runV3ResearchPreview is an opt-in single batch, not the ordinary application
 // startup. The token is supplied through the environment, never through flags.
 func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writer,workspace bool)(*v3PreviewSession,error){
+	return openV3PreviewWithCheck(ctx,args,token,stderr,workspace,nil)
+}
+
+func openV3PreviewWithCheck(ctx context.Context,args []string,token string,stderr io.Writer,workspace bool,checkOut io.Writer)(*v3PreviewSession,error){
 	name:="v3-research-preview"
 	if workspace{name="v3-research-workspace"}
 	fs:=flag.NewFlagSet(name,flag.ContinueOnError)
@@ -77,6 +82,8 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	base:=fs.String("hub","http://127.0.0.1:44131","HTTP loopback address and port")
 	dir:=fs.String("checkpoint-dir","","existing exclusive private directory (default: dataset/range-specific user config directory)")
 	allow:=fs.Bool("allow-persist",false,"explicitly authorize local raw checkpoint retention")
+	var check bool
+	if checkOut!=nil&&!workspace{fs.BoolVar(&check,"check",false,"validate factor and resolved options only; no checkpoint or market requests")}
 	factorPath:=fs.String("factor-record","","trusted Hub record JSON (or OPENBAR_V3_FACTOR_FILE)")
 	pin:=fs.String("factor-sha256","","independent record SHA-256 (or OPENBAR_V3_FACTOR_SHA256)")
 	var d v3feed.Dataset
@@ -103,7 +110,7 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	fs.Float64Var(&cfg.WaveFactor,"wave-factor",1.8,"Wave ATR multiplier")
 	fs.BoolVar(&cfg.WaveLogScale,"wave-log",false,"Wave log price scale")
 	if e:=fs.Parse(args);e!=nil{return nil,e}
-	if !*allow{return nil,fmt.Errorf("V3 research requires -allow-persist for local raw checkpoint retention")}
+	if !*allow&&!check{return nil,fmt.Errorf("V3 research requires -allow-persist for local raw checkpoint retention")}
 	if fs.NArg()!=0||*timeout<=0||*timeout>4*time.Minute||*wsSessions<0||*wsSessions>8||*wsPages<0||*wsPages>16||
 		(*wsSessions==0)!=(*wsPages==0)||(*replace&&*wsSessions!=0)||!validResearchGeometryConfig(cfg)||autoBatches<0||autoBatches>120||(workspace&&(autoInterval<5*time.Second||autoInterval>time.Minute)){
 		return nil,errV3NativeInput
@@ -134,6 +141,29 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	}
 	d,interval,e:=v3feed.ResolveForwardInput(raw,*pin,d,start,end,time.Now())
 	if e!=nil{client.Close();return nil,fmt.Errorf("factor record pin, dataset, interval or availability mismatch: %w",e)}
+		if check{
+		defer client.Close()
+		if *dir==""{
+			*dir,e=resolvedV3CheckpointDir(d,interval)
+			if e!=nil{return nil,e}
+		}
+		if e=ctx.Err();e!=nil{return nil,e}
+		result:=struct{
+			Mode string `json:"mode"`
+			Dataset v3feed.Dataset `json:"raw_dataset"`
+			Interval v3feed.Interval `json:"interval"`
+			FactorOrigin string `json:"factor_origin"`
+			FactorSHA256 string `json:"factor_sha256"`
+			CheckpointDir string `json:"checkpoint_dir"`
+			MarketChecked bool `json:"market_checked"`
+		}{"factor_preflight_only",d,interval,origin,*pin,*dir,false}
+		raw,e:=json.Marshal(result)
+		if e!=nil{return nil,e}
+		raw=append(raw,'\n')
+		n,e:=checkOut.Write(raw)
+		if e==nil&&n!=len(raw){e=io.ErrShortWrite}
+		return nil,e
+	}
 	if *dir==""{
 		*dir,e=defaultV3CheckpointDir(d,interval)
 		if e!=nil{client.Close();return nil,e}
@@ -157,12 +187,17 @@ func optionalV3Millis(name,value string)(*int64,error){
 // forward basis over the same raw input can resume the same raw cursor.
 // This is a private trusted owner directory, not an interprocess lock.
 func defaultV3CheckpointDir(d v3feed.Dataset,i v3feed.Interval)(string,error){
+	dir,e:=resolvedV3CheckpointDir(d,i)
+	if e!=nil{return "",e}
+	if e=os.MkdirAll(dir,0700);e!=nil{return "",e}
+	return dir,nil
+}
+
+func resolvedV3CheckpointDir(d v3feed.Dataset,i v3feed.Interval)(string,error){
 	root,e:=os.UserConfigDir()
 	if e!=nil{return "",e}
 	raw,e:=json.Marshal(struct{Dataset v3feed.Dataset;Interval v3feed.Interval}{d,i})
 	if e!=nil{return "",e}
 	h:=sha256.Sum256(raw)
-	dir:=filepath.Join(root,"OpenBar","v3-checkpoints",hex.EncodeToString(h[:]))
-	if e=os.MkdirAll(dir,0700);e!=nil{return "",e}
-	return dir,nil
+	return filepath.Join(root,"OpenBar","v3-checkpoints",hex.EncodeToString(h[:])),nil
 }
