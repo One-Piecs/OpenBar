@@ -42,7 +42,7 @@ func ValidateRollingSnapshot(prior,next Checkpoint)error{
 		n:=next.Bars[j]
 		or,_:=number(old.Revision);nr,_:=number(n.Revision)
 		oc,_:=number(old.CommitID);nc,_:=number(n.CommitID)
-		if nr<or||nc<oc||(nr==or&&!reflect.DeepEqual(old,n))||
+		if nr<or||nc<oc||n.ReceivedAt<old.ReceivedAt||!preservesFinality(old,n)||(nr==or&&!reflect.DeepEqual(old,n))||
 			(nr>or&&(b.event==a.event||(nc==oc&&n.ReceivedAt<=old.ReceivedAt))){return ErrResync}
 	}
 	return nil

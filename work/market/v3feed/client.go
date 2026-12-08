@@ -158,6 +158,14 @@ func (o Observation) valid() bool {
 	}
 	return v[1].Cmp(v[0]) >= 0 && v[1].Cmp(v[3]) >= 0 && v[2].Cmp(v[0]) <= 0 && v[2].Cmp(v[3]) <= 0
 }
+// Finality is an explicit raw observation claim, not derived from the wall
+// clock or from a higher revision number. A confirmed correction may shrink
+// OHLCV; a provisional or unknown update cannot revoke confirmation.
+func preservesFinality(before, after Observation) bool {
+	return before.Bar.Confirmed == nil || !*before.Bar.Confirmed ||
+		(after.Bar.Confirmed != nil && *after.Bar.Confirmed)
+}
+
 func clone(o Observation) Observation {
 	if o.Bar.CloseAt != nil { v := *o.Bar.CloseAt; o.Bar.CloseAt = &v }
 	if o.Bar.Confirmed != nil { v := *o.Bar.Confirmed; o.Bar.Confirmed = &v }
@@ -312,7 +320,7 @@ func (c *Client) applyLimit(prior Checkpoint,p eventPage,limit int)(Update,error
 		if at<prior.Interval.Start || at>=prior.Interval.End {continue}
 		if before,exists:=rows[at];exists {
 			r,_:=number(before.Revision);b,_:=number(before.CommitID)
-			if rev<=r || rev-r!=1 || commit<b || (commit==b && o.ReceivedAt<=before.ReceivedAt) {return Update{},ErrInvalid}
+			if rev<=r || rev-r!=1 || commit<b || o.ReceivedAt<before.ReceivedAt || !preservesFinality(before,o) || (commit==b && o.ReceivedAt<=before.ReceivedAt) {return Update{},ErrInvalid}
 		} else if rev!=1 {return Update{},ErrInvalid}
 		rows[at]=clone(o);changed=true
 		if len(rows)>c.maxBars{return Update{},ErrLimit}
