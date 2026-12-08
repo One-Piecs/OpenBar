@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- **实验性 V3 研究模式**：显式接入本地 Hub cache-only snapshot/revisions/WebSocket，持久化 Cursor/Generation，采用已登记的可信因子计算独立前复权结构；默认 V2 行情与复权行为不变。
+- **因果研究**：独立有界 Journal、因子采纳与修订页观察边界、离线 Chan/Wave/Fusion/Pine 诊断及回放工作区，不声称重建历史交易信号。
+- **加固与验收**：操作系统 Owner Lock、异常退出及文件提交故障测试、协议边界、固定上游提交 Wire Contract；详见 [迁移与候选版本验收](docs/V3_MIGRATION_RELEASE.md)。权威因子来源仍是外部依赖，尚未正式发布。
+
 ## 0.13.1.202612071417 (基于上游 v0.13.1)
 
 - **波浪分析刷新稳定性**：形成中的 K 线更新不再反复触发多周期分析；已收盘 K 线变更时继续刷新相关缓存和图表。

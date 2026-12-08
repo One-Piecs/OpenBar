@@ -1,0 +1,76 @@
+# V3 research migration and release candidate
+
+Status: opt-in experimental research. This branch does not replace ordinary
+OpenBar market routing or publish a release. Candidate validation is not
+permission to create a tag, publish Latest, change the updater or deploy a
+provider integration.
+
+## Version pairing
+
+- Ordinary application: existing embedded longbridge-hub/v2 v2.3.4,
+  existing settings, source priority and adjustment rules unchanged.
+- V3 consumer: explicit local HTTP Hub service, default 127.0.0.1:44131,
+  separate LB_HUB_TOKEN. Do not copy the V2 settings token/URL automatically.
+- Tested wire producer: One-Piecs/longbridge-hub commit
+  4edf7754a960dd3a9ce13ab0cfce4938e574afc5, branch feat/v3-factor-export.
+  This is a pinned development revision, not a released SDK module.
+  Earlier v3 commit 942c24d2cd594e7ce4aa6d3a8d979aa840b91b91 implements
+  raw snapshot/revisions but not the factor service; a trusted pinned
+  local factor file is still supported.
+- Hub factor service is opt-in and needs actual owner-registered factor
+  evidence. No authoritative factor acquisition has been established;
+  see Hub docs/V3_FACTOR_AUTHORITY_AUDIT.md.
+
+## Non-destructive upgrade and rollback
+
+No V2 settings.json or cache rewrite/migration is required. No credentials
+are copied into V3 settings. Normal launch is unchanged. V3 launch requires
+an exact first argument. A mistyped reserved research prefix is rejected
+rather than starting the ordinary app. Never reuse a V2 data directory for
+V3 research state. Checkpoint default path is OS user config directory /
+OpenBar/v3-checkpoints / dataset-range digest. Journal uses an explicitly
+chosen existing private directory. Do not mix checkpoint and journal.
+
+Before updating, stop all cooperating writers. Preserve the exact existing
+files and independently recorded digest, securely, in a separate private
+backup. Retain the older executable and its compatible Hub revision.
+Do not delete the v3-owner.lock inode while a process may hold it. The
+lock file may remain after a clean exit. Do not use old builds that ignore
+the lease concurrently with new builds. Direct library users must acquire
+their own owner lease.
+
+Checkpoint v1 and Journal v1 have unchanged envelope formats. Current
+reader validates checksum, dataset/range, cursor and typed payload.
+Unknown versions/corruption fail closed, not silently reset. Native preview
+report v2, replay report v2 are distinct report schemas, not persistence
+formats. Replay accepts exact independently pinned exported journal bytes.
+Do not import an analysis report as a checkpoint or reconstruct historical
+availability from today's latest snapshot.
+
+Rollback: close current writers; run the previous executable with its
+matching configuration, use ordinary V2 startup if V3 is unavailable.
+Retain V3 data untouched; if an older version is incompatible, use a
+separate directory or restore a verified compatible backup into a separate
+directory with all writers stopped. Never downgrade unknown formats in
+place, overwrite the sole evidence copy, or silently substitute factors.
+This is a procedure, not a backup/migration tool.
+
+## Candidate verification (no live provider)
+
+1. Exact candidate SHA, pinned Hub producer SHA, clean build.
+2. Linux core/vet/race, Windows full test/UI, Cross-compile & Tools.
+3. Linux and Windows V3 wire gate using actual Hub SQLite/HTTP handler
+   bytes and Store/Journal consumer.
+4. Windows native executable smoke: exact V3 entry help and unknown
+   research mode rejection, without credentials or ordinary GUI startup.
+5. Owner lock contention, pre/post rename process exit, filesystem
+   faults, malformed protocol, exact journal replay and gap handling.
+6. Keep macOS runtime CI outside this project's current acceptance
+   policy; cross-compilation is not macOS runtime verification.
+7. No tag, version bump, release signing, updater change or publication
+   is performed by candidate tests.
+
+Operational readiness still needs owner-provided authorized factor evidence,
+actual local Hub compatibility and data scope, and a real desktop run.
+Power-loss durability, indefinite recording, production memory/latency SLA,
+and historical trading signal availability are not established.

@@ -63,6 +63,10 @@ func main() {
 		}
 		return
 	}
+	if reservedResearchArgs(os.Args[1:]) {
+		fmt.Fprintln(os.Stderr, "Unknown or misplaced research mode; use an exact research entry as the first argument. Normal startup not attempted.")
+		os.Exit(2)
+	}
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}

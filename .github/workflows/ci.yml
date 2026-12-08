@@ -42,6 +42,28 @@ jobs:
         working-directory: work
         run: go test -count=1 ./wave ./pine ./lang ./market ./market/v3feed ./signalbot ./cmd/pinecheck
 
+      - name: V3 executable entry isolation (Windows)
+        if: runner.os == 'Windows'
+        working-directory: work
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="$RUNNER_TEMP/openbar-v3-entry-smoke.exe"
+          trap 'rm -f "$exe"' EXIT
+          go build -o "$exe" .
+          # All exact entries must parse help without a token or app startup.
+          unset LB_HUB_TOKEN OPENBAR_V3_FACTOR_FILE OPENBAR_V3_FACTOR_SHA256
+          for mode in v3-research-preview v3-research-workspace v3-journal v3-research-replay v3-replay-workspace; do
+            "$exe" "--$mode" -h >"$RUNNER_TEMP/v3-entry-help.txt" 2>&1
+            grep -q "Usage of $mode:" "$RUNNER_TEMP/v3-entry-help.txt"
+          done
+          for mode in --v3-research-workspce -v3-journal --research-preveiw; do
+            rc=0
+            "$exe" "$mode" >"$RUNNER_TEMP/v3-entry-error.txt" 2>&1 || rc=$?
+            test "$rc" -eq 2
+            grep -q "Normal startup not attempted" "$RUNNER_TEMP/v3-entry-error.txt"
+          done
+
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
         run: |

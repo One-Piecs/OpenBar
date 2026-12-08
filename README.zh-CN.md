@@ -402,3 +402,8 @@ GitHub Pages 官网直接从 `main` 分支的 `docs/` 发布（零构建步骤�
 OpenBar 以 [MIT](LICENSE) 协议开源。内置的第三方开源许可文本位于 [`licenses/`](licenses/)。本项目与 TradingView、Binance、Bybit、MEXC 无隶属关系，不构成任何投资建议。
 
 **同作者的其他 MyGo 应用**：[Mami](https://github.com/margbug01/mami) · [MySpotify](https://github.com/margbug01/MySpotify) · [MyShoes](https://github.com/margbug01/ShoesGUI) · [OpenBar](https://github.com/margbug01/OpenBar)
+
+
+### 实验性 V3 研究模式（显式启用）
+
+V3 研究入口独立于默认 V2 行情路由，不自动迁移配置或请求供应商同步。参见 [迁移与候选版本验收](docs/V3_MIGRATION_RELEASE.md)、[启动预检](docs/V3_RESEARCH_PREVIEW.md)、[因果日志](docs/V3_CAUSAL_JOURNAL.md) 与 [离线回放](docs/V3_NATIVE_REPLAY.md)。前复权投影仍需授权的本地 Hub 及真实登记因子。

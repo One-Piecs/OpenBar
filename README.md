@@ -301,3 +301,8 @@ Built with [MyGo](https://github.com/egoist/mygo) and [coder/websocket](https://
 OpenBar is an independent project with no affiliation with TradingView, Binance, Bybit, or MEXC.
 
 **More MyGo apps by the same author**: [Mami](https://github.com/margbug01/mami) · [MySpotify](https://github.com/margbug01/MySpotify) · [MyShoes](https://github.com/margbug01/ShoesGUI) · [OpenBar](https://github.com/margbug01/OpenBar)
+
+
+### Experimental V3 research (opt-in)
+
+The V3 research modes are separate from normal V2 market routing. See [migration and release candidate guide](docs/V3_MIGRATION_RELEASE.md), [startup preflight](docs/V3_RESEARCH_PREVIEW.md), [causal journal](docs/V3_CAUSAL_JOURNAL.md) and [offline replay](docs/V3_NATIVE_REPLAY.md). Real registered factor evidence and an authorized local Hub are required for forward projection. No automatic migration or provider sync.
