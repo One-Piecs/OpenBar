@@ -79,6 +79,15 @@ func TestV3ReplayNativeBoundaries(t *testing.T){
 	var got v3ReplayReport
 	if e=json.Unmarshal(out.Bytes(),&got);e!=nil||got.Sequence!=2||got.Geometry==nil||got.Geometry.PineCurrent!=nil||calls.Load()!=3{t.Fatal(got,e)}
 	out.Reset()
+	w,seq,e:=openV3ReplayWorkspace(ctx,args,&stderr)
+	if e!=nil||seq!=2||len(w.timeline)!=4{t.Fatal(w,seq,e)}
+	defer w.close()
+	// The loaded view owns the exact already-validated bytes, not a path.
+	if e=os.Remove(file);e!=nil{t.Fatal(e)}
+	frozen,e:=w.load(ctx,3)
+	if e!=nil||frozen.report.Sequence!=3||frozen.bars[10].H!=180||frozen.report.JournalSHA256!=hash{t.Fatal(frozen,e)}
+	if e=os.WriteFile(file,raw,0600);e!=nil{t.Fatal(e)}
 	args[3]=strings.Repeat("0",64)
+	if bad,_,e:=openV3ReplayWorkspace(ctx,args,&stderr);!errors.Is(e,v3feed.ErrJournal)||bad!=nil{t.Fatal("opened bad pin",e)}
 	if e=runV3ResearchReplay(ctx,args,&out,&stderr);!errors.Is(e,v3feed.ErrJournal)||out.Len()!=0{t.Fatal(e)}
 }

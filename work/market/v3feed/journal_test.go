@@ -155,4 +155,5 @@ func TestJournalCapacityAndFullTranscriptValidation(t *testing.T){
 	d.Records[len(d.Records)-1].ObservedAt=300000
 	raw=encode(d)
 	if _,e=ReplayJournal(ctx,raw,digest(raw),1);!errors.Is(e,ErrJournal){t.Fatal("bad suffix accepted",e)}
+	if v,e:=JournalTimeline(ctx,raw,digest(raw));!errors.Is(e,ErrJournal)||v!=nil{t.Fatal("bad timeline suffix accepted",v,e)}
 }

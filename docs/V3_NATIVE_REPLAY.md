@@ -50,3 +50,6 @@ snapshot replacement. No geometry shown at a gap or unavailable projection.
 One bounded worker at a time, clear on selection/error/stop; late results
 rejected after cancellation/close. No auto playback or historical signal.
 UI labels initially English. No desktop GUI execution claimed by CI.
+
+Additional tests verify immutable input after opening the workspace, wrong
+journal pin, timeline suffix validation, navigation, and failed load clearing.

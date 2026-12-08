@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -47,4 +48,40 @@ func TestV3ReplayComparisonBasisAndGap(t *testing.T){
 	if !strings.Contains(replayComparison(a,b),"Basis changed"){t.Fatal(replayComparison(a,b))}
 	b.NeedsResync=true
 	if !strings.Contains(replayComparison(a,b),"discontinuity"){t.Fatal(replayComparison(a,b))}
+}
+
+func TestV3ReplayWorkspaceNavigationAndFailedLoad(t *testing.T){
+	meta:=[]v3feed.JournalBoundary{{Sequence:1,Kind:"snapshot"},{Sequence:2,Kind:"factor_selected"},{Sequence:3,Kind:"revision_page"}}
+	w:=&v3ReplayWorkspace{timeline:meta,active:1,jump:"1",chanVisible:true,waveVisible:true}
+	defer w.close()
+	w.load=func(_ context.Context,seq int)(*v3ReplayView,error){
+		if seq==3{return nil,errors.New("synthetic failure")}
+		return &v3ReplayView{report:v3ReplayReport{Sequence:seq,Status:"projection_unavailable"}},nil
+	}
+	waitV3Workspace(t,w.start(1))
+	tt:=ui.NewTester(w.render,1120,800)
+	tt.Frame();tt.Frame()
+	if !tt.HasText("Sequence 1 / 3 · snapshot · generation 0"){t.Fatal(tt.Texts())}
+	click(t,tt,"Next step")
+	// The asynchronous click may already have finished; acquire the mutex
+	// to check only the selected sequence, never race a worker publication.
+	w.mu.Lock()
+	active:=w.active
+	w.mu.Unlock()
+	if active!=2{t.Fatal(active,tt.Texts())}
+	deadline:=time.Now().Add(5*time.Second)
+	for{
+		w.mu.Lock()
+		busy:=w.busy
+		w.mu.Unlock()
+		if !busy{break}
+		if time.Now().After(deadline){t.Fatal("navigation did not finish")}
+		time.Sleep(time.Millisecond)
+	}
+	tt.Frame();tt.Frame()
+	if !tt.HasText("Sequence 2 / 3 · factor_selected · generation 0"){t.Fatal(tt.Texts())}
+	waitV3Workspace(t,w.start(3))
+	tt.Frame();tt.Frame()
+	if w.view!=nil||!tt.HasText("Replay failed; geometry unavailable")||tt.HasText("Toggle Chan geometry"){t.Fatal(tt.Texts())}
+	if w.start(4)!=nil||w.start(0)!=nil{t.Fatal("invalid sequence accepted")}
 }
