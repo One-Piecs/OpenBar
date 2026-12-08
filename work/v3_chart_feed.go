@@ -17,12 +17,13 @@ import (
 type v3ChartFeed struct {
 	base, token string
 	extended bool
+	websocket bool
 }
 
 func newV3ChartFeed(extended bool) v3ChartFeed {
 	base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
 	if base==""{base="http://127.0.0.1:44131"}
-	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),extended:extended}
+	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),extended:extended,websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws"}
 }
 
 func (a *application) useV3Hub(sym string)bool{
@@ -35,7 +36,10 @@ func (a *application) v3SnapshotChart()bool{
 	return ok
 }
 
-func (v v3ChartFeed) FeedSource()string{return "Longbridge Hub V3 (cache snapshot, not live)"}
+func (v v3ChartFeed) FeedSource()string{
+	if v.websocket{return "Longbridge Hub V3 (cache, WS revisions, not live)"}
+	return "Longbridge Hub V3 (cache, HTTP revisions, not live)"
+}
 var _ market.Feed = v3ChartFeed{}
 
 func v3ChartSymbol(sym string)(string,error){
@@ -65,11 +69,13 @@ type v3ChartSession struct {
 	factor []byte
 	pin string
 	limit int
+	interval string
+	websocket bool
 }
 
 func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)(*v3ChartSession,error){
-	if iv!="1m"||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
-		return nil,errors.New("Hub V3 cache snapshot requires regular 1m and no history paging; use explicit V2 for other modes")
+	if v3ChartMinutes(iv)==0||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
+		return nil,errors.New("Hub V3 cache requires a supported regular intraday interval and no history paging; use explicit V2 for other modes")
 	}
 	symbol,e:=v3ChartSymbol(sym)
 	if e!=nil{return nil,e}
@@ -86,13 +92,15 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
 	ok=true
-	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,limit:limit},nil
+	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,limit:limit,interval:iv,websocket:v.websocket},nil
 }
 
 func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.Bar,error){
 	proj,e:=v3feed.ProjectSnapshot(ctx,p,s.factor,s.pin,time.Now())
 	if e!=nil{return nil,e}
-	bars,_,e:=v3NativeBars(proj)
+	bars,ends,e:=v3NativeBars(proj)
+	if e!=nil{return nil,e}
+	bars,e=aggregateV3ChartBars(bars,ends,s.interval,proj.AsOf)
 	if e!=nil{return nil,e}
 	if len(bars)==0{return nil,errors.New("Hub V3 has no cached rows in the registered factor range")}
 	return slices.Clone(bars[max(0,len(bars)-s.limit):]),ctx.Err()
@@ -101,6 +109,15 @@ func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.
 func (s *v3ChartSession) poll(ctx context.Context)([]market.Bar,bool,error){
 	ctx,cancel:=context.WithTimeout(ctx,30*time.Second)
 	defer cancel()
+	if s.websocket {
+		u,e:=s.client.DrainRevisionWS(ctx,s.prior,v3ChartMaxPages)
+		if e!=nil{return nil,false,e}
+		var bars []market.Bar
+		if u.Invalidate{bars,e=s.bars(ctx,u.Checkpoint);if e!=nil{return nil,false,e}}
+		if e=ctx.Err();e!=nil{return nil,false,e}
+		s.prior=u.Checkpoint
+		return bars,u.Invalidate,nil
+	}
 	next:=s.prior
 	changed:=false
 	for k:=0;k<v3ChartMaxPages;k++{

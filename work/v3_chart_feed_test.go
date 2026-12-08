@@ -50,7 +50,7 @@ func TestV3OrdinaryChartSnapshotOnly(t *testing.T){
 	defer srv.Close()
 	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
 	ctx:=context.Background()
-	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","1h",0},{"US:AAPL","1m",1},{"SSE:600519","1m",0}}{
+	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","1d",0},{"US:AAPL","1m",1},{"SSE:600519","1m",0}}{
 		if bars,e:=v.Klines(ctx,tc.sym,tc.iv,tc.end,1000);e==nil||bars!=nil{t.Fatal("unsupported accepted",tc,e)}
 	}
 	if calls.Load()!=0{t.Fatal("unsupported request used network")}
@@ -105,4 +105,22 @@ func TestV3ChartSessionRevisionAndGap(t *testing.T){
 	if e!=nil||changed||after!=nil{t.Fatal(changed,e)}
 	after,changed,e=s.poll(ctx)
 	if e==nil||changed||after!=nil||s.prior.Cursor!=cursor("61")||factors.Load()!=1{t.Fatal(changed,e)}
+}
+
+func TestV3ChartAggregateCompleteBuckets(t *testing.T){
+	bars:=make([]market.Bar,12)
+	ends:=make([]int64,len(bars))
+	for i:=range bars{
+		at:=int64(i+4)*60_000
+		bars[i]=market.Bar{T:at,O:float64(100+i),H:float64(102+i),L:float64(99+i),C:float64(101+i),V:2}
+		ends[i]=at+60_000
+	}
+	got,e:=aggregateV3ChartBars(bars,ends,"5m",20*60_000)
+	if e!=nil||len(got)!=2||got[0].T!=300000||got[0].O!=101||got[0].H!=107||got[0].L!=100||got[0].C!=106||got[0].V!=10||got[0].Finality!=market.FinalityUnknown{t.Fatal(got,e)}
+	// Missing close, missing minute, or not yet closed: never manufacture a bucket.
+	ends[2]=0
+	got,e=aggregateV3ChartBars(bars,ends,"5m",20*60_000)
+	if e!=nil||len(got)!=1||got[0].T!=600000{t.Fatal(got,e)}
+	got,e=aggregateV3ChartBars(bars,ends,"5m",14*60_000)
+	if e!=nil||len(got)!=0{t.Fatal(got,e)}
 }

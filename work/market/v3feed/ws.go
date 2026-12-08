@@ -214,3 +214,36 @@ func (s *Store) consumeWS(ctx context.Context,c *Client,maxSessions,maxPages int
 	}
 	return StepResult{},stats,ErrSessionBudget
 }
+
+// DrainRevisionWS reads one bounded cache-only WebSocket drain into temporary
+// memory. ACK means validated local in-memory adoption, not durable receipt.
+// Any error returns no replacement. The caller must retain the original
+// checkpoint or explicitly reopen a fresh snapshot; no implicit HTTP fallback.
+func (c *Client) DrainRevisionWS(ctx context.Context,prior Checkpoint,maxPages int)(Update,error){
+	return c.drainRevisionWS(ctx,prior,maxPages,c.dialRevision)
+}
+
+func (c *Client) drainRevisionWS(ctx context.Context,prior Checkpoint,maxPages int,dial revisionDial)(Update,error){
+	if maxPages<1||maxPages>16||dial==nil||prior.validate(c.maxBars)!=nil{return Update{},ErrInvalid}
+	ctx,cancel:=context.WithTimeout(ctx,25*time.Second)
+	defer cancel()
+	conn,e:=dial(ctx,prior)
+	if e!=nil{return Update{},e}
+	defer conn.close()
+	next:=prior
+	changed:=false
+	for k:=0;k<maxPages;k++{
+		if e=ctx.Err();e!=nil{return Update{},e}
+		p,e:=conn.receive(ctx)
+		if e!=nil{return Update{},e}
+		u,e:=c.applyLimit(next,p,wsPageLimit)
+		if e!=nil{return Update{},e}
+		next=u.Checkpoint
+		changed=changed||u.Invalidate
+		if e=ctx.Err();e!=nil{return Update{},e}
+		if e=conn.ack(ctx,next.Cursor);e!=nil{return Update{},e}
+		if e=ctx.Err();e!=nil{return Update{},e}
+		if !u.More{return Update{Checkpoint:next,Invalidate:changed},nil}
+	}
+	return Update{},ErrSessionBudget
+}

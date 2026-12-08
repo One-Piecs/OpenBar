@@ -19,3 +19,7 @@ writes, chart bootstrap alerts, automatic trading and strategy webhooks
 are blocked for V3 snapshots. Ordinary chart analysis is retrospective;
 use dedicated research modes for pinned geometry. This is not yet full V2
 feature parity. Existing released executables are unchanged.
+
+## Intraday aggregation and WebSocket transport
+
+Supported intervals: 1m, 2m, 3m, 5m, 10m, 15m, 30m and 1h. Project each source minute with the pinned factor before aggregating. Larger buckets require every aligned minute and exact close boundaries at or before observation time. Incomplete buckets (including partial session edges) are omitted; no gap fill or provider-finality claim. No daily/weekly/monthly inference. Default remains HTTP revisions. Set OPENBAR_V3_REVISION_TRANSPORT=ws before startup to use bounded WebSocket drains instead. One session per round (25s, up to four pages, 128 events/page); ACK after validated in-memory adoption, not disk persistence. Failed ACK, malformed page, gap or incomplete drain fails closed, no HTTP fallback. The UI adopts only the fully validated projection after the drain. Reopen explicitly to refresh the factor/range. This remains cache-only, not a real-time quote stream.
