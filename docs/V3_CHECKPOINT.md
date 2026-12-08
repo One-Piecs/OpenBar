@@ -54,3 +54,15 @@ library callers must explicitly acquire and retain their own lease. Trusted
 private local filesystem only; no protection against noncooperating writers,
 old versions, or manual unlink/replacement. Read-only preflight remains
 nonmutating; journal inspect/export reads a single validated snapshot.
+
+## File commit fault matrix
+
+Checkpoint and journal share one temp/write/full-length/sync/close/rename
+helper. Tests inject create, partial write, short write, sync, close and
+rename failures, verify the previous exact bytes and cursor survive, and
+retry. Subprocess tests exit without defers just before or immediately
+after rename; reopen checks the old or new complete state, respectively,
+and OS owner lease release. A killed writer can leave an ignored temp file;
+no automatic deletion of unknown files. These tests simulate process exit,
+not power loss, filesystem corruption, remote filesystem semantics or a
+parent-directory fsync guarantee.

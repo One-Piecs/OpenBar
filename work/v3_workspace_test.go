@@ -81,3 +81,22 @@ func TestV3WorkspaceStopDuringAutoDelay(t *testing.T){
 	waitV3Workspace(t,done)
 	if calls.Load()!=1||w.view!=nil||w.completed!=1||w.busy{t.Fatal("auto delay not cancelled",calls.Load())}
 }
+
+func TestV3WorkspaceWaitsForCancelledOwnerWorker(t *testing.T){
+	entered,release:=make(chan struct{}),make(chan struct{})
+	w:=newV3Workspace(func(ctx context.Context,replace bool)(v3NativeFrame,error){
+		close(entered)
+		<-release
+		return v3WorkspaceFixture(),nil
+	},false,5*time.Second,0)
+	done:=w.start(1)
+	select{case <-entered:case <-time.After(5*time.Second):t.Fatal("not entered")}
+	w.close()
+	joined:=make(chan struct{})
+	go func(){w.wait();close(joined)}()
+	select{case <-joined:t.Fatal("owner worker released early");default:}
+	close(release)
+	waitV3Workspace(t,done)
+	waitV3Workspace(t,joined)
+	if w.view!=nil||w.busy{t.Fatal("late publication")}
+}

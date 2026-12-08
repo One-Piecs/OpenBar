@@ -71,6 +71,7 @@ type Store struct {
 	dataset Dataset
 	want    Interval
 	maxBars int
+	commitOps *fileCommitOps // nil selects real OS operations
 }
 
 func OpenStore(dir string, d Dataset, want Interval, maxBars int) (*Store, error) {
@@ -186,33 +187,7 @@ func (s *Store) save(ctx context.Context, v State) error {
 	if len(raw) > MaxCheckpointBytes {
 		return ErrLimit
 	}
-	st, err := os.Lstat(s.path)
-	if err == nil && !st.Mode().IsRegular() {
-		return ErrCheckpoint
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(s.path), ".v3-checkpoint-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _, err = f.Write(raw); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-	// Do not check cancellation after a successful rename: the commit happened.
-	return os.Rename(f.Name(), s.path)
+	return replaceV3File(ctx,s.path,".v3-checkpoint-*",raw,ErrCheckpoint,s.commitOps)
 }
 
 func newEpoch() (string, error) {

@@ -28,6 +28,7 @@ type Journal struct {
 	interval Interval
 	maxBars int
 	now func() time.Time
+	commitOps *fileCommitOps // nil selects real OS operations
 }
 
 type journalRecord struct {
@@ -219,17 +220,7 @@ func (j *Journal) commit(ctx context.Context,data *journalData,replay *journalRe
 	raw,e:=json.Marshal(journalEnvelope{1,digest(payload),payload})
 	if e!=nil{return e}
 	if len(raw)>MaxJournalBytes{return ErrLimit}
-	if e=ctx.Err();e!=nil{return e}
-	if st,e:=os.Lstat(j.path);e==nil&&!st.Mode().IsRegular(){return ErrJournal}else if e!=nil&&!errors.Is(e,os.ErrNotExist){return e}
-	f,e:=os.CreateTemp(filepath.Dir(j.path),".v3-journal-*")
-	if e!=nil{return e}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _,e=f.Write(raw);e!=nil{return e}
-	if e=f.Sync();e!=nil{return e}
-	if e=f.Close();e!=nil{return e}
-	if e=ctx.Err();e!=nil{return e}
-	if e=os.Rename(f.Name(),j.path);e!=nil{return e}
+	if e=replaceV3File(ctx,j.path,".v3-journal-*",raw,ErrJournal,j.commitOps);e!=nil{return e}
 	*data,*replay=d,r
 	return nil
 }
