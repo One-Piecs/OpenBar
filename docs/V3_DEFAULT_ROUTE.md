@@ -87,3 +87,7 @@ Set `OPENBAR_V3_ALLOW_FACTOR_ROLL=1` to check the owner-selected factor record o
 ## Online rollover wire contract
 
 Hub producer pin: ebbd1f89b9ce9360b59e12730cd814dc45bafc59. The Linux/Windows cross-repository gate now consumes actual old/new SQLite-backed factor and snapshot bytes, generated after an authorized online admin import. The consumer verifies failed-candidate retention, atomic range/pin replacement and revision continuation from the replacement cursor. OpenBar only uses its ordinary read token; the admin token never enters its configuration. This is a synthetic contract, not real factor acquisition or a live market validation.
+
+## Optional owner identity pin
+
+OPENBAR_V3_EXPECTED_SCOPE pins the ordinary V3 raw dataset scope before snapshot load. Empty/unset preserves the original owner-selected scope behavior. Factor rollover retains that admitted dataset. Doctor additionally accepts -expect-scope, -expect-factor-sha256 and -max-bar-age-seconds; mismatches are explicit nonzero exits, and scope values are not included in reports. The elapsed last-bar-open age is not provider freshness or finality. The optional expected factor SHA is Doctor-only, not a persistent chart setting or automatic factor acquisition. Quote transport identity and trading remain separate.

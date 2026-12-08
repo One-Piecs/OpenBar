@@ -171,3 +171,24 @@ then verify the extracted manifest with v3-candidate-verify.py and separately
 match its workflow_run_id and workflow_run_attempt to the CI receipt. Native
 macOS validation remains a formal-release prerequisite only. The collector's
 unit tests use local synthetic GitHub responses, no network or credentials.
+
+## Deployment identity and elapsed-age preflight
+
+Optionally set OPENBAR_V3_EXPECTED_SCOPE to the independently configured owner
+scope. Ordinary V3 chart reads then reject a different dataset scope before
+loading snapshot rows, without printing the scope. Existing unpinned owner
+configuration remains backward compatible. A read-only Doctor check can also
+require an independently pinned exact factor record SHA-256 and a maximum
+elapsed age of the last displayed bar's open timestamp. Example:
+
+```sh
+OpenBar --v3-doctor -symbol US:AAPL -interval 1m \
+  -expect-scope "$DATA_SCOPE" -expect-factor-sha256 "$FACTOR_SHA256" \
+  -max-bar-age-seconds 86400
+```
+
+The optional age check is wall-clock elapsed time, not trading-calendar
+freshness: weekends, closures, long-period bars and sparse instruments can
+fail it legitimately. Omit the age gate when no independent acceptance
+threshold exists. No provider request, factor substitution, or implicit V2
+fallback is performed. See V3_FUNCTIONAL_PARITY.md for remaining differences.
