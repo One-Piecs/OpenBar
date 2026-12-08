@@ -149,3 +149,25 @@ the GitHub archive digest before extracting into an empty trusted directory.
    gates on exact source plus native macOS release validation. Live provider
    acceptance, authority acquisition and a real desktop run remain separate
    owner prerequisites. This checklist has not been executed on a real deployment.
+
+## Read-only candidate evidence collection
+
+Use the authenticated GitHub CLI (gh) with read access, from a trusted checkout:
+
+```sh
+python3 tools/v3-candidate-evidence.py \
+  --source OPENBAR_EXACT_SHA --hub HUB_EXACT_SHA \
+  --ci-run OPENBAR_CI_RUN --wire-run OPENBAR_WIRE_RUN --hub-run HUB_CI_RUN
+```
+
+The collector reads the pinned producer checkout block at the exact OpenBar
+revision, requires the successful development push runs and all ten named
+required jobs (including their exact run attempts), and verifies the unique
+unexpired unsigned artifact metadata. It refuses incomplete listings and
+changed run attempts. It does not download or rehash the ZIP, attest the
+artifact's build attempt, authorize publication, or establish live/provider
+readiness. Compare the downloaded archive against the reported digest,
+then verify the extracted manifest with v3-candidate-verify.py and separately
+match its workflow_run_id and workflow_run_attempt to the CI receipt. Native
+macOS validation remains a formal-release prerequisite only. The collector's
+unit tests use local synthetic GitHub responses, no network or credentials.
