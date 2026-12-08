@@ -65,7 +65,8 @@ type checkpointRecord struct {
 // It is not a cross-process lock or a general-purpose historical archive.
 type Store struct {
 	mu      sync.Mutex
-	ready   bool // only a successful Step admits publication in this instance
+	ready   bool // only a successful consumption admits publication in this instance
+	projection ProjectionIdentity // explicitly selected current factor/input
 	path    string
 	dataset Dataset
 	want    Interval

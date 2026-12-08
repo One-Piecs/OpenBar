@@ -1,0 +1,200 @@
+package v3feed
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"strings"
+	"time"
+)
+
+// Wire-compatible subset of Hub v3 adjustment at
+// 942c24d2cd594e7ce4aa6d3a8d979aa840b91b91.
+// Only canonical US/HK regular 1m date-v1 raw inputs are admitted.
+const MaxFactorRecordBytes = 1 << 20
+const maxFactorBands = 4096
+
+var ErrFactors = errors.New("invalid or unavailable V3 forward factor record")
+
+type FactorBand struct {
+	Interval Interval `json:"interval"`
+	Factor string `json:"factor"`
+}
+type FactorSet struct {
+	Raw Dataset `json:"raw_dataset"`
+	Interval Interval `json:"interval"`
+	KnownAt int64 `json:"known_at"`
+	Source string `json:"factor_source"`
+	Evidence string `json:"evidence"`
+	Bands []FactorBand `json:"bands"`
+}
+type FactorRecord struct {
+	ID int64 `json:"id"`
+	Basis string `json:"basis"`
+	RegisteredAt int64 `json:"registered_at"`
+	Factors FactorSet `json:"factors"`
+}
+type ProjectedBar struct {
+	Bar Bar
+	Raw Observation
+	Factor string
+	KnownAt int64
+}
+
+// ProjectionIdentity excludes cursor-only advancement outside the range.
+// FactorRecordSHA256 pins exact trusted bytes including registration metadata.
+// InputSHA256 binds the full exact raw dataset/range/observations.
+type ProjectionIdentity struct {
+	Analysis AnalysisIdentity
+	Basis string
+	FactorRecordSHA256 string
+	InputSHA256 string
+}
+type ForwardProjection struct {
+	Identity ProjectionIdentity
+	Dataset Dataset
+	Interval Interval
+	AsOf int64
+	Coverage string
+	Bars []ProjectedBar
+}
+
+func canonicalDecimal(s string) string {
+	s = strings.TrimLeft(s,"0")
+	if strings.Contains(s,".") {
+		s = strings.TrimRight(strings.TrimRight(s,"0"),".")
+	}
+	if s=="" || s[0]=='.' {
+		s="0"+s
+	}
+	return s
+}
+func positiveDecimal(s string) bool {
+	return len(s)<=80 && pricePattern.MatchString(s) && canonicalDecimal(s)!="0"
+}
+func decimalScale(s string) int {
+	if i:=strings.IndexByte(s,'.');i>=0{return len(s)-i-1}
+	return 0
+}
+func multiplyDecimal(a,b string)(string,error){
+	if !positiveDecimal(a)||!positiveDecimal(b){return "",ErrFactors}
+	x,_:=new(big.Rat).SetString(a)
+	y,_:=new(big.Rat).SetString(b)
+	v:=canonicalDecimal(x.Mul(x,y).FloatString(decimalScale(a)+decimalScale(b)))
+	if !positiveDecimal(v){return "",ErrFactors}
+	return v,nil
+}
+
+func normalizeFactors(f FactorSet)(FactorSet,string,error){
+	if !f.Raw.valid() || f.Raw.Basis!="date-v1" ||
+		f.Interval.Start<0 || f.Interval.End<=f.Interval.Start || f.KnownAt<f.Interval.End ||
+		f.Source=="" || len(f.Source)>64 || f.Evidence=="" || len(f.Evidence)>1024 ||
+		len(f.Bands)<1 || len(f.Bands)>maxFactorBands {
+		return FactorSet{},"",ErrFactors
+	}
+	f.Bands=append([]FactorBand(nil),f.Bands...)
+	end:=f.Interval.Start
+	for i,b:=range f.Bands{
+		if b.Interval.Start!=end || b.Interval.End<=end || b.Interval.End>f.Interval.End || !positiveDecimal(b.Factor){
+			return FactorSet{},"",ErrFactors
+		}
+		f.Bands[i].Factor=canonicalDecimal(b.Factor)
+		end=b.Interval.End
+	}
+	if end!=f.Interval.End || f.Bands[len(f.Bands)-1].Factor!="1"{return FactorSet{},"",ErrFactors}
+	raw,e:=json.Marshal(f)
+	if e!=nil{return FactorSet{},"",e}
+	return f,"forward-factor-v1:"+digest(raw),nil
+}
+
+func readFactors(raw []byte,pin string)(FactorRecord,error){
+	var r FactorRecord
+	if len(raw)==0 || len(raw)>MaxFactorRecordBytes || !hexID(pin,32) || digest(raw)!=pin || !decodeExact(raw,&r){
+		return FactorRecord{},ErrFactors
+	}
+	f,basis,e:=normalizeFactors(r.Factors)
+	if e!=nil || r.ID<=0 || r.Basis!=basis || r.RegisteredAt<f.KnownAt {
+		return FactorRecord{},ErrFactors
+	}
+	r.Factors=f
+	return r,nil
+}
+
+// projectForward is intentionally not exported as a historical analysis API.
+// The Store only calls it for its currently admitted durable state, at a
+// locally sampled evaluation cutoff. Hub receipt time is not OpenBar receipt
+// time, and a current checkpoint cannot establish historical availability.
+func projectForward(s State,raw []byte,pin string,asOf int64)(ForwardProjection,error){
+	key,ok:=s.AnalysisIdentity()
+	p:=s.Checkpoint
+	if !ok || p.validate(10000)!=nil || asOf<=0{return ForwardProjection{},ErrFactors}
+	r,e:=readFactors(raw,pin)
+	if e!=nil{return ForwardProjection{},e}
+	f:=r.Factors
+	if p.Dataset!=f.Raw || p.Interval.Start<f.Interval.Start || p.Interval.End>f.Interval.End || r.RegisteredAt>asOf{
+		return ForwardProjection{},ErrFactors
+	}
+	input,e:=json.Marshal(struct{
+		Dataset Dataset
+		Interval Interval
+		Bars []Observation
+	}{p.Dataset,p.Interval,p.Bars})
+	if e!=nil{return ForwardProjection{},e}
+	d:=p.Dataset
+	d.Adjustment,d.Basis="forward",r.Basis
+	v:=ForwardProjection{Identity:ProjectionIdentity{key,r.Basis,pin,digest(input)},Dataset:d,Interval:p.Interval,AsOf:asOf,Coverage:"unknown",Bars:make([]ProjectedBar,0,len(p.Bars))}
+	j:=0
+	for _,o:=range p.Bars{
+		at:=o.Bar.OpenAt
+		if o.ReceivedAt<at || o.ReceivedAt>asOf{return ForwardProjection{},ErrFactors}
+		for at>=f.Bands[j].Interval.End{j++}
+		band:=f.Bands[j]
+		if o.Bar.CloseAt!=nil && *o.Bar.CloseAt>band.Interval.End{return ForwardProjection{},ErrFactors}
+		// Unknown boundary remains unknown. No inferred close or finality.
+		o=clone(o)
+		b:=clone(o).Bar
+		b.Confirmed=nil
+		for _,price:=range []*string{&b.Open,&b.High,&b.Low,&b.Close}{
+			*price,e=multiplyDecimal(*price,band.Factor)
+			if e!=nil{return ForwardProjection{},e}
+		}
+		v.Bars=append(v.Bars,ProjectedBar{b,o,band.Factor,max(r.RegisteredAt,o.ReceivedAt)})
+	}
+	return v,nil
+}
+
+// SelectForward selects an independently pinned, trusted Hub registry record.
+// This is explicit owner selection, not automatic factor discovery or proof of
+// factor correctness. Any failed selection clears the previous projection.
+// The caller must invalidate existing UI results on selection/failure.
+func (s *Store) SelectForward(ctx context.Context,raw []byte,pin string)(ForwardProjection,error){
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.projection=ProjectionIdentity{}
+	if !s.ready{return ForwardProjection{},ErrStaleAnalysis}
+	v,exists,e:=s.load(ctx)
+	if e!=nil{s.ready=false;return ForwardProjection{},e}
+	if !exists{return ForwardProjection{},ErrCheckpoint}
+	out,e:=projectForward(v,raw,pin,time.Now().UnixMilli())
+	if e!=nil{return ForwardProjection{},e}
+	if e=ctx.Err();e!=nil{return ForwardProjection{},e}
+	s.projection=out.Identity
+	return out,nil
+}
+
+// PublishForwardIfCurrent requires both the selected factor/input identity and
+// current raw generation. The callback must publish synchronously and must not
+// reenter Store. Engine config/build binding remains the caller's duty.
+func (s *Store) PublishForwardIfCurrent(ctx context.Context,want ProjectionIdentity,publish func()error)error{
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ready || publish==nil || want!=(s.projection) || want.Basis==""{
+		return ErrStaleAnalysis
+	}
+	v,exists,e:=s.load(ctx)
+	if e!=nil{s.ready=false;return e}
+	key,ok:=v.AnalysisIdentity()
+	if !exists || !ok || key!=want.Analysis{return ErrStaleAnalysis}
+	return publish()
+}
