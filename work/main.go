@@ -23,6 +23,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--v3-research-workspace" {
+		if err := runV3ResearchWindow(os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--v3-research-preview" {
 		if err := runV3ResearchPreview(context.Background(), os.Args[2:], os.Getenv("LB_HUB_TOKEN"), os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(os.Stderr, err)
@@ -161,6 +168,28 @@ func runResearchWindow(args []string) error {
 			Title: lang.T("离线研究工作区"), Width: 1120, Height: 760, MinWidth: 960, MinHeight: 560,
 			Content: ui.View(w.render),
 		})
+	})
+	return mygo.App.Run()
+}
+
+func runV3ResearchWindow(args []string) error {
+	s,err:=openV3Preview(context.Background(),args,os.Getenv("LB_HUB_TOKEN"),os.Stderr,true)
+	if err!=nil{return err}
+	defer s.client.Close()
+	w:=newV3Workspace(s.refresh,s.replace,s.autoInterval,s.autoBatches)
+	defer w.close()
+	mygo.App.SetLanguages("en","zh-Hans","zh-Hant")
+	mygo.App.OnLocaleChanged(func(tag string){lang.Set(tag)})
+	mygo.App.OnQuit(w.close)
+	mygo.App.WhenReady(func(){
+		lang.Set(mygo.App.Locale())
+		win:=mygo.NewWindow(mygo.WindowOptions{
+			Title:"V3 Research Workspace",Width:1120,Height:800,MinWidth:960,MinHeight:560,
+			Content:ui.View(w.render),
+		})
+		w.notify=func(){win.Update(func(){})}
+		win.OnClosed(w.close)
+		w.start(1)
 	})
 	return mygo.App.Run()
 }

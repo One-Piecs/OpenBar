@@ -1,0 +1,33 @@
+# V3 graphical research workspace (experimental)
+
+Run the same explicit flags and LB_HUB_TOKEN environment as
+--v3-research-preview, but select --v3-research-workspace. This opens a
+separate native window without loading normal settings or live application
+state. It performs one initial batch, then waits for Refresh once. Optional
+-auto-batches (1..120) enables an explicit Start bounded auto refresh button;
+-auto-interval (5s..1m, default 5s) is the delay after a successful batch.
+Default auto-batches=0 disables auto. No overlapping workers or auto retries;
+stop/error/close abort the sequence. -replace applies only to the first
+attempt, and resync requires explicit reopening with -replace. WS mode still
+requires an initialized checkpoint. The owner supplies a fixed range and
+independently pinned factor record at launch, not an automatically updated
+rolling range or corporate-action source.
+
+The controller publishes native bars and report under one guarded adoption.
+A separate V3 view uses the shared offline numerical drawing function without
+constructing a fake archive identity. Candles, Chan pivots/pens/segments/zones,
+Wave pivots, Fusion/Pine status, UTC labels, basis/input and generation are
+shown together. Layer toggles and pagination are display-only. The model
+clears its frame before each refresh and on error/stop/close, rejects late
+results after cancellation, and redraws via mygo Window.Update. The UI may
+retain the last painted pixels until the next frame; this is not a real-time
+freshness guarantee. The last successful batch is shown during the interbatch
+delay with an explicit status. Native compute and disk I/O cancellation is
+cooperative; window close requests cancellation, not a hard join of CPU work.
+No auto provider request, signal, trading, alert, default feed change or new
+dependency. Initial GUI labels are English; localization is a later task.
+
+Synthetic model/UI tests cover failure clearing, page navigation, cancellation,
+late result rejection and no overlapping worker. Existing CLI tests continue
+to cover the shared options and preflight. Windows UI CI is required; no
+native GUI run or local gofmt performed in this change.

@@ -130,6 +130,7 @@ type v3NativeController struct {
 	job *v3NativeJob
 	identity v3feed.ProjectionIdentity
 	report []byte
+	bars []market.Bar
 }
 
 func newV3NativeController(store *v3feed.Store,client *v3feed.Client)(*v3NativeController,error){
@@ -150,6 +151,7 @@ func (c *v3NativeController) refresh(ctx context.Context,factor []byte,pin strin
 	if c.job!=nil{c.job.cancel()}
 	c.job=job
 	c.report=nil
+	c.bars=nil
 	c.mu.Unlock()
 	c.op.Lock()
 	defer c.op.Unlock()
@@ -167,6 +169,8 @@ func (c *v3NativeController) refresh(ctx context.Context,factor []byte,pin strin
 	if e!=nil{return e}
 	out,e:=computeV3Native(ctx,p,cfg,c.build)
 	if e!=nil{return e}
+	bars,_,e:=v3NativeBars(p)
+	if e!=nil{return e}
 	raw,e:=json.Marshal(out)
 	if e!=nil{return e}
 	if len(raw)>=maxResearchReportBytes{return errV3NativeInput}
@@ -177,22 +181,46 @@ func (c *v3NativeController) refresh(ctx context.Context,factor []byte,pin strin
 		if e:=ctx.Err();e!=nil{return e}
 		c.identity=p.Identity
 		c.report=raw
+		c.bars=bars
 		return nil
 	})
 }
 
+type v3NativeFrame struct {
+	Report v3NativeReport
+	Bars []market.Bar
+}
+
 func (c *v3NativeController) current(ctx context.Context)([]byte,error){
+	raw,_,e:=c.currentBytesAndBars(ctx)
+	return raw,e
+}
+
+// Both snapshots come from one guarded publication, never separate reads of
+// the report and the latest checkpoint.
+func (c *v3NativeController) currentBytesAndBars(ctx context.Context)([]byte,[]market.Bar,error){
 	c.mu.Lock()
 	job,key:=c.job,c.identity
 	c.mu.Unlock()
 	var raw []byte
+	var bars []market.Bar
 	e:=c.store.PublishForwardIfCurrent(ctx,key,func()error{
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.job!=job||len(c.report)==0{return v3feed.ErrStaleAnalysis}
 		if e:=ctx.Err();e!=nil{return e}
 		raw=append([]byte(nil),c.report...)
+		bars=append([]market.Bar{},c.bars...)
 		return nil
 	})
-	return raw,e
+	return raw,bars,e
+}
+
+func (c *v3NativeController) currentFrame(ctx context.Context)(v3NativeFrame,error){
+	raw,bars,e:=c.currentBytesAndBars(ctx)
+	if e!=nil{return v3NativeFrame{},e}
+	var report v3NativeReport
+	if e=json.Unmarshal(raw,&report);e!=nil{return v3NativeFrame{},e}
+	if report.BarCount!=len(bars){return v3NativeFrame{},errV3NativeInput}
+	return v3NativeFrame{report,bars},ctx.Err()
 }

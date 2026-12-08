@@ -130,15 +130,28 @@ func (w *researchWorkspace) render(c *ui.Context) {
 	})
 }
 
-func (w *researchWorkspace) draw(p *ui.Painter, r ui.Rect, k palette, start, end int) {
+// Shared drawing inputs carry no archive or V3 provenance.
+type researchPlotLayers struct {
+	Pivots []researchReportPivot
+	Pens, Segments []researchReportLeg
+	PenZones, SegmentZones []researchReportZone
+	Wave []researchWavePoint
+}
+
+func (w *researchWorkspace) draw(p *ui.Painter,r ui.Rect,k palette,start,end int){
+	v:=w.report
+	drawResearchPlot(p,r,k,start,end,w.frame.Bars,w.index,w.lo,w.hi,w.chanVisible,w.waveVisible,researchPlotLayers{v.Pivots,v.Pens,v.Segments,v.PenZones,v.SegmentZones,v.Wave})
+}
+
+func drawResearchPlot(p *ui.Painter, r ui.Rect, k palette, start, end int, bars []market.Bar, index map[int64]int, lo,hi float64, chanVisible,waveVisible bool, layers researchPlotLayers) {
 	p.Fill(r, k.bg, 0)
-	if start >= end || r.W <= 16 || r.H <= 16 || w.hi <= w.lo {
+	if start >= end || r.W <= 16 || r.H <= 16 || hi <= lo {
 		return
 	}
 	plot := ui.Rect{X: r.X + 8, Y: r.Y + 8, W: r.W - 16, H: r.H - 16}
 	step := plot.W / float32(end-start)
 	x := func(i int) float32 { return plot.X + (float32(i-start)+0.5)*step }
-	y := func(price float64) float32 { return plot.Y + float32((w.hi-price)/(w.hi-w.lo))*plot.H }
+	y := func(price float64) float32 { return plot.Y + float32((hi-price)/(hi-lo))*plot.H }
 	pen, segment, wave := ui.Hex("#4285df"), ui.Hex("#e49d27"), ui.Hex("#9b79d0")
 	p.Clip(plot, 0, func() {
 		for i := 0; i <= 4; i++ {
@@ -147,20 +160,20 @@ func (w *researchWorkspace) draw(p *ui.Painter, r ui.Rect, k palette, start, end
 		}
 		zones := func(items []researchReportZone, col ui.Color) {
 			for _, z := range items {
-				a, aOK := w.index[z.Start]
-				b, bOK := w.index[z.End]
+				a, aOK := index[z.Start]
+				b, bOK := index[z.End]
 				if !aOK || !bOK || a >= end || b < start {
 					continue
 				}
 				p.Fill(ui.Rect{X: x(a), Y: y(z.High), W: x(b) - x(a), H: y(z.Low) - y(z.High)}, col.Alpha(0.16), 0)
 			}
 		}
-		if w.chanVisible {
-			zones(w.report.PenZones, pen)
-			zones(w.report.SegmentZones, segment)
+		if chanVisible {
+			zones(layers.PenZones, pen)
+			zones(layers.SegmentZones, segment)
 		}
 		for i := start; i < end; i++ {
-			b := w.frame.Bars[i]
+			b := bars[i]
 			col := k.up
 			if b.C < b.O {
 				col = k.down
@@ -173,26 +186,26 @@ func (w *researchWorkspace) draw(p *ui.Painter, r ui.Rect, k palette, start, end
 		}
 		legs := func(items []researchReportLeg, col ui.Color, width float32) {
 			for _, l := range items {
-				a, aOK := w.index[l.From.OpenAt]
-				b, bOK := w.index[l.To.OpenAt]
+				a, aOK := index[l.From.OpenAt]
+				b, bOK := index[l.To.OpenAt]
 				if aOK && bOK && max(a, b) >= start && min(a, b) < end {
 					p.Line(x(a), y(l.From.Price), x(b), y(l.To.Price), width, col)
 				}
 			}
 		}
-		if w.chanVisible {
-			legs(w.report.Pens, pen, 1.2)
-			legs(w.report.Segments, segment, 2)
-			for _, pt := range w.report.Pivots {
-				if i, ok := w.index[pt.Point.OpenAt]; ok && i >= start && i < end {
+		if chanVisible {
+			legs(layers.Pens, pen, 1.2)
+			legs(layers.Segments, segment, 2)
+			for _, pt := range layers.Pivots {
+				if i, ok := index[pt.Point.OpenAt]; ok && i >= start && i < end {
 					var path ui.Path
 					p.FillPath(path.Circle(x(i), y(pt.Point.Price), 2), pen)
 				}
 			}
 		}
-		if w.waveVisible {
-			for _, pt := range w.report.Wave {
-				if i, ok := w.index[pt.OpenAt]; ok && i >= start && i < end {
+		if waveVisible {
+			for _, pt := range layers.Wave {
+				if i, ok := index[pt.OpenAt]; ok && i >= start && i < end {
 					var path ui.Path
 					p.FillPath(path.Circle(x(i), y(pt.Price), 3), wave)
 				}
