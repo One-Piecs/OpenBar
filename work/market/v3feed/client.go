@@ -97,14 +97,16 @@ func number(s string) (int64, bool) {
 	return n, err == nil && n >= 0 && strconv.FormatInt(n, 10) == s
 }
 func hexID(s string, n int) bool {
+	if len(s)!=2*n{return false}
 	b, err := hex.DecodeString(s)
 	return err == nil && len(b) == n && hex.EncodeToString(b) == s
 }
 type cursor struct { db string; event, commit int64 }
 func parseCursor(d Dataset, token string, snapshot bool) (cursor, bool) {
 	var c cursor
+	if len(token)>160{return c,false}
 	p := strings.Split(token, ".")
-	if len(token) > 160 || (!snapshot && (len(p) != 4 || p[0] != "e1")) ||
+	if (!snapshot && (len(p) != 4 || p[0] != "e1")) ||
 		(snapshot && (len(p) != 5 || p[0] != "s1")) {
 		return c, false
 	}
@@ -178,7 +180,7 @@ func New(base, token string, maxBars int) (*Client,error) {
 	if ip == nil || !ip.IsLoopback() || err != nil || port < 1 || port > 65535 { return nil, ErrInvalid }
 	return &Client{base:"http://"+u.Host,token:token,maxBars:maxBars,http:&http.Client{
 		Timeout:5*time.Second,
-		Transport:&http.Transport{DialContext:(&net.Dialer{Timeout:2*time.Second}).DialContext,MaxConnsPerHost:2,MaxIdleConnsPerHost:2,IdleConnTimeout:30*time.Second},
+		Transport:&http.Transport{DialContext:(&net.Dialer{Timeout:2*time.Second}).DialContext,MaxResponseHeaderBytes:64<<10,MaxConnsPerHost:2,MaxIdleConnsPerHost:2,IdleConnTimeout:30*time.Second},
 		CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse},
 	}},nil
 }
@@ -195,10 +197,8 @@ func (c *Client) get(ctx context.Context,path string,q url.Values,out any) error
 	raw,err := io.ReadAll(io.LimitReader(resp.Body,maxBody+1))
 	if err != nil { return err }
 	if len(raw)>maxBody { return ErrLimit }
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-	if dec.Decode(out)!=nil || dec.Decode(new(any))!=io.EOF { return ErrInvalid }
-	return nil
+	if !decodeWire(raw,out){return ErrInvalid}
+	return ctx.Err()
 }
 func query(d Dataset) url.Values {
 	return url.Values{"symbol":{d.Symbol},"period":{d.Period},"session":{d.Session},"adjustment":{d.Adjustment},"limit":{strconv.Itoa(pageLimit)}}

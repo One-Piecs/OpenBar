@@ -110,7 +110,7 @@ func normalizeFactors(f FactorSet)(FactorSet,string,error){
 
 func readFactors(raw []byte,pin string)(FactorRecord,error){
 	var r FactorRecord
-	if len(raw)==0 || len(raw)>MaxFactorRecordBytes || !hexID(pin,32) || digest(raw)!=pin || !decodeExact(raw,&r){
+	if len(raw)==0 || len(raw)>MaxFactorRecordBytes || !hexID(pin,32) || digest(raw)!=pin || !decodeWire(raw,&r){
 		return FactorRecord{},ErrFactors
 	}
 	f,basis,e:=normalizeFactors(r.Factors)

@@ -86,7 +86,7 @@ func (s *socketRevision) receive(ctx context.Context) (eventPage, error) {
 		return eventPage{}, ErrInvalid
 	}
 	var m revisionMessage
-	if !decodeExact(raw, &m) {
+	if !decodeWire(raw, &m) {
 		return eventPage{}, ErrInvalid
 	}
 	switch m.Type {
