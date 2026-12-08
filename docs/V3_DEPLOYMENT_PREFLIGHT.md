@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub f57b772172e44b8ab9b7dbd8ccd2648566ae70de.
+Both deployment and historical wire gates pin Hub 1ca5c2766e50a7cc009765d8de531e95bbfed032.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -17,7 +17,11 @@ The test transcript includes live, raw-only persistent and actual SQLite
 factor-registry-mounted modes; an empty mounted registry proves route
 availability, not factor authority or symbol coverage.
 
-Existing candidate manifest/evidence scripts and artifact upload remain scoped
-to the previous research branch, pending expansion to the unified CI matrix.
-Do not treat an old archive or ten-job receipt as this integration's evidence.
+Unified candidate artifact upload is enabled. The evidence tool requires the
+explicit unified profile, all five run IDs (14 jobs), both exact Hub checkout
+pins, and both unexpired artifact metadata records. Legacy receipts remain
+distinct and cannot authorize the unified branch. Archive bytes, attempt
+provenance, native macOS and real provider/desktop readiness remain separate.
+
+    python3 tools/v3-candidate-evidence.py --profile unified --source SOURCE_SHA --hub HUB_SHA --ci-run CI_ID --wire-run WIRE_ID --hub-run HUB_ID --deployment-run PREFLIGHT_ID --installer-run INSTALLER_ID
 Native macOS release validation is unchanged. No release or main update.

@@ -91,17 +91,17 @@ jobs:
         run: python3 tools/test-v3-candidate-evidence.py
 
       - name: Record unsigned V3 candidate provenance
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-unified-deployment'
         run: python3 tools/v3-candidate-manifest.py "$RUNNER_TEMP/openbar-v3-candidate"
 
       - name: Verify unsigned V3 candidate contents
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-unified-deployment'
         run: |
           python3 tools/test-v3-candidate-verify.py
-          python3 tools/v3-candidate-verify.py "$RUNNER_TEMP/openbar-v3-candidate" --source "$GITHUB_SHA" --hub ebbd1f89b9ce9360b59e12730cd814dc45bafc59
+          python3 tools/v3-candidate-verify.py "$RUNNER_TEMP/openbar-v3-candidate" --source "$GITHUB_SHA" --hub 1ca5c2766e50a7cc009765d8de531e95bbfed032
 
       - name: Upload unsigned V3 candidate executables (not a release)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-unified-deployment'
         uses: actions/upload-artifact@v4
         with:
           name: openbar-v3-unsigned-${{ github.sha }}

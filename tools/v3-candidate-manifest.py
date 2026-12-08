@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-HUB_SHA = "ebbd1f89b9ce9360b59e12730cd814dc45bafc59"
+HUB_SHA = "1ca5c2766e50a7cc009765d8de531e95bbfed032"
 
 
 def command(*args):
@@ -27,13 +27,16 @@ def main():
     source = command("git", "rev-parse", "HEAD")
     if not re.fullmatch("[0-9a-f]{40}", source) or source != os.environ.get("GITHUB_SHA"):
         raise RuntimeError("candidate source does not match CI checkout")
-    if os.environ.get("GITHUB_REF") != "refs/heads/feat/v3-research-feed":
+    if os.environ.get("GITHUB_REF") != "refs/heads/feat/v3-unified-deployment":
         raise RuntimeError("not an approved candidate branch")
     if command("git", "status", "--porcelain", "--untracked-files=no"):
         raise RuntimeError("tracked checkout is dirty")
     wire = Path(".github/workflows/v3-wire-contract.yml").read_text(encoding="utf-8")
-    if f"ref: {HUB_SHA}" not in wire:
-        raise RuntimeError("pinned Hub contract changed")
+    deployment = Path(".github/workflows/v3-deployment-preflight.yml").read_text(encoding="utf-8")
+    for workflow in (wire, deployment):
+        pins = re.findall(r"(?m)^\s*repository: One-Piecs/longbridge-hub\s*\n\s*ref: ([0-9a-f]{40})\s*$", workflow)
+        if pins != [HUB_SHA]:
+            raise RuntimeError("pinned Hub contract changed")
     mod = Path("work/go.mod").read_text(encoding="utf-8")
     v2 = re.search(r"(?m)^\s*github\.com/One-Piecs/longbridge-hub/v2\s+(\S+)", mod)
     if not v2:

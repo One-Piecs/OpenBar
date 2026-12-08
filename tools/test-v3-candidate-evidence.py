@@ -89,5 +89,52 @@ class EvidenceTest(unittest.TestCase):
         self.rejected()
 
 
+class UnifiedEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.data = {}
+        for workflow in (".github/workflows/v3-wire-contract.yml", ".github/workflows/v3-deployment-preflight.yml"):
+            self.data[f"repos/{v.OPENBAR}/contents/{workflow}?ref={SOURCE}"] = dict(
+                path=workflow, encoding="base64", content=base64.b64encode(
+                    f"    repository: One-Piecs/longbridge-hub\n    ref: {HUB}\n".encode()).decode())
+        for n, (repo, branch, workflow, names) in enumerate(v.UNIFIED_GATES, 1):
+            pin = SOURCE if repo == v.OPENBAR else HUB
+            root = f"repos/{repo}/actions/runs/{n}"
+            self.data[root] = dict(id=n, head_sha=pin, head_branch=branch, path=workflow,
+                repository=dict(full_name=repo), head_repository=dict(full_name=repo), event="push",
+                status="completed", conclusion="success", run_attempt=1)
+            jobs = [dict(id=100*n+i, name=name, head_sha=pin, run_id=n, run_attempt=1,
+                         status="completed", conclusion="success") for i, name in enumerate(names)]
+            self.data[root+"/attempts/1/jobs?per_page=100"] = dict(jobs=jobs, total_count=len(jobs))
+            if n in (1,5):
+                a = dict(id=1000+n, name="openbar-v3-unsigned-"+SOURCE if n==1 else "longbridge-hub-v3-alpha-candidates",
+                    expired=False, digest="sha256:"+"c"*64, size_in_bytes=100, expires_at="2026-12-22T00:00:00Z",
+                    workflow_run=dict(id=n, head_sha=pin, head_branch=branch))
+                self.data[root+"/artifacts?per_page=100"] = dict(artifacts=[a], total_count=1)
+    def collect(self):
+        return v.collect(self.data.__getitem__, SOURCE, HUB, (1,2,3,4,5), NOW, unified=True)
+    def test_all_gates(self):
+        r=self.collect()
+        self.assertEqual(r["required_jobs"],14)
+        self.assertEqual(r["profile"],"unified")
+        self.assertEqual(r["hub_artifact"]["id"],1005)
+        self.assertFalse(r["release_authorized"])
+    def test_restore_failure(self):
+        self.data[f"repos/{v.HUB}/actions/runs/5/attempts/1/jobs?per_page=100"]["jobs"][1]["conclusion"]="failure"
+        with self.assertRaises(ValueError):
+            self.collect()
+    def test_wrong_deployment_pin(self):
+        self.data[f"repos/{v.OPENBAR}/contents/.github/workflows/v3-deployment-preflight.yml?ref={SOURCE}"]["content"]=base64.b64encode(
+            f"repository: One-Piecs/longbridge-hub\nref: {SOURCE}\n".encode()).decode()
+        with self.assertRaises(ValueError):
+            self.collect()
+    def test_wrong_hub_artifact(self):
+        self.data[f"repos/{v.HUB}/actions/runs/5/artifacts?per_page=100"]["artifacts"][0]["workflow_run"]["head_sha"]=SOURCE
+        with self.assertRaises(ValueError):
+            self.collect()
+    def test_legacy_receipt_refused(self):
+        with self.assertRaises(ValueError):
+            v.collect(self.data.__getitem__, SOURCE,HUB,(1,2,3),NOW,unified=True)
+
+
 if __name__ == "__main__":
     unittest.main()
