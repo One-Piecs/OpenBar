@@ -40,3 +40,18 @@ privacy and exclusive process ownership (not an interprocess lock).
 No factor discovery or invented factor; the record and independent pin
 are still required. With these and LB_HUB_TOKEN configured, run:
 `go run . --v3-research-preview -allow-persist -symbol AAPL.US`.
+
+## Authenticated local Hub factor lookup
+
+When neither local factor file nor digest is configured, the explicit V3
+entry with -symbol obtains one registered record from GET /v3/factors on the
+same loopback Hub using LB_HUB_TOKEN. The Hub owner must have enabled its
+factor service and supplied real registered evidence. No fallback to an
+invented factor, provider sync or V2 history. Partial local configuration
+fails; a local record retains independent pin validation. The exact response
+bytes are checked against X-Factor-SHA256, canonical basis, symbol, scope,
+interval and registration time. The Hub digest is not independent evidence;
+trust is the authenticated local owner. Report factor_origin distinguishes
+ authenticated_local_hub and independently_pinned_file. Record is selected
+once at launch, not on every refresh; reopen to select a newer record.
+With Hub configured: go run . --v3-research-preview -symbol AAPL.US -allow-persist

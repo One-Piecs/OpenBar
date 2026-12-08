@@ -26,6 +26,7 @@ type v3NativeReport struct {
 	Interval v3feed.Interval `json:"interval"`
 	EvaluatedAt int64 `json:"evaluated_at"`
 	Coverage string `json:"coverage"`
+	FactorOrigin string `json:"factor_origin,omitempty"`
 	Config researchStructureConfig `json:"config"`
 	Build string `json:"build_sha256"`
 	WaveAlgorithm string `json:"wave_algorithm"`
@@ -125,6 +126,7 @@ type v3NativeController struct {
 	store *v3feed.Store
 	client *v3feed.Client
 	build string
+	factorOrigin string // fixed by session before refresh
 	op sync.Mutex
 	mu sync.Mutex
 	job *v3NativeJob
@@ -169,6 +171,7 @@ func (c *v3NativeController) refresh(ctx context.Context,factor []byte,pin strin
 	if e!=nil{return e}
 	out,e:=computeV3Native(ctx,p,cfg,c.build)
 	if e!=nil{return e}
+	out.FactorOrigin=c.factorOrigin
 	bars,_,e:=v3NativeBars(p)
 	if e!=nil{return e}
 	raw,e:=json.Marshal(out)

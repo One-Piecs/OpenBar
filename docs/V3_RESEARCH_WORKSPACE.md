@@ -41,3 +41,8 @@ omitted/empty scope/range derive from the pinned record, checkpoint directory
 may default to a dataset/range-specific user config directory, and factor
 path/pin may be supplied via OPENBAR_V3_FACTOR_FILE/OPENBAR_V3_FACTOR_SHA256.
 No automatic discovery or replacement of factor records.
+
+If no local factor file/pin is configured, the workspace selects a registered
+record from the authenticated Hub at startup. The selected range and factor
+record remain fixed for that session. Reopening is required to adopt a newer
+record. The Hub must have factor service enabled and actual evidence registered.

@@ -81,7 +81,7 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	pin:=fs.String("factor-sha256","","independent record SHA-256 (or OPENBAR_V3_FACTOR_SHA256)")
 	var d v3feed.Dataset
 	d.Period,d.Session,d.Adjustment,d.Source,d.Basis="1m","regular","none","longbridge","date-v1"
-	fs.StringVar(&d.Symbol,"symbol","","canonical Hub US/HK symbol (default: pinned record)")
+	fs.StringVar(&d.Symbol,"symbol","","canonical Hub US/HK symbol (required for Hub factor lookup)")
 	fs.StringVar(&d.Scope,"scope","","Hub data scope (default: pinned record)")
 	from:=fs.String("from-ms","","inclusive Unix milliseconds (empty: derive from record)")
 	to:=fs.String("to-ms","","exclusive Unix milliseconds (empty: derive from record)")
@@ -115,15 +115,25 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	if e!=nil{return nil,e}
 	if *factorPath==""{*factorPath=os.Getenv("OPENBAR_V3_FACTOR_FILE")}
 	if *pin==""{*pin=os.Getenv("OPENBAR_V3_FACTOR_SHA256")}
-	if *factorPath==""{return nil,fmt.Errorf("V3 research requires a registered Hub factor record: set -factor-record or OPENBAR_V3_FACTOR_FILE")}
-	if *pin==""{return nil,fmt.Errorf("V3 research requires an independently pinned factor SHA-256: set -factor-sha256 or OPENBAR_V3_FACTOR_SHA256")}
 	if len(token)<16{return nil,fmt.Errorf("V3 research requires the owner LB_HUB_TOKEN environment variable")}
-	raw,e:=readV3FactorFile(*factorPath)
-	if e!=nil{return nil,fmt.Errorf("read factor record: %w",e)}
-	d,interval,e:=v3feed.ResolveForwardInput(raw,*pin,d,start,end,time.Now())
-	if e!=nil{return nil,fmt.Errorf("factor record pin, dataset, interval or availability mismatch: %w",e)}
+	if (*factorPath=="")!=(*pin==""){return nil,fmt.Errorf("local factor record and independently pinned SHA-256 must be supplied together")}
+	if *factorPath==""&&d.Symbol==""{return nil,fmt.Errorf("specify -symbol to retrieve the owner-registered Hub factor record")}
 	client,e:=v3feed.New(*base,token,*maxBars)
 	if e!=nil{return nil,fmt.Errorf("invalid Hub loopback address, token or max-bars: %w",e)}
+	var raw []byte
+	origin:="independently_pinned_file"
+	if *factorPath!=""{
+		raw,e=readV3FactorFile(*factorPath)
+		if e!=nil{client.Close();return nil,fmt.Errorf("read factor record: %w",e)}
+	}else{
+		factorCtx,cancel:=context.WithTimeout(ctx,*timeout)
+		raw,*pin,e=client.FetchFactorRecord(factorCtx,d.Symbol)
+		cancel()
+		if e!=nil{client.Close();return nil,e}
+		origin="authenticated_local_hub"
+	}
+	d,interval,e:=v3feed.ResolveForwardInput(raw,*pin,d,start,end,time.Now())
+	if e!=nil{client.Close();return nil,fmt.Errorf("factor record pin, dataset, interval or availability mismatch: %w",e)}
 	if *dir==""{
 		*dir,e=defaultV3CheckpointDir(d,interval)
 		if e!=nil{client.Close();return nil,e}
@@ -132,6 +142,7 @@ func openV3Preview(ctx context.Context,args []string,token string,stderr io.Writ
 	if e!=nil{client.Close();return nil,fmt.Errorf("open checkpoint directory: %w",e)}
 	c,e:=newV3NativeController(s,client)
 	if e!=nil{client.Close();return nil,e}
+	c.factorOrigin=origin
 	return &v3PreviewSession{controller:c,client:client,factor:raw,pin:*pin,cfg:cfg,replace:*replace,wsSessions:*wsSessions,wsPages:*wsPages,timeout:*timeout,autoInterval:autoInterval,autoBatches:autoBatches},nil
 }
 
