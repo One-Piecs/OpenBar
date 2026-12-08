@@ -268,10 +268,13 @@ func (c *Client) Poll(ctx context.Context,prior Checkpoint)(Update,error) {
 	return c.apply(prior,p)
 }
 func (c *Client) apply(prior Checkpoint,p eventPage)(Update,error) {
+	return c.applyLimit(prior,p,pageLimit)
+}
+func (c *Client) applyLimit(prior Checkpoint,p eventPage,limit int)(Update,error) {
 	if err:=prior.validate(c.maxBars);err!=nil{return Update{},err}
 	old,_:=parseCursor(prior.Dataset,prior.Cursor,false)
 	next,ok:=parseCursor(prior.Dataset,p.Cursor,false)
-	if !ok || next.db!=old.db || p.Dataset!=prior.Dataset || p.Events==nil || len(p.Events)>pageLimit || (p.More && len(p.Events)!=pageLimit) {return Update{},ErrInvalid}
+	if !ok || next.db!=old.db || p.Dataset!=prior.Dataset || p.Events==nil || len(p.Events)>limit || (p.More && len(p.Events)!=limit) {return Update{},ErrInvalid}
 	rows:=make(map[int64]Observation,len(prior.Bars))
 	for _,o:=range prior.Bars {rows[o.Bar.OpenAt]=clone(o)}
 	id:=old.event

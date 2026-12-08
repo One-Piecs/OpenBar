@@ -278,15 +278,7 @@ func (s *Store) Step(ctx context.Context, c *Client, replace bool) (StepResult, 
 	}
 	u, err := c.Poll(ctx, prior.Checkpoint)
 	if errors.Is(err, ErrResync) {
-		next := prior
-		if err = advance(&next); err != nil {
-			return StepResult{}, errors.Join(ErrResync, err)
-		}
-		next.NeedsResync = true
-		if err = s.save(ctx, next); err != nil {
-			return StepResult{}, errors.Join(ErrResync, err)
-		}
-		return StepResult{}, ErrResync
+		return StepResult{}, s.markResync(ctx, prior)
 	}
 	if err != nil {
 		return StepResult{}, err
@@ -328,4 +320,18 @@ func (s *Store) PublishIfCurrent(ctx context.Context, want AnalysisIdentity, pub
 		return ErrStaleAnalysis
 	}
 	return publish()
+}
+
+func (s *Store) markResync(ctx context.Context, prior State) error {
+	if prior.NeedsResync {
+		return ErrResync
+	}
+	if err := advance(&prior); err != nil {
+		return errors.Join(ErrResync, err)
+	}
+	prior.NeedsResync = true
+	if err := s.save(ctx, prior); err != nil {
+		return errors.Join(ErrResync, err)
+	}
+	return ErrResync
 }
