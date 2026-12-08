@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-HUB_SHA = "b6a3921eee4ff7fb0efc5b451cb1563fb07d6fcd"
+HUB_SHA = "4bf19e93b176d6275fac38879320788dceec4401"
 
 
 def command(*args):
