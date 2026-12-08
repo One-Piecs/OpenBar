@@ -25,3 +25,11 @@ A later engine build can change the recomputation; report binds build and config
 Regression verifies no factor before local admission, correction identity,
 resync gap, deterministic recomputation, agreement with existing offline
 geometry on synthetic fixture, exact pin rejection and CLI network isolation.
+
+Replay report v2 adds a separate pine_replay diagnostic for the recorded
+sequence. research.mode() == recorded_geometry, chan.replay_direction(),
+wave.replay_direction(), fusion.replay_relation(). Only one last-bar
+indicator evaluation; history indexing, strategies, nested contexts,
+mixed research modes, wrong ticker/bar and ordinary live runs cannot
+access these builtins. No geometry/empty bars means null diagnostic.
+No historical per-bar Pine series or signal reconstruction.

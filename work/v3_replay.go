@@ -9,6 +9,10 @@ import (
 	"os"
 
 	"candle/market/v3feed"
+	"candle/market"
+	"candle/pine"
+	"math"
+	"reflect"
 	"candle/research"
 )
 
@@ -33,6 +37,7 @@ type v3ReplayReport struct {
 	Build string `json:"build_sha256"`
 	Config researchStructureConfig `json:"config"`
 	Geometry *v3NativeReport `json:"geometry"`
+	PineReplay *v3ReplayPine `json:"pine_replay"`
 }
 
 func replayV3Geometry(ctx context.Context,raw []byte,pin string,sequence int,cfg researchStructureConfig,build string)(v3ReplayReport,error){
@@ -40,7 +45,7 @@ func replayV3Geometry(ctx context.Context,raw []byte,pin string,sequence int,cfg
 	f,e:=v3feed.ReplayJournal(ctx,raw,pin,sequence)
 	if e!=nil{return v3ReplayReport{},e}
 	p:=f.State.Checkpoint
-	out:=v3ReplayReport{Version:1,Mode:"recorded_observation_recomputed_geometry",JournalSHA256:pin,Sequence:f.Sequence,ObservedAt:f.ObservedAt,
+	out:=v3ReplayReport{Version:2,Mode:"recorded_observation_recomputed_geometry",JournalSHA256:pin,Sequence:f.Sequence,ObservedAt:f.ObservedAt,
 		Kind:f.Kind,RawDataset:p.Dataset,Interval:p.Interval,Cursor:p.Cursor,Generation:f.State.Generation,NeedsResync:f.State.NeedsResync,
 		More:f.More,RawBarCount:len(p.Bars),Status:"projection_unavailable",Build:build,Config:cfg}
 	if f.State.NeedsResync{out.Status="resync_required";return out,ctx.Err()}
@@ -49,7 +54,10 @@ func replayV3Geometry(ctx context.Context,raw []byte,pin string,sequence int,cfg
 	if e!=nil{return v3ReplayReport{},e}
 	g.Mode="recorded_observation_geometry_only"
 	g.FactorOrigin="journal_recorded_selection"
-	compareV3Geometry(&g)
+	a,b:=compareV3Geometry(&g)
+	bars,_,e:=v3NativeBars(*f.Projection)
+	if e!=nil{return v3ReplayReport{},e}
+	if e=attachReplayPine(ctx,&out,&g,bars,a,b);e!=nil{return v3ReplayReport{},e}
 	out.Geometry=&g
 	out.Status="recomputed"
 	return out,ctx.Err()
@@ -100,4 +108,37 @@ func runV3ResearchReplay(ctx context.Context,args []string,out,stderr io.Writer)
 	n,e:=out.Write(body)
 	if e==nil&&n!=len(body){return io.ErrShortWrite}
 	return e
+}
+
+type v3ReplayPine struct{
+	Mode string `json:"mode"`
+	Sequence int `json:"sequence"`
+	ObservedAt int64 `json:"observed_at"`
+	ChanDirection *int `json:"chan_direction"`
+	WaveDirection *int `json:"wave_direction"`
+	FusionCode *int `json:"fusion_code"`
+}
+
+const replayDiagnostic = "//@version=6\nindicator(\"Recorded observation diagnostic\")\nplot(research.mode() == \"recorded_geometry\" ? 1 : 0)\nplot(chan.replay_direction())\nplot(wave.replay_direction())\nplot(fusion.replay_relation())\nplot(wave.mode() == \"unavailable\" ? 1 : 0)\nplot(chan.current_direction())\nplot(chan.archive_direction())\nplot(chan.replay_direction()[1])"
+
+func attachReplayPine(ctx context.Context,out *v3ReplayReport,g *v3NativeReport,bars []market.Bar,a,b *research.Leg)error{
+	if e:=ctx.Err();e!=nil{return e}
+	if len(bars)==0{return nil}
+	last:=bars[len(bars)-1]
+	c,e:=pine.NewReplayResearchContext(out.JournalSHA256,out.Sequence,g.Identity,g.Dataset.Symbol,g.Interval,last,out.ObservedAt,a,b)
+	if e!=nil{return e}
+	sc,e:=pine.Compile(replayDiagnostic)
+	if e!=nil{return e}
+	m:=sc.Run(nil,[]market.Bar{last},nil,0,pine.Env{Replay:c,Ticker:g.Dataset.Symbol,Period:"1",IntervalMs:60000,WaveMode:"unavailable"})
+	if m.Err!=nil{return m.Err}
+	if len(m.Plots)!=8{return errV3NativeInput}
+	for _,v:=range m.Plots{if len(v)!=1{return errV3NativeInput}}
+	if m.Plots[0][0]!=1||m.Plots[4][0]!=1{return errV3NativeInput}
+	for _,v:=range m.Plots[5:]{if !math.IsNaN(v[0]){return errV3NativeInput}}
+	for _,v:=range m.Plots[1:4]{if !math.IsNaN(v[0])&&v[0]!=-1&&v[0]!=0&&v[0]!=1{return errV3NativeInput}}
+	n:=func(v float64)*int{if math.IsNaN(v){return nil};x:=int(v);return &x}
+	p:=&v3ReplayPine{"recorded_geometry",out.Sequence,out.ObservedAt,n(m.Plots[1][0]),n(m.Plots[2][0]),n(m.Plots[3][0])}
+	if !reflect.DeepEqual(p.ChanDirection,g.Fusion.Chan.Direction)||!reflect.DeepEqual(p.WaveDirection,g.Fusion.Wave.Direction)||!reflect.DeepEqual(p.FusionCode,g.Fusion.Code){return errV3NativeInput}
+	out.PineReplay=p
+	return ctx.Err()
 }

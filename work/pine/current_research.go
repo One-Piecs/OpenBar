@@ -44,7 +44,7 @@ func NewCurrentResearchContext(id v3feed.ProjectionIdentity,ticker string,interv
 
 func currentResearchAt(m *Machine)*CurrentResearchContext{
 	c:=m.env.Current
-	if c==nil||m.env.Archive!=nil||m.parent!=nil||m.s==nil||m.s.IsStrategy||
+	if c==nil||m.env.Archive!=nil||m.env.Replay!=nil||m.parent!=nil||m.s==nil||m.s.IsStrategy||
 		len(m.bars)!=1||m.i!=0||m.bars[0]!=c.last||m.env.Ticker!=c.ticker||
 		m.env.Period!="1"||m.env.IntervalMs!=60000||m.env.WaveMode!="unavailable"||m.env.LastClosed{
 		return nil

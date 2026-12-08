@@ -31,7 +31,7 @@ func NewArchiveContext(id market.ResearchIdentity, last market.Bar, chanLeg, wav
 
 func archiveAt(m *Machine) *ArchiveContext {
 	a := m.env.Archive
-	if a == nil || m.env.Current != nil || m.parent != nil || len(m.bars) != 1 || m.i != 0 || m.bars[0] != a.last || m.env.Ticker != a.identity.Pin.Symbol || m.env.Period != "1" || m.env.IntervalMs != 60000 || m.env.WaveMode != "unavailable" || m.env.LastClosed {
+	if a == nil || m.env.Current != nil || m.env.Replay != nil || m.parent != nil || len(m.bars) != 1 || m.i != 0 || m.bars[0] != a.last || m.env.Ticker != a.identity.Pin.Symbol || m.env.Period != "1" || m.env.IntervalMs != 60000 || m.env.WaveMode != "unavailable" || m.env.LastClosed {
 		return nil
 	}
 	return a
@@ -45,6 +45,9 @@ func initArchiveBuiltins() {
 			}
 			if currentResearchAt(m) != nil {
 				return "current_geometry"
+			}
+			if replayResearchAt(m) != nil {
+				return "recorded_geometry"
 			}
 			return "unavailable"
 		}}, nil
@@ -76,4 +79,5 @@ func initArchiveBuiltins() {
 	builtinFuncs["wave.archive_direction"] = number(func(c research.Comparison) *int { return c.Wave.Direction })
 	builtinFuncs["fusion.archive_relation"] = number(func(c research.Comparison) *int { return c.Code })
 	initCurrentResearchBuiltins()
+	initReplayResearchBuiltins()
 }
