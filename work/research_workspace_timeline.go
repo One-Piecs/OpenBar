@@ -23,6 +23,9 @@ type researchWorkspaceTimeline struct {
 }
 
 func newResearchWorkspaceTimeline(ctx context.Context, opts researchOptions) (*researchWorkspaceTimeline, error) {
+	if opts.ReportCacheDir != "" {
+		return nil, market.ErrResearchUnavailable
+	}
 	out := &researchWorkspaceTimeline{}
 	if opts.Manifest == "" {
 		view, err := newResearchWorkspace(ctx, opts)

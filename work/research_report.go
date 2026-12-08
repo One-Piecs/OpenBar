@@ -110,6 +110,7 @@ func reportResearch(ctx context.Context, feed *market.ResearchFeed, asOf time.Ti
 
 type researchOptions struct {
 	Path, Manifest string
+	ReportCacheDir string
 	Pin            market.ResearchFeedPin
 	AsOf           time.Time
 	Config         researchStructureConfig
@@ -120,6 +121,7 @@ func parseResearchOptions(ctx context.Context, args []string, stderr io.Writer) 
 	fs.SetOutput(stderr)
 	path := fs.String("bundle", "", "trusted local display bundle path")
 	manifest := fs.String("manifest", "", "trusted local timeline manifest (instead of bundle and pin)")
+	cacheDir := fs.String("report-cache-dir", "", "optional private single-report cache directory (CLI only)")
 	var pin market.ResearchFeedPin
 	fs.StringVar(&pin.SHA256, "sha256", "", "independently pinned file SHA-256")
 	fs.StringVar(&pin.SnapshotID, "snapshot", "", "pinned snapshot ID")
@@ -136,13 +138,13 @@ func parseResearchOptions(ctx context.Context, args []string, stderr io.Writer) 
 	if err := fs.Parse(args); err != nil {
 		return researchOptions{}, err
 	}
-	if (*path == "" && *manifest == "") || (*manifest != "" && (*path != "" || pin != (market.ResearchFeedPin{}))) || *cutoff <= 0 || *cutoff > time.Now().UnixMilli() || fs.NArg() != 0 {
+	if (*path == "" && *manifest == "") || (*manifest != "" && (*path != "" || pin != (market.ResearchFeedPin{}) || *cacheDir != "")) || *cutoff <= 0 || *cutoff > time.Now().UnixMilli() || fs.NArg() != 0 {
 		return researchOptions{}, market.ErrResearchUnavailable
 	}
 	if err := ctx.Err(); err != nil {
 		return researchOptions{}, err
 	}
-	return researchOptions{Path: *path, Manifest: *manifest, Pin: pin, AsOf: time.UnixMilli(*cutoff), Config: cfg}, nil
+	return researchOptions{Path: *path, Manifest: *manifest, ReportCacheDir: *cacheDir, Pin: pin, AsOf: time.UnixMilli(*cutoff), Config: cfg}, nil
 }
 
 // runResearchPreview is an explicit local CLI workspace entry. It does not
@@ -164,7 +166,20 @@ func runResearchPreview(ctx context.Context, args []string, out, stderr io.Write
 		if err != nil {
 			return err
 		}
-		report, err := reportResearch(ctx, f, opts.AsOf, opts.Config)
+		var report researchReport
+		if opts.ReportCacheDir == "" {
+			report, err = reportResearch(ctx, f, opts.AsOf, opts.Config)
+		} else {
+			cache, e := research.OpenReportCache(opts.ReportCacheDir)
+			if e != nil {
+				return e
+			}
+			build, e := research.BuildDigest()
+			if e != nil {
+				return e
+			}
+			report, err = cachedResearchReport(ctx, f, opts.AsOf, opts.Config, cache, build, reportResearch)
+		}
 		if err != nil {
 			return err
 		}
