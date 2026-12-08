@@ -30,7 +30,7 @@ jobs:
         env:
           HUB_SYNTHETIC_CONTRACT_OUT: ${{ github.workspace }}/hub-wire-contract.json
         run: go test -count=1 -run '^TestOpenBarWireContract$' .
-      - name: Consume pinned Hub wire transcript
+      - name: Consume pinned Hub wire transcript (Store + Journal replay)
         working-directory: work
         shell: bash
         env:
