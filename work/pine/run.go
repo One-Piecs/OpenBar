@@ -192,6 +192,7 @@ type Shape struct {
 
 // Env is what a script knows of the chart it runs on.
 type Env struct {
+	Archive        *ArchiveContext     // explicit single-event retrospective diagnostic only
 	Tick           float64 // syminfo.mintick
 	Ticker         string
 	IntervalMs     int64
@@ -299,6 +300,9 @@ func (m *Machine) loop(n int) {
 // the bars before it must be those m ran on last. A nil machine, or one of
 // another script, starts again from the first bar.
 func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, env Env) (out *Machine) {
+	if env.Archive != nil || (m != nil && m.env.Archive != nil) {
+		from = 0 // never reuse outputs across an archive context boundary
+	}
 	if m == nil || m.s != s || m.Err != nil || from < 0 || from > m.n {
 		m, from = &Machine{s: s}, 0
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"candle/market"
+	"candle/research"
 )
 
 type researchReportPoint struct {
@@ -43,6 +44,8 @@ type researchReport struct {
 	SegmentZones  []researchReportZone    `json:"chan_segment_zones"`
 	Wave          []researchWavePoint     `json:"wave_pivots"`
 	WaveStatus    string                  `json:"wave_status"`
+	Fusion        research.Comparison     `json:"fusion"`
+	PineArchive   *researchArchivePine    `json:"pine_archive"`
 }
 
 // reportResearch binds geometry to its exact source frame. No historical
@@ -57,7 +60,7 @@ func reportResearch(ctx context.Context, feed *market.ResearchFeed, asOf time.Ti
 		return researchReport{}, market.ErrResearchUnavailable
 	}
 	out := researchReport{
-		Version: 1, Mode: "retrospective_geometry_only", Identity: p.Identity, Config: p.Config,
+		Version: 2, Mode: "retrospective_geometry_only", Identity: p.Identity, Config: p.Config,
 		WaveAlgorithm: p.WaveAlgorithm, AvailableAt: p.AvailableAt, BarCount: len(f.Bars),
 		Pivots: []researchReportPivot{}, Pens: []researchReportLeg{}, Segments: []researchReportLeg{},
 		PenZones: []researchReportZone{}, SegmentZones: []researchReportZone{},
@@ -99,7 +102,7 @@ func reportResearch(ctx context.Context, feed *market.ResearchFeed, asOf time.Ti
 	if !legs(&out.Pens, p.Chan.pens) || !legs(&out.Segments, p.Chan.segments) || !zones(&out.PenZones, p.Chan.penZones) || !zones(&out.SegmentZones, p.Chan.segmentZones) {
 		return researchReport{}, market.ErrResearchUnavailable
 	}
-	if err = ctx.Err(); err != nil {
+	if err = attachResearchFusion(ctx, &out, f); err != nil {
 		return researchReport{}, err
 	}
 	return out, nil
