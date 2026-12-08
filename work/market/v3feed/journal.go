@@ -17,7 +17,7 @@ const journalName = "v3-causal-journal-v1.json"
 
 var ErrJournal = errors.New("invalid V3 causal journal")
 
-// Journal is an opt-in HTTP-only consumer, separate from Store. Its file is
+// Journal is an opt-in HTTP/WebSocket consumer, separate from Store. Its file is
 // the sole durable cursor authority for this capture. It cannot be seeded from
 // a mutable checkpoint or reconstruct observations before the first snapshot.
 // One trusted owner must exclusively control the directory.
@@ -55,7 +55,7 @@ type journalEnvelope struct {
 
 // JournalFrame is a retrospective view at a recorded logical boundary, not a
 // historical trading signal or proof of market coverage. ObservedAt is sampled
-// after receipt/validation and before file adoption, not a durable commit clock.
+// after receipt and before validation/file adoption, not a durable commit clock.
 // Sequence (one-based) is the ordering authority, even for same-ms records.
 type JournalFrame struct {
 	Sequence int
@@ -126,11 +126,13 @@ func (r *journalReplay) apply(d journalData,rec journalRecord,seq int)error{
 		s.Checkpoint,s.NeedsResync=p,false
 		r.factor,r.pin=nil,""
 		f.More=false
-	case "revision_page":
+	case "revision_page", "ws_revision_page":
 		if seq==1||s.NeedsResync||rec.Snapshot!=nil||rec.Page==nil||len(rec.Factor)!=0||rec.Pin!=""{return ErrJournal}
 		for _,e:=range rec.Page.Events{if !observedBy(e.Observation,rec.ObservedAt){return ErrJournal}}
 		c:=Client{maxBars:d.MaxBars}
-		u,e:=c.apply(s.Checkpoint,*rec.Page)
+		limit:=pageLimit
+		if rec.Kind=="ws_revision_page"{limit=wsPageLimit}
+		u,e:=c.applyLimit(s.Checkpoint,*rec.Page,limit)
 		if e!=nil{return e}
 		s.Checkpoint=u.Checkpoint
 		if u.Invalidate{if e=advance(&s);e!=nil{return e}}
@@ -200,27 +202,36 @@ func (j *Journal) load(ctx context.Context)(journalData,journalReplay,error){
 }
 
 func (j *Journal) append(ctx context.Context,d journalData,r journalReplay,rec journalRecord)(JournalFrame,error){
-	if len(d.Records)>=MaxJournalRecords{return JournalFrame{},ErrLimit}
+	if e:=j.commit(ctx,&d,&r,rec);e!=nil{return JournalFrame{},e}
+	return r.view(),nil
+}
+
+// commit adopts the full page and cursor before any ACK. A failed commit
+// leaves the caller's logical replay state unchanged.
+func (j *Journal) commit(ctx context.Context,data *journalData,replay *journalReplay,rec journalRecord)error{
+	d,r:=*data,*replay
+	if len(d.Records)>=MaxJournalRecords{return ErrLimit}
 	rec.ObservedAt=j.now().UnixMilli()
-	if e:=r.apply(d,rec,len(d.Records)+1);e!=nil{return JournalFrame{},e}
+	if e:=r.apply(d,rec,len(d.Records)+1);e!=nil{return e}
 	d.Records=append(d.Records,rec)
 	payload,e:=json.Marshal(d)
-	if e!=nil{return JournalFrame{},e}
+	if e!=nil{return e}
 	raw,e:=json.Marshal(journalEnvelope{1,digest(payload),payload})
-	if e!=nil{return JournalFrame{},e}
-	if len(raw)>MaxJournalBytes{return JournalFrame{},ErrLimit}
-	if e=ctx.Err();e!=nil{return JournalFrame{},e}
-	if st,e:=os.Lstat(j.path);e==nil&&!st.Mode().IsRegular(){return JournalFrame{},ErrJournal}else if e!=nil&&!errors.Is(e,os.ErrNotExist){return JournalFrame{},e}
+	if e!=nil{return e}
+	if len(raw)>MaxJournalBytes{return ErrLimit}
+	if e=ctx.Err();e!=nil{return e}
+	if st,e:=os.Lstat(j.path);e==nil&&!st.Mode().IsRegular(){return ErrJournal}else if e!=nil&&!errors.Is(e,os.ErrNotExist){return e}
 	f,e:=os.CreateTemp(filepath.Dir(j.path),".v3-journal-*")
-	if e!=nil{return JournalFrame{},e}
+	if e!=nil{return e}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if _,e=f.Write(raw);e!=nil{return JournalFrame{},e}
-	if e=f.Sync();e!=nil{return JournalFrame{},e}
-	if e=f.Close();e!=nil{return JournalFrame{},e}
-	if e=ctx.Err();e!=nil{return JournalFrame{},e}
-	if e=os.Rename(f.Name(),j.path);e!=nil{return JournalFrame{},e}
-	return r.view(),nil
+	if _,e=f.Write(raw);e!=nil{return e}
+	if e=f.Sync();e!=nil{return e}
+	if e=f.Close();e!=nil{return e}
+	if e=ctx.Err();e!=nil{return e}
+	if e=os.Rename(f.Name(),j.path);e!=nil{return e}
+	*data,*replay=d,r
+	return nil
 }
 
 // CaptureHTTP logs a complete snapshot or exactly one validated revision page.

@@ -1,6 +1,6 @@
 # V3 causal event journal (stage 1)
 
-This is a separate opt-in HTTP-only library consumer, not the existing Store,
+This is a separate opt-in HTTP/WebSocket library consumer, not the existing Store,
 CLI or GUI. OpenJournal takes a trusted existing exclusive directory, fixed
 dataset, range and max rows. It refuses a directory with the ordinary latest
 checkpoint. No automatic capture, migration, provider access or new dependency.
@@ -15,7 +15,7 @@ Store (no directory fsync or cross-process lock). Bounds: 128 records, 32 MiB,
 10k rows, existing per-request limits; fail closed, no eviction/truncation.
 This is not a general purpose long-running journal.
 
-A local ObservedAt sample is taken after receipt and before durable adoption.
+A local ObservedAt sample is taken after receipt and before validation/durable adoption.
 It is NOT a commit/publication timestamp. Sequence is the causal authority,
 including same-ms entries. Backwards clock or future Hub receipt is refused.
 A page is one atomic observation boundary; individual ordered events within
@@ -32,10 +32,21 @@ transcript. Sequence 0 selects the last record; nonzero selects one one-based
 logical boundary. No later correction modifies an earlier frame. If the
 selected factor cannot project later raw rows, projection is unavailable;
 raw state remains retained. Resync marker clears projection; replacement never
-backfills the gap. WebSocket journal/ACK ordering, native replay CLI and
-research UI remain separate tasks. No changes to normal Store publication.
+backfills the gap. Native replay CLI and research UI remain separate tasks. No changes to normal Store publication.
 
 Regression tests cover same-ms sequence boundaries, old factor admission,
 revision/restart, factor replacement, resync gap, explicit snapshot reset,
 failed append, backwards clock, corruption, capacity and suffix validation.
 Ordinary Store also refuses an existing journal file in its directory.
+
+## WebSocket capture
+
+CaptureWS requires initialized journal and admits 1..8 sessions / 1..16
+local ACK writes. Every received page, including empty pages, gets a
+ws_revision_page record; replay checks the 128-event WS limit rather than
+HTTP's 256. Commit the full record before ACK. On lost ACK reconnect from
+committed cursor, not previous acknowledgement. Save/validation failure
+stops immediately, sends no ACK, does not retry. Partial committed pages
+remain replayable even if the batch fails. Resync records a gap. The local
+ACK write is not evidence of server receipt; file sync/rename durability
+limits remain unchanged. No current publication from journal.
