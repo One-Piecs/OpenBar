@@ -198,7 +198,7 @@ func (a *application) pollAutoTrade() {
 		return
 	}
 	if a.replay.active {
-		a.disarmAutoTrade()
+		a.resetTradingChartContext()
 		return
 	}
 	now := time.Now()
