@@ -419,6 +419,11 @@ func midPixel(v, s float32) float32 { return (float32(math.Floor(float64(v*s))) 
 // when over.
 func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy float32, over bool) {
 	st := &a.set.Chart
+	if len(a.v3StaleBars)>0{
+		p.Fill(r,st.Background.or(k.bg),0)
+		drawV3StalePreview(p,r,k,a.v3StaleBars)
+		return
+	}
 	bottom := r.Y + r.H - timeH // the top of the time axis
 	mainH, panes := a.layout(r.H - timeH)
 	plot := ui.Rect{X: r.X, Y: r.Y, W: r.W - axisW, H: mainH}

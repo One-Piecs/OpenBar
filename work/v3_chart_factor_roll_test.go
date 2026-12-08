@@ -75,6 +75,9 @@ func TestV3FactorRolloverAtomic(t *testing.T){
 		if b,changed,e:=s.rollFactor(ctx);e==nil||changed||b!=nil||s.pin!=pin||s.prior.Interval!=i||s.prior.Cursor!=cursor("a","60"){t.Fatal(p,e,changed,s.pin)}
 	}
 	phase.Store(4)
+	s.expectedPin=pin
+	if _,changed,e:=s.rollFactor(ctx);e!=errV3ChartPin||changed||s.pin!=pin{t.Fatal("explicit pin not enforced",e)}
+	s.expectedPin=""
 	after,changed,e:=s.rollFactor(ctx)
 	if e!=nil||!changed||len(after)!=61||after[0].H!=50.5||before[0].H!=101||s.pin!=pin2||s.prior.Interval!=newRec.Factors.Interval||s.prior.Cursor!=cursor("a","61"){t.Fatal(e,changed,len(after),s.prior.Interval)}
 	if _,changed,e=s.rollFactor(ctx);e!=nil||changed{t.Fatal(e,changed)}

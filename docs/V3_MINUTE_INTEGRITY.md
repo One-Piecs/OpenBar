@@ -18,3 +18,9 @@ The Hub refresh unit is not yet wired to live lifecycle. Next gates include
 bounded acquisition, factor-aware advancing chart windows, explicit stale
 display, missing-range repair and confirmed provider authority. Do not alter
 legacy merge or claim live parity from this development gate.
+
+## Bounded acquisition integration and chart quarantine
+
+Hub now has an explicit opt-in bounded owner runner for regular raw date-v1. OpenBar continues to consume revision data, not a provider push. With existing OPENBAR_V3_ALLOW_FACTOR_ROLL=1, minute chart sessions check for a registered factor successor every existing 30-second tick (maximum 120 checks); native periods retain the previous cadence. No new authority, no extrapolation, no automatic registration. A session with an explicitly required pin cannot adopt a different one. Same-pin sync reload now uses rolling snapshot validation before replacement.
+
+On terminal revision failure the last accepted visible bars move into a separate display-only buffer; the regular candle series, shared projection and derived series are cleared, replay revoked, and retry requires opening a new chart. A muted preview of at most 120 candles is drawn without price mapping, indicators or chart interactions. This is not a live chart or a current analytical input. No change to Binance/Yahoo/V2 merge. No real-data continuity or full desktop acceptance yet.

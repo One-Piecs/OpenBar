@@ -80,6 +80,7 @@ type v3ChartSession struct {
 	prior v3feed.Checkpoint
 	factor []byte
 	pin string
+	expectedPin string
 	limit int
 	interval string
 	days int
@@ -117,7 +118,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
 	ok=true
-	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,limit:limit,interval:iv,days:days,websocket:v.websocket},nil
+	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,expectedPin:v.expectedPin,limit:limit,interval:iv,days:days,websocket:v.websocket},nil
 }
 
 func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.Bar,error){
@@ -199,7 +200,7 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 		if len(f.cells)>0 && (f.cells[0].interval=="1h" || f.cells[0].interval=="1d") { a.invalidateWaveInputs(f.cells[0].symbol,f.cells[0].interval) }
 		a.each(f,func(){
 			var first int64
-			if old:=a.live();len(old)>0{first=old[0].T}
+			if old:=a.live();len(old)>0{first=old[0].T;if e!=nil{a.v3StaleBars=slices.Clone(old)}}
 			a.cancelCellWaveRequests()
 			a.resetWaveReplayState()
 			a.gen++
@@ -209,7 +210,14 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 			a.atStart=true
 			a.streamSource=v.FeedSource()
 			if a.eth(){a.streamSource+="; all-session coverage unknown"}
-			if e!=nil{a.bars=nil;a.err=shorten(errText(e),160);return}
+			if e!=nil{
+				a.bars=nil
+				a.err=shorten(errText(e),160)
+				a.shown,a.scale=prices{},prices{}
+				a.drag=dragNone
+				return
+			}
+			a.v3StaleBars=nil
 			a.err=""
 			start:=v3ChartWindowStart(bars,first)
 			a.bars=slices.Clone(bars[start:])
@@ -247,7 +255,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		case <-ctx.Done():return
 		case <-time.After(v3ChartPollInterval):
 		}
-		if rollEnabled&&(k+1)%v3FactorRollEveryPolls==0{
+		if rollEnabled&&v3ShouldRollFactor(s.prior.Dataset.Period,k+1){
 			rolled,changed,err:=s.rollFactor(ctx)
 			if ctx.Err()!=nil{return}
 			if err!=nil{

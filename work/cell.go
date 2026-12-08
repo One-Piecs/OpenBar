@@ -23,6 +23,7 @@ type cell struct {
 	// an earlier one arrives with an older gen and is dropped.
 	symbol, interval string
 	bars             []market.Bar
+	v3StaleBars      []market.Bar // display-only, never a live/analysis input
 	view             view
 	glide            glide   // the mouse wheel's zoom or pan easing in
 	plotW, plotH     float32 // the candles' pane

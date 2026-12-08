@@ -121,6 +121,7 @@ func(s *v3ChartSession) fillPinnedRange(ctx context.Context,g *autoSyncGate,want
 	if e=ctx.Err();e!=nil{return e}
 	next,e:=s.client.Load(ctx,d,i)
 	if e!=nil{return e}
+	if e=v3feed.ValidateRollingSnapshot(s.prior,next);e!=nil{return e}
 	// Validate the new snapshot under the original factor bytes and pin
 	// before replacing the old session cursor.
 	if _,e=s.bars(ctx,next);e!=nil{return e}
