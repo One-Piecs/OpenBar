@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // A tab is one chart area, kept while another shows: a layout with its

@@ -470,6 +470,13 @@ func (a *application) cancelCellWaveRequests() {
 		}
 		s.pineWaveBusy = false
 		if s.wave != nil {
+			// Cancellation is not an acceptance barrier: a completed worker
+			// can already have queued its UI callback when a tab is parked.
+			// Revoke the request identity before canceling it.
+			s.wave.requestSeq++
+			s.wave.latestRequestID = s.wave.requestSeq
+			s.wave.resultRequestID = 0
+			s.wave.syncKey = ""
 			s.wave.pendingRequest = nil
 			if s.wave.cancel != nil {
 				s.wave.cancel()
@@ -772,7 +779,7 @@ func (a *application) invalidateWaveInputs(symbol, interval string) {
 		return
 	}
 	a.waveData.invalidateInterval(symbol, interval)
-	for _, cl := range a.cells {
+	for _, cl := range a.allCells() {
 		if cl == nil {
 			continue
 		}
@@ -791,6 +798,7 @@ func (a *application) invalidateWaveInputs(symbol, interval string) {
 			s.wave.latestRequestID = s.wave.requestSeq
 			s.wave.resultRequestID = 0
 			s.wave.syncKey = ""
+			s.wave.pendingRequest = nil
 			if s.wave.cancel != nil {
 				s.wave.cancel()
 				s.wave.cancel = nil
