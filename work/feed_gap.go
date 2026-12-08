@@ -44,7 +44,7 @@ func (a *application) recoverFeedGap(f *sharedFeed, feed market.Feed, symbol, in
 			if len(missed) == 0 {
 				return
 			}
-			a.each(f, func() { a.addBars(missed) })
+			a.each(f, func() { a.addBars(missingFeedRows(a.live(),missed)) })
 		})
 	})
 }
@@ -71,7 +71,7 @@ func (a *application) recoverFeedBootstrap(f *sharedFeed, feed market.Feed, symb
 			if err != nil || requestErr != nil || a.feeds[f.key] != f || f.ctx.Err() != nil || len(bars) == 0 {
 				return
 			}
-			a.each(f, func() { a.addBars(bars) })
+			a.each(f, func() { a.addBars(missingFeedRows(a.live(),bars)) })
 		})
 	})
 }
@@ -129,4 +129,19 @@ func expectedUSBarsBetween(previous, current, interval int64, extended bool) int
 		}
 	}
 	return count
+}
+
+// Repair queries run concurrently with live updates. Their response can
+// only fill still-missing labels, never replace a row adopted meanwhile.
+// Ordinary provider stream/reconnect remains the correction path.
+func missingFeedRows(current,repair []market.Bar)[]market.Bar{
+	existing:=make(map[int64]struct{},len(current))
+	for _,b:=range current{existing[b.T]=struct{}{}}
+	out:=make([]market.Bar,0,len(repair))
+	for _,b:=range repair{
+		if _,ok:=existing[b.T];ok{continue}
+		existing[b.T]=struct{}{}
+		out=append(out,b)
+	}
+	return out
 }

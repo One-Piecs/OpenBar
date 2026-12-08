@@ -134,7 +134,7 @@ func(y Yahoo) watchNativeQuote(ctx context.Context,endpoint,ticker string,fn fun
 type YahooQuoteRange struct{
 	Ticker string
 	Minute int64
-	High,Low,Last float64
+	First,High,Low,Last float64
 	EventAt,ReceivedAt int64
 	Samples uint64
 }
@@ -146,7 +146,7 @@ func(p *YahooQuoteRange) Observe(q YahooPriceSample,now time.Time)bool{
 	if p.Ticker!=""&&(q.Ticker!=p.Ticker||q.EventAt<p.EventAt||q.ReceivedAt<p.ReceivedAt){*p=YahooQuoteRange{};return false}
 	m:=q.EventAt/60000*60000
 	if p.Ticker==""||m!=p.Minute{
-		*p=YahooQuoteRange{Ticker:q.Ticker,Minute:m,High:q.Price,Low:q.Price,Last:q.Price,EventAt:q.EventAt,ReceivedAt:q.ReceivedAt,Samples:1};return true
+		*p=YahooQuoteRange{Ticker:q.Ticker,Minute:m,First:q.Price,High:q.Price,Low:q.Price,Last:q.Price,EventAt:q.EventAt,ReceivedAt:q.ReceivedAt,Samples:1};return true
 	}
 	if q.EventAt==p.EventAt&&q.Price==p.Last{return true}
 	p.High=max(p.High,q.Price);p.Low=min(p.Low,q.Price);p.Last=q.Price;p.EventAt=q.EventAt;p.ReceivedAt=q.ReceivedAt;p.Samples++
@@ -154,5 +154,5 @@ func(p *YahooQuoteRange) Observe(q YahooPriceSample,now time.Time)bool{
 }
 func(p YahooQuoteRange) Visible(ticker string,now time.Time)bool{
 	ms:=now.UnixMilli()
-	return p.Ticker==ticker&&ticker!=""&&p.Samples>0&&p.Minute==ms/60000*60000&&p.ReceivedAt<=ms&&ms-p.EventAt<=15000&&ms-p.ReceivedAt<=15000
+	return p.Ticker==ticker&&ticker!=""&&p.Samples>0&&p.Minute==ms/60000*60000&&p.EventAt<=p.ReceivedAt&&p.ReceivedAt<=ms&&ms-p.EventAt<=15000&&ms-p.ReceivedAt<=15000
 }

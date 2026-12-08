@@ -447,19 +447,29 @@ func (in Instrument) SessionStart(t int64) int64 {
 
 // Klines asks Yahoo first and falls back to the free sources if it does not
 // answer. The fallback is skipped entirely while Yahoo is cooling off.
+const YahooHTTPSource = "Yahoo Finance"
+const YahooBackupSource = "Yahoo backup"
+
 func (y Yahoo) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	bars,_,err:=y.KlinesWithSource(ctx,symbol,interval,end,limit)
+	return bars,err
+}
+
+// Source describes the branch which actually returned the rows, rather
+// than the mutable shared cooldown or the selected feed's type.
+func(y Yahoo) KlinesWithSource(ctx context.Context,symbol,interval string,end int64,limit int)([]Bar,string,error){
 	if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {
-		return y.Backup.Klines(ctx, symbol, interval, end, limit)
+		bars,e:=y.Backup.Klines(ctx,symbol,interval,end,limit)
+		return bars,YahooBackupSource,e
 	}
 	got, err := y.klines(ctx, symbol, interval, end, limit)
 	if y.failedOver(ctx, err) && y.Backup.Has(symbol) {
 		y.failed()
-		return y.Backup.Klines(ctx, symbol, interval, end, limit)
+		bars,e:=y.Backup.Klines(ctx,symbol,interval,end,limit)
+		return bars,YahooBackupSource,e
 	}
-	if err == nil {
-		y.passed()
-	}
-	return got, err
+	if err == nil {y.passed()}
+	return got,YahooHTTPSource,err
 }
 
 // klines returns up to limit bars opening at or before end, oldest first, as
@@ -602,17 +612,14 @@ func (y Yahoo) chart(ctx context.Context, in Instrument, yi yahooInterval, from,
 // asks for the last few bars again and again, from a few days back the
 // first time, so that a closed market has its last bar too.
 func (y Yahoo) Stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {
-	if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {
-		return y.Backup.Stream(ctx, symbol, interval, fn)
-	}
-	err := y.stream(ctx, symbol, interval, fn)
-	if y.failedOver(ctx, err) && y.Backup.Has(symbol) {
-		y.failed()
-		return y.Backup.Stream(ctx, symbol, interval, fn)
-	}
-	if err == nil || ctx.Err() != nil {
-		y.passed()
-	}
+	return y.StreamWithSource(ctx,symbol,interval,func(b Bar,closed bool,at int64,_ string){fn(b,closed,at)})
+}
+func(y Yahoo) StreamWithSource(ctx context.Context,symbol,interval string,fn func(Bar,bool,int64,string))error{
+	backup:=func()error{return y.Backup.Stream(ctx,symbol,interval,func(b Bar,closed bool,at int64){fn(b,closed,at,YahooBackupSource)})}
+	if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {return backup()}
+	err:=y.stream(ctx,symbol,interval,func(b Bar,closed bool,at int64){fn(b,closed,at,YahooHTTPSource)})
+	if y.failedOver(ctx,err)&&y.Backup.Has(symbol){y.failed();return backup()}
+	if err==nil||ctx.Err()!=nil{y.passed()}
 	return err
 }
 
@@ -658,8 +665,13 @@ func (y Yahoo) stream(ctx context.Context, symbol, interval string, fn func(bar 
 			got = groupBars(got, p.group, yi.ms, p.start, from)
 		}
 		if n := len(got); n > 0 {
-			got = got[max(n-2, 0):]
-			last = got[len(got)-1].T
+			// First poll only needs the recent tail; later polls already ask
+			// from the prior tail. Preserve intermediate returned labels, up
+			// to a bounded 128 rows; the existing gap repair handles overflow.
+			keep:=2
+			if last>0&&yi.ms<86400000{keep=128}
+			got = got[max(n-keep, 0):]
+			last = max(last,got[len(got)-1].T)
 			for _, b := range got {
 				fn(b, false, now.UnixMilli())
 			}

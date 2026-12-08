@@ -621,11 +621,13 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
-	bars, err := feed.Klines(ctx, sym, iv, 0, 1000)
+	bars, source, requestedAt, err := chartSeedWithSource(ctx,feed,sym,iv)
 	if ctx.Err() != nil {
 		return
 	}
 	a.post(func() {
+		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+		if err==nil&&len(bars)>0{f.yahooTail.accept(source,bars[len(bars)-1].T,requestedAt)}
 		if err != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
@@ -651,9 +653,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	pause := time.Second
 	for {
 		heard := false
-		onBar := func(bar market.Bar, closed bool, _ int64, source string) {
+		onBar := func(bar market.Bar, closed bool, at int64, source string) {
 			heard = true
 			a.post(func() {
+				if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+				if _,ok:=feed.(market.Yahoo);ok{f.yahooTail.accept(source,bar.T,at)}
 				var liveBars []market.Bar
 				var previous int64
 				a.each(f, func() {
@@ -699,6 +703,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			pause = time.Second
 		}
 		a.post(func() {
+			f.yahooTail=yahooHTTPtail{}
 			a.each(f, func() { a.stream = reconnecting })
 		})
 		select {
@@ -707,8 +712,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		if got, err := feed.Klines(ctx, sym, iv, 0, 1000); err == nil && len(got) > 0 {
+		if got, source, at, err := chartSeedWithSource(ctx,feed,sym,iv); err == nil && len(got)>0 {
 			a.post(func() {
+				if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+				f.yahooTail.accept(source,got[len(got)-1].T,at)
 				a.each(f, func() {
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
