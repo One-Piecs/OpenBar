@@ -51,13 +51,21 @@ func(s *v3ChartSession) rollRawMinute(ctx context.Context,now time.Time)([]marke
 	if i.End<=s.prior.Interval.End{return nil,false,v3feed.ErrResync}
 	var next v3feed.Checkpoint
 	var e error
-	if s.incrementalRawRoll{next,e=s.client.RollRawMinute(ctx,s.prior,i)}else{next,e=s.client.Load(ctx,s.prior.Dataset,i)}
+	recovered:=false
+	if s.incrementalRawRoll{
+		next,e=s.client.RollRawMinute(ctx,s.prior,i)
+		if v3feed.RawRollRecoverable(e)&&ctx.Err()==nil&&s.reserveRawRecovery(now){
+			next,e=s.client.RecoverRawMinute(ctx,s.prior,i,e)
+			recovered=e==nil
+		}
+	}else{next,e=s.client.Load(ctx,s.prior.Dataset,i)}
 	if e!=nil{return nil,false,e}
 	if e=v3feed.ValidateRollingSnapshot(s.prior,next);e!=nil{return nil,false,e}
 	bars,e:=s.rawBars(ctx,next,time.Now())
 	if e!=nil{return nil,false,e}
 	if e=ctx.Err();e!=nil{return nil,false,e}
 	s.prior=next
+	if recovered{s.rawRecoverySuccesses++}
 	return bars,true,nil
 }
 
@@ -77,4 +85,13 @@ func(a *application) refreshV3QuoteBasis(ctx context.Context,f *sharedFeed,b *v3
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
 		f.v3QuoteBasis=b
 	})
+}
+
+// Attempts, not successes, consume the finite per-session budget.
+// Recovery shares the current poll context and its deadline.
+func(s *v3ChartSession) reserveRawRecovery(now time.Time)bool{
+	if s.rawRecoveryAttempts>=2||(!s.rawRecoveryLast.IsZero()&&now.Sub(s.rawRecoveryLast)<5*time.Minute){return false}
+	s.rawRecoveryAttempts++
+	s.rawRecoveryLast=now
+	return true
 }

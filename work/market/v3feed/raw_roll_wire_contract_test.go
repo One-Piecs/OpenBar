@@ -90,8 +90,9 @@ func TestPinnedHubRawRollWireContract(t *testing.T){
 	if e!=nil||!u.Invalidate||u.More||u.Checkpoint.Cursor==delta.Cursor||u.Checkpoint.Bars[len(delta.Bars)-1].Bar.High!="120"||delta.Bars[len(delta.Bars)-1].Bar.High!="110"{t.Fatal("post-pin revision lost",e)}
 	// A real pruned cursor fails closed. Only an explicit full Load can
 	// recover after retention; do not compare against a synthesized cursor.
-	if out,e:=c.RollRawMinute(ctx,prior,v.Next);!errors.Is(e,ErrResync)||out.Bars!=nil||prior.Cursor==delta.Cursor{t.Fatal("expired cursor",out,e)}
-	recovery,e:=c.Load(ctx,v.Dataset,v.Next)
+	out,failure:=c.RollRawMinute(ctx,prior,v.Next)
+	if !errors.Is(failure,ErrResync)||!RawRollRecoverable(failure)||out.Bars!=nil||prior.Cursor==delta.Cursor{t.Fatal("expired cursor",out,failure)}
+	recovery,e:=c.RecoverRawMinute(ctx,prior,v.Next,failure)
 	if e!=nil||!reflect.DeepEqual(recovery,u.Checkpoint){t.Fatal("full recovery mismatch",e)}
 	if n,_:=stats();n!=len(queue){t.Fatal("unused transcript",n,len(queue))}
 	sumNS:=func(groups ...[]rawRollWireResponse)int64{

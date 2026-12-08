@@ -88,6 +88,8 @@ type v3ChartSession struct {
 	websocket bool
 	rawMinute bool
 	incrementalRawRoll bool // explicit development opt-in
+	rawRecoveryAttempts,rawRecoverySuccesses int
+	rawRecoveryLast time.Time
 }
 
 var errV3ChartScope = errors.New("Hub V3 factor dataset does not match expected owner scope")
@@ -336,6 +338,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 			}
 		}
 		before:=s.prior
+		recoveries:=s.rawRecoverySuccesses
 		bars,changed,e:=s.poll(ctx)
 		if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
 		if changed{
@@ -346,6 +349,12 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 				a.publishV3Chart(ctx,f,v,bars,nil,basis)
 				lastPublished=bars
 			}
+		}
+		if s.rawRecoverySuccesses>recoveries{
+			a.post(func(){
+				if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+				a.each(f,func(){a.streamSource+="; raw window recovered from local snapshot"})
+			})
 		}
 	}
 	a.post(func(){

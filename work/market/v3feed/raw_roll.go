@@ -2,6 +2,7 @@ package v3feed
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strconv"
 )
@@ -37,9 +38,12 @@ func(c *Client) RollRawMinute(ctx context.Context,prior Checkpoint,want Interval
 	work:=Checkpoint{Dataset:d,Interval:Interval{Start:want.Start,End:prior.Interval.End},Cursor:prior.Cursor}
 	var lastCommit int64
 	for n:=0;work.Cursor!=tail.Cursor;n++{
-		if n>=maxRollingRevisionPages{return Checkpoint{},ErrLimit}
+		if n>=maxRollingRevisionPages{return Checkpoint{},&rawRollRecoveryError{cause:ErrLimit,dataset:d,prior:prior.Cursor,previous:prior.Interval,want:want,floor:tail.Cursor}}
 		page,e:=c.readRevisionPage(ctx,d,work.Cursor)
-		if e!=nil{return Checkpoint{},e}
+		if e!=nil{
+			if errors.Is(e,ErrResync){return Checkpoint{},&rawRollRecoveryError{cause:e,dataset:d,prior:prior.Cursor,previous:prior.Interval,want:want,floor:tail.Cursor}}
+			return Checkpoint{},e
+		}
 		page,e=rollingPagePrefix(work,page,tail.Cursor)
 		if e!=nil{return Checkpoint{},e}
 		for _,ev:=range page.Events{
@@ -99,4 +103,38 @@ func rollingPagePrefix(prior Checkpoint,p eventPage,targetToken string)(eventPag
 	p.Cursor=targetToken
 	p.More=false
 	return p,nil
+}
+
+// Only an actual revision HTTP 409 or revision-page budget exhaustion
+// after a valid tail pin is eligible. Generic ErrResync/ErrLimit also
+// represent integrity failures and capacity errors, not recovery permits.
+type rawRollRecoveryError struct{
+	cause error
+	dataset Dataset
+	prior,floor string
+	previous,want Interval
+}
+func(e *rawRollRecoveryError)Error()string{return "raw rolling revision recovery required: "+e.cause.Error()}
+func(e *rawRollRecoveryError)Unwrap()error{return e.cause}
+func RawRollRecoverable(err error)bool{
+	var e *rawRollRecoveryError
+	return errors.As(err,&e)
+}
+
+// RecoverRawMinute is an explicit full local cache read bound to the
+// failed rolling attempt. Caller owns the recovery budget. Never
+// accept a replacement behind even the tail pin already observed.
+func(c *Client) RecoverRawMinute(ctx context.Context,prior Checkpoint,want Interval,failure error)(Checkpoint,error){
+	var r *rawRollRecoveryError
+	if !errors.As(failure,&r)||r.dataset!=prior.Dataset||r.prior!=prior.Cursor||r.previous!=prior.Interval||r.want!=want{return Checkpoint{},ErrInvalid}
+	if e:=prior.validate(c.maxBars);e!=nil{return Checkpoint{},e}
+	if e:=ctx.Err();e!=nil{return Checkpoint{},e}
+	next,e:=c.Load(ctx,prior.Dataset,want)
+	if e!=nil{return Checkpoint{},e}
+	floor,ok:=parseCursor(prior.Dataset,r.floor,false)
+	n,valid:=parseCursor(prior.Dataset,next.Cursor,false)
+	if !ok||!valid||n.db!=floor.db||n.event<floor.event{return Checkpoint{},ErrResync}
+	if e=ValidateRollingSnapshot(prior,next);e!=nil{return Checkpoint{},e}
+	if e=ctx.Err();e!=nil{return Checkpoint{},e}
+	return next,nil
 }
