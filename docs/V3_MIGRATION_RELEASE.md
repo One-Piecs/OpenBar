@@ -98,7 +98,15 @@ entry smoke runs with a temporary profile and a 20s per-process deadline.
 
 At the 63fd880 baseline, comparison with main found divergence (141 commits
 ahead, 53 behind; merge base 8cc9213b40aeb30d61c01a9ce32ad764fa49c40d).
-This is a point-in-time comparison, not a complete diff audit (GitHub compare
-file list capped at 300). Do not merge or release the branch as a replacement
-for main without separately reconciling upstream changes and rerunning the
-acceptance matrix on the resulting exact revision. No merge/rebase performed.
+That historical comparison was superseded by merge e68cece28cf9260535d3d9612383d10a28a67cc2,
+which includes upstream main 47ef8bf9297b6555b1ea34ddd0c1cf96f12134b0.
+The later a92c357 candidate passed the prescribed matrix and is zero commits
+behind that upstream revision. See V3_RC_ACCEPTANCE.md for the fixed evidence.
+A passed matrix is not a production or signing authorization.
+
+The candidate directory can be checked offline with tools/v3-candidate-verify.py
+and independently trusted --source and --hub pins. It requires exactly the
+two raw executables and manifest, checks schema, unsigned/build-only status,
+embedded build metadata in the manifest, sizes and file digests. It does not
+execute binaries or authenticate an unsigned manifest. Independently verify
+the GitHub archive digest before extracting into an empty trusted directory.
