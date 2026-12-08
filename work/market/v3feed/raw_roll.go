@@ -27,29 +27,42 @@ func(c *Client) RollRawMinute(ctx context.Context,prior Checkpoint,want Interval
 	target,_:=parseCursor(d,tail.Cursor,false)
 	if old.db!=target.db||target.event<old.event{return Checkpoint{},ErrResync}
 
-	// Trim expired left rows before applying pages; they are no longer
-	// part of the requested view. Keep the old right edge until the
-	// target cursor is reached, so new-tail events aren't double-applied.
-	work:=Checkpoint{Dataset:d,Interval:Interval{Start:want.Start,End:prior.Interval.End},Cursor:prior.Cursor,Bars:[]Observation{}}
+	// Own one private map for all revision pages. The original rows were
+	// validated once at entry; every incoming event is validated at the
+	// page boundary before application. No intermediate checkpoint escapes.
+	rows:=make(map[int64]Observation,len(prior.Bars))
 	for _,o:=range prior.Bars{
-		if o.Bar.OpenAt>=want.Start{work.Bars=append(work.Bars,clone(o))}
+		if o.Bar.OpenAt>=want.Start{rows[o.Bar.OpenAt]=o}
 	}
+	work:=Checkpoint{Dataset:d,Interval:Interval{Start:want.Start,End:prior.Interval.End},Cursor:prior.Cursor}
+	var lastCommit int64
 	for n:=0;work.Cursor!=tail.Cursor;n++{
 		if n>=maxRollingRevisionPages{return Checkpoint{},ErrLimit}
-		page,e:=c.pollPage(ctx,work)
+		page,e:=c.readRevisionPage(ctx,d,work.Cursor)
 		if e!=nil{return Checkpoint{},e}
 		page,e=rollingPagePrefix(work,page,tail.Cursor)
 		if e!=nil{return Checkpoint{},e}
-		u,e:=c.apply(work,page)
-		if e!=nil{return Checkpoint{},e}
-		work=u.Checkpoint
+		for _,ev:=range page.Events{
+			o:=ev.Observation
+			commit,_:=number(o.CommitID)
+			if commit<lastCommit{return Checkpoint{},ErrInvalid}
+			lastCommit=commit
+			at:=o.Bar.OpenAt
+			if at<work.Interval.Start||at>=work.Interval.End{continue}
+			if before,exists:=rows[at];!validObservationSuccessor(before,exists,o){return Checkpoint{},ErrInvalid}
+			rows[at]=o
+			if len(rows)>c.maxBars{return Checkpoint{},ErrLimit}
+		}
+		work.Cursor=page.Cursor
 	}
-	// Disjoint intervals already imply sorted non-overlapping rows.
-	// Keep exact decimals, receipt and explicit finality unchanged.
+	if len(rows)+len(tail.Bars)>c.maxBars{return Checkpoint{},ErrLimit}
 	work.Interval=want
+	work.Bars=make([]Observation,0,len(rows)+len(tail.Bars))
+	for _,o:=range rows{work.Bars=append(work.Bars,clone(o))}
+	sort.Slice(work.Bars,func(i,j int)bool{return work.Bars[i].Bar.OpenAt<work.Bars[j].Bar.OpenAt})
 	for _,o:=range tail.Bars{work.Bars=append(work.Bars,clone(o))}
 	if e=work.validate(c.maxBars);e!=nil{return Checkpoint{},e}
-	if e=ValidateRollingSnapshot(prior,work);e!=nil{return Checkpoint{},e}
+	if e=validateRollingOverlap(prior,work);e!=nil{return Checkpoint{},e}
 	if e=ctx.Err();e!=nil{return Checkpoint{},e}
 	return work,nil
 }

@@ -310,7 +310,12 @@ func (c *Client) Poll(ctx context.Context,prior Checkpoint)(Update,error) {
 
 func (c *Client) pollPage(ctx context.Context,prior Checkpoint)(eventPage,error){
 	if err:=prior.validate(c.maxBars);err!=nil{return eventPage{},err}
-	q:=query(prior.Dataset);q.Set("cursor",prior.Cursor)
+	return c.readRevisionPage(ctx,prior.Dataset,prior.Cursor)
+}
+
+// Internal caller must already own a validated dataset/cursor.
+func(c *Client) readRevisionPage(ctx context.Context,d Dataset,token string)(eventPage,error){
+	q:=query(d);q.Set("cursor",token)
 	var p eventPage
 	if err:=c.get(ctx,"/v3/revisions",q,&p);err!=nil{return eventPage{},err}
 	return p,nil
@@ -336,10 +341,7 @@ func (c *Client) applyLimit(prior Checkpoint,p eventPage,limit int)(Update,error
 		id,lastCommit=n,commit
 		at:=o.Bar.OpenAt
 		if at<prior.Interval.Start || at>=prior.Interval.End {continue}
-		if before,exists:=rows[at];exists {
-			r,_:=number(before.Revision);b,_:=number(before.CommitID)
-			if rev<=r || rev-r!=1 || commit<b || o.ReceivedAt<before.ReceivedAt || !preservesFinality(before,o) || (commit==b && o.ReceivedAt<=before.ReceivedAt) {return Update{},ErrInvalid}
-		} else if rev!=1 {return Update{},ErrInvalid}
+		if before,exists:=rows[at];!validObservationSuccessor(before,exists,o){return Update{},ErrInvalid}
 		rows[at]=clone(o);changed=true
 		if len(rows)>c.maxBars{return Update{},ErrLimit}
 	}
@@ -348,4 +350,15 @@ func (c *Client) applyLimit(prior Checkpoint,p eventPage,limit int)(Update,error
 	for _,o:=range rows {out.Bars=append(out.Bars,o)}
 	sort.Slice(out.Bars,func(i,j int)bool{return out.Bars[i].Bar.OpenAt<out.Bars[j].Bar.OpenAt})
 	return Update{Checkpoint:out,More:p.More,Invalidate:changed},nil
+}
+
+// Shared per-row transition for ordinary and rolling revisions. Caller
+// has already validated the event's observation shape.
+func validObservationSuccessor(before Observation,exists bool,o Observation)bool{
+	rev,_:=number(o.Revision)
+	if !exists{return rev==1}
+	r,_:=number(before.Revision)
+	commit,_:=number(o.CommitID)
+	b,_:=number(before.CommitID)
+	return rev>r&&rev-r==1&&commit>=b&&o.ReceivedAt>=before.ReceivedAt&&preservesFinality(before,o)&&(commit!=b||o.ReceivedAt>before.ReceivedAt)
 }

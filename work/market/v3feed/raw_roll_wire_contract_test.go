@@ -3,6 +3,7 @@ package v3feed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,11 +17,12 @@ type rawRollWireResponse struct{
 	Path string `json:"path"`
 	Body string `json:"body"`
 	HandlerNS int64 `json:"handler_ns"`
+	Status int `json:"status"`
 }
 type rawRollWireFixture struct{
 	Dataset Dataset `json:"dataset"`
 	Prior,Next Interval
-	Seed,Preconsume,Tail,Drain,Full,After []rawRollWireResponse
+	Seed,Preconsume,Tail,Drain,Full,After,ExpiredTail,ExpiredDrain,Recovery []rawRollWireResponse
 }
 
 func TestPinnedHubRawRollWireContract(t *testing.T){
@@ -29,11 +31,11 @@ func TestPinnedHubRawRollWireContract(t *testing.T){
 	raw,e:=os.ReadFile(path)
 	if e!=nil{t.Fatal(e)}
 	var v rawRollWireFixture
-	if e=json.Unmarshal(raw,&v);e!=nil||!v.Dataset.valid()||len(v.Seed)!=4||len(v.Preconsume)!=1||len(v.Tail)!=1||len(v.Drain)!=1||len(v.Full)!=4||len(v.After)!=1{t.Fatal("fixture shape",e)}
+	if e=json.Unmarshal(raw,&v);e!=nil||!v.Dataset.valid()||len(v.Seed)!=4||len(v.Preconsume)!=1||len(v.Tail)!=1||len(v.Drain)!=1||len(v.Full)!=4||len(v.After)!=1||len(v.ExpiredTail)!=1||len(v.ExpiredDrain)!=1||len(v.Recovery)!=4{t.Fatal("fixture shape",e)}
 	// Replay exact Hub-generated response bytes and assert the real
 	// consumer makes precisely the recorded authenticated requests.
 	queue:=append([]rawRollWireResponse{},v.Seed...)
-	for _,group:=range [][]rawRollWireResponse{v.Preconsume,v.Tail,v.Drain,v.Full,v.After}{queue=append(queue,group...)}
+	for _,group:=range [][]rawRollWireResponse{v.Preconsume,v.Tail,v.Drain,v.Full,v.After,v.ExpiredTail,v.ExpiredDrain,v.Recovery}{queue=append(queue,group...)}
 	var mu sync.Mutex
 	calls,bodyBytes:=0,0
 	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -46,6 +48,8 @@ func TestPinnedHubRawRollWireContract(t *testing.T){
 		}
 		bodyBytes+=len(want.Body)
 		w.Header().Set("Content-Type","application/json")
+		if want.Status!=200&&want.Status!=409{t.Error("invalid recorded status",want.Status);w.WriteHeader(500);return}
+		w.WriteHeader(want.Status)
 		_,_=w.Write([]byte(want.Body))
 	}));defer srv.Close()
 	c,e:=New(srv.URL,"synthetic-contract-token",10000)
@@ -84,6 +88,11 @@ func TestPinnedHubRawRollWireContract(t *testing.T){
 	if dq!=2||fq!=4||db>=fb{t.Fatal("unexpected payload cost",dq,db,fq,fb)}
 	u,e=c.Poll(ctx,delta)
 	if e!=nil||!u.Invalidate||u.More||u.Checkpoint.Cursor==delta.Cursor||u.Checkpoint.Bars[len(delta.Bars)-1].Bar.High!="120"||delta.Bars[len(delta.Bars)-1].Bar.High!="110"{t.Fatal("post-pin revision lost",e)}
+	// A real pruned cursor fails closed. Only an explicit full Load can
+	// recover after retention; do not compare against a synthesized cursor.
+	if out,e:=c.RollRawMinute(ctx,prior,v.Next);!errors.Is(e,ErrResync)||out.Bars!=nil||prior.Cursor==delta.Cursor{t.Fatal("expired cursor",out,e)}
+	recovery,e:=c.Load(ctx,v.Dataset,v.Next)
+	if e!=nil||!reflect.DeepEqual(recovery,u.Checkpoint){t.Fatal("full recovery mismatch",e)}
 	if n,_:=stats();n!=len(queue){t.Fatal("unused transcript",n,len(queue))}
 	sumNS:=func(groups ...[]rawRollWireResponse)int64{
 		var sum int64

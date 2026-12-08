@@ -28,8 +28,13 @@ func ResolveFactorSuccessor(oldRaw []byte,oldPin string,newRaw []byte,newPin str
 // event cursor. Observations in the overlapping range may be revised,
 // but cannot disappear, regress, or change at an unchanged revision.
 func ValidateRollingSnapshot(prior,next Checkpoint)error{
-	if prior.validate(10000)!=nil||next.validate(10000)!=nil||prior.Dataset!=next.Dataset||
-		next.Interval.End<prior.Interval.End||next.Interval.Start>=prior.Interval.End{return ErrResync}
+	if prior.validate(10000)!=nil||next.validate(10000)!=nil{return ErrResync}
+	return validateRollingOverlap(prior,next)
+}
+
+// Both inputs must already have passed Checkpoint validation.
+func validateRollingOverlap(prior,next Checkpoint)error{
+	if prior.Dataset!=next.Dataset||next.Interval.End<prior.Interval.End||next.Interval.Start>=prior.Interval.End{return ErrResync}
 	a,_:=parseCursor(prior.Dataset,prior.Cursor,false)
 	b,_:=parseCursor(next.Dataset,next.Cursor,false)
 	if a.db!=b.db||b.event<a.event{return ErrResync}
