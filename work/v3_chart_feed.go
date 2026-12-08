@@ -72,8 +72,8 @@ const (
 	v3ChartMaxPages = 4
 )
 
-// A session holds one factor pin and one fixed range. A revision page
-// is never published separately from the rest of its bounded drain.
+// A session holds one admitted factor pin and range at a time. Revision
+// drains and explicitly enabled factor rollovers replace them atomically.
 type v3ChartSession struct {
 	client *v3feed.Client
 	prior v3feed.Checkpoint
@@ -81,6 +81,7 @@ type v3ChartSession struct {
 	pin string
 	limit int
 	interval string
+	days int
 	websocket bool
 }
 
@@ -109,7 +110,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	p,e:=c.Load(ctx,d,i)
 	if e!=nil{return nil,e}
 	ok=true
-	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,limit:limit,interval:iv,websocket:v.websocket},nil
+	return &v3ChartSession{client:c,prior:p,factor:raw,pin:pin,limit:limit,interval:iv,days:days,websocket:v.websocket},nil
 }
 
 func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.Bar,error){
@@ -233,10 +234,26 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 			a.each(f,func(){a.streamSource+="; optional cache refresh unavailable"})
 		})
 	}
+	rollEnabled:=os.Getenv("OPENBAR_V3_ALLOW_FACTOR_ROLL")=="1"
 	for k:=0;k<v3ChartMaxPolls;k++{
 		select{
 		case <-ctx.Done():return
 		case <-time.After(v3ChartPollInterval):
+		}
+		if rollEnabled&&(k+1)%v3FactorRollEveryPolls==0{
+			rolled,changed,err:=s.rollFactor(ctx)
+			if ctx.Err()!=nil{return}
+			if err!=nil{
+				a.post(func(){
+					if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+					a.each(f,func(){a.streamSource=v.FeedSource()+"; factor rollover rejected, prior pin retained"})
+				})
+			}else if changed{
+				a.publishV3Chart(ctx,f,v,rolled,nil)
+				// The replacement snapshot includes all events up to its
+				// cursor; resume the normal drain on the next tick.
+				continue
+			}
 		}
 		bars,changed,e:=s.poll(ctx)
 		if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
