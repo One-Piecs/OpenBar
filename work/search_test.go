@@ -112,6 +112,8 @@ func TestSearchShowsAtOnce(t *testing.T) {
 	defer srv.Close()
 	queue := make(chan func(), 100)
 	a := testApp()
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.yahoo = market.Yahoo{HTTP: srv.Client(), Base: srv.URL}
 	a.spawn = func(f func()) { f() }
 	a.usFetch = func(context.Context) ([]byte, error) { return usList(1200), nil }

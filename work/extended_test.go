@@ -44,6 +44,8 @@ func usDayBars(days int) []market.Bar {
 // RTH hides the pre-market and the after-hours and persists across restarts.
 func TestStockSessionButtons(t *testing.T) {
 	a := yahooApp("US:AAPL", "15m", 900_000)
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.spawn = func(func()) {}
 	tt := newTester(a, true)
@@ -210,6 +212,8 @@ func TestAskExtendedRoutesViaLongbridgeHub(t *testing.T) {
 	defer yahooSrv.Close()
 
 	a := yahooApp("US:AAPL", "15m", 900_000)
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.set.HubURL, a.set.HubToken = hubSrv.URL, "hub-tok"
 	a.set.HubEmbeddedOff = true
 	a.syncHubConfig()

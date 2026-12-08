@@ -2,6 +2,11 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"默认 Hub V3：仅美股/港股常规时段 1m 已登记因子缓存快照，不支持实时推送，缺失时不自动回退。": "Default Hub V3: registered-factor cached snapshots for regular-session US/HK 1m bars only. No real-time push or automatic fallback.",
+	"协议": "Protocol",
+	"使用旧版 Hub V2（显式回滚）": "Use legacy Hub V2 (explicit rollback)",
+	"V3: OPENBAR_V3_HUB_URL（默认 http://127.0.0.1:44131）、LB_HUB_TOKEN。旧版地址、令牌与 OAuth 仅在 V2 模式使用。": "V3: OPENBAR_V3_HUB_URL (default http://127.0.0.1:44131), LB_HUB_TOKEN. Legacy URL, token and OAuth apply only to V2.",
+
 	"审计计划 %s / %s · 已完整重算": "Audit plan %s / %s · Fully recomputed",
 	"几何方向不可比较": "Geometry directions not comparable",
 	"几何方向相同": "Geometry directions aligned",

@@ -112,6 +112,8 @@ func TestWatchDetailNewsTab(t *testing.T) {
 
 	var openedURL string
 	a := yahooApp("US:GOOGL", "15m", 900_000)
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.set.HubURL, a.set.HubToken = hubSrv.URL, "hub-tok"
 	a.set.HubEmbeddedOff = true
 	a.syncHubConfig()
@@ -382,6 +384,8 @@ func TestWatchDetailNewsFlashFallbackAndOrder(t *testing.T) {
 
 	var openedURL string
 	a := yahooApp("US:GOOGL", "15m", 900_000)
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.set.HubURL, a.set.HubToken = hubSrv.URL, "hub-tok"
 	a.set.HubEmbeddedOff = true
 	a.syncHubConfig()

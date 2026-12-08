@@ -22,6 +22,8 @@ import (
 // and how late it is.
 func TestListedMarkets(t *testing.T) {
 	a := testApp()
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	for sym, want := range map[string]string{
 		"SSE:600795": "market.Longbridge", "HKEX:HSI": "market.Longbridge", "SZSE:399006": "market.Longbridge",
 		"KRX:000660": "market.Yahoo", "TSE:7203": "market.Yahoo", "TVC:NI225": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "CME:NQ": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
@@ -66,6 +68,8 @@ func TestListedMarkets(t *testing.T) {
 func TestListedOnTheChart(t *testing.T) {
 	var spawned int
 	a := yahooApp("SSE:600795", "1h", 3_600_000)
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.spawn = func(func()) { spawned++ }
 	a.infos["SSE:600795"] = market.Symbol{Name: "SSE:600795", Base: "600795", Tick: 0.01, Desc: "国电电力"}
 	a.set.Watch = []string{"SSE:600795", "HKEX:HSI", "KRX:000660", "CBOE:VIX"}
@@ -240,6 +244,8 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 	defer srv.Close()
 	queue := make(chan func(), 100)
 	a := testApp()
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.east = market.Eastmoney{HTTP: srv.Client(), Base: srv.URL, His: srv.URL, Push: srv.URL}
 	a.yahoo = market.Yahoo{HTTP: srv.Client(), Base: srv.URL}
 	a.usFailed = time.Now()
@@ -283,6 +289,8 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	defer srv.Close()
 
 	a := testApp()
+	// This test exercises the explicit legacy V2 contract.
+	a.set.HubV2 = true
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	tt := newTester(a, true)
 	a.open("US:AAPL", "1h")
@@ -338,7 +346,7 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	a.set.HubRegion = "cn"
 	click(t, tt, "确认")
 	s := loadSettings(a.file)
-	if s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" || !s.HubEmbeddedOff || s.HubRegion != "cn" {
+	if !s.HubV2 || s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" || !s.HubEmbeddedOff || s.HubRegion != "cn" {
 		t.Fatalf("saved Hub settings mismatch: %+v", s)
 	}
 	lb, ok := a.feedOf("US:AAPL").(market.Longbridge)
