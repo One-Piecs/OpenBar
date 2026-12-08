@@ -28,8 +28,7 @@ func(a *application)publishProvisionalTicket(ctx context.Context,f *sharedFeed,t
 // No change to ordinary bars, generation, scale, hit testing or indicators.
 func(a *application)provisionalForDraw(bars []market.Bar,now time.Time)(v3feed.ProvisionalCandle,bool){
 	var zero v3feed.ProvisionalCandle
-	if !a.v3SnapshotChart()||a.interval!="1m"||a.eth()||a.replay.active||a.replay.picking||a.err!=""||a.loading||len(bars)==0{return zero,false}
-	if a.set.Chart.Type!=""&&a.set.Chart.Type!="hollow"{return zero,false}
+	if !a.v3SnapshotChart()||!a.liveOverlayAllowed(bars){return zero,false}
 	f:=a.share
 	if f.ctx.Err()!=nil||a.feeds[f.key]!=f||len(f.v3Bars)==0||!a.useV3Hub(a.symbol){return zero,false}
 	v:=f.feed.(v3ChartFeed)
@@ -55,14 +54,15 @@ func(a *application)drawV3Provisional(p *ui.Painter,r ui.Rect,k palette,bars []m
 		values[i]=v
 	}
 	o,h,l,close:=values[0],values[1],values[2],values[3]
-	if h<max(o,close)||l>min(o,close){return false}
+	if !validLivePriceRange(o,h,l,close){return false}
 	xx:=x(len(bars))
 	w:=max(3*px,min(bw,12))
 	top,bot:=y(h),y(l)
-	if xx-w/2<r.X||xx+w/2>r.X+r.W||top<r.Y||bot>r.Y+r.H{return false}
+	if !finiteDisplayCoord(xx)||!finiteDisplayCoord(w)||!finiteDisplayCoord(top)||!finiteDisplayCoord(bot)||top>bot||xx-w/2<r.X||xx+w/2>r.X+r.W||top<r.Y+10||bot>r.Y+r.H-10{return false}
 	col:=k.amber
 	p.Line(xx,top,xx,bot,px,col)
 	t,b:=y(max(o,close)),y(min(o,close))
+	if !finiteDisplayCoord(t)||!finiteDisplayCoord(b)||t<top||b>bot||t>b{return false}
 	box:=ui.Rect{X:xx-w/2,Y:t,W:w,H:max(px,b-t)}
 	p.Fill(box,col.Alpha(0.15),0)
 	outline(p,box,px,col)
