@@ -33,6 +33,7 @@ type v3DoctorReport struct {
 	LastBarAgeSeconds *int64 `json:"last_bar_age_seconds,omitempty"`
 	MaxBarAgeSeconds int64 `json:"max_bar_age_seconds,omitempty"`
 	Coverage string `json:"coverage"`
+	MinuteIntegrity *v3feed.MinuteIntegrity `json:"minute_integrity,omitempty"`
 	ProviderRequests int `json:"provider_requests"`
 }
 
@@ -50,7 +51,9 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 	fs.StringVar(&v.expectedScope,"expect-scope",v.expectedScope,"optional exact owner data scope (not printed)")
 	fs.StringVar(&v.expectedPin,"expect-factor-sha256","","optional independently trusted exact factor record SHA-256")
 	maxAge:=fs.Int64("max-bar-age-seconds",0,"optional maximum elapsed time since last displayed bar open; 0 disables")
+	integrity:=fs.Bool("minute-integrity",false,"optional read-only regular 1m quality and repair diagnostics")
 	if e:=fs.Parse(args);e!=nil{return e}
+	if *integrity&&(*symbol==""||*iv!="1m"||*session!="regular"){return v3feed.ErrInvalid}
 	if fs.NArg()!=0||(*session!="regular"&&*session!="all")||(v3ChartMinutes(*iv)==0&&!v3NativeChartPeriod(*iv)){return v3feed.ErrInvalid}
 	if len(v.expectedScope)>128||strings.ContainsAny(v.expectedScope,"\r\n\x00")||*maxAge<0||*maxAge>730*86400{return v3feed.ErrInvalid}
 	if v.expectedPin!=""{raw,e:=hex.DecodeString(v.expectedPin);if e!=nil||len(raw)!=32||hex.EncodeToString(raw)!=v.expectedPin{return v3feed.ErrInvalid}}
@@ -104,5 +107,10 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 	seconds:=elapsed/1000
 	report.LastBarAgeSeconds=&seconds
 	if *maxAge>0&&elapsed>*maxAge*1000{return finish("last_bar_age_exceeded",true)}
+	if *integrity{
+		q,e:=c.MinuteIntegrity(ctx,s.prior.Dataset)
+		if e!=nil{return finish("minute_integrity_unavailable",true)}
+		report.MinuteIntegrity=&q
+	}
 	return finish("chart_cache_readable",false)
 }
