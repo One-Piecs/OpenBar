@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: b4cb17caf22c548c363372775ed5e5c5f7a97d4a
+          ref: b4e2fcc5be4c729cb2b0b6de1c9f07610b6d38f2
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -132,3 +132,16 @@ jobs:
         env:
           HUB_SYNTHETIC_ROLL_OUT: ${{ github.workspace }}/hub-rollover-contract.json
         run: go test -count=1 -run '^TestPinnedHubFactorRolloverContract$' .
+
+      - name: Generate actual Hub provisional minute transcript
+        working-directory: hub-contract-source
+        shell: bash
+        env:
+          HUB_SYNTHETIC_PROVISIONAL_OUT: ${{ github.workspace }}/hub-provisional-contract.json
+        run: go test -count=1 -run '^TestOpenBarProvisionalWireContract$' ./realtime
+      - name: Consume pinned provisional minute transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_PROVISIONAL_OUT: ${{ github.workspace }}/hub-provisional-contract.json
+        run: go test -count=1 -run '^TestPinnedHubProvisionalContract$' ./market/v3feed
