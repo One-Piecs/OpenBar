@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - "release/openbar-v0.14.1-20261208"
     tags:
       - "v*.*.*.*"
   workflow_dispatch:
@@ -52,6 +54,14 @@ jobs:
           cache: true
           cache-dependency-path: work/go.sum
 
+      - name: Verify one-shot release branch baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/openbar-v0.14.1-20261208'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "One-Piecs/OpenBar"
+          test "$(git rev-parse HEAD^)" = "8ddc4dc463798b8e5e49b1f15a61106d47bdcfc1"
+          test "$(git show 47ef8bf9297b6555b1ea34ddd0c1cf96f12134b0:work/mygo.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')" = "0.14.1"
+
       - name: Verify update signing secret
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -64,9 +74,9 @@ jobs:
       - name: Resolve version and release notes
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          EVENT_NAME: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/openbar-v0.14.1-20261208' && 'workflow_dispatch' || github.event_name }}
           REF_NAME: ${{ github.ref_name }}
-          BASE_REF: ${{ inputs.base_ref }}
+          BASE_REF: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/openbar-v0.14.1-20261208' && 'main' || inputs.base_ref }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_SKIP_TESTS: ${{ inputs.skip_tests }}
@@ -390,7 +400,7 @@ jobs:
           git add work/mygo.json CHANGELOG.fork.md
           git commit -m "Release ${TAG}"
           git tag -a "${TAG}" -m "OpenBar ${TAG}"
-          git push origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
+          git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
 
       - name: Create and publish GitHub Release
         env:
