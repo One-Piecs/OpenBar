@@ -77,8 +77,8 @@ type v3ChartSession struct {
 }
 
 func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)(*v3ChartSession,error){
-	if (v3ChartMinutes(iv)==0&&iv!="1d")||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
-		return nil,errors.New("Hub V3 cache requires a supported regular intraday or native daily interval and no history paging; use explicit V2 for other modes")
+	if (v3ChartMinutes(iv)==0&&!v3NativeChartPeriod(iv))||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
+		return nil,errors.New("Hub V3 cache requires a supported regular intraday or boundary-validated native interval and no history paging; use explicit V2 for other modes")
 	}
 	days,e:=v3ChartDaysForPeriod(v.historyDays,v.dailyHistoryDays,iv)
 	if e!=nil{return nil,e}
@@ -91,7 +91,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	ok:=false
 	defer func(){if !ok{c.Close()}}()
 	period:="1m"
-	if iv=="1d"{period="1d"}
+	if v3NativeChartPeriod(iv){period=iv}
 	raw,pin,e:=c.FetchFactorRecordForPeriod(ctx,symbol,period)
 	if e!=nil{return nil,e}
 	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:period,Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
@@ -107,8 +107,8 @@ func (s *v3ChartSession) bars(ctx context.Context,p v3feed.Checkpoint)([]market.
 	if e!=nil{return nil,e}
 	bars,ends,e:=v3NativeBars(proj)
 	if e!=nil{return nil,e}
-	if s.interval=="1d"{
-		if p.Dataset.Period!="1d"{return nil,v3feed.ErrInvalid}
+	if v3NativeChartPeriod(s.interval){
+		if p.Dataset.Period!=s.interval{return nil,v3feed.ErrInvalid}
 	}else{
 		if p.Dataset.Period!="1m"{return nil,v3feed.ErrInvalid}
 		bars,e=aggregateV3ChartBars(bars,ends,s.interval,proj.AsOf)
@@ -234,8 +234,9 @@ func v3ChartHistoryDays(raw string)(int,error){
 // Preserve the existing minute setting. A separate daily setting enables
 // a wider cache-only request without changing minute or provider budgets.
 func v3ChartDaysForPeriod(history,daily,iv string)(int,error){
-	if iv!="1d"{return v3ChartHistoryDays(history)}
+	if !v3NativeChartPeriod(iv){return v3ChartHistoryDays(history)}
 	if daily==""{
+		if iv=="1w"||iv=="1M"{return 730,nil}
 		if history==""{return 31,nil}
 		return v3ChartHistoryDays(history)
 	}
@@ -243,3 +244,5 @@ func v3ChartDaysForPeriod(history,daily,iv string)(int,error){
 	if e!=nil||n<1||n>730||strconv.Itoa(n)!=daily{return 0,errors.New("OPENBAR_V3_DAILY_HISTORY_DAYS must be an integer from 1 to 730")}
 	return n,nil
 }
+
+func v3NativeChartPeriod(iv string)bool{return iv=="1d"||iv=="1w"||iv=="1M"}

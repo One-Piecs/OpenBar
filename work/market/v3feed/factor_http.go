@@ -20,7 +20,7 @@ func (c *Client) FetchFactorRecord(ctx context.Context,symbol string)([]byte,str
 // FetchFactorRecordForPeriod requires the response's raw period to match.
 // Omit the minute query parameter for backward-compatible research clients.
 func (c *Client) FetchFactorRecordForPeriod(ctx context.Context,symbol,period string)([]byte,string,error){
-	if !symbolPattern.MatchString(symbol)||(period!="1m"&&period!="1d"){return nil,"",ErrInvalid}
+	if !symbolPattern.MatchString(symbol)||(period!="1m"&&period!="1d"&&!longPeriod(period)){return nil,"",ErrInvalid}
 	q:=url.Values{"symbol":{symbol}}
 	if period!="1m"{q.Set("period",period)}
 	req,e:=http.NewRequestWithContext(ctx,http.MethodGet,c.base+"/v3/factors?"+q.Encode(),nil)

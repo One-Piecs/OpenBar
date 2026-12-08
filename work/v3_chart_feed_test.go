@@ -53,7 +53,7 @@ func TestV3OrdinaryChartSnapshotOnly(t *testing.T){
 	defer srv.Close()
 	v:=v3ChartFeed{base:srv.URL,token:"synthetic-token-123"}
 	ctx:=context.Background()
-	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","1w",0},{"US:AAPL","1m",1},{"SSE:600519","1m",0}}{
+	for _,tc:=range []struct{sym,iv string;end int64}{{"US:AAPL","2w",0},{"US:AAPL","1m",1},{"SSE:600519","1m",0}}{
 		if bars,e:=v.Klines(ctx,tc.sym,tc.iv,tc.end,1000);e==nil||bars!=nil{t.Fatal("unsupported accepted",tc,e)}
 	}
 	if calls.Load()!=0{t.Fatal("unsupported request used network")}
@@ -195,5 +195,13 @@ func TestV3DailyHistoryDaysSeparateFromMinute(t *testing.T){
 	}{
 		n,e:=v3ChartDaysForPeriod(tc.minute,tc.daily,tc.iv)
 		if (e==nil)!=tc.ok||n!=tc.want{t.Fatal(tc,n,e)}
+	}
+}
+
+func TestV3LongPeriodHistoryDefaults(t *testing.T){
+	for _,iv:=range []string{"1w","1M"}{
+		if n,e:=v3ChartDaysForPeriod("","",iv);e!=nil||n!=730{t.Fatal(iv,n,e)}
+		if n,e:=v3ChartDaysForPeriod("7","365",iv);e!=nil||n!=365{t.Fatal(iv,n,e)}
+		if _,e:=v3ChartDaysForPeriod("7","731",iv);e==nil{t.Fatal(iv)}
 	}
 }

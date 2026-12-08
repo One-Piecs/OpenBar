@@ -11,7 +11,7 @@ import (
 
 // Wire-compatible subset of Hub v3 adjustment at
 // 942c24d2cd594e7ce4aa6d3a8d979aa840b91b91.
-// Only canonical US/HK regular 1m or native 1d date-v1 raw inputs are admitted.
+// Only canonical US/HK regular 1m, native 1d and boundary-validated 1w/1M date-v1 inputs are admitted.
 const MaxFactorRecordBytes = 1 << 20
 const maxFactorBands = 4096
 
@@ -145,11 +145,16 @@ func projectForward(s State,raw []byte,pin string,asOf int64)(ForwardProjection,
 	d.Adjustment,d.Basis="forward",r.Basis
 	v:=ForwardProjection{Identity:ProjectionIdentity{key,r.Basis,pin,digest(input)},Dataset:d,Interval:p.Interval,AsOf:asOf,Coverage:"unknown",Bars:make([]ProjectedBar,0,len(p.Bars))}
 	j:=0
+	var prevClose int64
 	for _,o:=range p.Bars{
 		at:=o.Bar.OpenAt
 		if o.ReceivedAt<at || o.ReceivedAt>asOf{return ForwardProjection{},ErrFactors}
 		for at>=f.Bands[j].Interval.End{j++}
 		band:=f.Bands[j]
+		if longPeriod(p.Dataset.Period){
+			if o.Bar.CloseAt==nil||*o.Bar.CloseAt>o.ReceivedAt||at<prevClose{return ForwardProjection{},ErrFactors}
+			prevClose=*o.Bar.CloseAt
+		}
 		if o.Bar.CloseAt!=nil && *o.Bar.CloseAt>band.Interval.End{return ForwardProjection{},ErrFactors}
 		// Unknown boundary remains unknown. No inferred close or finality.
 		o=clone(o)
@@ -261,7 +266,7 @@ func ProjectSnapshot(ctx context.Context,p Checkpoint,raw []byte,pin string,now 
 // to the wall clock. Existing preview/workspace defaults are unchanged.
 func ResolveForwardWindow(raw []byte,pin string,d Dataset,days int,now time.Time)(Dataset,Interval,error){
 	maxDays:=31
-	if d.Period=="1d"{maxDays=730}
+	if d.Period=="1d"||longPeriod(d.Period){maxDays=730}
 	if days<1||days>maxDays{return Dataset{},Interval{},ErrFactors}
 	r,e:=readFactors(raw,pin)
 	if e!=nil{return Dataset{},Interval{},e}

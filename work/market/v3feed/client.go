@@ -85,10 +85,12 @@ var symbolPattern = regexp.MustCompile(`^([A-Z0-9][A-Z0-9.\-]{0,19}\.US|[1-9][0-
 var pricePattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 func (d Dataset) valid() bool {
-	return symbolPattern.MatchString(d.Symbol) && (d.Period == "1m" || d.Period == "1d") && d.Session == "regular" &&
+	return symbolPattern.MatchString(d.Symbol) && (d.Period == "1m" || d.Period == "1d" || longPeriod(d.Period)) && d.Session == "regular" &&
 		d.Adjustment == "none" && d.Source == "longbridge" && d.Scope != "" && len(d.Scope) <= 128 &&
 		d.Basis != "" && len(d.Basis) <= 128
 }
+func longPeriod(period string)bool{return period=="1w"||period=="1M"}
+
 func (i Interval) valid() bool {
 	return i.validFor(Dataset{Period:"1m"})
 }
@@ -97,7 +99,7 @@ func (i Interval) valid() bool {
 // storage and journals still use the original valid() bound.
 func (i Interval) validFor(d Dataset) bool {
 	days:=int64(31)
-	if d.Period=="1d"{days=730}
+	if d.Period=="1d"||longPeriod(d.Period){days=730}
 	return i.Start >= 0 && i.End > i.Start && i.End-i.Start <= days*24*60*60*1000
 }
 func number(s string) (int64, bool) {
