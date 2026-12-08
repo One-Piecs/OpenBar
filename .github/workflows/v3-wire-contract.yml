@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: c81d05dcb71330a786cc250438756f6f1a5ed09f
+          ref: be315d251f94cabcf91c0ceca352054865614dc3
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -158,3 +158,16 @@ jobs:
         env:
           HUB_SYNTHETIC_PROVISIONAL_SSE_OUT: ${{ github.workspace }}/hub-provisional-sse.txt
         run: go test -count=1 -run '^TestPinnedHubProvisionalSSEContract$' ./market/v3feed
+
+      - name: Generate actual Hub raw rolling SQLite transcript
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_RAW_ROLL_OUT: ${{ github.workspace }}/hub-raw-roll-contract.json
+        run: go test -v -count=1 -run '^TestOpenBarRawRollWireContract$' .
+      - name: Compare incremental and full raw checkpoints
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_RAW_ROLL_OUT: ${{ github.workspace }}/hub-raw-roll-contract.json
+        run: go test -v -count=1 -run '^TestPinnedHubRawRollWireContract$' ./market/v3feed

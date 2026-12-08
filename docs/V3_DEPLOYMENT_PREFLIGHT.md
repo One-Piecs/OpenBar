@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub c81d05dcb71330a786cc250438756f6f1a5ed09f.
+Both deployment and historical wire gates pin Hub be315d251f94cabcf91c0ceca352054865614dc3.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
