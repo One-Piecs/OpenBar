@@ -2,6 +2,13 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"几何方向不可比较": "Geometry directions not comparable",
+	"几何方向相同": "Geometry directions aligned",
+	"几何方向相反": "Geometry directions opposed",
+	"至少一段几何方向持平": "At least one geometry leg is flat",
+	"Pine 归档诊断不可用": "Pine archive diagnostic unavailable",
+	"Pine 归档诊断一致": "Pine archive diagnostic matched",
+	"Fusion（非信号）：%s · %s": "Fusion (not a signal): %s · %s",
 	"上一个归档": "Previous archive",
 	"下一个归档": "Next archive",
 	"归档 %d / %d": "Archive %d / %d",

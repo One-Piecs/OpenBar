@@ -68,11 +68,13 @@ func attachResearchFusion(ctx context.Context, out *researchReport, frame market
 	if m.Plots[0][0] != 1 || m.Plots[4][0] != 1 {
 		return market.ErrResearchUnavailable
 	}
+	for _, v := range m.Plots[1:4] {
+		if !math.IsNaN(v[0]) && v[0] != -1 && v[0] != 0 && v[0] != 1 {
+			return market.ErrResearchUnavailable
+		}
+	}
 	nullable := func(v float64) *int {
 		if math.IsNaN(v) {
-			return nil
-		}
-		if v != -1 && v != 0 && v != 1 {
 			return nil
 		}
 		n := int(v)

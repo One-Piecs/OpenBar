@@ -102,6 +102,7 @@ func (w *researchWorkspace) render(c *ui.Context) {
 		} else if w.report.WaveStatus == "insufficient" {
 			ui.Text(c, lang.T("波浪转折点不足")).FontSize(12).TextColor(t.TextMuted)
 		}
+		ui.Text(c, researchFusionLabel(w.report)).FontSize(12).TextColor(t.TextMuted)
 		ui.Box(c.Key("research-plot")).FillWidth().Grow(1).MinHeight(0).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
 			w.draw(p, r, paletteFor(t.Dark), start, end)
 		})
@@ -194,4 +195,21 @@ func (w *researchWorkspace) draw(p *ui.Painter, r ui.Rect, k palette, start, end
 			}
 		}
 	})
+}
+
+func researchFusionLabel(r researchReport) string {
+	label := "几何方向不可比较"
+	switch r.Fusion.Relation {
+	case "aligned":
+		label = "几何方向相同"
+	case "opposed":
+		label = "几何方向相反"
+	case "flat":
+		label = "至少一段几何方向持平"
+	}
+	pine := "Pine 归档诊断不可用"
+	if r.PineArchive != nil {
+		pine = "Pine 归档诊断一致"
+	}
+	return lang.F("Fusion（非信号）：%s · %s", lang.T(label), lang.T(pine))
 }

@@ -60,7 +60,7 @@ func TestResearchWorkspaceMissingClose(t *testing.T) {
 	tt := ui.NewTester(w.render, 1024, 720)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Wave unavailable: missing reliable close boundary") || len(w.report.Wave) != 0 {
+	if !tt.HasText("Wave unavailable: missing reliable close boundary") || !tt.HasText("Fusion (not a signal): Geometry directions not comparable · Pine archive diagnostic matched") || len(w.report.Wave) != 0 {
 		t.Fatal(tt.Texts())
 	}
 }
