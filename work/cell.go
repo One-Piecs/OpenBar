@@ -167,6 +167,7 @@ func (a *application) setActive(i int) {
 	}
 	a.active = i
 	a.syncOrderBook()
+	if v3QuoteSSEEnabled(){a.syncWatchQuotes()}
 	a.save()
 }
 

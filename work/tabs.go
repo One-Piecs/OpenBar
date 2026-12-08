@@ -125,6 +125,7 @@ func (a *application) showCaptured(i int) {
 	a.maxed, a.splitHeld = -1, ""
 	a.cell = a.activeCell()
 	a.keepTabFed(t)
+	if v3QuoteSSEEnabled(){a.syncWatchQuotes()}
 	a.save()
 }
 
