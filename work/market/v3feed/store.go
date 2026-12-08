@@ -88,6 +88,7 @@ func OpenStore(dir string, d Dataset, want Interval, maxBars int) (*Store, error
 	if !st.IsDir() {
 		return nil, ErrCheckpoint
 	}
+	if _,err=os.Lstat(filepath.Join(abs,journalName));err==nil{return nil,ErrJournal}else if !errors.Is(err,os.ErrNotExist){return nil,err}
 	return &Store{path: filepath.Join(abs, checkpointName), dataset: d, want: want, maxBars: maxBars}, nil
 }
 

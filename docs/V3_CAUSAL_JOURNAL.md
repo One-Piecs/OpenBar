@@ -34,3 +34,8 @@ selected factor cannot project later raw rows, projection is unavailable;
 raw state remains retained. Resync marker clears projection; replacement never
 backfills the gap. WebSocket journal/ACK ordering, native replay CLI and
 research UI remain separate tasks. No changes to normal Store publication.
+
+Regression tests cover same-ms sequence boundaries, old factor admission,
+revision/restart, factor replacement, resync gap, explicit snapshot reset,
+failed append, backwards clock, corruption, capacity and suffix validation.
+Ordinary Store also refuses an existing journal file in its directory.
