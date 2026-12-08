@@ -191,10 +191,12 @@ func (v v3ChartFeed) Symbols(ctx context.Context,_ ...string)([]market.Symbol,er
 // Adopt a whole validated projection; do not run legacy live append, alert
 // seeding, gap recovery or history paging. On a correction, revoke pending
 // derived analysis and replay before replacing every subscribed cell.
-func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3ChartFeed,bars []market.Bar,e error){
+func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3ChartFeed,bars []market.Bar,e error,basis ...*v3feed.QuotePreviewBasis){
 	if ctx.Err()!=nil{return}
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+		f.v3QuoteBasis=nil
+		if e==nil&&len(basis)==1{f.v3QuoteBasis=basis[0]}
 		f.v3Bars = slices.Clone(bars)
 		if e!=nil{f.v3Bars=nil}
 		if len(f.cells)>0 && (f.cells[0].interval=="1h" || f.cells[0].interval=="1d") { a.invalidateWaveInputs(f.cells[0].symbol,f.cells[0].interval) }
@@ -227,6 +229,11 @@ func (a *application) publishV3Chart(ctx context.Context,f *sharedFeed,v v3Chart
 	})
 }
 
+func (s *v3ChartSession) quoteBasis()*v3feed.QuotePreviewBasis{
+	b,_:=v3feed.NewQuotePreviewBasis(s.prior,s.factor,s.pin,time.Now())
+	return b
+}
+
 func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3ChartFeed,sym,iv string){
 	s,e:=v.open(ctx,sym,iv,0,10000)
 	if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
@@ -241,7 +248,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		refreshErr=s.refreshCachePlan(ctx,policy,&chartAutoSyncGate,os.Getenv("OPENBAR_V3_ALLOW_GAP_SYNC")=="1")
 	}
 	bars,e:=s.bars(ctx,s.prior)
-	a.publishV3Chart(ctx,f,v,bars,e)
+	a.publishV3Chart(ctx,f,v,bars,e,s.quoteBasis())
 	if e!=nil{return}
 	if refreshErr!=nil{
 		a.post(func(){
@@ -264,7 +271,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 					a.each(f,func(){a.streamSource=v.FeedSource()+"; factor rollover rejected, prior pin retained"})
 				})
 			}else if changed{
-				a.publishV3Chart(ctx,f,v,rolled,nil)
+				a.publishV3Chart(ctx,f,v,rolled,nil,s.quoteBasis())
 				// The replacement snapshot includes all events up to its
 				// cursor; resume the normal drain on the next tick.
 				continue
@@ -272,7 +279,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		}
 		bars,changed,e:=s.poll(ctx)
 		if e!=nil{a.publishV3Chart(ctx,f,v,nil,e);return}
-		if changed{a.publishV3Chart(ctx,f,v,bars,nil)}
+		if changed{a.publishV3Chart(ctx,f,v,bars,nil,s.quoteBasis())}
 	}
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}

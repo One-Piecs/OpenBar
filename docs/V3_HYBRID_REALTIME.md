@@ -26,3 +26,7 @@ OHLCV against date-v1 history. Yahoo native WS and common multi-source
 adapter require separate licensing/terms, session and completeness review.
 This commit does not enable Yahoo WS, native Longbridge candlestick push,
 full provisional candles or live desktop certification.
+
+## Pinned price-axis sample overlay
+
+Accepted regular 1m projections may publish an immutable quote-preview basis alongside the exact chart bars. This is not a candle or an analytical projection. Only a fresh matching symbol sample, newer than the last reference receipt, with minute and sample event covered by the same registered factor band and accepted checkpoint window, may be drawn. No confirmed same-minute overlay; no jump across missing minute labels. A neighboring minute marker is allowed only when its sampled time is inside that same checkpoint window. Apply the factor for display only. The range/last marker has an explicit Quote sample label, no volume, no autoscale, no change to mapping, alerts, replay or indicators. If the range is outside the current visible scale, omit it. Revoke basis on failed publication. Native SDK push and a true provisional candle remain separate tasks. Since factor records are retrospective (known_at >= interval end), a typical stale record will suppress the overlay rather than extrapolate.

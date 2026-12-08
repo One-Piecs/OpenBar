@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
+	"candle/market/v3feed"
 	"candle/wave"
 )
 
@@ -198,6 +199,7 @@ type sharedFeed struct {
 	recovering       bool
 	bootstrapChecked bool
 	v3Bars []market.Bar // full bounded projection, main-thread ownership only
+	v3QuoteBasis *v3feed.QuotePreviewBasis // immutable; adopted with v3Bars
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME
