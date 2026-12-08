@@ -238,7 +238,7 @@ func ResolveForwardInput(raw []byte, pin string, d Dataset, start, end *int64, n
 	} else if i.End >= 7*24*60*60*1000 {
 		i.Start = max(i.Start, i.End-7*24*60*60*1000)
 	}
-	if !i.valid() || d != r.Factors.Raw || i.Start < r.Factors.Interval.Start ||
+	if !i.validFor(d) || d != r.Factors.Raw || i.Start < r.Factors.Interval.Start ||
 		i.End > r.Factors.Interval.End || r.RegisteredAt > now.UnixMilli() {
 		return Dataset{}, Interval{}, ErrFactors
 	}
@@ -260,7 +260,9 @@ func ProjectSnapshot(ctx context.Context,p Checkpoint,raw []byte,pin string,now 
 // factor record. It never extrapolates factor coverage or moves the end
 // to the wall clock. Existing preview/workspace defaults are unchanged.
 func ResolveForwardWindow(raw []byte,pin string,d Dataset,days int,now time.Time)(Dataset,Interval,error){
-	if days<1||days>31{return Dataset{},Interval{},ErrFactors}
+	maxDays:=31
+	if d.Period=="1d"{maxDays=730}
+	if days<1||days>maxDays{return Dataset{},Interval{},ErrFactors}
 	r,e:=readFactors(raw,pin)
 	if e!=nil{return Dataset{},Interval{},e}
 	end:=r.Factors.Interval.End

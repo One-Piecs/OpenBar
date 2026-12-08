@@ -90,7 +90,15 @@ func (d Dataset) valid() bool {
 		d.Basis != "" && len(d.Basis) <= 128
 }
 func (i Interval) valid() bool {
-	return i.Start >= 0 && i.End > i.Start && i.End-i.Start <= 31*24*60*60*1000
+	return i.validFor(Dataset{Period:"1m"})
+}
+
+// Only native daily cache reads can use the wider window. Minute research
+// storage and journals still use the original valid() bound.
+func (i Interval) validFor(d Dataset) bool {
+	days:=int64(31)
+	if d.Period=="1d"{days=730}
+	return i.Start >= 0 && i.End > i.Start && i.End-i.Start <= days*24*60*60*1000
 }
 func number(s string) (int64, bool) {
 	n, err := strconv.ParseInt(s, 10, 64)
@@ -149,7 +157,7 @@ func clone(o Observation) Observation {
 }
 func (p Checkpoint) validate(maxBars int) error {
 	c, ok := parseCursor(p.Dataset,p.Cursor,false)
-	if !p.Dataset.valid() || !p.Interval.valid() || !ok || p.Bars == nil || (c.event == 0 && len(p.Bars) != 0) { return ErrInvalid }
+	if !p.Dataset.valid() || !p.Interval.validFor(p.Dataset) || !ok || p.Bars == nil || (c.event == 0 && len(p.Bars) != 0) { return ErrInvalid }
 	if len(p.Bars) > maxBars { return ErrLimit }
 	prev := int64(-1)
 	for _, o := range p.Bars {
@@ -225,7 +233,7 @@ type eventPage struct {
 // Load obtains a complete fixed-range snapshot at one pin. Failed pages
 // never expose partially loaded rows. Completeness of market coverage is unknown.
 func (c *Client) Load(ctx context.Context,d Dataset,i Interval)(Checkpoint,error) {
-	if !d.valid() || !i.valid() { return Checkpoint{},ErrInvalid }
+	if !d.valid() || !i.validFor(d) { return Checkpoint{},ErrInvalid }
 	out := Checkpoint{Dataset:d,Interval:i,Bars:[]Observation{}}
 	q := query(d)
 	q.Set("to",strconv.FormatInt(i.End,10))

@@ -20,12 +20,13 @@ type v3ChartFeed struct {
 	extended bool
 	websocket bool
 	historyDays string
+	dailyHistoryDays string
 }
 
 func newV3ChartFeed(extended bool) v3ChartFeed {
 	base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
 	if base==""{base="http://127.0.0.1:44131"}
-	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),extended:extended,websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS")}
+	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),extended:extended,websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS"),dailyHistoryDays:os.Getenv("OPENBAR_V3_DAILY_HISTORY_DAYS")}
 }
 
 func (a *application) useV3Hub(sym string)bool{
@@ -79,7 +80,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	if (v3ChartMinutes(iv)==0&&iv!="1d")||end!=0||limit<1||limit>10000||v.extended&&market.IsUSStock(sym){
 		return nil,errors.New("Hub V3 cache requires a supported regular intraday or native daily interval and no history paging; use explicit V2 for other modes")
 	}
-	days,e:=v3ChartHistoryDays(v.historyDays)
+	days,e:=v3ChartDaysForPeriod(v.historyDays,v.dailyHistoryDays,iv)
 	if e!=nil{return nil,e}
 	symbol,e:=v3ChartSymbol(sym)
 	if e!=nil{return nil,e}
@@ -90,7 +91,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	ok:=false
 	defer func(){if !ok{c.Close()}}()
 	period:="1m"
-	if iv=="1d"{period="1d";if v.historyDays==""{days=31}}
+	if iv=="1d"{period="1d"}
 	raw,pin,e:=c.FetchFactorRecordForPeriod(ctx,symbol,period)
 	if e!=nil{return nil,e}
 	d,i,e:=v3feed.ResolveForwardWindow(raw,pin,v3feed.Dataset{Symbol:symbol,Period:period,Session:"regular",Adjustment:"none",Source:"longbridge",Basis:"date-v1"},days,time.Now())
@@ -228,4 +229,17 @@ func v3ChartHistoryDays(raw string)(int,error){
 	d,e:=strconv.Atoi(raw)
 	if e!=nil||d<1||d>31||strconv.Itoa(d)!=raw{return 0,errors.New("OPENBAR_V3_HISTORY_DAYS must be an integer from 1 to 31")}
 	return d,nil
+}
+
+// Preserve the existing minute setting. A separate daily setting enables
+// a wider cache-only request without changing minute or provider budgets.
+func v3ChartDaysForPeriod(history,daily,iv string)(int,error){
+	if iv!="1d"{return v3ChartHistoryDays(history)}
+	if daily==""{
+		if history==""{return 31,nil}
+		return v3ChartHistoryDays(history)
+	}
+	n,e:=strconv.Atoi(daily)
+	if e!=nil||n<1||n>730||strconv.Itoa(n)!=daily{return 0,errors.New("OPENBAR_V3_DAILY_HISTORY_DAYS must be an integer from 1 to 730")}
+	return n,nil
 }

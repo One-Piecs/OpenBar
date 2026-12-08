@@ -186,3 +186,14 @@ func TestV3HistoryRangeWireRequest(t *testing.T){
 	defer s.client.Close()
 	if s.prior.Interval!=r.Factors.Interval||s.pin!=pin||calls.Load()!=2{t.Fatal(s.prior.Interval,calls.Load())}
 }
+
+func TestV3DailyHistoryDaysSeparateFromMinute(t *testing.T){
+	for _,tc:=range []struct{minute,daily,iv string;want int;ok bool}{
+		{"","","1d",31,true},{"14","","1d",14,true},{"7","730","1d",730,true},
+		{"7","730","1m",7,true},{"32","","1d",0,false},{"7","731","1d",0,false},
+		{"7","0730","1d",0,false},{"","0","1d",0,false},
+	}{
+		n,e:=v3ChartDaysForPeriod(tc.minute,tc.daily,tc.iv)
+		if (e==nil)!=tc.ok||n!=tc.want{t.Fatal(tc,n,e)}
+	}
+}

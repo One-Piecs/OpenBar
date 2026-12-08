@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 764a5764bf283391b08e3b3d637ae5c1a7046b0a
+          ref: 2eb57f452fb4d016246c801aced8126639b99144
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -60,3 +60,15 @@ jobs:
         env:
           HUB_SYNTHETIC_DAILY_OUT: ${{ github.workspace }}/hub-daily-contract.json
         run: go test -count=1 -run '^TestPinnedHubDailyChartContract$' .
+      - name: Generate pinned multi-page native daily snapshot
+        working-directory: hub-contract-source/persist
+        shell: bash
+        env:
+          HUB_SYNTHETIC_LONG_DAILY_OUT: ${{ github.workspace }}/hub-long-daily-contract.json
+        run: go test -count=1 -run '^TestOpenBarLongDailyWireContract$' .
+      - name: Consume pinned multi-page native daily snapshot
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_LONG_DAILY_OUT: ${{ github.workspace }}/hub-long-daily-contract.json
+        run: go test -count=1 -run '^TestPinnedHubLongDailyChartContract$' .
