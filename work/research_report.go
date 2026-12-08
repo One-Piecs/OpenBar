@@ -111,6 +111,7 @@ func runResearchPreview(ctx context.Context, args []string, out, stderr io.Write
 	fs := flag.NewFlagSet("research-preview", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	path := fs.String("bundle", "", "trusted local display bundle path")
+	manifest := fs.String("manifest", "", "trusted local timeline manifest (instead of bundle and pin)")
 	var pin market.ResearchFeedPin
 	fs.StringVar(&pin.SHA256, "sha256", "", "independently pinned file SHA-256")
 	fs.StringVar(&pin.SnapshotID, "snapshot", "", "pinned snapshot ID")
@@ -127,24 +128,37 @@ func runResearchPreview(ctx context.Context, args []string, out, stderr io.Write
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *path == "" || *cutoff <= 0 || *cutoff > time.Now().UnixMilli() || fs.NArg() != 0 {
+	if (*path == "" && *manifest == "") || (*manifest != "" && (*path != "" || pin != (market.ResearchFeedPin{}))) || *cutoff <= 0 || *cutoff > time.Now().UnixMilli() || fs.NArg() != 0 {
 		return market.ErrResearchUnavailable
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	asOf := time.UnixMilli(*cutoff)
-	f, err := market.LoadResearchFeed(*path, pin, asOf)
+	var result any
+	if *manifest != "" {
+		report, err := reportResearchTimeline(ctx, *manifest, asOf, cfg)
+		if err != nil {
+			return err
+		}
+		result = report
+	} else {
+		f, err := market.LoadResearchFeed(*path, pin, asOf)
+		if err != nil {
+			return err
+		}
+		report, err := reportResearch(ctx, f, asOf, cfg)
+		if err != nil {
+			return err
+		}
+		result = report
+	}
+	raw, err := json.Marshal(result)
 	if err != nil {
 		return err
 	}
-	report, err := reportResearch(ctx, f, asOf, cfg)
-	if err != nil {
-		return err
-	}
-	raw, err := json.Marshal(report)
-	if err != nil {
-		return err
+	if len(raw) >= maxResearchReportBytes {
+		return market.ErrResearchUnavailable
 	}
 	raw = append(raw, '\n')
 	if err = ctx.Err(); err != nil {
