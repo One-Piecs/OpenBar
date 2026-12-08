@@ -3,33 +3,34 @@ package main
 import(
 	"context"
 	"os"
-	"sync"
+	"errors"
 	"time"
 
 	"candle/market"
 	"github.com/egoist/mygo/ui"
+	"github.com/coder/websocket"
 )
 func yahooNativeEnabled()bool{return os.Getenv("OPENBAR_ALLOW_YAHOO_WS")=="1"}
-var yahooNativeBudget struct{sync.Mutex;active bool;starts int}
-func reserveYahooNative()bool{
-	yahooNativeBudget.Lock();defer yahooNativeBudget.Unlock()
-	if yahooNativeBudget.active||yahooNativeBudget.starts>=4{return false}
-	yahooNativeBudget.active=true;yahooNativeBudget.starts++;return true
-}
-func releaseYahooNative(){yahooNativeBudget.Lock();defer yahooNativeBudget.Unlock();yahooNativeBudget.active=false}
+var yahooNativeBudget liveSessionBudget
 
 func(a *application)startYahooNativeQuote(ctx context.Context,f *sharedFeed,y market.Yahoo,sym string){
-	if !reserveYahooNative(){return}
 	a.spawn(func(){
-		defer releaseYahooNative()
-		var state market.YahooQuoteRange
 		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(v market.YahooQuoteRange){
 			if ctx.Err()==nil&&a.feeds[f.key]==f{f.yahooQuoteRange=v}
 		},func(offer func(market.YahooQuoteRange))error{
-			return y.WatchNativeQuote(ctx,sym,func(q market.YahooPriceSample){
-				state.Observe(q,time.Now())
-				offer(state)
+			runLiveSessions(ctx,&yahooNativeBudget,yahooSessionPolicy(liveRenewalEnabled()),func()bool{
+				var state market.YahooQuoteRange
+				heard:=false
+				e:=y.WatchNativeQuote(ctx,sym,func(q market.YahooPriceSample){
+					if state.Observe(q,time.Now()){heard=true}
+					offer(state)
+				})
+				offer(market.YahooQuoteRange{})
+				// Only normal close or local deadline after a fresh regular
+				// sample permits renewal. Unknown wire/error stays terminal.
+				return heard&&(websocket.CloseStatus(e)==websocket.StatusNormalClosure||errors.Is(e,context.DeadlineExceeded))
 			})
+			return nil
 		})
 	})
 }
