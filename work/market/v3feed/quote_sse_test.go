@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,4 +71,24 @@ func TestPinnedHubQuoteWireContract(t *testing.T){
 	if !errors.Is(e,ErrQuoteStreamEnded)||len(events)!=1||events[0].Last!="124.50"||events[0].SourceSequence!=42||events[0].Quality!="unknown"{t.Fatal(events,e)}
 	var budget struct{Mode string `json:"mode"`;ActiveStreams int `json:"active_streams"`;PullsUsed int `json:"pulls_used"`;StartsUsed int `json:"stream_starts_used"`}
 	if e=json.Unmarshal([]byte(transcript.Budget),&budget);e!=nil||budget.Mode!="local_process_quote_budget"||budget.ActiveStreams!=0||budget.PullsUsed!=1||budget.StartsUsed!=1{t.Fatal(budget,e)}
+}
+
+type quoteInterruptedReader struct{r *strings.Reader}
+func(r quoteInterruptedReader)Read(p []byte)(int,error){
+	n,e:=r.r.Read(p);if e==io.EOF{return n,io.ErrUnexpectedEOF};return n,e
+}
+func TestQuoteSSEInterruptOnlyAtCompleteFrameBoundary(t *testing.T){
+	at:=time.Now().Add(-time.Second).UnixMilli()
+	q:=Quote{Symbol:"AAPL.US",Last:"100",EventAt:at,ReceivedAt:at,Session:"regular",Quality:"unknown",Source:"longbridge"}
+	raw,_:=json.Marshal(quoteEvent{Type:"quote",Sequence:1,Quote:q})
+	frame:=fmt.Sprintf("id: 1\ndata: %s\n\n",raw)
+	for _,v:=range []struct{body string;want error}{
+		{frame,ErrQuoteStreamInterrupted},
+		{frame+"id: 2\n",ErrInvalid},
+		{frame+"id: 2\ndata: {",ErrInvalid},
+		{"",ErrInvalid},
+	}{
+		e:=parseQuoteSSE(context.Background(),quoteInterruptedReader{strings.NewReader(v.body)},"AAPL.US",func(Quote){})
+		if !errors.Is(e,v.want){t.Fatal(e,v.want)}
+	}
 }

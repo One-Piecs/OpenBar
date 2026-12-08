@@ -120,6 +120,7 @@ type application struct {
 	v3DisplayQuotes map[string]v3feed.Quote
 	v3QuotePreview v3feed.QuoteMinutePreview // raw display samples, never a bar
 	v3WatchSymbol string
+	v3QuoteWatch quoteWatchOwner // UI-thread owned, separate from legacy watchlist
 	all           []market.Ticker
 	allState      int             // 0 not asked, 1 loading, 2 loaded, 3 failed
 	perps         []market.Ticker // every perpetual, for the search
@@ -399,6 +400,7 @@ func (a *application) syncHubConfig() {
 }
 
 func (a *application) close() {
+	a.stopQuoteWatch()
 	a.cancelHubOAuth()
 	if a.waveData != nil {
 		a.waveData.close()
@@ -453,6 +455,8 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+	a.stopQuoteWatch()
+	if a.stopWatch!=nil{a.stopWatch()}
 	for _, cl := range a.allCells() {
 		a.on(cl, func() {
 			a.stopCompares()
@@ -928,9 +932,8 @@ func (a *application) watchQuotes() {
 	list := a.quotedSymbols()
 	a.watchedQuoted = slices.Clone(list)
 	a.v3WatchSymbol = a.activeCell().symbol
-	clear(a.v3DisplayQuotes)
-	a.v3QuotePreview=v3feed.QuoteMinutePreview{}
-	if !a.set.HubOff && !a.set.HubV2 {
+	a.syncQuoteWatch()
+	if !a.set.HubOff&&!a.set.HubV2&&!v3QuoteSSEEnabled(){
 		a.startV3DisplayQuotes(ctx,list)
 	}
 	if len(list) == 0 {

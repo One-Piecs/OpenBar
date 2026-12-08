@@ -4,6 +4,8 @@ import(
 	"context"
 	"os"
 	"errors"
+	"io"
+	"syscall"
 	"time"
 
 	"candle/market"
@@ -18,7 +20,8 @@ func(a *application)startYahooNativeQuote(ctx context.Context,f *sharedFeed,y ma
 		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(v market.YahooQuoteRange){
 			if ctx.Err()==nil&&a.feeds[f.key]==f{f.yahooQuoteRange=v}
 		},func(offer func(market.YahooQuoteRange))error{
-			runLiveSessions(ctx,&yahooNativeBudget,yahooSessionPolicy(liveRenewalEnabled()),func()bool{
+			renew:=liveRenewalEnabled()
+			runLiveSessionsClassified(ctx,&yahooNativeBudget,yahooSessionPolicy(renew),func()liveSessionEnd{
 				var state market.YahooQuoteRange
 				heard:=false
 				e:=y.WatchNativeQuote(ctx,sym,func(q market.YahooPriceSample){
@@ -26,9 +29,12 @@ func(a *application)startYahooNativeQuote(ctx context.Context,f *sharedFeed,y ma
 					offer(state)
 				})
 				offer(market.YahooQuoteRange{})
-				// Only normal close or local deadline after a fresh regular
-				// sample permits renewal. Unknown wire/error stays terminal.
-				return heard&&(websocket.CloseStatus(e)==websocket.StatusNormalClosure||errors.Is(e,context.DeadlineExceeded))
+				if !heard||ctx.Err()!=nil{return liveStop}
+				if websocket.CloseStatus(e)==websocket.StatusNormalClosure||errors.Is(e,context.DeadlineExceeded){return liveRenew}
+				// Only explicit network interruption after a valid sample.
+				// Never retry invalid protobuf, policy or status errors.
+				if renew&&(errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,syscall.ECONNRESET)){return liveInterrupted}
+				return liveStop
 			})
 			return nil
 		})

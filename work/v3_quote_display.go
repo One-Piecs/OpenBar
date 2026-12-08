@@ -52,10 +52,7 @@ func v3QuoteLabel(q v3feed.Quote)string{
 
 func (a *application) startV3DisplayQuotes(ctx context.Context,list []string){
 	// Explicit owner consent is required because /v3/quote calls the provider.
-	if v3QuoteSSEEnabled(){
-		a.startV3QuoteSSE(ctx,a.activeCell().symbol)
-		return
-	}
+	if v3QuoteSSEEnabled(){return} // separate active-symbol owner
 	if os.Getenv("OPENBAR_V3_ALLOW_QUOTE_PULL")!="1"{return}
 	names:=map[string]string{}
 	var symbols []string

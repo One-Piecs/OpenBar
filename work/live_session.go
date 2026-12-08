@@ -81,7 +81,21 @@ func waitLiveSession(ctx context.Context,d time.Duration)bool{
 // Sessions are strictly serial. The callback returns true only for an
 // explicitly classified renewable end. Never retry malformed data, auth
 // failure or cancellation here. No silent provider fallback.
+type liveSessionEnd uint8
+const(
+	liveStop liveSessionEnd=iota
+	liveRenew
+	liveInterrupted
+)
+func liveRetryDelay(base time.Duration,consecutive int)time.Duration{
+	if consecutive<1{return base}
+	return min(base*time.Duration(1<<min(consecutive-1,2)),4*time.Minute)
+}
 func runLiveSessions(ctx context.Context,b *liveSessionBudget,p liveSessionPolicy,watch func()bool){
+	runLiveSessionsClassified(ctx,b,p,func()liveSessionEnd{if watch(){return liveRenew};return liveStop})
+}
+func runLiveSessionsClassified(ctx context.Context,b *liveSessionBudget,p liveSessionPolicy,watch func()liveSessionEnd){
+	consecutive:=0
 	for n:=0;n<p.sessions;n++{
 		var release func()
 		for {
@@ -90,7 +104,9 @@ func runLiveSessions(ctx context.Context,b *liveSessionBudget,p liveSessionPolic
 			if r!=nil{release=r;break}
 			if terminal||!p.waitForSlot||!waitLiveSession(ctx,wait){return}
 		}
-		retry:=func()bool{defer release();if ctx.Err()!=nil{return false};return watch()}()
-		if !retry||n+1==p.sessions||!waitLiveSession(ctx,p.retryPause){return}
+		end:=func()liveSessionEnd{defer release();if ctx.Err()!=nil{return liveStop};return watch()}()
+		if end==liveStop||n+1==p.sessions{return}
+		if end==liveInterrupted{consecutive++}else{consecutive=0}
+		if !waitLiveSession(ctx,liveRetryDelay(p.retryPause,consecutive)){return}
 	}
 }

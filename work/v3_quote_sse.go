@@ -39,18 +39,20 @@ func (a *application) startV3QuoteSSE(ctx context.Context,sym string){
 			a.v3DisplayQuotes[sym]=sample.quote
 			a.v3QuotePreview=sample.preview
 		},func(offer func(displaySample))error{
-			runLiveSessions(ctx,&v3SSEBudget,quoteSessionPolicy(liveRenewalEnabled()),func()bool{
+			renew:=liveRenewalEnabled()
+			runLiveSessionsClassified(ctx,&v3SSEBudget,quoteSessionPolicy(renew),func()liveSessionEnd{
 				var preview v3feed.QuoteMinutePreview
 				heard:=false
 				e:=c.WatchQuoteSSE(ctx,symbol,func(q v3feed.Quote){
-					heard=true
+					heard=heard||v3QuoteVisible(q,time.Now())
 					preview.Observe(q,time.Now())
 					offer(displaySample{quote:q,preview:preview})
 				})
 				offer(displaySample{})
-				// Empty connections and unexpected transport failures do
-				// not authorize another provider subscription.
-				return heard&&(errors.Is(e,v3feed.ErrQuoteStreamEnded)||errors.Is(e,context.DeadlineExceeded))
+				if !heard||ctx.Err()!=nil{return liveStop}
+				if errors.Is(e,v3feed.ErrQuoteStreamEnded)||errors.Is(e,context.DeadlineExceeded){return liveRenew}
+				if renew&&errors.Is(e,v3feed.ErrQuoteStreamInterrupted){return liveInterrupted}
+				return liveStop
 			})
 			return nil
 		})

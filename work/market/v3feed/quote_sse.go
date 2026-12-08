@@ -11,10 +11,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
 var ErrQuoteStreamEnded = errors.New("V3 quote stream ended")
+var ErrQuoteStreamInterrupted = errors.New("V3 quote stream interrupted between frames")
 const quoteSSEMaxLine=16<<10
 const quoteSSEMaxEvents=10000
 const QuoteSSELifetime=4*time.Minute
@@ -66,8 +68,11 @@ func parseQuoteSSE(ctx context.Context,r io.Reader,symbol string,fn func(Quote))
 		}
 	}
 	if e:=ctx.Err();e!=nil{return e}
-	if e:=sc.Err();e!=nil{return ErrInvalid}
 	if id!=0||data!=""{return ErrInvalid}
+	if e:=sc.Err();e!=nil{
+		if count>0&&(errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,syscall.ECONNRESET)){return ErrQuoteStreamInterrupted}
+		return ErrInvalid
+	}
 	return ErrQuoteStreamEnded
 }
 
