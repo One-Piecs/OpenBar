@@ -338,7 +338,16 @@ func TestListedPriceChangesUseDisplayedPrices(t *testing.T) {
 	a.set.Watch = []string{"US:SOXL"}
 	a.set.Chart.WatchDetail = true
 	a.quotes[a.symbol] = market.Ticker{Symbol: a.symbol, Last: 37.96, Open: 47.62}
+	// Explicit regular-session fixture: upstream v0.14.1 excludes
+	// overnight/pre/post-market candles from the regular quote headline.
+	at := time.Date(2026, 12, 7, 16, 0, 0, 0, time.UTC).UnixMilli()
+	for i := range a.bars {
+		a.bars[i].T = at - int64(len(a.bars)-1-i)*60_000
+	}
 	a.bars[len(a.bars)-1].C = 38.17
+	if market.USSession(at) != market.SessionRegular {
+		t.Fatal("fixture is not a regular-session candle")
+	}
 	tt := newTester(a, false)
 	if !tt.HasText("-19.84%") {
 		t.Fatal("headline does not calculate the move from its displayed price")
@@ -489,4 +498,26 @@ func TestWatchColumnsPickedAndDragged(t *testing.T) {
 	if b.set.WatchCols != nil || !shown(tb, "涨跌") || shown(tb, "成交额") {
 		t.Fatalf("reset left %+v", b.set.WatchCols)
 	}
+}
+
+func TestListedRegularQuoteWinsOutsideRegularSession(t *testing.T) {
+	a := testApp()
+	a.symbol, a.interval = "US:SOXL", "1m"
+	a.quotes[a.symbol] = market.Ticker{Symbol: a.symbol, Last: 37.96, Open: 47.62}
+	bar := &a.bars[len(a.bars)-1]
+	bar.C = 38.17
+	for _, tc := range []struct {
+		hour int
+		want float64
+	}{{16, 38.17}, {22, 37.96}, {12, 37.96}} {
+		bar.T = time.Date(2026, 12, 7, tc.hour, 0, 0, 0, time.UTC).UnixMilli()
+		last, from, chg, ok, moved := a.lastPrice()
+		if !ok || !moved || last != tc.want || math.Abs(from-47.62)>1e-9 || math.Abs(chg-(tc.want/47.62-1))>1e-9 {
+			t.Fatalf("UTC hour %d: last=%g from=%g change=%g available=%t/%t", tc.hour,last,from,chg,ok,moved)
+		}
+	}
+	// Do not manufacture a zero change in the tab strip if the
+	// regular quote has no valid price, even if a candle is available.
+	a.quotes[a.symbol] = market.Ticker{Symbol: a.symbol, Open: 47.62}
+	if _,_,_,moved:=a.tabMove(a.set.Tab);moved{t.Fatal("tab inferred a listed change without a valid quote")}
 }

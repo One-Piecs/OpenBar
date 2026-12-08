@@ -302,9 +302,11 @@ func (a *application) tabMove(i int) (last, chg float64, ok, moved bool) {
 		last, ok = q.Last, true
 		chg, moved = a.change(sym, q)
 	}
-	if ok && !moved {
-		if q, hasQ := a.quotes[sym]; hasQ && q.Open > 0 {
-			chg, moved = q.Change(), true
+	// The day-open fallback belongs to crypto only. Listed markets
+	// already require a valid previous-close quote in change/lastPrice.
+	if ok && !moved && !market.IsListed(sym) {
+		if q, hasQ := a.quotes[sym]; hasQ && q.Open > 0 && last > 0 {
+			chg, moved = last/q.Open-1, true
 		}
 	}
 	return last, chg, ok, moved
