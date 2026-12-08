@@ -74,3 +74,11 @@ Operational readiness still needs owner-provided authorized factor evidence,
 actual local Hub compatibility and data scope, and a real desktop run.
 Power-loss durability, indefinite recording, production memory/latency SLA,
 and historical trading signal availability are not established.
+
+The persistence compatibility gate constructs the prior v1 envelopes and
+verifies read/resume, including read-only journal inspection without a lock
+file. Unknown versions (0, 2, 99) with otherwise valid checksums are refused,
+even with explicit snapshot replacement; bytes remain unchanged and no
+market request occurs. This checks the supported v1 envelope, not every
+possible old application build. Windows executable smoke uses a native
+console build, not the packaged GUI installer or legacy Candle.exe shim.
