@@ -19,6 +19,7 @@ import (
 
 	"candle/lang"
 	"candle/market"
+	"candle/market/v3feed"
 )
 
 // The stream's state, for the toolbar.
@@ -116,6 +117,7 @@ type application struct {
 	// The watchlist and the search.
 	infos         map[string]market.Symbol
 	quotes        map[string]market.Ticker
+	v3DisplayQuotes map[string]v3feed.Quote
 	all           []market.Ticker
 	allState      int             // 0 not asked, 1 loading, 2 loaded, 3 failed
 	perps         []market.Ticker // every perpetual, for the search
@@ -910,6 +912,10 @@ func (a *application) watchQuotes() {
 	a.stopWatch = stop
 	list := a.quotedSymbols()
 	a.watchedQuoted = slices.Clone(list)
+	clear(a.v3DisplayQuotes)
+	if !a.set.HubOff && !a.set.HubV2 {
+		a.startV3DisplayQuotes(ctx,list)
+	}
 	if len(list) == 0 {
 		return
 	}
@@ -924,6 +930,7 @@ func (a *application) watchQuotes() {
 	}
 	for _, group := range byFeed(list) {
 		feed := a.feedOf(group[0])
+		if _,ok:=feed.(v3ChartFeed);ok{continue}
 		a.spawn(func() { a.follow(ctx, feed, group) })
 	}
 }

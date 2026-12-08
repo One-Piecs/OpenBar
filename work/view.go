@@ -1587,6 +1587,13 @@ func (a *application) quoteRow(c *ui.Context, t *ui.Theme, k palette, sym string
 	}
 	in, _ := market.InstrumentOf(sym)
 	row := ui.Row(c.Key("row-"+sym)).FillWidth().Height(38).Shrink(0).Padding(0, 12).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
+	if a.useV3Hub(sym) {
+		if v,ok:=a.v3DisplayQuotes[sym];ok && v3QuoteVisible(v,time.Now()) {
+			row.Tooltip(v3QuoteLabel(v))
+		} else {
+			row.Tooltip("Hub V3: no recent provider quote")
+		}
+	}
 	hovered := row.Hovered()
 	selected := kind != rowWatched && len(a.visibleSearchHits) > a.searchIdx && a.visibleSearchHits[a.searchIdx].Symbol == sym
 	switch {

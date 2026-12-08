@@ -297,7 +297,7 @@ func (a *application) tabMove(i int) (last, chg float64, ok, moved bool) {
 		last, _, chg, ok, moved = a.lastPrice()
 	} else {
 		sym = a.tabSymbol(i)
-		q, hasQ := a.quotes[sym]
+		q, hasQ := a.displayQuote(sym)
 		if sym == "" || !hasQ {
 			return 0, 0, false, false
 		}

@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"candle/market"
+	"candle/market/v3feed"
+)
+
+// Independent process-local pull budget. Watchlist/tab changes must not
+// reset it. This is not a claim about the provider's actual quota.
+var v3QuoteBudget struct{
+	sync.Mutex
+	last time.Time
+	used int
+}
+func reserveV3QuotePull(now time.Time)bool{
+	v3QuoteBudget.Lock()
+	defer v3QuoteBudget.Unlock()
+	if v3QuoteBudget.used>=30||(!v3QuoteBudget.last.IsZero()&&now.Sub(v3QuoteBudget.last)<time.Minute){return false}
+	v3QuoteBudget.last=now
+	v3QuoteBudget.used++
+	return true
+}
+
+// Only display provider quotes in watchlist and inactive tab strip. The
+// ordinary a.quotes, chart header, alerts, protection and order paths never
+// receive them. Unknown/extended session has no regular-close change.
+func v3QuoteVisible(q v3feed.Quote,now time.Time)bool{
+	return q.EventAt>0&&q.ReceivedAt>=q.EventAt&&q.ReceivedAt<=now.UnixMilli()&&
+		now.UnixMilli()-q.ReceivedAt<=90_000&&now.UnixMilli()-q.EventAt<=90_000
+}
+
+func (a *application) displayQuote(sym string)(market.Ticker,bool){
+	if !a.useV3Hub(sym){q,ok:=a.quotes[sym];return q,ok}
+	q,ok:=a.v3DisplayQuotes[sym]
+	if !ok||!v3QuoteVisible(q,time.Now()){return market.Ticker{},false}
+	last,_:=strconv.ParseFloat(q.Last,64)
+	var prev float64
+	if q.Session=="regular"{prev,_=strconv.ParseFloat(q.PrevClose,64)}
+	return market.Ticker{Symbol:sym,Last:last,Open:prev},true
+}
+
+func v3QuoteLabel(q v3feed.Quote)string{
+	return "Hub V3 provider quote | "+q.Quality+" | "+q.Session+" | "+time.UnixMilli(q.EventAt).UTC().Format("2006-01-02 15:04:05 UTC")
+}
+
+func (a *application) startV3DisplayQuotes(ctx context.Context,list []string){
+	// Explicit owner consent is required because /v3/quote calls the provider.
+	if os.Getenv("OPENBAR_V3_ALLOW_QUOTE_PULL")!="1"{return}
+	names:=map[string]string{}
+	var symbols []string
+	for _,sym:=range list{
+		if !a.useV3Hub(sym){continue}
+		s,e:=v3ChartSymbol(sym)
+		if e!=nil{continue}
+		if _,ok:=names[s];ok{continue}
+		names[s]=sym
+		symbols=append(symbols,s)
+		if len(symbols)==v3feed.MaxQuoteSymbols{break}
+	}
+	if len(symbols)==0{return}
+	v:=newV3ChartFeed(false)
+	a.spawn(func(){
+		c,e:=v3feed.New(v.base,v.token,1)
+		if e!=nil{return}
+		defer c.Close()
+		for{
+			if ctx.Err()!=nil{return}
+			if reserveV3QuotePull(time.Now()){
+				quotes,e:=c.FetchQuotes(ctx,symbols)
+				a.post(func(){
+					if ctx.Err()!=nil||a.set.HubV2||a.set.HubOff{return}
+					a.v3DisplayQuotes=map[string]v3feed.Quote{}
+					if e!=nil{return}
+					for _,q:=range quotes{a.v3DisplayQuotes[names[q.Symbol]]=q}
+				})
+				if e!=nil{return}
+			}
+			select{case <-ctx.Done():return;case <-time.After(time.Minute):}
+		}
+	})
+}

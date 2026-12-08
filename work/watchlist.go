@@ -248,7 +248,7 @@ func (a *application) sortWatch(syms []string) {
 		return
 	}
 	value := func(sym string) (float64, bool) {
-		q, ok := a.quotes[sym]
+		q, ok := a.displayQuote(sym)
 		if !ok {
 			return 0, false
 		}
@@ -611,7 +611,7 @@ func (a *application) watchlistRows(c *ui.Context, t *ui.Theme, k palette, cols 
 			}
 			return
 		}
-		q, ok := a.quotes[r.sym]
+		q, ok := a.displayQuote(r.sym)
 		switch opened, removed := a.quoteRow(c, t, k, r.sym, q, ok, rowWatched, nums); {
 		case removed:
 			remove = r.sym

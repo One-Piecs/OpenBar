@@ -10,6 +10,7 @@ import (
 // replacement shared feed. Reopening cells one by one can rejoin the old
 // feed through another tab, retaining the previous Hub client.
 func (a *application) reloadHubCharts() {
+	clear(a.v3DisplayQuotes)
 	clear(a.ext)
 	clear(a.news)
 	for sym := range a.quotes { if market.IsUSStock(sym) || market.IsEastmoney(sym) { delete(a.quotes,sym) } }
