@@ -82,3 +82,23 @@ even with explicit snapshot replacement; bytes remain unchanged and no
 market request occurs. This checks the supported v1 envelope, not every
 possible old application build. Windows executable smoke uses a native
 console build, not the packaged GUI installer or legacy Candle.exe shim.
+
+## Unsigned candidate build artifact
+
+The existing Linux cross-compile job retains raw Windows amd64 and Darwin
+arm64 executables and, only on pushes to feat/v3-research-feed, uploads an
+unsigned CI artifact named openbar-v3-unsigned-<exact commit>. It includes
+manifest.json with source revision, pinned Hub wire producer, embedded V2
+module version, Go build metadata, file sizes and SHA-256. It verifies the
+embedded revision against the clean CI checkout. Artifact retention is 14
+days. This is a build-only artifact, not an installer, signed app, update
+manifest or proof that all other CI jobs passed. Do not distribute as a
+production release. No release signing secret is read. The Windows native
+entry smoke runs with a temporary profile and a 20s per-process deadline.
+
+At the 63fd880 baseline, comparison with main found divergence (141 commits
+ahead, 53 behind; merge base 8cc9213b40aeb30d61c01a9ce32ad764fa49c40d).
+This is a point-in-time comparison, not a complete diff audit (GitHub compare
+file list capped at 300). Do not merge or release the branch as a replacement
+for main without separately reconciling upstream changes and rerunning the
+acceptance matrix on the resulting exact revision. No merge/rebase performed.

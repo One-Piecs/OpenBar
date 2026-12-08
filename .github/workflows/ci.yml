@@ -51,18 +51,7 @@ jobs:
           exe="$RUNNER_TEMP/openbar-v3-entry-smoke.exe"
           trap 'rm -f "$exe"' EXIT
           go build -o "$exe" .
-          # All exact entries must parse help without a token or app startup.
-          unset LB_HUB_TOKEN OPENBAR_V3_FACTOR_FILE OPENBAR_V3_FACTOR_SHA256
-          for mode in v3-research-preview v3-research-workspace v3-journal v3-research-replay v3-replay-workspace; do
-            "$exe" "--$mode" -h >"$RUNNER_TEMP/v3-entry-help.txt" 2>&1
-            grep -q "Usage of $mode:" "$RUNNER_TEMP/v3-entry-help.txt"
-          done
-          for mode in --v3-research-workspce -v3-journal --research-preveiw; do
-            rc=0
-            "$exe" "$mode" >"$RUNNER_TEMP/v3-entry-error.txt" 2>&1 || rc=$?
-            test "$rc" -eq 2
-            grep -q "Normal startup not attempted" "$RUNNER_TEMP/v3-entry-error.txt"
-          done
+          python ../tools/v3-entry-smoke.py "$exe"
 
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
@@ -94,12 +83,26 @@ jobs:
 
       - name: Build darwin/arm64, windows/amd64, candleshim, tools
         run: |
-          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
-          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          mkdir -p "$RUNNER_TEMP/openbar-v3-candidate"
+          (cd work && GOOS=darwin GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/openbar-v3-candidate/OpenBar-darwin-arm64" .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/openbar-v3-candidate/OpenBar-windows-amd64.exe" .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
           go build -o /dev/null tools/release.go
           go build -o /dev/null tools/licenses.go
           go build -o /dev/null tools/wave_golden_manifest.go
+
+      - name: Record unsigned V3 candidate provenance
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
+        run: python3 tools/v3-candidate-manifest.py "$RUNNER_TEMP/openbar-v3-candidate"
+
+      - name: Upload unsigned V3 candidate executables (not a release)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-research-feed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: openbar-v3-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/openbar-v3-candidate/
+          if-no-files-found: error
+          retention-days: 14
 
   pr-preview:
     name: PR Preview (${{ matrix.platform }})
