@@ -1,18 +1,19 @@
-# V3 research migration and release candidate
+# V3 migration and release candidate
 
-Status: opt-in experimental research. This branch does not replace ordinary
-OpenBar market routing or publish a release. Candidate validation is not
-permission to create a tag, publish Latest, change the updater or deploy a
-provider integration.
+Status: development candidate with V3 cache-first listed-stock chart routing
+by default; explicit V2 rollback remains. Research modes remain opt-in.
+Candidate validation is not permission to publish, change the updater or
+activate a provider integration. Existing published versions are unchanged.
 
 ## Version pairing
 
-- Ordinary application: existing embedded longbridge-hub/v2 v2.3.4,
-  existing settings, source priority and adjustment rules unchanged.
+- Ordinary application: V3 cache-first routing for supported listed stocks.
+  Embedded longbridge-hub/v2 v2.3.4 remains available via the explicit HubV2
+  setting. No implicit fallback when V3 fails.
 - V3 consumer: explicit local HTTP Hub service, default 127.0.0.1:44131,
   separate LB_HUB_TOKEN. Do not copy the V2 settings token/URL automatically.
 - Tested wire producer: One-Piecs/longbridge-hub commit
-  4edf7754a960dd3a9ce13ab0cfce4938e574afc5, branch feat/v3-factor-export.
+  a3196e31de0fa4e58f05fefa36c7ba2fed187559, branch feat/v3-factor-export.
   This is a pinned development revision, not a released SDK module.
   Earlier v3 commit 942c24d2cd594e7ce4aa6d3a8d979aa840b91b91 implements
   raw snapshot/revisions but not the factor service; a trusted pinned
@@ -24,9 +25,10 @@ provider integration.
 ## Non-destructive upgrade and rollback
 
 No V2 settings.json or cache rewrite/migration is required. No credentials
-are copied into V3 settings. Normal launch is unchanged. V3 launch requires
-an exact first argument. A mistyped reserved research prefix is rejected
-rather than starting the ordinary app. Never reuse a V2 data directory for
+are copied into V3 settings. Normal launch selects V3 by default for listed
+stocks, so validate the V3 service before switching binaries. Explicit
+research/doctor/sync modes use a first-argument selector; the reserved
+research prefix remains fail-closed. Never reuse a V2 data directory for
 V3 research state. Checkpoint default path is OS user config directory /
 OpenBar/v3-checkpoints / dataset-range digest. Journal uses an explicitly
 chosen existing private directory. Do not mix checkpoint and journal.
@@ -48,7 +50,7 @@ Do not import an analysis report as a checkpoint or reconstruct historical
 availability from today's latest snapshot.
 
 Rollback: close current writers; run the previous executable with its
-matching configuration, use ordinary V2 startup if V3 is unavailable.
+matching configuration, select the explicit Hub V2 setting if V3 is unavailable.
 Retain V3 data untouched; if an older version is incompatible, use a
 separate directory or restore a verified compatible backup into a separate
 directory with all writers stopped. Never downgrade unknown formats in
@@ -65,8 +67,10 @@ This is a procedure, not a backup/migration tool.
    research mode rejection, without credentials or ordinary GUI startup.
 5. Owner lock contention, pre/post rename process exit, filesystem
    faults, malformed protocol, exact journal replay and gap handling.
-6. Keep macOS runtime CI outside this project's current acceptance
-   policy; cross-compilation is not macOS runtime verification.
+6. Development CI does not allocate macOS native runners; cross-compilation
+   is not macOS runtime verification. Formal OpenBar Release requires the
+   native macOS gate; Hub release preflight dispatch uses
+   release_validation=true on the exact release candidate.
 7. No tag, version bump, release signing, updater change or publication
    is performed by candidate tests.
 
@@ -110,3 +114,38 @@ two raw executables and manifest, checks schema, unsigned/build-only status,
 embedded build metadata in the manifest, sizes and file digests. It does not
 execute binaries or authenticate an unsigned manifest. Independently verify
 the GitHub archive digest before extracting into an empty trusted directory.
+
+## Deployment and rollback checklist
+
+1. Keep V2 running on its existing port and directory. Use a distinct V3
+   directory (LB_HUB_DATA) and loopback port 44131; do not point V3 at V2
+   database files or reuse V2 credentials automatically. Stop cooperating
+   V3 writers before backing up market.db, factors.db and associated SQLite
+   files as one consistent private backup. Keep the owner lock file intact.
+2. Check the exact OpenBar and Hub build provenance against the candidate
+   manifest and wire contract, not just the version display. The prior
+   v3.0.0-alpha.1 release is not a substitute for the current producer pin.
+3. Use owner-authorized raw cache evidence and a trusted FactorSet source.
+   Start cache-only first if appropriate; enable live persistent history
+   only with explicit retention consent, owner scope and request budgets.
+   Never assume provider entitlement from a local capability response.
+4. Supply the ordinary reader LB_HUB_TOKEN and OPENBAR_V3_HUB_URL to
+   OpenBar; check --v3-doctor, then --v3-doctor -symbol US:AAPL -interval 1m.
+   A chart_cache_readable result is local projection readiness only, not
+   freshness, completeness or a real-time data guarantee.
+5. Test representative native daily, intraday and ETH data only where
+   corresponding exact factor records and raw data actually exist. Leave
+   auto-sync, gap-sync, quote pulls/SSE and factor roll opt-ins disabled
+   initially. Enable each separately after validating its scope and budget.
+6. Optional online factor import is live-Hub owner administration only.
+   Keep LB_HUB_FACTOR_ADMIN_TOKEN distinct and outside OpenBar's environment;
+   use the authorized importer with -hub and independent source digest.
+   No automatic acquisition or inferred factor fallback is supported.
+7. On failure select Hub V2 explicitly, retain the V3 files and evidence,
+   and use the previous paired executables/configuration. Do not attempt an
+   in-place schema downgrade or cross-scope restore. Do not share directories
+   between processes or delete the owner lock to force access.
+8. Before any formal publication, require Linux/Windows/wire/cross-compile
+   gates on exact source plus native macOS release validation. Live provider
+   acceptance, authority acquisition and a real desktop run remain separate
+   owner prerequisites. This checklist has not been executed on a real deployment.
