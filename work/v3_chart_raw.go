@@ -49,7 +49,9 @@ func(s *v3ChartSession) rollRawMinute(ctx context.Context,now time.Time)([]marke
 	if !s.rawMinute{return nil,false,v3feed.ErrInvalid}
 	i:=rawMinuteWindow(s.days,now)
 	if i.End<=s.prior.Interval.End{return nil,false,v3feed.ErrResync}
-	next,e:=s.client.Load(ctx,s.prior.Dataset,i)
+	var next v3feed.Checkpoint
+	var e error
+	if s.incrementalRawRoll{next,e=s.client.RollRawMinute(ctx,s.prior,i)}else{next,e=s.client.Load(ctx,s.prior.Dataset,i)}
 	if e!=nil{return nil,false,e}
 	if e=v3feed.ValidateRollingSnapshot(s.prior,next);e!=nil{return nil,false,e}
 	bars,e:=s.rawBars(ctx,next,time.Now())
