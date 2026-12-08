@@ -165,17 +165,7 @@ func (a *application) closeSettings(keep bool) {
 			}
 		}
 		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
-			clear(a.ext)
-			clear(a.news)
-			if a.waveData != nil {
-				a.waveData.invalidateAll()
-			}
-			for _, cl := range a.allCells() {
-				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
-					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
-				}
-			}
-			a.watchQuotes()
+			a.reloadHubCharts()
 		}
 	} else {
 		if a.set.Chart.Theme != a.before.Theme {
@@ -187,14 +177,7 @@ func (a *application) closeSettings(keep bool) {
 		a.set.HubEmbeddedOff, a.set.HubRegion = a.beforeHub.embeddedOff, a.beforeHub.region
 		a.syncHubConfig()
 		if a.hubAuthChanged {
-			clear(a.ext)
-			clear(a.news)
-			for _, cl := range a.allCells() {
-				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
-					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
-				}
-			}
-			a.watchQuotes()
+			a.reloadHubCharts()
 		}
 		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))

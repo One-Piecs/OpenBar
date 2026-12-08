@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- **上游标签页兼容修复**：切换 Longbridge Hub 配置时先统一解除受影响的共享行情 Feed，再恢复各标签页当前布局，避免重新加入旧行情源或启动被布局隐藏的图表。
+
 - **同步上游 v0.14.1**：合入 `margbug01/OpenBar:main`（`47ef8bf`），保留 fork 的 Longbridge Hub、缠论/波浪、V3 研究入口与独立更新源；适配上游多标签页的行情配置刷新。合并后的 CI 尚待验收。
 
 - **实验性 V3 研究模式**：显式接入本地 Hub cache-only snapshot/revisions/WebSocket，持久化 Cursor/Generation，采用已登记的可信因子计算独立前复权结构；默认 V2 行情与复权行为不变。
