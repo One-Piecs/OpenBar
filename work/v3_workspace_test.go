@@ -60,3 +60,24 @@ func TestV3WorkspaceStopRejectsLateFrame(t *testing.T){
 	w.close()
 	if w.start(1)!=nil{t.Fatal("closed window started work")}
 }
+
+func TestV3WorkspaceStopDuringAutoDelay(t *testing.T){
+	var calls atomic.Int32
+	published:=make(chan struct{},1)
+	w:=newV3Workspace(func(context.Context,bool)(v3NativeFrame,error){
+		calls.Add(1)
+		return v3WorkspaceFixture(),nil
+	},false,time.Minute,3)
+	defer w.close()
+	w.notify=func(){
+		w.mu.Lock()
+		ready:=w.view!=nil
+		w.mu.Unlock()
+		if ready{select{case published<-struct{}{}:default:}}
+	}
+	done:=w.start(3)
+	select{case <-published:case <-time.After(5*time.Second):t.Fatal("no initial publication")}
+	w.stop()
+	waitV3Workspace(t,done)
+	if calls.Load()!=1||w.view!=nil||w.completed!=1||w.busy{t.Fatal("auto delay not cancelled",calls.Load())}
+}

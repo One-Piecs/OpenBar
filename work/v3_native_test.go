@@ -83,6 +83,11 @@ func TestV3NativeControllerRebuild(t *testing.T){
 	archive,now:=researchGeometryFixture(t,false)
 	want,e:=reportResearch(ctx,archive,now,cfg)
 	if e!=nil||!reflect.DeepEqual(a.Pens,want.Pens)||!reflect.DeepEqual(a.Wave,want.Wave)||len(a.Pivots)==0||a.Mode!="current_retrospective_geometry_only"||a.PineCurrent==nil||!reflect.DeepEqual(a.Fusion,want.Fusion){t.Fatal(a,e)}
+	frame,e:=c.currentFrame(ctx)
+	if e!=nil||!reflect.DeepEqual(frame.Report,a)||len(frame.Bars)!=60||frame.Bars[10].H!=151{t.Fatal(frame,e)}
+	frame.Bars[10].H=999
+	copyFrame,e:=c.currentFrame(ctx)
+	if e!=nil||copyFrame.Bars[10].H!=151{t.Fatal("frame alias",e)}
 	raw[0]=0
 	again,e:=c.current(ctx)
 	if e!=nil||again[0]!='{'{t.Fatal(e)}
@@ -90,6 +95,8 @@ func TestV3NativeControllerRebuild(t *testing.T){
 	raw,e=c.current(ctx)
 	if e!=nil{t.Fatal(e)}
 	if e=json.Unmarshal(raw,&b);e!=nil||b.Identity.Analysis.Generation!=a.Identity.Analysis.Generation+1||b.Identity.InputSHA256==a.Identity.InputSHA256{t.Fatal(b,e)}
+	revisedFrame,e:=c.currentFrame(ctx)
+	if e!=nil||!reflect.DeepEqual(revisedFrame.Report,b)||revisedFrame.Bars[10].H!=180{t.Fatal("mixed generation frame",revisedFrame,e)}
 	r.ID++
 	r.Factors.KnownAt++
 	r.RegisteredAt++

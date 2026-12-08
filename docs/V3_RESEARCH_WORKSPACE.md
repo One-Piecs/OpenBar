@@ -31,3 +31,7 @@ Synthetic model/UI tests cover failure clearing, page navigation, cancellation,
 late result rejection and no overlapping worker. Existing CLI tests continue
 to cover the shared options and preflight. Windows UI CI is required; no
 native GUI run or local gofmt performed in this change.
+
+Additional regressions verify that copied native chart rows and report share
+one generation across a correction, and stopping during an automatic delay
+prevents the next batch without waiting for the configured interval.
