@@ -233,3 +233,14 @@ rejects same-time or untimed concurrent changes. Watch replacement cancels
 its previous recovery, and stale completion callbacks cannot clear the
 new generation. These are deterministic fault tests, not native OS sleep
 or live-account acceptance.
+
+## Quote/candle display alignment (RTH and ETH)
+
+The last price marker and existing forming candle use the same newest
+eligible observation, even if the dedicated Hub preview is absent or older.
+Explicit quote session metadata is independent of the reference price.
+The quote-only path is display-only and is limited to applied Hub US
+intraday charts, the matching session/current bucket, and unconfirmed
+rows. Missing buckets request authoritative recovery at the existing
+bounded cadence. Replay, maintenance, confirmed rows, volume and open
+remain untouched. This does not claim exact trade-tape reconstruction.

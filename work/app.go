@@ -693,6 +693,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
 					return
 				}
+				if closed && sourceEpoch!=nil && sourceEpoch.source==market.ChartHub{f.closedThrough=max(f.closedThrough,bar.T)}
 				var liveBars []market.Bar
 				a.each(f, func() {
 					if a.cell.marketSource!=sourceEpoch{return}

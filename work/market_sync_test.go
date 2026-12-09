@@ -147,3 +147,50 @@ func TestMarketWatchReplacementCancelsRecovery(t *testing.T){
 	s.advanceWatch()
 	if ctx.Err()==nil||s.watchEpoch!=5||s.recovering||s.cancel!=nil||!s.lastRecovery.IsZero(){t.Fatalf("replacement did not retire old recovery: %+v",s)}
 }
+
+func TestMarketQuoteOnlyPreviewRTHAndETH(t *testing.T){
+	loc,err:=time.LoadLocation("America/New_York")
+	if err!=nil{t.Fatal(err)}
+	for _,tc:=range []struct{hour int;session string;eth,ok bool}{
+		{10,"Intraday",false,true},{10,"Intraday",true,true},
+		{8,"Pre",true,true},{8,"Pre",false,false},
+		{17,"Post",true,true},{17,"Post",false,false},
+		{21,"Overnight",true,true},{20,"Overnight",true,false},
+	}{
+		at:=time.Date(2026,12,9,tc.hour,0,0,0,loc).UnixMilli()
+		b:=market.Bar{T:at,O:100,H:102,L:99,C:101,V:20,Session:tc.session}
+		q:=market.Ticker{Symbol:"US:AAPL",Last:103,ExchangeTime:at+10_000,HubSession:tc.session}
+		p,ok:=quoteCandlePreview(b,q,60_000,at+11_000,tc.eth)
+		if ok!=tc.ok{t.Fatalf("%+v accepted=%v",tc,ok)}
+		if ok{
+			got,yes:=previewCandle(b,p,60_000,at+11_000)
+			if !yes||got.C!=103||got.O!=b.O||got.V!=b.V||b.C!=101{t.Fatalf("display mutated authority: %+v",got)}
+		}
+		q.ExchangeTime=at+60_000
+		if _,ok:=quoteCandlePreview(b,q,60_000,at+61_000,tc.eth);ok{t.Fatal("next bucket stretched old candle")}
+	}
+}
+func TestMarketQuotePreviewUsesLatestWithoutHubPreview(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.set.StocksETH=true
+	a.open("US:AAPL","1m")
+	a.set.Chart.Type="candle"
+	loc,err:=time.LoadLocation("America/New_York")
+	if err!=nil{t.Fatal(err)}
+	at:=time.Date(2026,12,9,8,0,0,0,loc).UnixMilli()
+	a.cell.marketSource=a.share.beginMarketSource(market.ChartHub)
+	a.bars=[]market.Bar{{T:at,O:100,H:102,L:99,C:101,V:20,Session:"Pre"}}
+	a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:103,ExchangeTime:at+10_000,HubSession:"Pre"}
+	a.share.pricePreview.Store(&market.CandlePricePreview{T:at,At:at+9000,Price:102,Session:"Pre"})
+	got,ok:=a.marketPreviewBars(a.bars,at+11_000)
+	if !ok||got[0].C!=103||a.bars[0].C!=101{t.Fatalf("visual=%+v ok=%v",got,ok)}
+	a.share.pricePreview.Store(nil)
+	got,ok=a.marketPreviewBars(a.bars,at+11_000)
+	if !ok||got[0].C!=103{t.Fatal("missing dedicated preview froze candle")}
+	a.share.closedThrough=at
+	if _,ok:=a.marketPreviewBars(a.bars,at+11_000);ok{t.Fatal("confirmed candle altered")}
+	a.share.closedThrough=0
+	a.replay.active=true
+	if _,ok:=a.marketPreviewBars(a.bars,at+11_000);ok{t.Fatal("replay candle altered")}
+}

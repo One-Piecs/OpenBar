@@ -138,6 +138,8 @@ type Ticker struct {
 	// ExchangeTime is the latest trade's Unix milliseconds, when supplied.
 	// Zero means unknown, not the time of receipt.
 	ExchangeTime int64
+	// HubSession is the actual quote session, independent of reference price.
+	HubSession string
 }
 
 // Change is the move over the 24 hours, as a fraction.

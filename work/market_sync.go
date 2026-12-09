@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +35,9 @@ func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify b
 			continue
 		}
 		a.quotes[t.Symbol] = t
+		if t.HubSession!="" && (t.ExchangeTime!=previous.ExchangeTime||t.Last!=previous.Last){
+			a.requestQuoteCandleRecovery(t,now.UnixMilli())
+		}
 		if t.ExtKnown {
 			if t.Ext != nil {
 				a.ext[t.Symbol] = extState{q: *t.Ext, ok: true, asked: now}
@@ -190,7 +194,7 @@ func (a *application) marketLinePrice(last market.Bar) float64 {
 	if q.ExchangeTime <= 0 || q.ExchangeTime < last.T || q.Last <= 0 {
 		return last.C
 	}
-	if market.IsUSStock(a.symbol) && !a.eth() && q.Ext != nil {
+	if market.IsUSStock(a.symbol) && !a.eth() && (q.Ext != nil || (q.HubSession!=""&&!strings.EqualFold(q.HubSession,"intraday"))) {
 		return last.C // extended quote has its own label in RTH / daily
 	}
 	return q.Last
@@ -227,7 +231,7 @@ func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, i
 func previewCandle(last market.Bar, p market.CandlePricePreview, ivMs, now int64) (market.Bar, bool) {
 	if p.T != last.T || p.At < last.T || p.At >= last.T+ivMs ||
 		now >= last.T+ivMs || p.At < now-120_000 || p.At > now+2_000 ||
-		p.Price <= 0 || p.Price == last.C ||
+		p.Price <= 0 || math.IsNaN(p.Price)||math.IsInf(p.Price,0)||p.Price == last.C ||
 		(last.Session != "" && !strings.EqualFold(last.Session,p.Session)) {
 		return last,false
 	}
@@ -236,22 +240,74 @@ func previewCandle(last market.Bar, p market.CandlePricePreview, ivMs, now int64
 	return last,true
 }
 
+// A quote can preview an existing forming bucket, not establish a missing
+// candle, opening price, volume, or confirmed trade history.
+func quoteCandlePreview(last market.Bar,q market.Ticker,ivMs,now int64,eth bool)(market.CandlePricePreview,bool){
+	if q.HubSession==""||q.ExchangeTime<=0||q.Last<=0||math.IsNaN(q.Last)||math.IsInf(q.Last,0)||
+		q.ExchangeTime<last.T||q.ExchangeTime>=last.T+ivMs||now>=last.T+ivMs||
+		q.ExchangeTime<now-120_000||q.ExchangeTime>now+2_000{return market.CandlePricePreview{},false}
+	var session market.Session
+	switch strings.ToLower(q.HubSession){
+	case "intraday":session=market.SessionRegular
+	case "pre":session=market.SessionPre
+	case "post":session=market.SessionPost
+	case "overnight":session=market.SessionOvernight
+	default:return market.CandlePricePreview{},false
+	}
+	if !eth&&session!=market.SessionRegular{return market.CandlePricePreview{},false}
+	if last.Session!=""{
+		if !strings.EqualFold(last.Session,q.HubSession){return market.CandlePricePreview{},false}
+	}else if market.USSession(last.T)!=session{return market.CandlePricePreview{},false}
+	at,clock:=time.UnixMilli(q.ExchangeTime),time.UnixMilli(now)
+	if session==market.SessionOvernight{
+		if !market.IsUSOvernightTime(at)||!market.IsUSOvernightTime(clock){return market.CandlePricePreview{},false}
+	}else if market.IsUSMaintenancePause(clock)||market.USSession(now)!=session{
+		// Explicit post-session labels can cover a half-day early close.
+		if market.IsUSMaintenancePause(clock)||session!=market.SessionPost||!strings.EqualFold(last.Session,"post")||market.USSession(now)!=market.SessionRegular{return market.CandlePricePreview{},false}
+	}
+	return market.CandlePricePreview{T:last.T,At:q.ExchangeTime,Price:q.Last,Session:q.HubSession},true
+}
+
 func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.Bar,bool) {
 	if len(bars)==0 || a.share==nil || a.set.HubOff || a.replay.active || a.replay.picking ||
 		!market.IsUSStock(a.symbol) || a.intervalMs() >= 86_400_000 ||
 		a.set.Chart.Type=="renko" || a.set.Chart.Type=="heikin" {
 		return bars,false
 	}
-	p := a.share.pricePreview.Load()
-	if p==nil || (!a.eth() && !strings.EqualFold(p.Session,"intraday")) ||
-		p.At < a.quotes[a.symbol].ExchangeTime {
-		return bars,false
+	epoch:=a.share.marketSource.Load()
+	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch{return bars,false}
+	last:=bars[len(bars)-1]
+	if last.T<=a.share.closedThrough{return bars,false}
+	q:=a.quotes[a.symbol]
+	p:=a.share.pricePreview.Load()
+	if candidate,ok:=quoteCandlePreview(last,q,a.intervalMs(),now,a.eth());ok&&(p==nil||candidate.At>=p.At){
+		p=&candidate
 	}
-	b,ok := previewCandle(bars[len(bars)-1],*p,a.intervalMs(),now)
-	if !ok { return bars,false }
-	out := slices.Clone(bars)
+	if p==nil || (!a.eth()&&!strings.EqualFold(p.Session,"intraday")) || p.At<q.ExchangeTime{return bars,false}
+	b,ok:=previewCandle(last,*p,a.intervalMs(),now)
+	if !ok{return bars,false}
+	out:=slices.Clone(bars)
 	out[len(out)-1]=b
 	return out,true
+}
+
+// Missing dedicated previews must not prevent authoritative recovery.
+// Reuse the existing bounded per-series throttle.
+func(a *application)requestQuoteCandleRecovery(q market.Ticker,now int64){
+	if a.set.HubOff||!market.IsUSStock(q.Symbol)||q.ExchangeTime<now-120_000||q.ExchangeTime>now+2_000{return}
+	for _,f:=range a.feeds{
+		epoch:=f.marketSource.Load()
+		if epoch==nil||epoch.source!=market.ChartHub||len(f.cells)==0{continue}
+		c:=f.cells[0]
+		if c.symbol!=q.Symbol||c.marketSource!=epoch||len(c.bars)==0{continue}
+		if !a.set.StocksETH&&!strings.EqualFold(q.HubSession,"intraday"){continue}
+		iv,ok:=market.ParseInterval(c.interval)
+		if !ok||!iv.Intraday(){continue}
+		last:=c.bars[len(c.bars)-1]
+		if q.ExchangeTime>=last.T&&(q.Last!=last.C||q.ExchangeTime>=last.T+iv.Ms()){
+			f.requestPreviewRecovery(c.interval,now)
+		}
+	}
 }
 
 // The preview provides a cheap trigger for authoritative pull recovery. It

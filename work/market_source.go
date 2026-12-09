@@ -32,6 +32,7 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 	f.pricePreview.Store(nil)
 	a.post(func(){
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=token{return}
+		f.closedThrough=0
 		a.each(f,func(){
 			if a.cell==a.activeCell(){a.resetTradingChartContext()}
 			a.resetWaveReplayState()

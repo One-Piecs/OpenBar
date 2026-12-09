@@ -461,7 +461,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	last := bars[n-1]
 	visualBars, previewing := a.marketPreviewBars(bars,time.Now().UnixMilli()+a.clock)
 	displayPrice := a.marketLinePrice(last)
-	if previewing && a.quotes[a.symbol].ExchangeTime == 0 {
+	if previewing {
 		displayPrice = visualBars[n-1].C
 	}
 	sc := a.scale
@@ -508,7 +508,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	if st.Type == "baseline" {
 		basePrice = baselineLevel(bars, from, to)
 	}
-	lastCol := a.barInkColor(bars, n-1, k)
+	lastCol := a.barInkColor(visualBars, n-1, k)
 	switch st.Type {
 	case "line", "area":
 		lastCol = st.Line.or(k.accent)

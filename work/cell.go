@@ -199,6 +199,7 @@ type sharedFeed struct {
 	previewPaintPending atomic.Bool
 	previewRecovery chan struct{}
 	lastPreviewPull atomic.Int64
+	closedThrough int64 // UI thread, explicit closed stream rows per source
 	// Nonzero until an overlapping recovery page reaches this local anchor.
 	recoveryAnchor atomic.Int64
 	integrity marketCandleIntegrity

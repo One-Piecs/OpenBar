@@ -655,9 +655,11 @@ func parseHubExtSession(name string) (Session, bool) {
 func (q hubQuote) latest() (hubQuote, bool) {
 	latest := q
 	overnight := strings.EqualFold(q.Session, "overnight")
-	for _, extra := range []*hubQuote{q.Pre, q.Post, q.Overnight} {
+	for _, candidate := range []struct{quote *hubQuote;session string}{{q.Pre,"Pre"},{q.Post,"Post"},{q.Overnight,"Overnight"}} {
+		extra:=candidate.quote
 		if extra != nil && extra.Last != nil && extra.Time > latest.Time {
 			latest = *extra
+			latest.Session=candidate.session
 			overnight = extra == q.Overnight
 		}
 	}
@@ -767,6 +769,10 @@ func (q hubQuote) ticker(id string) (Ticker, bool) {
 		return Ticker{}, false
 	}
 	t := Ticker{Symbol: id, Last: *latest.Last, ExchangeTime: latest.Time * 1000}
+	if IsUSStock(id)&&latest.Time>0{
+		t.HubSession=latest.Session
+		if t.HubSession==""&&USSession(t.ExchangeTime)==SessionRegular{t.HubSession="Intraday"}
+	}
 	if q.Prev != nil && *q.Prev > 0 {
 		t.Open = *q.Prev
 	}
