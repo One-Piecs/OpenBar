@@ -128,17 +128,26 @@ if has_platform "windows/amd64"; then
   (cd "$ROOT_DIR/work" && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim)
 fi
 
-MYGO_ARGS=(build -skip-installer -platform "$PLATFORMS")
-if [ "$SKIP_DMG" = true ]; then
-  MYGO_ARGS+=(-skip-dmg)
+echo "==> Building verified Native desktop packages..."
+mkdir -p "$TMP_DIR/bin"
+GOBIN="$TMP_DIR/bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+NATIVE_ARGS=(auto "$TMP_DIR/bin/mygo" "$TMP_DIR/native" --platform "$PLATFORMS")
+if [ "$SIGN" = true ]; then
+  NATIVE_ARGS+=(--signed)
 fi
-
-echo "==> Running mygo ${MYGO_ARGS[*]}..."
-(
-  cd "$ROOT_DIR/work"
-  MYGO_UPDATER_PRIVATE_KEY="$SIGNING_KEY" \
-    go run github.com/egoist/mygo/cmd/mygo@v0.11.1 "${MYGO_ARGS[@]}"
-)
+if [ "$SKIP_DMG" = true ]; then
+  NATIVE_ARGS+=(--skip-dmg)
+fi
+MYGO_UPDATER_PRIVATE_KEY="$SIGNING_KEY" python3 tools/build-v3-native-desktop.py "${NATIVE_ARGS[@]}"
+# Only replace old platform folders after successful verification.
+mkdir -p "$ROOT_DIR/outputs"
+for slug in darwin-arm64 windows-amd64; do
+  if [ -d "$TMP_DIR/native/$slug" ]; then
+    rm -rf "$ROOT_DIR/outputs/$slug"
+    mv "$TMP_DIR/native/$slug" "$ROOT_DIR/outputs/$slug"
+  fi
+done
+cp "$TMP_DIR/native/native-package-manifest.json" "$ROOT_DIR/outputs/native-package-manifest.json"
 
 RELEASE_DIR="$ROOT_DIR/outputs/release"
 rm -rf "$RELEASE_DIR"

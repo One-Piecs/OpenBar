@@ -362,12 +362,16 @@ echo "==> Building Windows candleshim..."
 mkdir -p "$ROOT_DIR/work/resources/windows-amd64"
 (cd "$ROOT_DIR/work" && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim)
 
-echo "==> Building signed macOS (darwin/arm64) and Windows (windows/amd64) bundles..."
-(
-  cd "$ROOT_DIR/work"
-  MYGO_UPDATER_PRIVATE_KEY="$SIGNING_KEY" \
-    go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build -skip-installer -platform darwin/arm64,windows/amd64
-)
+echo "==> Building verified signed Native macOS and Windows bundles..."
+mkdir -p "$TMP_DIR/bin"
+GOBIN="$TMP_DIR/bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+MYGO_UPDATER_PRIVATE_KEY="$SIGNING_KEY" python3 tools/build-v3-native-desktop.py auto "$TMP_DIR/bin/mygo" "$TMP_DIR/native" --signed
+mkdir -p "$ROOT_DIR/outputs"
+for slug in darwin-arm64 windows-amd64; do
+  rm -rf "$ROOT_DIR/outputs/$slug"
+  mv "$TMP_DIR/native/$slug" "$ROOT_DIR/outputs/$slug"
+done
+cp "$TMP_DIR/native/native-package-manifest.json" "$ROOT_DIR/outputs/native-package-manifest.json"
 
 rm -f "$ROOT_DIR/work/resources/windows-amd64/Candle.exe"
 rmdir "$ROOT_DIR/work/resources/windows-amd64" 2>/dev/null || true

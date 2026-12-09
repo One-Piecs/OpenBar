@@ -208,3 +208,11 @@ Release correction format baseline b051856: three modified Go files
 are gofmt clean; release CLI compiles and both Python build/verification
 scripts pass syntax compilation. Remove temporary formatting workflow.
 Signed publishing and native installation acceptance are still pending.
+
+Local shell packaging bypass fix: build-local.sh and release.sh --local /
+--build-only now call the verified Native builder, as does the former
+ci-build-platforms.sh compatibility entry. Existing platform folders are
+replaced only after successful builds and verification. --skip-dmg is
+preserved; local macOS may generate DMG, Linux creates App/ZIP. Candidate
+CI checks all desktop packaging entry points and records the source commit
+in the artifact manifest. This does not republish any old release.

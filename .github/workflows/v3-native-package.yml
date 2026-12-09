@@ -6,6 +6,12 @@ on:
       - '.github/workflows/v3-native-package.yml'
       - 'tools/build-v3-native-desktop.py'
       - 'tools/check-v3-native-module.py'
+      - 'tools/build-local.sh'
+      - 'tools/release.sh'
+      - 'tools/ci-build-platforms.sh'
+      - 'tools/release.go'
+      - 'tools/verify-native-release.py'
+      - '.github/workflows/release.yml'
       - 'work/**'
   workflow_dispatch:
 permissions:
@@ -26,6 +32,14 @@ jobs:
         with:
           go-version-file: work/go.mod
           cache: false
+      - name: Check desktop entry points
+        run: |
+          for script in tools/build-local.sh tools/release.sh tools/ci-build-platforms.sh; do bash -n "$script"; done
+          python3 -m py_compile tools/build-v3-native-desktop.py tools/verify-native-release.py
+          for file in tools/build-local.sh tools/release.sh tools/ci-build-platforms.sh tools/release.go .github/workflows/release.yml; do
+            grep -q 'tools/build-v3-native-desktop.py' "$file"
+          done
+          go build -o "$RUNNER_TEMP/openbar-release" tools/release.go
       - name: Install packaging tool
         run: GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
       - name: Build and verify actual desktop packages

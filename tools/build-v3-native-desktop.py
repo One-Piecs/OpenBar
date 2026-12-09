@@ -103,6 +103,7 @@ def main():
     parser.add_argument("mygo", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--signed", action="store_true")
+    parser.add_argument("--skip-dmg", action="store_true")
     parser.add_argument("--platform", default="darwin/arm64,windows/amd64")
     args = parser.parse_args()
     mygo, out = args.mygo.resolve(), args.out.resolve()
@@ -117,7 +118,8 @@ def main():
     key = os.environ.get("MYGO_UPDATER_PRIVATE_KEY", "")
     require(not signed or bool(key), "signed build requires updater key")
     original = {p: (ROOT / "work" / p).read_bytes() for p in ("go.mod", "go.sum", "mygo.json")}
-    manifest = {"hub_commit": PIN, "native_build": True, "signed": signed,
+    source_commit = run("git", "rev-parse", "HEAD", capture=True).decode().strip()
+    manifest = {"source_commit": source_commit, "hub_commit": PIN, "native_build": True, "signed": signed,
                 "production_ready": False, "artifacts": {}}
     with tempfile.TemporaryDirectory(prefix="openbar-native-packages-") as tmp:
         temp = Path(tmp)
@@ -155,7 +157,7 @@ def main():
             tree = temp / slug
             shutil.copytree(stage, tree)
             flags = ["build", "-skip-installer", "-platform", target]
-            if not signed or sys.platform != "darwin":
+            if args.skip_dmg or sys.platform != "darwin":
                 flags.append("-skip-dmg")
             run(mygo, *flags, cwd=tree / "work", env=build_env)
             package = tree / "outputs" / slug
