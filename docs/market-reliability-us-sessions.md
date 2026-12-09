@@ -61,3 +61,15 @@ than inventing a continuous history or deleting the old chart.
 The same unresolved anchor is retried at most once per minute per shared
 series, even if previews arrive every second. Non-Hub feeds retain the
 original reconnect behavior.
+
+## Closed-row revision consumption
+
+Native Hub US intraday chart history now explicitly uses unadjusted prices,
+matching the native candle stream; daily/higher history is unchanged. A
+negotiated reconciliation hint can carry versioned, confirmed closed rows.
+OpenBar validates their session, range and price basis, applies them only
+inside the retained chart on a distinct historical callback, and still
+requests fresh history for unresolved portions. Repairs never call the
+real-time price/indicator alert handlers. Cross-provider corporate-action
+basis equivalence (including Yahoo fallback) is not established by this
+change and still requires validation.

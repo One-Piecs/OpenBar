@@ -389,6 +389,8 @@ type hubCandle struct {
 	Close   float64 `json:"close"`
 	Volume  float64 `json:"volume"`
 	Session string  `json:"session"`
+	Revision int64 `json:"revision"`
+	Quality string `json:"quality"`
 }
 
 func (c hubCandle) bar(in Instrument, interval string) Bar {
@@ -404,6 +406,14 @@ func (c hubCandle) bar(in Instrument, interval string) Bar {
 		volume *= 100
 	}
 	return Bar{T: t.UnixMilli(), O: c.Open, H: c.High, L: c.Low, C: c.Close, V: volume, Session: c.Session}
+}
+
+// US intraday history and the native candle stream must use the same
+// unadjusted basis. Keep the existing daily/higher history policy.
+func (h Longbridge) adjustForPeriod(symbol,interval string) string {
+	if h.Adjust!="" {return h.Adjust}
+	if h.usSession(symbol,interval)!="" {return "none"}
+	return "forward"
 }
 
 func (h Longbridge) usSession(symbol, interval string) string {
@@ -514,10 +524,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	if end > 0 {
 		reqCount = min(limit+1, 1000)
 	}
-	adjust := h.Adjust
-	if adjust == "" {
-		adjust = "forward"
-	}
+	adjust := h.adjustForPeriod(symbol,interval)
 	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(reqCount)}, "adjust": {adjust}}
 	if s := h.usSession(symbol, interval); s != "" {
 		q.Set("session", s)
@@ -1337,6 +1344,10 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 }
 
 func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), preview ...func(CandlePricePreview)) error {
+	return h.hubStreamEvents(ctx,symbol,interval,fn,repair,nil,preview...)
+}
+
+func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), preview ...func(CandlePricePreview)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1396,6 +1407,24 @@ func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval 
 	}
 	var hasPreviewCapability, hasRepairCapability bool
 	var lastPreviewAt,lastPreviewT int64
+	revisions:=make(map[int64]int64)
+	acceptRevision:=func(c hubCandle)bool {
+		if revisions[c.Time]>c.Revision {return false}
+		if c.Revision>0 {
+			if len(revisions)>=2048 {
+				for t:=range revisions {
+					if t<c.Time-30*86400 {delete(revisions,t)}
+				}
+				// A bounded map must not forget a revision and accept an old
+				// row. Request a resync instead of growing without limit.
+				if len(revisions)>=2048 {
+					if _,ok:=revisions[c.Time];!ok {return false}
+				}
+			}
+			revisions[c.Time]=c.Revision
+		}
+		return true
+	}
 	clearPreview := func(t int64) {
 		if lastPreviewT != 0 && t >= lastPreviewT && len(preview) != 0 && preview[0] != nil {
 			lastPreviewT = 0
@@ -1415,6 +1444,7 @@ func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval 
 			Reason string `json:"reason"`
 			From int64 `json:"from"`
 			To int64 `json:"to"`
+			Repaired []hubCandle `json:"repairedCandles"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
@@ -1425,9 +1455,21 @@ func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval 
 			hasRepairCapability = slices.Contains(v.Features, "candle_reconcile_hint")
 		}
 		if v.Type == "candle_reconcile_needed" {
-			if hasRepairCapability && repair != nil && v.Symbol == hs && v.Period == interval &&
+			if hasRepairCapability && v.Symbol == hs && v.Period == interval &&
 				v.Reason == "closed_bar_mismatch" && v.From > 0 && v.To >= v.From && v.To <= nowMs/1000 {
-				repair()
+				// Historical corrections are never emitted through the live
+				// bar callback. A range hint still requests verification
+				// because it may contain unresolved rows as well.
+				if corrected!=nil && h.adjustForPeriod(symbol,interval)=="none" {
+					var rows []Bar
+					for _,c:=range v.Repaired {
+						if b,ok:=hubRepairBar(c,in,interval,h.Session,v.From,v.To,nowMs);ok && acceptRevision(c) {
+							rows=append(rows,b)
+						}
+					}
+					if len(rows)>0 {corrected(rows)}
+				}
+				if repair!=nil {repair()}
 			}
 			return nil
 		}
@@ -1441,7 +1483,7 @@ func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval 
 			}
 			return nil
 		}
-		if v.Type == "candlestick" && v.Candle.Time > 0 {
+		if v.Type == "candlestick" && v.Candle.Time > 0 && acceptRevision(v.Candle) {
 			b := v.Candle.bar(in, interval)
 			if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 && !isUSClosedFlatBar(symbol, interval, b) {
 				state.lastNativePush.Store(hubNow().Unix())
@@ -1461,7 +1503,7 @@ func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval 
 			state.mu.Lock()
 			for _, row := range v.Candles[max(0, len(v.Candles)-2):] {
 				c := row.barData()
-				if c.Time <= 0 {
+				if c.Time <= 0 || !acceptRevision(c) {
 					continue
 				}
 				b := c.bar(in, interval)
@@ -1494,8 +1536,14 @@ func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func
 func (h Longbridge) StreamWithPreview(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview func(CandlePricePreview), repair ...func()) error {
 	var onRepair func()
 	if len(repair)>0 { onRepair=repair[0] }
+	return h.StreamWithCorrections(ctx,symbol,interval,fn,preview,onRepair,nil)
+}
+
+// StreamWithCorrections adds a distinct historical-repair path without
+// changing the upstream Feed interface.
+func (h Longbridge) StreamWithCorrections(ctx context.Context,symbol,interval string,fn func(Bar,bool,int64),preview func(CandlePricePreview),onRepair func(),corrected func([]Bar))error{
 	for ctx.Err() == nil {
-		err := h.hubStreamWithRecovery(ctx, symbol, interval, fn, onRepair, preview)
+		err := h.hubStreamEvents(ctx, symbol, interval, fn, onRepair,corrected,preview)
 		if preview != nil {
 			preview(CandlePricePreview{})
 		}

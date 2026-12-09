@@ -705,12 +705,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			})
 		}
 		if lb, ok := feed.(market.Longbridge); ok {
-			lb.StreamWithPreview(ctx, sym, iv, onBar, func(p market.CandlePricePreview) {
+			lb.StreamWithCorrections(ctx, sym, iv, onBar, func(p market.CandlePricePreview) {
 				a.publishCandlePreview(ctx, f, iv, p)
 			}, func() {
 				if ctx.Err() == nil {
 					select { case f.recoverMarket <- struct{}{}: default: }
 				}
+			},func(rows []market.Bar){
+				a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

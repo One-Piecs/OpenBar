@@ -176,3 +176,30 @@ func (f *sharedFeed) requireMarketAnchor(anchor int64){
 func (a *application) marketHistoryUncertain()bool{
 	return a.share!=nil && a.share.recoveryAnchor.Load()>0
 }
+
+// Apply Hub history revisions on the UI thread, never through onPrice or
+// checkIndicatorAlerts. A newer push received before the UI consumes the
+// correction wins, as it does for an in-flight recovery snapshot.
+func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFeed,sym,iv string,rows []market.Bar,w *marketBarWatermark){
+	for _,row:=range rows {w.mark(row.T)}
+	rev:=w.version()
+	a.post(func(){
+		if ctx.Err()!=nil || a.feeds[f.key]!=f {return}
+		rows:=w.safe(rows,rev)
+		if len(rows)==0{return}
+		var recovered []market.Bar
+		a.each(f,func(){
+			before:=a.live()
+			if len(before)==0{return}
+			// A correction must fit the retained chart; a disjoint extension
+			// belongs to the normal anchored-recovery path.
+			inside:=make([]market.Bar,0,len(rows))
+			for _,b:=range rows {if b.T>=before[0].T && b.T<=before[len(before)-1].T {inside=append(inside,b)}}
+			if !marketRecoveryChanges(before,inside){return}
+			if a.cell==a.activeCell(){at:=a.autoState();at.Queue,at.resync,at.SignalT=nil,true,0}
+			a.addBars(inside)
+			recovered=a.live()
+		})
+		if len(recovered)>0 {a.seedIndicatorAlerts(sym,iv,recovered)}
+	})
+}

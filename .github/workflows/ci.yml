@@ -28,6 +28,10 @@ jobs:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
 
+      - name: Resolve pinned closed-repair Hub
+        working-directory: work
+        run: go mod download -json github.com/One-Piecs/longbridge-hub/v2
+
       - name: Vet
         working-directory: work
         run: go vet ./...
@@ -76,6 +80,10 @@ jobs:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
 
+      - name: Resolve pinned closed-repair Hub
+        working-directory: work
+        run: go mod download -json github.com/One-Piecs/longbridge-hub/v2
+
       - name: Build darwin/arm64, windows/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
@@ -100,6 +108,10 @@ jobs:
         with:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
+
+      - name: Resolve pinned closed-repair Hub
+        working-directory: work
+        run: go mod download -json github.com/One-Piecs/longbridge-hub/v2
 
       - name: Build unsigned preview
         run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
