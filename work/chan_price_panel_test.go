@@ -42,3 +42,14 @@ func TestChanPriceDock(t *testing.T) {
 	if a.set.ChanPricePane || !a.set.OrderBook { t.Fatal("depth did not replace price dock") }
 	a.toggleOrderBook()
 }
+
+func TestChanPriceDockSettingsMutualExclusion(t *testing.T) {
+	s := parseSettings([]byte(`{"ChanPricePane":true,"OrderBook":true}`))
+	if !s.ChanPricePane || s.OrderBook {
+		t.Fatal("conflicting persisted docks were not normalized")
+	}
+	s = parseSettings([]byte(`{"OrderBook":true}`))
+	if s.ChanPricePane || !s.OrderBook {
+		t.Fatal("legacy order book preference changed")
+	}
+}

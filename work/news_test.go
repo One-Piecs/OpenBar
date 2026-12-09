@@ -224,7 +224,7 @@ func TestLocalizeNewsURL(t *testing.T) {
 	}
 }
 
-func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
+func TestWatchDetailQuoteStatsIndependentOfChanDock(t *testing.T) {
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
 
@@ -244,9 +244,8 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing 行情 tab: %v", tt.Texts())
 	}
-	chanTabR, ok := tt.Find("缠论")
-	if !ok {
-		t.Fatalf("missing 缠论 tab: %v", tt.Texts())
+	if _, ok := tt.Find("缠论"); ok {
+		t.Fatal("obsolete Chan detail tab still present")
 	}
 	statsR, ok := tt.Find("昨收")
 	if !ok {
@@ -258,16 +257,13 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	if tt.HasText("后续走势预判") {
 		t.Fatalf("chan outlook must not be stacked inside Quote tab: %v", tt.Texts())
 	}
-	if !(tabR.Y < statsR.Y && chanTabR.Y < statsR.Y) {
-		t.Fatalf("unexpected vertical order: quote=%+v chanTab=%+v stats=%+v", tabR, chanTabR, statsR)
+	if tabR.Y >= statsR.Y {
+		t.Fatalf("unexpected vertical order: quote=%+v stats=%+v", tabR, statsR)
 	}
 
-	click(t, tt, "缠论")
-	if a.detailTab != detailTabChan {
-		t.Fatalf("clicking 缠论 tab did not switch detailTab, got %v", a.detailTab)
-	}
-	if tt.HasText("昨收") {
-		t.Fatalf("quote stats must not render inside Chan tab: %v", tt.Texts())
+	click(t, tt, "价位")
+	if !a.set.ChanPricePane || a.detailTab != detailTabQuote || !tt.HasText("昨收") {
+		t.Fatalf("opening levels must preserve quote detail: %v", tt.Texts())
 	}
 	chanR, ok := tt.Find("缠论分析")
 	if !ok {
@@ -283,13 +279,13 @@ func TestWatchDetailQuoteStatsAboveChan(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing 后续走势预判 card: %v", tt.Texts())
 	}
-	if !(chanTabR.Y < chanR.Y && chanR.Y < outlookR.Y) {
-		t.Fatalf("unexpected vertical order in Chan tab: tab=%+v chan=%+v outlook=%+v", chanTabR, chanR, outlookR)
+	if !(chanR.Y < outlookR.Y && chanR.X < statsR.X) {
+		t.Fatalf("Chan must render in a separate dock: chan=%+v outlook=%+v quote=%+v", chanR, outlookR, statsR)
 	}
 
-	click(t, tt, "行情")
-	if a.detailTab != detailTabQuote || !tt.HasText("昨收") || tt.HasText("后续走势预判") {
-		t.Fatalf("switching back to 行情 tab failed: tab=%v texts=%v", a.detailTab, tt.Texts())
+	click(t, tt, "关闭缠论价位面板")
+	if a.set.ChanPricePane || a.detailTab != detailTabQuote || !tt.HasText("昨收") || tt.HasText("后续走势预判") {
+		t.Fatalf("closing levels changed quote detail: %v", tt.Texts())
 	}
 }
 

@@ -621,6 +621,16 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 		a.latestButton(c, k)
 	}
 	if len(a.bars) > 0 {
+		a.zoomBar(c, k, hx, hy, over)
+		a.legends(c, t, k, a.legendBar(hx, hy, over))
+		a.scaleButtons(c, k, over && hx > a.plotW)
+		a.drawingBar(c, t, k)
+		a.plusButton(c, k, hx, hy, over)
+		a.replayBar(c, t, k)
+		a.paperBar(c, t, k)
+		a.realTradingBar(c, t, k)
+		a.realTradingOverlay(c, t, k)
+		// Keep the Chan buttons above chart legend input targets in a narrow plot.
 		for i := range a.indicators {
 			ind := &a.indicators[i]
 			if ind.Kind != "chan" || ind.Hidden {
@@ -719,15 +729,6 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 			})
 			break
 		}
-		a.zoomBar(c, k, hx, hy, over)
-		a.legends(c, t, k, a.legendBar(hx, hy, over))
-		a.scaleButtons(c, k, over && hx > a.plotW)
-		a.drawingBar(c, t, k)
-		a.plusButton(c, k, hx, hy, over)
-		a.replayBar(c, t, k)
-		a.paperBar(c, t, k)
-		a.realTradingBar(c, t, k)
-		a.realTradingOverlay(c, t, k)
 	}
 	if a.older {
 		ui.Text(c, lang.T("正在加载更早的 K 线…")).Absolute().Left(14).Bottom(timeH + 10).FontSize(12).TextColor(t.TextMuted).PassThrough()
