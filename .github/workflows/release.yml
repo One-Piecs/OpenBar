@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - "v*.*.*.*"
+    branches:
+      - release/market-freeze-v015
+    paths:
+      - .github/workflows/release.yml
   workflow_dispatch:
     inputs:
       base_ref:
@@ -37,7 +41,7 @@ concurrency:
 jobs:
   release:
     name: Build, sign, and release
-    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[local-release]')
+    if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && !contains(github.event.head_commit.message, '[local-release]')) || (github.ref_name == 'release/market-freeze-v015' && contains(github.event.head_commit.message, '[freeze-release]'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -64,9 +68,9 @@ jobs:
       - name: Resolve version and release notes
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          EVENT_NAME: ${{ github.ref_name == 'release/market-freeze-v015' && 'workflow_dispatch' || github.event_name }}
           REF_NAME: ${{ github.ref_name }}
-          BASE_REF: ${{ inputs.base_ref }}
+          BASE_REF: ${{ inputs.base_ref || 'main' }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_SKIP_TESTS: ${{ inputs.skip_tests }}
