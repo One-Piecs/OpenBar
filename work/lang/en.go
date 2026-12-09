@@ -35,7 +35,7 @@ var en = map[string]string{
 	"显示分型": "Show fractals", "显示笔": "Show strokes", "显示线段": "Show segments", "显示笔中枢": "Show stroke centers", "显示线段中枢": "Show segment centers",
 	"显示类三买卖": "Show third buy/sell candidates", "类三买候选": "Third buy candidate", "类三卖候选": "Third sell candidate",
 	"缠论价位面板": "Chan levels panel",
-	"打开或关闭缠论价位面板": "Toggle Chan levels panel",
+	"显示或隐藏图表价位标注及缠论价位面板": "Show or hide chart level callouts and the Chan levels panel",
 	"关闭缠论价位面板": "Close Chan levels panel",
 	"请为当前图表启用缠论指标": "Enable the Chan indicator on the active chart",
 	"显示预判价位": "Show outlook levels", "价位": "Levels", "显示或隐藏图表上的预判和计划价位标注": "Show or hide outlook and plan level callouts on the chart",

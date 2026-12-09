@@ -261,7 +261,7 @@ func TestWatchDetailQuoteStatsIndependentOfChanDock(t *testing.T) {
 		t.Fatalf("unexpected vertical order: quote=%+v stats=%+v", tabR, statsR)
 	}
 
-	click(t, tt, "价位")
+	openChanPriceDock(t, tt, a, "价位")
 	if !a.set.ChanPricePane || a.detailTab != detailTabQuote || !tt.HasText("昨收") {
 		t.Fatalf("opening levels must preserve quote detail: %v", tt.Texts())
 	}

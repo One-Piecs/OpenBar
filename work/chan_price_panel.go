@@ -8,7 +8,9 @@ import (
 
 // The levels dock uses the same non-modal layout as the order book and GEX.
 // It has an independent open state and owns no analysis state; the active
-// cell and its existing Chan series remain authoritative.
+// cell and its existing Chan series remain authoritative. The chart Levels
+// button changes callouts and the dock together; the header close changes
+// only the dock, not the indicator parameter.
 func (a *application) toggleChanPricePane() {
 	a.set.ChanPricePane = !a.set.ChanPricePane
 	a.save()

@@ -15,8 +15,7 @@ func TestChanPriceDock(t *testing.T) {
 	tt := newTester(a, true)
 	before := a.area.W
 	ind := &a.indicators[0]
-	show := chanShowCallouts(ind.Params)
-	click(t, tt, "价位")
+	openChanPriceDock(t, tt, a, "价位")
 	tt.Frame()
 	tt.Frame()
 	if !a.set.ChanPricePane || a.set.OrderBook || a.modalOpen() {
@@ -28,14 +27,19 @@ func TestChanPriceDock(t *testing.T) {
 	if !tt.HasText("缠论分析") || !tt.HasText("后续走势预判") {
 		t.Fatal("existing Chan detail not rendered in dock")
 	}
-	if chanShowCallouts(ind.Params) != show || !loadSettings(a.file).ChanPricePane {
-		t.Fatal("dock switch modified chart settings or was not persisted")
+	saved := loadSettings(a.file)
+	if !chanShowCallouts(ind.Params) || !saved.ChanPricePane || !chanShowCallouts(saved.Charts[0].Indicators[0].Params) {
+		t.Fatal("levels button did not persist both original callouts and dock")
 	}
 	click(t, tt, "价位")
-	if a.set.ChanPricePane { t.Fatal("second click did not close dock") }
+	if a.set.ChanPricePane || chanShowCallouts(ind.Params) {
+		t.Fatal("second click did not close dock and disable callouts")
+	}
 	click(t, tt, "价位")
 	click(t, tt, "关闭缠论价位面板")
-	if a.set.ChanPricePane { t.Fatal("header close did not close dock") }
+	if a.set.ChanPricePane || !chanShowCallouts(ind.Params) {
+		t.Fatal("header close must close only the dock")
+	}
 }
 
 func TestChanPriceDockIndependentWindows(t *testing.T) {
@@ -53,7 +57,7 @@ func TestChanPriceDockIndependentWindows(t *testing.T) {
 	a.toggleGEX()
 	tt.Frame()
 	tt.Frame()
-	click(t, tt, "价位")
+	openChanPriceDock(t, tt, a, "价位")
 	if !a.set.ChanPricePane || !a.set.OrderBook || !a.set.GEX {
 		t.Fatal("opening levels closed an independent dock")
 	}
@@ -73,7 +77,7 @@ func TestChanPriceDockIndependentWindows(t *testing.T) {
 	if a.set.ChanPricePane || !a.set.OrderBook || !a.set.GEX {
 		t.Fatal("closing levels affected another dock")
 	}
-	click(t, tt, "价位")
+	openChanPriceDock(t, tt, a, "价位")
 	a.toggleOrderBook()
 	a.toggleGEX()
 	if !a.set.ChanPricePane || a.set.OrderBook || a.set.GEX {
@@ -106,4 +110,14 @@ func TestChanPriceDockWatchWidthAccountsForBoth(t *testing.T) {
 	if got := a.watchMaxWidth(); got != watchMinW+40 {
 		t.Fatalf("both dock widths must be reserved: %v", got)
 	}
+}
+
+// Old settings default to callouts on and the new dock closed. The original
+// button still turns callouts off on the first click; the next turns both on.
+func openChanPriceDock(t *testing.T, tt *ui.Tester, a *application, label string) {
+	t.Helper()
+	if a.set.ChanPricePane { return }
+	click(t, tt, label)
+	if !a.set.ChanPricePane { click(t, tt, label) }
+	if !a.set.ChanPricePane { t.Fatal("levels button did not open Chan dock") }
 }

@@ -656,16 +656,26 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 			}
 			ui.Row(c.Key("chan-plan-toggle")).Absolute().Top(top).Right(axisW + 12).Gap(3).Children(func() {
 				calloutsBtn := ui.ButtonBase(c.Key("chan-callouts-toggle")).Padding(5, 10).Radius(4).Cursor(ui.CursorPointer).
-					Label(lang.T("价位")).Tooltip(lang.T("打开或关闭缠论价位面板"))
+					Label(lang.T("价位")).Tooltip(lang.T("显示或隐藏图表价位标注及缠论价位面板"))
 				calloutsColor := k.text
-				if a.set.ChanPricePane {
+				if showCallouts {
 					calloutsBtn.Background(k.accent)
 					calloutsColor = ui.Hex("#ffffff")
 				} else {
 					calloutsBtn.Background(k.field)
 				}
 				if calloutsBtn.Children(func() { ui.Text(c, lang.T("价位")).FontSize(12).TextColor(calloutsColor) }).Clicked() {
-					a.toggleChanPricePane()
+					// Preserve the original callout toggle, including its
+					// persisted indicator parameter. The dock follows the
+					// new visibility on this explicit chart-button action.
+					ind.fix()
+					if showCallouts {
+						ind.Params[7] = 0
+					} else {
+						ind.Params[7] = 1
+					}
+					a.set.ChanPricePane = !showCallouts
+					a.save()
 					c.Invalidate()
 				}
 				if !showCallouts {

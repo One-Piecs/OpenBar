@@ -49,7 +49,7 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	}
 
 	look("chart")
-	click(t, tt, "Levels")
+	openChanPriceDock(t, tt, a, "Levels")
 	look("chan price dock")
 	click(t, tt, "Close Chan levels panel")
 	click(t, tt, "Wave")
