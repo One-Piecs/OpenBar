@@ -16,6 +16,7 @@ type hubWireEnvelope struct {
 	StreamEpoch  string `json:"streamEpoch"`
 	Sequence     string `json:"sequence"`
 	SequenceScope string `json:"sequenceScope"`
+	Watermark     string `json:"watermark"`
 }
 
 type hubWireState struct {
@@ -62,6 +63,24 @@ func (s *hubWireState) accept(e hubWireEnvelope) error {
 		e.Type == "capabilities" {
 		return fmt.Errorf("%w: sequence or epoch mismatch", errHubResync)
 	}
+	if e.Type == "candlesticks_snapshot" && e.Watermark != e.Sequence {
+		return fmt.Errorf("%w: snapshot watermark mismatch", errHubResync)
+	}
 	s.sequence = n
 	return nil
+}
+
+// Reliable snapshots wrap each candle with finality metadata. Legacy Hub
+// versions send the flat row; both must decode to the same Feed contract.
+type hubSnapshotCandle struct {
+	hubCandle
+	Candle *hubCandle `json:"candlestick"`
+	Confirmed bool `json:"isConfirmed"`
+}
+
+func (r hubSnapshotCandle) barData() hubCandle {
+	if r.Candle != nil {
+		return *r.Candle
+	}
+	return r.hubCandle
 }

@@ -1314,7 +1314,7 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		var v struct {
 			Type      string      `json:"type"`
 			Candle    hubCandle   `json:"candlestick"`
-			Candles   []hubCandle `json:"candlesticks"`
+			Candles   []hubSnapshotCandle `json:"candlesticks"`
 			Confirmed bool        `json:"isConfirmed"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
@@ -1338,7 +1338,8 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		if v.Type == "candlesticks_snapshot" {
 			var toEmit []Bar
 			state.mu.Lock()
-			for _, c := range v.Candles[max(0, len(v.Candles)-2):] {
+			for _, row := range v.Candles[max(0, len(v.Candles)-2):] {
+				c := row.barData()
 				if c.Time <= 0 {
 					continue
 				}
@@ -1434,7 +1435,7 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 			if latest.Time > 0 && latest.Time < lastAt {
 				return nil
 			}
-			if latest.Time > lastAt {
+			if latest.Last != nil && *latest.Last > 0 && latest.Time > lastAt {
 				lastAt = latest.Time
 			}
 			if v.Type == "quote_snapshot" {

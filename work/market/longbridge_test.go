@@ -1351,7 +1351,16 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 			if wsjson.Read(r.Context(), c, &req) != nil {
 				return
 			}
-			// 1. Snapshot: regular lastDone=102, overnightQuote=103.5
+			// A regular quote and a subsequent post-market quote establish the reference.
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "quote_snapshot",
+				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 102, "time": friClose},
+			})
+			_ = wsjson.Write(r.Context(), c, map[string]any{
+				"type": "quote",
+				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 102.8, "time": friClose + 300, "tradeSession": "Post"},
+			})
+			// A later overnight snapshot advances the price watermark.
 			_ = wsjson.Write(r.Context(), c, map[string]any{
 				"type": "quote_snapshot",
 				"data": map[string]any{
@@ -1359,7 +1368,7 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 					"overnightQuote": map[string]any{"lastDone": 103.5, "time": sun2105},
 				},
 			})
-			// 2. Post live push: base must be regularClose=102, not previous-day close 100
+			// A delayed post-market push must not overwrite the overnight snapshot.
 			_ = wsjson.Write(r.Context(), c, map[string]any{
 				"type": "quote",
 				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 102.8, "time": friClose + 300, "tradeSession": "Post"},
@@ -1392,7 +1401,7 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 	}()
 
 	var got []Ticker
-	for len(got) < 4 {
+	for len(got) < 5 {
 		select {
 		case tk := <-gotCh:
 			got = append(got, tk)
@@ -1403,17 +1412,20 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 	cancel()
 	<-done
 
-	if !got[0].ExtKnown || got[0].Ext == nil || got[0].Ext.Session != SessionOvernight || got[0].Ext.Price != 103.5 || got[0].Ext.Base != 102 || got[0].Open != 100 {
-		t.Fatalf("ticker[0] snapshot = %+v ext=%+v", got[0], got[0].Ext)
+	if got[0].Last != 102 {
+		t.Fatalf("regular snapshot = %+v", got[0])
 	}
 	if !got[1].ExtKnown || got[1].Ext == nil || got[1].Ext.Session != SessionPost || got[1].Ext.Price != 102.8 || got[1].Ext.Base != 102 {
 		t.Fatalf("ticker[1] Post = %+v ext=%+v", got[1], got[1].Ext)
 	}
-	if !got[2].ExtKnown || got[2].Ext == nil || got[2].Ext.Session != SessionOvernight || got[2].Ext.Price != 104.25 || got[2].Ext.Base != 102 {
-		t.Fatalf("ticker[2] Overnight = %+v ext=%+v", got[2], got[2].Ext)
+	if !got[2].ExtKnown || got[2].Ext == nil || got[2].Ext.Session != SessionOvernight || got[2].Ext.Price != 103.5 || got[2].Ext.Base != 102 || got[2].Open != 100 {
+		t.Fatalf("ticker[2] snapshot = %+v ext=%+v", got[2], got[2].Ext)
 	}
-	if !got[3].ExtKnown || got[3].Ext != nil || got[3].Last != 105 {
-		t.Fatalf("ticker[3] Intraday = %+v ext=%+v", got[3], got[3].Ext)
+	if !got[3].ExtKnown || got[3].Ext == nil || got[3].Ext.Session != SessionOvernight || got[3].Ext.Price != 104.25 || got[3].Ext.Base != 102 {
+		t.Fatalf("ticker[3] Overnight = %+v ext=%+v", got[3], got[3].Ext)
+	}
+	if !got[4].ExtKnown || got[4].Ext != nil || got[4].Last != 105 {
+		t.Fatalf("ticker[4] Intraday = %+v ext=%+v", got[4], got[4].Ext)
 	}
 }
 
