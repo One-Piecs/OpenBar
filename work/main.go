@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"candle/market/v3child"
+ "candle/market/v3feed"
 	_ "time/tzdata" // the zones the settings offer, on machines without Go
 
 	"github.com/egoist/mygo"
@@ -84,7 +85,10 @@ func main() {
 		}
 		return
 	}
-	childOpts,childErr:=parseV3ChildLaunch(os.Args[1:])
+	nativeOpts,nativeErr:=parseV3NativeLaunch(os.Args[1:])
+ if nativeErr!=nil{fmt.Fprintln(os.Stderr,nativeErr);os.Exit(2)}
+ if nativeOpts!=nil{os.Args=os.Args[:1]}
+ childOpts,childErr:=parseV3ChildLaunch(os.Args[1:])
 	if childErr!=nil{fmt.Fprintln(os.Stderr,childErr);os.Exit(2)}
 	if childOpts!=nil{os.Args=os.Args[:1]}
 	if reservedResearchArgs(os.Args[1:]) {
@@ -103,7 +107,18 @@ func main() {
 	bin := market.Binance{HTTP: &http.Client{Transport: tr, Timeout: 30 * time.Second}}
 	var win *mygo.Window
 	set := loadSettings(file)
-	var ownedChild *v3child.Child
+	var nativeOwner *v3feed.LocalOwner
+ if nativeOpts!=nil{
+  if set.HubV2||set.HubOff||os.Getenv("OPENBAR_V3_HUB_URL")!=""||os.Getenv("OPENBAR_V3_LAN_CA_FILE")!=""||os.Getenv("OPENBAR_V3_LAN_TOKEN")!=""{
+   fmt.Fprintln(os.Stderr,"Native V3 requires enabled V3 settings and no external Hub/LAN configuration");os.Exit(2)
+  }
+  ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second)
+  nativeOwner,nativeErr=v3feed.OpenLocalOwner(ctx,*nativeOpts)
+  cancel()
+  if nativeErr!=nil{fmt.Fprintln(os.Stderr,nativeErr);os.Exit(1)}
+  defer closeV3NativeOwner(nativeOwner)
+ }
+ var ownedChild *v3child.Child
 	if childOpts!=nil{
 		base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
 		if set.HubV2||set.HubOff||(base!=""&&base!=v3child.Base){
@@ -125,6 +140,7 @@ func main() {
 		mygo.App.WhenReady(func() { win.Update(fn) })
 	})
 	a.v3LocalChild=ownedChild!=nil
+ a.v3NativeOwner=nativeOwner
 	a.upd = myGoUpdates()
 	a.icons.dir = iconDir()
 	a.notifyDesktop = func(title, body string) {
@@ -203,6 +219,7 @@ func main() {
 	})
 	if err := mygo.App.Run(); err != nil {
 		if ownedChild!=nil{_ = ownedChild.Stop()}
+        closeV3NativeOwner(nativeOwner)
 		os.Exit(1)
 	}
 }

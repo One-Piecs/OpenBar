@@ -1,0 +1,37 @@
+package v3feed
+
+import (
+ "context"
+ "errors"
+ "sync/atomic"
+)
+
+var ErrNativeBuild = errors.New("Native V3 requires the verified SDK build")
+var ErrNativeOwnerClosed = errors.New("Native V3 application owner closed")
+
+type LocalOwnerConfig struct {
+ DataDir,ClientID,Scope,FactorSource,ProxyURL string
+ RetentionAllowed bool
+}
+
+// LocalOwner is one application-lifetime owner, not a chart-scoped client.
+// Closing permanently disables admission. Repeated Close may finish a
+// previous timed-out drain; it never permits a replacement owner.
+type LocalOwner struct {
+ scope string
+ client func(int)(MarketDataClient,error)
+ close func(context.Context)error
+ closed atomic.Bool
+}
+func(o *LocalOwner)Scope()string{if o==nil{return ""};return o.scope}
+func(o *LocalOwner)Client(maxBars int)(MarketDataClient,error){
+ if o==nil||o.closed.Load(){return nil,ErrNativeOwnerClosed}
+ if maxBars<1||maxBars>10000{return nil,ErrInvalid}
+ return o.client(maxBars)
+}
+func(o *LocalOwner)Close(ctx context.Context)error{
+ if o==nil{return nil}
+ if ctx==nil{return ErrInvalid}
+ o.closed.Store(true)
+ return o.close(ctx)
+}

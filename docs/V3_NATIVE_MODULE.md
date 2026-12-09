@@ -65,3 +65,15 @@ shutdown. No factor fallback or new data authority is claimed.
 P5.6 format baseline 8728e96: seven affected Go sources were formatted
 with the selected Go toolchain and checked for idempotence. The one-shot
 workflow is removed, and the strict Native compatibility gate covers them.
+
+P5.7 explicit desktop entry: --v3-native-hub -data-dir ABS_PATH -scope SCOPE
+[-client-id ID] [-factor-source SOURCE] -allow-retention -confirm-owner-stopped.
+Requires the verified dual build tags, enabled V3 settings, and no external
+Hub/LAN configuration. Reuses existing V3 cached OAuth authorization only;
+no interactive OAuth, no auto-fallback. Startup deadline is separate from
+Engine lifetime. The application holds one LocalOwner; chart leases do not
+close it. Ordinary chart, quote display/watch and permission paths select
+Native through the owner. Legacy transport-only provisional SSE is refused
+in Native mode pending a direct equivalent. The normal desktop route and
+research/CLI entries remain unchanged. Native compatibility CI additionally
+builds the actual Windows desktop on Linux and runs Windows desktop tests.

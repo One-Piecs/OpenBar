@@ -48,8 +48,14 @@ def main():
         "sync.go", "sync_plan.go", "quote.go", "quote_sse.go", "permissions.go",
         "native_sync.go", "native_market.go", "native_market_test.go",
         "factor_http.go", "raw_roll.go", "market_client.go",
-        "native_projection.go", "native_projection_test.go")]
-    sources.append(ROOT / "work/v3_chart_feed.go")
+        "native_projection.go", "native_projection_test.go",
+        "local_owner.go", "local_owner_verified.go", "local_owner_stock.go",
+        "local_owner_test.go")]
+    sources.extend(ROOT / "work" / name for name in (
+        "v3_chart_feed.go", "main.go", "app.go", "settings_view.go",
+        "v3_remote.go", "v3_quote_display.go", "v3_quote_sse.go",
+        "v3_permission_view.go", "v3_quote_watch_owner.go",
+        "v3_native_launch.go", "v3_native_launch_test.go"))
     require(not run("gofmt", "-l", *sources, capture=True).strip(),
             "native adapter Go sources must be gofmt clean")
     original = {name: (ROOT / "work" / name).read_bytes()
@@ -93,6 +99,19 @@ def main():
             "./market", "./market/v3feed", "./market/v3child", cwd=ROOT / "work")
         run("go", "vet", "-modfile=" + str(mod), "-mod=mod",
             "-tags=hub_native_sdk,openbar_v3_native", "./market/...", cwd=ROOT / "work")
+        # Windows can execute desktop tests; Linux also cross-compiles the
+        # actual Native desktop binary without consuming a macOS runner.
+        if os.name == "nt":
+            run("go", "test", "-modfile=" + str(mod), "-mod=mod",
+                "-count=1", "-tags=hub_native_sdk,openbar_v3_native",
+                ".", cwd=ROOT / "work")
+        else:
+            subprocess.run(
+                ["go", "build", "-modfile=" + str(mod), "-mod=mod",
+                 "-tags=hub_native_sdk,openbar_v3_native", "-o",
+                 str(work / "OpenBar-native.exe"), "."],
+                cwd=ROOT / "work", env=dict(ENV, GOOS="windows", GOARCH="amd64"),
+                check=True)
     require(all((ROOT / "work" / name).read_bytes() == data for name, data in original.items()),
             "tracked application module changed")
     require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),

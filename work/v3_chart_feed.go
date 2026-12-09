@@ -16,6 +16,7 @@ import (
 // v3ChartFeed is a cache-first ordinary chart adapter. Only the shared
 // chart loader may invoke explicitly authorized empty-cache auto-fill.
 type v3ChartFeed struct {
+ owner *v3feed.LocalOwner
 	base, token                string
 	lanCA, lanToken            string
 	expectedScope, expectedPin string // optional owner preconditions; pin used by Doctor only
@@ -34,7 +35,17 @@ func newV3ChartFeed(extended bool) v3ChartFeed {
 	return v3ChartFeed{base: base, token: os.Getenv("LB_HUB_TOKEN"), lanCA: os.Getenv("OPENBAR_V3_LAN_CA_FILE"), lanToken: os.Getenv("OPENBAR_V3_LAN_TOKEN"), expectedScope: os.Getenv("OPENBAR_V3_EXPECTED_SCOPE"), extended: extended, intradayAdjustment: os.Getenv("OPENBAR_V3_INTRADAY_ADJUSTMENT"), websocket: os.Getenv("OPENBAR_V3_REVISION_TRANSPORT") == "ws", historyDays: os.Getenv("OPENBAR_V3_HISTORY_DAYS"), dailyHistoryDays: os.Getenv("OPENBAR_V3_DAILY_HISTORY_DAYS")}
 }
 
+func (a *application) chartV3Feed(extended bool) v3ChartFeed {
+ v:=newV3ChartFeed(extended)
+ if a.v3NativeOwner!=nil{
+  v.owner=a.v3NativeOwner
+  v.base,v.token,v.lanCA,v.lanToken="","","",""
+  v.expectedScope=v.owner.Scope()
+ }
+ return v
+}
 func (a *application) useV3Hub(sym string) bool {
+ if a.v3NativeOwner!=nil{return market.IsUSStock(sym)||market.IsEastmoney(sym)}
 	return !a.set.HubOff && !a.set.HubV2 && (market.IsUSStock(sym) || market.IsEastmoney(sym))
 }
 
@@ -47,6 +58,7 @@ func (a *application) v3SnapshotChart() bool {
 }
 
 func (v v3ChartFeed) FeedSource() string {
+ if v.owner!=nil{return "Longbridge Hub V3 Native (cache, not live)"}
 	if v.websocket {
 		return "Longbridge Hub V3 (cache, WS revisions, not live)"
 	}
@@ -133,7 +145,7 @@ func (v v3ChartFeed) open(ctx context.Context, sym, iv string, end int64, limit 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	c, e := v.client(10000)
+	c, e := v.marketClient(10000)
 	if e != nil {
 		return nil, e
 	}

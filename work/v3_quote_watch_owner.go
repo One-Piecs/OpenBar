@@ -14,6 +14,7 @@ import(
 // Do not log this key. A finished watch remains owned until the route
 // changes, so unrelated watchlist edits cannot reset exhausted budgets.
 type quoteWatchKey struct{
+ owner *v3feed.LocalOwner
 	symbol,base,token string
 	lanCA,lanToken string
 	renew,multi bool
@@ -77,8 +78,8 @@ func(a *application) syncQuoteWatch(){
 	if !v3QuoteSSEEnabled(){a.stopQuoteWatch();return}
 	ss:=a.quoteWatchSymbols(multi)
 	if len(ss)==0{a.stopQuoteWatch();return}
-	v:=newV3ChartFeed(false)
-	key:=quoteWatchKey{symbol:strings.Join(ss,","),base:v.base,token:v.token,lanCA:v.lanCA,lanToken:v.lanToken,renew:liveRenewalEnabled(),multi:multi}
+	v:=a.chartV3Feed(false)
+	key:=quoteWatchKey{owner:v.owner,symbol:strings.Join(ss,","),base:v.base,token:v.token,lanCA:v.lanCA,lanToken:v.lanToken,renew:liveRenewalEnabled(),multi:multi}
 	ctx,changed:=a.v3QuoteWatch.reconcile(key)
 	if !changed{return}
 	clear(a.v3DisplayQuotes)

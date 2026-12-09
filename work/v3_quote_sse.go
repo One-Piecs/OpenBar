@@ -48,7 +48,7 @@ func(a *application) startV3QuoteSSE(ctx context.Context,key quoteWatchKey,ss []
 	}
 	if len(symbols)==0||len(symbols)>v3feed.MaxQuoteStreamSymbols||len(names)!=len(symbols){return}
 	a.spawn(func(){
-		c,e:=(v3ChartFeed{base:key.base,token:key.token,lanCA:key.lanCA,lanToken:key.lanToken}).client(1);if e!=nil{return}
+		c,e:=(v3ChartFeed{owner:key.owner,base:key.base,token:key.token,lanCA:key.lanCA,lanToken:key.lanToken}).marketClient(1);if e!=nil{return}
 		defer c.Close()
 		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(b quoteDisplayBatch){
 			a.adoptQuoteBatch(ctx,key,names,b)
@@ -65,7 +65,9 @@ func(a *application) startV3QuoteSSE(ctx context.Context,key quoteWatchKey,ss []
 					offer(batch.snapshot())
 				}
 				var e error
-				if key.multi{e=c.WatchQuotesSSE(ctx,symbols,observe)}else{e=c.WatchQuoteSSE(ctx,symbols[0],observe)}
+				if h,ok:=c.(*v3feed.Client);ok{
+ if key.multi{e=h.WatchQuotesSSE(ctx,symbols,observe)}else{e=h.WatchQuoteSSE(ctx,symbols[0],observe)}
+ }else{e=c.WatchQuotes(ctx,symbols,observe)}
 				offer(quoteDisplayBatch{})
 				if !heard||ctx.Err()!=nil{return liveStop}
 				if errors.Is(e,v3feed.ErrQuoteStreamEnded)||errors.Is(e,context.DeadlineExceeded){return liveRenew}

@@ -66,9 +66,9 @@ func (a *application) startV3DisplayQuotes(ctx context.Context,list []string){
 		if len(symbols)==v3feed.MaxQuoteSymbols{break}
 	}
 	if len(symbols)==0{return}
-	v:=newV3ChartFeed(false)
+	v:=a.chartV3Feed(false)
 	a.spawn(func(){
-		c,e:=v.client(1)
+		c,e:=v.marketClient(1)
 		if e!=nil{return}
 		defer c.Close()
 		for{

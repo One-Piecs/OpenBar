@@ -33,7 +33,7 @@ func(a *application) queryV3PermissionView(probe,refresh bool){
 	v:=&a.v3PermissionUI
 	if v.busy||!a.dialog||a.set.HubOff||a.set.HubV2||probe&&refresh{return}
 	if refresh&&(v.report==nil||!v.report.Permissions.RefreshSupported){return}
-	feed:=newV3ChartFeed(false)
+	feed:=a.chartV3Feed(false)
 	symbol:=strings.ToUpper(strings.TrimSpace(v.symbol))
 	if probe&&symbol==""{v.message="请输入证券代码";return}
 	v.gen++;gen:=v.gen
@@ -46,7 +46,9 @@ func(a *application) queryV3PermissionView(probe,refresh bool){
 		defer cancel()
 		var report v3feed.PermissionReport
 		var result v3feed.PermissionProbeReport
-		c,e:=v3feed.New(feed.base,feed.token,1)
+		var c v3feed.MarketDataClient
+ var e error
+ if feed.owner!=nil{c,e=feed.owner.Client(1)}else{c,e=v3feed.New(feed.base,feed.token,1)}
 		if e==nil{
 			defer c.Close()
 			if probe{result,e=c.ProbePermission(ctx,symbol)}else if refresh{report,e=c.RefreshPermissions(ctx)}else{report,e=c.Permissions(ctx)}

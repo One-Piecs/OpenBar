@@ -237,6 +237,7 @@ type application struct {
 	hubTestGen        int
 	v3PermissionUI    v3PermissionViewState
 	v3LocalChild      bool
+ v3NativeOwner *v3feed.LocalOwner
 	hubTestedFor      hubConfig
 	hubAutoQueried    bool
 	hubAuthChanged    bool
@@ -388,13 +389,13 @@ func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
 	return market.LongbridgeResolverConfig{
 		ManualURL:       a.set.HubURL,
 		ManualToken:     a.set.HubToken,
-		EmbeddedEnabled: !a.set.HubOff && a.set.HubV2 && !a.set.HubEmbeddedOff,
+		EmbeddedEnabled: a.v3NativeOwner==nil && !a.set.HubOff && a.set.HubV2 && !a.set.HubEmbeddedOff,
 	}
 }
 
 func (a *application) syncHubConfig() {
 	// Do not start V2 or switch owners during an explicit V3 child session.
-	if a.v3LocalChild{a.set.HubV2=false;a.set.HubOff=false}
+	if a.v3LocalChild||a.v3NativeOwner!=nil{a.set.HubV2=false;a.set.HubOff=false}
 	if a.embeddedHub != nil {
 		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
 		if !a.set.HubV2 || a.set.HubOff { _ = a.embeddedHub.Stop() }
@@ -406,6 +407,8 @@ func (a *application) syncHubConfig() {
 
 func (a *application) close() {
 	a.stopQuoteWatch()
+ a.resetV3PermissionView()
+ closeV3NativeOwner(a.v3NativeOwner)
 	a.cancelHubOAuth()
 	if a.waveData != nil {
 		a.waveData.close()
@@ -461,6 +464,8 @@ func (a *application) openTab(t *tab) {
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
 	a.stopQuoteWatch()
+ a.resetV3PermissionView()
+ closeV3NativeOwner(a.v3NativeOwner)
 	if a.stopWatch!=nil{a.stopWatch()}
 	for _, cl := range a.allCells() {
 		a.on(cl, func() {
@@ -1322,7 +1327,7 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
-	if a.useV3Hub(sym) { return newV3ChartFeed(a.set.StocksETH) }
+	if a.useV3Hub(sym) { return a.chartV3Feed(a.set.StocksETH) }
 	switch {
 	case strings.HasPrefix(sym, "US:"):
 		if a.set.HubOff {
@@ -1348,7 +1353,7 @@ func (a *application) feedOf(sym string) market.Feed {
 // stock's with extended hours when StocksETH is enabled. It reads the
 // settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
-	if a.useV3Hub(sym) { return newV3ChartFeed(a.set.StocksETH) }
+	if a.useV3Hub(sym) { return a.chartV3Feed(a.set.StocksETH) }
 	if market.IsYahoo(sym) {
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH

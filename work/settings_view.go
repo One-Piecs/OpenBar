@@ -244,7 +244,7 @@ func (a *application) cancelHubOAuth() {
 }
 
 func (a *application) startHubOAuth() {
-	if !a.set.HubV2 || a.embeddedHub == nil || a.hubOAuthLoggingIn {
+	if a.v3NativeOwner!=nil || !a.set.HubV2 || a.embeddedHub == nil || a.hubOAuthLoggingIn {
 		return
 	}
 	a.cancelHubOAuth()
@@ -772,7 +772,9 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	section(c, t, "Longbridge Hub")
 	ui.Text(c, lang.T("默认 Hub V3：美股/港股及受支持的沪深股票缓存，支持美股延长时段独立分钟缓存、常规时段日线及有明确边界的周月线，非实时行情，缺失时不自动回退。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
-	if a.v3LocalChild{
+	if a.v3NativeOwner!=nil{
+  ui.Text(c, "本次使用 V3 进程内行情引擎；退出后才能切换行情所有者。").FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+ }else if a.v3LocalChild{
 		ui.Text(c,lang.T("本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	}else{
 		row(c, "启用", func() {
@@ -784,7 +786,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Checkbox(c.Key("hub-v2"), &a.set.HubV2, lang.T("使用旧版 Hub V2（显式回滚）"))
 		})
 	}
-	if !a.set.HubV2 {
+	if !a.set.HubV2 && a.v3NativeOwner==nil {
 		ui.Text(c, lang.T("V3: OPENBAR_V3_HUB_URL（默认 http://127.0.0.1:44131）、LB_HUB_TOKEN。旧版地址、令牌与 OAuth 仅在 V2 模式使用。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	}
 	if !a.set.HubV2 && !a.set.HubOff { a.v3PermissionPanel(c,t,k) } else { a.resetV3PermissionView() }
