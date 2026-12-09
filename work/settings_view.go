@@ -887,7 +887,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 				})
 			}
 			if a.nativePrefs.MemberID != "" {
-				ui.Text(c, lang.T("内嵌分钟线和日线支持不复权缓存；同账户续期保留数据。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+				ui.Text(c, lang.T("内嵌暂支持常规时段、不复权分钟线和日线。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 			}
 		}
 		if (pending || draft.HubOff || (nativeRequested && (a.nativeStart != nil || a.nativeAuthBusy))) && (a.v3PermissionUI.busy || a.v3PermissionUI.report != nil || a.v3PermissionUI.probe != nil) {

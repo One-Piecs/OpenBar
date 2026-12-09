@@ -39,4 +39,5 @@ func init() {
 	en["长桥行情引擎未就绪"] = "Longbridge engine is not ready"
 	en["长桥行情查询超时"] = "Longbridge market data query timed out"
 	en["长桥权限响应或连接配置无效"] = "Invalid Longbridge permission response or connection configuration"
+	en["内嵌暂支持常规时段、不复权分钟线和日线。"] = "Built-in history currently supports regular-session, unadjusted minute and daily bars."
 }

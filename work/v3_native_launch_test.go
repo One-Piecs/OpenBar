@@ -155,3 +155,20 @@ func TestNativeLogoutRetainsMemberHistory(t *testing.T) {
 		t.Fatal(back, err)
 	}
 }
+
+func TestNativeDesktopEffectiveSession(t *testing.T) {
+	t.Setenv("OPENBAR_V3_HUB_URL", "")
+	a := testApp()
+	a.set.HubV2 = false
+	a.set.HubOff = false
+	a.set.StocksETH = true
+	a.set.V3HubURL = ""
+	a.set.V3HubEmbeddedOff = false
+	v := a.chartV3Feed(true)
+	if v3feed.NativeDesktopBuild() && (v.owner == nil || v.extended) {
+		t.Fatal("native default route must use the supported regular-session sync contract")
+	}
+	if !a.set.StocksETH {
+		t.Fatal("global extended-session preference was changed")
+	}
+}

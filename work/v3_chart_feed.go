@@ -50,6 +50,9 @@ func (a *application) chartV3Feed(extended bool) v3ChartFeed {
 	if v.owner != nil {
 		v.base, v.token, v.lanCA, v.lanToken = "", "", "", ""
 		v.expectedScope = v.owner.Scope()
+		// The Native sync contract currently admits regular sessions only.
+		// Keep the user's global ETH preference for V2/external feeds.
+		v.extended = false
 	}
 	return v
 }
@@ -388,7 +391,9 @@ func (a *application) publishV3Chart(ctx context.Context, f *sharedFeed, v v3Cha
 			} else {
 				a.streamSource += "; forward adjusted"
 			}
-			if a.eth() {
+			if v.owner != nil && market.IsUSStock(a.symbol) && v3ChartMinutes(a.interval) > 0 {
+				a.streamSource += "; regular session only"
+			} else if a.eth() {
 				a.streamSource += "; all-session coverage unknown"
 			}
 			if e != nil {

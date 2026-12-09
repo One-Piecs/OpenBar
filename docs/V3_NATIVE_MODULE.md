@@ -227,3 +227,10 @@ on factor errors). Weekly/monthly and live provisional support remain
 separate limitations. Login can apply only the source draft; permission
 row is compact and reports the failure category. Live-account chart
 acceptance and signed packaging remain required.
+
+The desktop default StocksETH=true otherwise requests an all-session
+snapshot that the regular-session sync contract cannot populate. Native
+charts now explicitly select regular-session history, preserve the global
+preference for other routes, and label the limitation in settings and
+source status. No extended-session history support is claimed. Initial
+format baseline 445fa5c passed; the remaining edits require final CI.
