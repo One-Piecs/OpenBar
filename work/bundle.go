@@ -64,6 +64,8 @@ func machineOwn(s, from settings) settings {
 	s.HubOff, s.HubURL, s.HubToken = from.HubOff, from.HubURL, from.HubToken
 	s.HubV2 = from.HubV2
 	s.HubEmbeddedOff, s.HubRegion = from.HubEmbeddedOff, from.HubRegion
+	s.V3HubURL, s.V3HubToken, s.V3HubCA = from.V3HubURL, from.V3HubToken, from.V3HubCA
+	s.V3HubEmbeddedOff = from.V3HubEmbeddedOff
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt
 	s.OrderConfirm = from.OrderConfirm

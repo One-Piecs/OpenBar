@@ -14,7 +14,7 @@ func TestDesktopNativeSelection(t *testing.T) {
 	if v3NativeDesktopSelected(settings{}, false, "") != v3feed.NativeDesktopBuild() {
 		t.Fatal("default route")
 	}
-	for _, s := range []settings{{HubOff: true}, {HubV2: true}} {
+	for _, s := range []settings{{HubOff: true}, {HubV2: true}, {V3HubEmbeddedOff:true}, {V3HubURL:"http://127.0.0.1:44131"}} {
 		if v3NativeDesktopSelected(s, false, "") {
 			t.Fatal("explicit legacy selection ignored")
 		}
@@ -107,4 +107,30 @@ func TestLegacyUnboundHistoryNotAdopted(t *testing.T) {
 	if err != nil || state.Legacy[old.Profile] != old {
 		t.Fatal(state, err)
 	}
+}
+
+func TestConfiguredV3FeedIndependentCredentials(t *testing.T){
+ env:=v3ChartFeed{base:"http://127.0.0.1:44131",token:"env",lanCA:"env-ca",lanToken:"env-lan"}
+ s:=settings{HubURL:"http://127.0.0.1:44130",HubToken:"v2",V3HubURL:"https://192.168.1.2:44131",V3HubToken:"v3",V3HubCA:"ca"}
+ v:=configuredV3Feed(env,s,"")
+ if v.base!=s.V3HubURL||v.token!="v3"||v.lanToken!="v3"||v.lanCA!="ca"{t.Fatal("manual route")}
+ v=configuredV3Feed(env,s,env.base)
+ if v.base!=env.base||v.token!=env.token||v.lanToken!=env.lanToken{t.Fatal("explicit environment route")}
+ s.V3HubToken=""
+ v=configuredV3Feed(env,s,"")
+ if v.token!=""||v.lanToken!=""{t.Fatal("mixed credentials")}
+ restored:=machineOwn(settings{},s)
+ if restored.HubURL!=s.HubURL||restored.HubToken!=s.HubToken||restored.V3HubURL!=s.V3HubURL||restored.V3HubCA!=s.V3HubCA{t.Fatal("machine-local settings lost")}
+}
+func TestNativeLogoutRetainsMemberHistory(t *testing.T){
+ file:=filepath.Join(t.TempDir(),"settings.json")
+ p,err:=saveAuthorizedDesktopPrefs(file,nativeDesktopPrefs{},"first","123")
+ if err!=nil{t.Fatal(err)}
+ next:=p;next.RetentionAllowed=true
+ p,err=saveDesktopNativePrefs(file,p,next);if err!=nil{t.Fatal(err)}
+ off,err:=logoutDesktopNativePrefs(file,p)
+ if err!=nil||off!=(nativeDesktopPrefs{}){t.Fatal(off,err)}
+ s,err:=readDesktopNativeState(file);if err!=nil||s.Accounts["123"]!=p{t.Fatal("account index lost",err)}
+ back,err:=saveAuthorizedDesktopPrefs(file,off,"renewed","123")
+ if err!=nil||back.Profile!=p.Profile||!back.RetentionAllowed{t.Fatal(back,err)}
 }

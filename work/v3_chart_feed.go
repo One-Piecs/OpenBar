@@ -37,9 +37,11 @@ func newV3ChartFeed(extended bool) v3ChartFeed {
 
 func (a *application) chartV3Feed(extended bool) v3ChartFeed {
 	v := newV3ChartFeed(extended)
-	v.owner = a.v3NativeOwner
-	if v.owner == nil {
-		v.owner = a.v3NativeRestartOwner
+	v = configuredV3Feed(v,a.set,os.Getenv("OPENBAR_V3_HUB_URL"))
+	if v3NativeDesktopSelected(a.set,a.v3LocalChild,os.Getenv("OPENBAR_V3_HUB_URL")) {
+		v.owner = a.v3NativeOwner
+		if v.owner == nil {v.owner=a.v3NativeRestartOwner}
+		if v.owner == nil {v.owner=v3feed.UnavailableLocalOwner()}
 	}
 	if v.owner != nil {
 		v.base, v.token, v.lanCA, v.lanToken = "", "", "", ""
@@ -48,9 +50,6 @@ func (a *application) chartV3Feed(extended bool) v3ChartFeed {
 	return v
 }
 func (a *application) useV3Hub(sym string) bool {
-	if a.v3NativeOwner != nil {
-		return market.IsUSStock(sym) || market.IsEastmoney(sym)
-	}
 	return !a.set.HubOff && !a.set.HubV2 && (market.IsUSStock(sym) || market.IsEastmoney(sym))
 }
 

@@ -65,13 +65,7 @@ func (a *application) queryV3PermissionView(probe, refresh bool) {
 		defer cancel()
 		var report v3feed.PermissionReport
 		var result v3feed.PermissionProbeReport
-		var c v3feed.MarketDataClient
-		var e error
-		if feed.owner != nil {
-			c, e = feed.owner.Client(1)
-		} else {
-			c, e = v3feed.New(feed.base, feed.token, 1)
-		}
+		c,e:=feed.marketClient(1)
 		if e == nil {
 			defer c.Close()
 			if probe {
@@ -141,7 +135,7 @@ func (a *application) v3PermissionPanel(c *ui.Context, t *ui.Theme, k palette) {
 		ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
 	} else {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("v3-permissions"), lang.T("读取行情权限")).Clicked() {
+			if ui.Button(c.Key("v3-permissions"), lang.T("测试并查询行情")).Clicked() {
 				a.queryV3PermissionView(false, false)
 			}
 			if !v.busy && v.report != nil && v.report.Permissions.RefreshSupported && ui.Button(c.Key("v3-permissions-refresh"), lang.T("刷新权限")).Clicked() {

@@ -56,6 +56,8 @@ type hubConfig struct {
 	url, token  string
 	embeddedOff bool
 	region      string
+	v3URL, v3Token, v3CA string
+	v3EmbeddedOff bool
 }
 
 // application is the window's state. Everything here belongs to the main
@@ -230,6 +232,7 @@ type application struct {
 	beforeAPIPort            int
 	apiPortInput             string
 	beforeHub                hubConfig
+	hubDraft hubConfig
 	hubTesting               bool
 	hubSource                market.LongbridgeSource
 	hubMeta                  *market.LongbridgeMeta
@@ -402,7 +405,7 @@ func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
 
 func (a *application) syncHubConfig() {
 	// Do not start V2 or switch owners during an explicit V3 child session.
-	if a.v3LocalChild || a.v3NativeOwner != nil {
+	if a.v3LocalChild {
 		a.set.HubV2 = false
 		a.set.HubOff = false
 	}

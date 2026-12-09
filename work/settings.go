@@ -53,6 +53,9 @@ type settings struct {
 	HubURL, HubToken string `json:",omitempty"`
 	HubEmbeddedOff   bool   `json:",omitempty"`
 	HubRegion        string `json:",omitempty"`
+	// V3 endpoints are machine-local and independent of the V2 rollback config.
+	V3HubURL, V3HubToken, V3HubCA string `json:",omitempty"`
+	V3HubEmbeddedOff bool `json:",omitempty"`
 	// Sections are the watchlist's sections in the order they show, by key
 	// (crypto, futures, us); Folded those folded away.
 	Sections []string `json:",omitempty"`

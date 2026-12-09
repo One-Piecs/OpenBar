@@ -151,3 +151,15 @@ gate. A normal app reopen still applies the selected credential.
 Account identity format baseline 0e6c672: eight affected Go sources checked
 with the selected gofmt (three required changes). The one-shot formatter
 workflow is removed; the Hub pin includes the formatting-only correction.
+
+V2/V3 settings parity first gate: machine-local V3 URL/token/CA and embedded
+enable are separate from V2 rollback fields. Shared enable/protocol rows and
+settings drafts select an explicit external endpoint or the Native owner;
+explicit environment URL remains a higher-priority compatibility override.
+No automatic transport fallback or mixed credentials. Saving a route change
+requires the old Native owner to drain. Starting a new Native owner from a
+V2/external session requires normal reopen. V3 region remains international
+only pending SDK support; remote TLS permissions remain read-only restricted.
+Local logout detaches the active credential and preserves the account index,
+cache and old token file; it does not revoke provider authorization. Tests
+cover independent credentials, selection and reauthorization after logout.

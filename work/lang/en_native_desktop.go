@@ -19,4 +19,11 @@ func init() {
 	en["长桥授权已保存，重新打开 OpenBar 后生效"] = "Longbridge authorization saved. Reopen OpenBar to apply."
 	en["授权将在浏览器完成。同账户重新授权保留原历史缓存；切换账户使用独立缓存。"] = "Authorize in your browser. Reauthorizing the same member retains history; a different member uses its own cache."
 	en["旧历史缓存尚未验证账户归属，请重新授权；旧数据保留但暂不读取"] = "The previous cache has no verified member binding. Authorize again; the old data is retained but not opened."
+	en["行情源切换失败，已保留原配置"] = "Could not switch market data source. The previous configuration was retained."
+	en["外部服务令牌"] = "External service token"
+	en["TLS CA 文件"] = "TLS CA file"
+	en["请确认设置后再测试行情或登录。"] = "Apply settings before testing market data or signing in."
+	en["V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。"] = "V3 addresses and tokens are saved separately. Explicit external endpoints take priority; otherwise use the enabled built-in engine. Connection failure does not switch sources."
+	en["长桥行情引擎停止失败，请重新打开 OpenBar"] = "Could not stop the Longbridge engine. Reopen OpenBar."
+	en["已退出本机长桥登录，历史缓存保留"] = "Signed out locally. Historical cache retained."
 }
