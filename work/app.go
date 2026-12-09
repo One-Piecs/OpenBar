@@ -1309,19 +1309,17 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
+	return a.preferredMarketFeed(sym, a.originalFeedOf(sym), false)
+}
+
+// originalFeedOf preserves the upstream provider selection. Fork policy is
+// applied once, after the original provider has been configured.
+func (a *application) originalFeedOf(sym string) market.Feed {
 	switch {
-	case strings.HasPrefix(sym, "US:"):
-		if a.set.HubOff {
-			return a.yahoo
-		}
-		return market.NewLongbridgeWithResolver(a.yahoo, a.hubResolver)
-	case market.IsEastmoney(sym):
-		if a.set.HubOff {
-			return a.east
-		}
-		return market.NewLongbridgeWithResolver(a.east, a.hubResolver)
 	case market.IsYahoo(sym):
 		return a.yahoo
+	case market.IsEastmoney(sym):
+		return a.east
 	case market.IsCnFuture(sym):
 		return a.tq
 	}
@@ -1329,31 +1327,21 @@ func (a *application) feedOf(sym string) market.Feed {
 	return ex.Feed(a.bin.HTTP, sym)
 }
 
-// barFeed is where sym's bars come from, as the chart shows them: a
-// future's in the regular trading hours only when the settings say, and a US
-// stock's with extended hours when StocksETH is enabled. It reads the
-// settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
-	if market.IsYahoo(sym) {
+	var original market.Feed
+	switch {
+	case market.IsYahoo(sym):
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
-		if market.IsUSStock(sym) && !a.set.HubOff {
-			lb := market.NewLongbridgeWithResolver(y, a.hubResolver)
-			if a.set.StocksETH {
-				lb.Session = "all"
-			} else {
-				lb.Session = "intraday"
-			}
-			return lb
-		}
-		return y
-	}
-	if market.IsEastmoney(sym) {
+		original = y
+	case market.IsEastmoney(sym):
 		e := a.east
 		e.Raw = a.set.Unadjusted
-		return e
+		original = e
+	default:
+		original = a.originalFeedOf(sym)
 	}
-	return a.feedOf(sym)
+	return a.preferredMarketFeed(sym, original, true)
 }
 
 // rth is whether the chart shows a CME future's regular trading hours only:

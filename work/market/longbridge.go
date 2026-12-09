@@ -32,6 +32,8 @@ type Longbridge struct {
 	Resolver *LongbridgeResolver
 	// Session selects the US intraday session mode ("intraday" or "all"); empty keeps hub default.
 	Session string
+	// Adjust selects the chart price basis. Empty preserves the legacy default.
+	Adjust string
 }
 
 func normalizeHubBase(raw string) string {
@@ -504,7 +506,11 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	if end > 0 {
 		reqCount = min(limit+1, 1000)
 	}
-	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(reqCount)}, "adjust": {"forward"}}
+	adjust := h.Adjust
+	if adjust == "" {
+		adjust = "forward"
+	}
+	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(reqCount)}, "adjust": {adjust}}
 	if s := h.usSession(symbol, interval); s != "" {
 		q.Set("session", s)
 	}
@@ -1265,7 +1271,9 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		defer emitMu.Unlock()
 		fn(b, closed, at)
 	}
-	if !slices.Contains(hubPeriods, interval) {
+	// The Hub candle stream is unadjusted. For explicitly forward-adjusted
+	// charts, poll the matching HTTP series rather than splice raw bars into it.
+	if h.Adjust == "forward" || !slices.Contains(hubPeriods, interval) {
 		for {
 			bars, err := h.hubKlines(ctx, symbol, interval, 0, 2)
 			if err != nil {
