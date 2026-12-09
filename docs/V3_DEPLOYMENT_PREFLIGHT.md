@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 3f63c278378b4d9a76d3eef37e9180a0c442b85c.
+Both deployment and historical wire gates pin Hub e3a47b997961a096a7ffa0f17a127255b9479594.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -147,3 +147,12 @@ Cross-repository fixtures still run in their existing package directories;
 Go resolves the unified root go.mod. OpenBar's own dependency and native
 owner selection are unchanged until the native Engine and SDK lifecycle
 contracts are ready. No tracked Hub submodule replace is required.
+
+### Architecture consolidation P2
+
+Hub has extracted managed config parsing, provider transport/profile mapping,
+entitlement state and refresh admission, HTTP server/permission adapters,
+local diagnostics, and CLI dispatch into internal packages. Runtime remains
+the assembly root and the old CLI and wire-fixture paths stay compatible.
+OpenBar's external feed behavior is unchanged; Native Engine integration
+remains gated on the transport-independent Engine and SDK lifecycle.
