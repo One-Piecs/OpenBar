@@ -445,8 +445,9 @@ func (a *application) status(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Text(c, text).FontSize(12).TextColor(t.TextMuted).SingleLine()
 		}
 	})
-	if detail:=a.marketDataDiagnostic();detail!=""&&!a.replay.active{
-		row.Tooltip(text+"\n"+detail)
+	if source:=a.marketSourceTooltip();source!=""&&!a.replay.active{
+		if folded{source=text+"\n"+source}
+		row.Tooltip(source)
 	}else if d := a.delay(); d > 0 {
 		row.Tooltip(lang.F("%s的行情免费的都晚 %d 分钟：价格是交易所的真实成交，只是晚到", lateWhat(a.symbol), int(d.Minutes())))
 	}
@@ -932,6 +933,11 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	st := &a.set.Chart
 	if !math.IsNaN(price) && m.Item(lang.F("复制价格 %s", a.commaPrice(a.symbol, price))).ID("copy-price").Chosen() {
 		a.copyText(a.priceText(a.symbol, price))
+	}
+	if !a.replay.active && a.marketSourceTooltip()!="" && a.copyText!=nil {
+		if m.Item(lang.T("复制行情诊断")).ID("copy-market-diagnostic").Chosen(){
+			a.copyText(a.marketDataDiagnostic())
+		}
 	}
 	if m.Item(lang.T("重置图表")).ID("reset").Chosen() {
 		a.resetView()

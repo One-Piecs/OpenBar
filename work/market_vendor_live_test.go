@@ -133,6 +133,8 @@ func TestMarketVendorCompactLiveStatusAndTooltip(t *testing.T){
 	k:=paletteFor(false)
 	got,_:=a.streamState(theme,k)
 	if a.delay()==0&&got!=lang.T("实时"){t.Fatalf("healthy status %q",got)}
+	tooltip:=a.marketSourceTooltip()
+	if !strings.Contains(tooltip,"Longbridge Hub")||strings.Contains(tooltip,"\n")||strings.Contains(tooltip,"OHLCV")||strings.Contains(tooltip,lang.T("权威K线轮询")){t.Fatalf("compact tooltip %q",tooltip)}
 	detail:=a.marketDataDiagnostic()
 	if !strings.Contains(detail,"Longbridge Hub")||!strings.Contains(detail,lang.T("权威K线轮询")){t.Fatalf("tooltip %q",detail)}
 	e.vendorSeedPending.Store(true)
@@ -142,7 +144,7 @@ func TestMarketVendorCompactLiveStatusAndTooltip(t *testing.T){
 	if got,_:=a.streamState(theme,k);got!=lang.T("重连中"){t.Fatalf("reconnect hidden: %q",got)}
 	a.cell.marketSource=a.share.beginMarketSource(market.ChartFallback)
 	if got,_:=a.streamState(theme,k);got!=lang.T("备用行情"){t.Fatalf("fallback hidden: %q",got)}
-	if !strings.Contains(a.marketDataDiagnostic(),"Yahoo Finance"){t.Fatal("fallback provider absent")}
+	if !strings.Contains(a.marketDataDiagnostic(),"Yahoo Finance")||!strings.Contains(a.marketSourceTooltip(),"Yahoo Finance"){t.Fatal("fallback provider absent")}
 }
 
 func TestMarketVendorNextBucketAndUnchangedSnapshot(t *testing.T){

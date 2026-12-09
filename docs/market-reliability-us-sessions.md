@@ -474,3 +474,10 @@ canonical history, volume, indicators and interaction indices remain unchanged.
 If no margin is available, or no valid Hub frame arrives, the chart waits for
 official data. No missing candles are fabricated. This is not a guarantee of
 real-time quote/official candle equality.
+
+### Compact status tooltip
+
+The normal status tooltip shows only provider and selected route (plus
+status when the toolbar is folded). Detailed OHLCV, timestamps, update
+mode and sanitized errors are retained in the explicit chart context-menu
+action Copy market data diagnostics. Nothing is copied unless selected.

@@ -9,6 +9,39 @@ import (
 	"candle/lang"
 )
 
+// marketSourceTooltip is intentionally limited to the provider and selected
+// route. Detailed data quality evidence is available via the chart menu.
+func(a *application)marketSourceTooltip()string{
+	if a.share==nil{return ""}
+	e:=a.share.marketSource.Load()
+	name:=""
+	if e==nil{
+		if market.IsYahoo(a.symbol){name="Yahoo Finance"}
+		if market.IsEastmoney(a.symbol){name=lang.T("东方财富")+" / "+lang.T("腾讯")}
+	}else{
+		if a.cell.marketSource!=e{return lang.T("行情源切换中")}
+		switch e.source{
+		case market.ChartHub:
+			name="Longbridge Hub"
+			route:=""
+			switch a.hubResolver.SelectedSource(){
+			case market.LongbridgeSourceLocal:route=lang.T("本地服务")
+			case market.LongbridgeSourceManual:route=lang.T("手工配置")
+			case market.LongbridgeSourceEmbedded:route=lang.T("内嵌服务")
+			}
+			if route!=""{name+=" ("+route+")"}
+		case market.ChartFallback:
+			name=lang.T("备用行情")
+			if market.IsYahoo(a.symbol){name="Yahoo Finance"}else if market.IsEastmoney(a.symbol){name=lang.T("东方财富")}
+		case market.ChartSecondary:
+			name=lang.T("备用行情")
+			if market.IsEastmoney(a.symbol){name=lang.T("腾讯")}
+		}
+	}
+	if name==""{return ""}
+	return lang.T("行情源")+": "+name
+}
+
 func(a *application)marketDataDiagnostic()string{
 	if a.share==nil{return ""}
 	e:=a.share.marketSource.Load()
