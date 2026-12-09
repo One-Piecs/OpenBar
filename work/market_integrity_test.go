@@ -31,3 +31,13 @@ func TestMarketSourceEpochNeverReusesGeneration(t *testing.T){
 	c:=f.beginMarketSource(market.ChartHub)
 	if a==b || a==c || b==c || f.marketSource.Load()!=c{t.Fatal("source generation reused")}
 }
+
+func TestMarketIntegrityRepeatNoticeCoalescesUIButKeepsCut(t *testing.T){
+	var s marketCandleIntegrity
+	n:=market.CandleIntegrityNotice{Times:[]int64{60_000}}
+	if !s.note(n){t.Fatal("first integrity transition missing")}
+	cut:=s.version()
+	if s.note(n)||s.version()<=cut{t.Fatal("repeat notice lost watermark or repeated transition")}
+	s.verify([]market.Bar{{T:60_000,O:100,H:102,L:99,C:101,V:20}},cut,300_000,60_000)
+	if !s.uncertain(){t.Fatal("old response cleared repeated notice")}
+}

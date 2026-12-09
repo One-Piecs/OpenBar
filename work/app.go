@@ -710,7 +710,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				})
 				if len(liveBars)>0 {
 					if a.quotes[sym].ExchangeTime == 0 {a.onPrice(sym,bar.C)}
-					a.checkIndicatorAlerts(sym,iv,liveBars,closed)
+					if !f.integrity.uncertain()&&f.recoveryAnchor.Load()==0{
+						a.checkIndicatorAlerts(sym,iv,liveBars,closed)
+					}
 				}
 			})
 		}
@@ -726,7 +728,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)},
 				Integrity:func(n market.CandleIntegrityNotice){
 					if ctx.Err()!=nil{return}
-					f.integrity.note(n)
+					if !f.integrity.note(n){return}
 					a.post(func(){
 						if ctx.Err()!=nil || a.feeds[f.key]!=f{return}
 						if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}

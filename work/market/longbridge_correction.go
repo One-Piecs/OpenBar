@@ -11,7 +11,7 @@ import (
 func hubRepairBar(c hubCandle,in Instrument,interval,session string,from,to,nowMs int64)(Bar,bool){
 	iv,ok:=ParseInterval(interval)
 	if !ok || !iv.Intraday() || c.Time<from || c.Time>to || c.Revision<=0 ||
-		c.Quality!="CONFIRMED" || c.Time*1000+iv.Ms()>nowMs || c.Volume<0 {
+		c.Ambiguous || c.Quality!="CONFIRMED" || c.Time*1000+iv.Ms()>nowMs || c.Volume<0 {
 		return Bar{},false
 	}
 	switch strings.ToLower(c.Session){

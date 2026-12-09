@@ -113,7 +113,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			if len(rows) == 0 {
 				return
 			}
-			var recovered []market.Bar
+			var recovered,latest []market.Bar
+			wasUncertain:=f.integrity.uncertain()||f.recoveryAnchor.Load()>0
 			allConnected := true
 			a.each(f, func() {
 				if a.cell.marketSource!=sourceEpoch{allConnected=false;return}
@@ -128,6 +129,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					}
 					return
 				}
+				latest=before
 				if !marketRecoveryChanges(before, rows) {
 					return
 				}
@@ -137,6 +139,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				}
 				a.addBars(rows)
 				recovered = a.live()
+				latest=recovered
 			})
 			if len(recovered) > 0 {
 				a.seedIndicatorAlerts(sym, iv, recovered)
@@ -147,6 +150,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			if allConnected {
 				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
 					f.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
+				}
+				if wasUncertain&&!f.integrity.uncertain()&&f.recoveryAnchor.Load()==0&&len(latest)>0{
+					a.seedIndicatorAlerts(sym,iv,latest)
 				}
 			}
 		})

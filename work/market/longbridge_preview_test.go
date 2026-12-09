@@ -134,3 +134,42 @@ func TestMarketSubscriptionAckIsNotADataTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketAmbiguousFrameMarksIntegrityBeforeBar(t *testing.T){
+	at:=time.Now().Truncate(time.Minute)
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		c,err:=websocket.Accept(w,r,nil)
+		if err!=nil{return}
+		defer c.CloseNow()
+		var req map[string]any
+		if wsjson.Read(r.Context(),c,&req)!=nil{return}
+		// Legacy endpoint: no separate integrity notice or capabilities.
+		_ = wsjson.Write(r.Context(),c,map[string]any{
+			"type":"candlestick","isConfirmed":true,
+			"candlestick":map[string]any{"time":at.Unix(),"open":100,"high":102,"low":99,"close":101,"volume":10,"session":"Intraday","ambiguous":true},
+		})
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:"intraday"}
+	ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second)
+	defer cancel()
+	noted,delivered:=false,false
+	_ = h.hubStreamEvents(ctx,"US:AAPL","1m",func(b Bar,closed bool,_ int64){
+		if !noted||closed{t.Errorf("ambiguous row published without prior integrity: noted=%v closed=%v",noted,closed)}
+		delivered=true
+		cancel()
+	},nil,nil,func(n CandleIntegrityNotice){
+		if len(n.Times)!=1||n.Times[0]!=at.UnixMilli()||n.Unknown{t.Errorf("notice=%+v",n)}
+		noted=true
+	})
+	if !noted||!delivered{t.Fatal("ambiguous frame was not displayed with protection")}
+}
+func TestMarketAmbiguousHistoryCannotVerifyGap(t *testing.T){
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		_,_=w.Write([]byte(`{"fresh":true,"source":"upstream","candles":[{"time":1796227200,"open":10,"high":12,"low":9,"close":11,"volume":3,"ambiguous":true}]}`))
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Session:"intraday"}
+	if rows,err:=h.FreshKlines(t.Context(),"US:AAPL","1m",10);err==nil||len(rows)!=0{t.Fatalf("ambiguous history accepted: %+v %v",rows,err)}
+}

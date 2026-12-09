@@ -391,6 +391,7 @@ type hubCandle struct {
 	Session string  `json:"session"`
 	Revision int64 `json:"revision"`
 	Quality string `json:"quality"`
+	Ambiguous bool `json:"ambiguous"`
 }
 
 func (c hubCandle) bar(in Instrument, interval string) Bar {
@@ -557,6 +558,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	filtered := 0
 	for _, c := range response.Candles {
 		b := c.bar(in, interval)
+		if c.Ambiguous {return nil,fmt.Errorf("longbridge hub: ambiguous history row")}
 		if c.Time <= 0 || b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 {
 			return nil, fmt.Errorf("invalid longbridge candle")
 		}
@@ -1410,6 +1412,14 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 		})
 	}
 	var hasPreviewCapability, hasRepairCapability bool
+	// Integrity metadata travels with the row as well as a separate notice.
+	// Never rely on ordering between those two independent producers.
+	reportAmbiguous:=func(c hubCandle,nowMs int64){
+		if !c.Ambiguous || integrity==nil{return}
+		iv,ok:=ParseInterval(interval)
+		if !ok||!iv.Intraday(){integrity(CandleIntegrityNotice{Unknown:true});return}
+		integrity(hubIntegrityNotice([]int64{c.Time},false,nil,c.Time,c.Time,nowMs))
+	}
 	var lastPreviewAt,lastPreviewT int64
 	clearPreview := func(t int64) {
 		if lastPreviewT != 0 && t >= lastPreviewT && len(preview) != 0 && preview[0] != nil {
@@ -1494,6 +1504,7 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 				accepted,overflow:=repairFence.live(b.T,v.Candle.Revision)
 				if overflow {return errHubResync}
 				if !accepted {return nil}
+				reportAmbiguous(v.Candle,nowMs)
 				state.lastNativePush.Store(hubNow().Unix())
 				state.mu.Lock()
 				if !state.hasCurBar || b.T >= state.curBar.T {
@@ -1503,13 +1514,16 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 				}
 				state.mu.Unlock()
 				clearPreview(b.T)
-				emit(b, v.Confirmed, nowMs)
+				emit(b, v.Confirmed && !v.Candle.Ambiguous, nowMs)
 			}
 		}
 		if v.Type == "candlesticks_snapshot" {
 			var toEmit []Bar
 			repairFence.mu.Lock()
 			defer repairFence.mu.Unlock()
+			// Also report flagged historical rows in the seed, even though
+			// only its last two rows are emitted to the chart.
+			for _,row:=range v.Candles{reportAmbiguous(row.barData(),nowMs)}
 			state.mu.Lock()
 			for _, row := range v.Candles[max(0, len(v.Candles)-2):] {
 				c := row.barData()

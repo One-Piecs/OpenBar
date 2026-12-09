@@ -16,9 +16,12 @@ type marketCandleIntegrity struct {
 	unknown bool
 }
 
-func(s *marketCandleIntegrity)note(n market.CandleIntegrityNotice){
+// Return true only on the transition into uncertainty. Repeat notices
+// still advance the verification watermark, but need no extra UI work.
+func(s *marketCandleIntegrity)note(n market.CandleIntegrityNotice)bool{
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	was:=s.unknown||len(s.pending)>0
 	s.generation++
 	s.unknown=s.unknown||n.Unknown
 	if s.pending==nil{s.pending=make(map[int64]uint64)}
@@ -27,6 +30,7 @@ func(s *marketCandleIntegrity)note(n market.CandleIntegrityNotice){
 		if _,ok:=s.pending[t];!ok && len(s.pending)>=2048 {s.unknown=true;continue}
 		s.pending[t]=s.generation
 	}
+	return !was&&(s.unknown||len(s.pending)>0)
 }
 
 func(s *marketCandleIntegrity)version()uint64{

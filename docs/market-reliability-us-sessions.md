@@ -161,3 +161,13 @@ The Chan prefix hash distinguishes an interior correction from ordinary
 newest-bar changes/appends. The original tail-update regression test also
 runs in the cross-platform Market Data Correctness Gate, rather than only
 in native UI suites.
+
+The adapter independently consumes the row-level ambiguous bit, including
+legacy streams without a separate integrity notice. Ambiguous rows may
+still be displayed but cannot assert closure, and ambiguous history is
+rejected as a seed or verification page. Repeated notices advance the
+integrity generation without repeatedly scheduling UI resets. Indicator
+alerts pause for known unresolved history; price alerts remain on their
+existing quote path. A verified recovery reseeds indicator state even
+when the authoritative OHLCV is unchanged. This is conservative integrity
+isolation, not proof of an exact forming-candle trade cut.
