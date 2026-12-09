@@ -29,7 +29,8 @@ func (a *application) applyMarketQuotes(batch map[string]market.Ticker) {
 func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify bool) {
 	now := time.Now()
 	for _, t := range batch {
-		if !marketQuoteAccepts(a.quotes[t.Symbol], t) {
+		previous:=a.quotes[t.Symbol]
+		if !marketQuoteAccepts(previous, t) {
 			continue
 		}
 		a.quotes[t.Symbol] = t
@@ -40,7 +41,9 @@ func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify b
 				a.ext[t.Symbol] = extState{asked: now}
 			}
 		}
-		if notify {
+		// A reference-only enrichment keeps the same exchange time and
+		// last price. It must not replay a price alert.
+		if notify && (t.ExchangeTime==0 || previous.ExchangeTime!=t.ExchangeTime || previous.Last!=t.Last) {
 			a.onPrice(t.Symbol, t.Last)
 		}
 	}

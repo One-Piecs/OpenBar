@@ -1598,117 +1598,29 @@ func (h Longbridge) StreamWithCorrections(ctx context.Context,symbol,interval st
 	}
 	return ctx.Err()
 }
-func (h Longbridge) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {
-	// Keep each worker's failure/retry independent. An unsupported security
-	// or an immediately returning fallback must not cancel healthy peers.
-	if len(symbols)==0{return nil}
-	ctx,cancel:=context.WithCancel(ctx)
-	defer cancel()
-	var workers sync.WaitGroup
-	for _,id:=range symbols{
-		workers.Go(func(){
-			pause:=time.Second
-			for ctx.Err()==nil{
-				_ = h.watchOne(ctx,id,func(t Ticker){if ctx.Err()==nil{fn(t)}})
-				select{case <-ctx.Done():return;case <-time.After(pause):}
-				pause=min(2*pause,30*time.Second)
-			}
-		})
-	}
-	<-ctx.Done()
-	workers.Wait()
-	return ctx.Err()
-}
 func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) error {
-	var lastAt int64
+	var state hubWatchQuoteState
 	hs, ok := hubSymbol(id)
 	if !ok {
 		if h.Fallback==nil{return fmt.Errorf("unsupported watch symbol %s",id)}
 		return h.Fallback.Watch(ctx, []string{id}, fn)
 	}
 	for ctx.Err() == nil {
-		var prev float64
-		var reference float64
-		var regularClose float64
-		var referenceDay string
+		state.reset()
 		var retryAfter time.Time
+		var retryDay string
 		req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
 		err := h.stream(ctx, req, func(msg []byte) error {
-			var v struct {
-				Type string   `json:"type"`
-				Data hubQuote `json:"data"`
-			}
-			if err := json.Unmarshal(msg, &v); err != nil {
-				return err
-			}
-			if v.Type != "quote" && v.Type != "quote_snapshot" {
-				return nil
-			}
-			latest, _ := v.Data.latest()
-			if latest.Time > 0 && latest.Time < lastAt {
-				return nil
-			}
-			if latest.Last != nil && *latest.Last > 0 && latest.Time > lastAt {
-				lastAt = latest.Time
-			}
-			if v.Type == "quote_snapshot" {
-				prev = 0
-				regularClose = 0
-				if v.Data.Last != nil && *v.Data.Last > 0 {
-					regularClose = *v.Data.Last
-				}
-			} else if strings.EqualFold(v.Data.Session, "intraday") && v.Data.Last != nil && *v.Data.Last > 0 {
-				regularClose = *v.Data.Last
-			}
-			if v.Data.Prev != nil && *v.Data.Prev > 0 {
-				prev = *v.Data.Prev
-			}
-			if v.Data.Prev == nil && prev > 0 {
-				v.Data.Prev = &prev
-			}
-			if t, ok := v.Data.ticker(id); ok {
-				day := usQuoteDay(v.Data)
-				if day == "" {
-					day = referenceDay
-				}
-				if day != referenceDay {
-					reference, referenceDay, retryAfter = 0, day, time.Time{}
-				}
-				if strings.HasPrefix(id, "US:") && day != "" && reference == 0 && !time.Now().Before(retryAfter) {
-					if close, ok := h.usPreviousClose(ctx, id, day); ok {
-						reference = close
-					} else {
-						retryAfter = time.Now().Add(time.Minute)
-					}
-				}
-				if strings.HasPrefix(id, "US:") {
-					t.Open = reference
-					switch v.Type {
-					case "quote_snapshot":
-						if ext, ok := v.Data.extended(); ok {
-							t.Ext = &ext
-						}
-						t.ExtKnown = true
-					case "quote":
-						if strings.EqualFold(v.Data.Session, "intraday") {
-							t.ExtKnown = true
-						} else if sess, ok := parseHubExtSession(v.Data.Session); ok && v.Data.Last != nil && *v.Data.Last > 0 {
-							base := regularClose
-							if base <= 0 {
-								base = reference
-							}
-							if base <= 0 && v.Data.Prev != nil {
-								base = *v.Data.Prev
-							}
-							if base > 0 {
-								t.Ext = &ExtQuote{Session: sess, Price: *v.Data.Last, Base: base, At: v.Data.Time * 1000}
-								t.ExtKnown = true
-							}
-						}
-					}
-				}
-				fn(t)
-			}
+			v,err:=decodeHubWatchQuote(msg)
+			if err!=nil{return err}
+			if v.Type!="quote"&&v.Type!="quote_snapshot"{return nil}
+			if q,ok:=state.accept(id,v.Type,v.Data,func(day string)float64{
+				if retryDay!=day{retryDay,retryAfter=day,time.Time{}}
+				if time.Now().Before(retryAfter){return 0}
+				if close,ok:=h.usPreviousClose(ctx,id,day);ok{return close}
+				retryAfter=time.Now().Add(time.Minute)
+				return 0
+			});ok{fn(q)}
 			return nil
 		})
 		if err == nil || ctx.Err() != nil {

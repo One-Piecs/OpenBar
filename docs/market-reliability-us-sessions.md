@@ -188,3 +188,26 @@ still creates one connection per supported symbol, and US reference-price
 lookup remains a synchronous daily history call within that connection.
 Both are known scaling costs, requiring separate acceptance before
 changing the delivery path.
+
+## Batched watch transport
+
+Watch multiplexes up to 50 local ticker identities per socket, dispatches
+by canonical vendor symbol, and keeps a separate exchange watermark and
+reference state per ticker. A permission/symbol rejection bisects only its
+group; a quota rejection first cools down for 30 seconds; rate limits do not
+split. A member missing an initial valid quote after 20 seconds may use its
+own fallback without tearing down the acknowledged socket. The first valid
+Hub quote cancels that member's fallback. On an explicit stream gap the
+group reconnects; other groups remain active. The batch is not an assertion
+that an accepted subscription has a complete snapshot.
+
+The Watch lifetime owns four asynchronous previous-close workers and at
+most 1024 symbol reference entries. Missing reference is represented as
+zero, not a guessed price. A successful reference enriches only the latest
+quote for the same trading date, with no price alert replay. The cache is
+shared across connection groups and reconnects within that Watch, not
+across Watch restarts or the separate synchronous Quotes/FreshQuotes path.
+The existing direct single-symbol diagnostic helper retains synchronous
+reference behavior and uses the same decoder. No vendor API quota was
+increased. Mock tests cover 480 symbols/10 sockets, blocked reference I/O,
+missing initial seed, permission-rejection isolation and stale date rejection.
