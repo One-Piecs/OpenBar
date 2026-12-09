@@ -131,7 +131,7 @@ func (a *application) openSettingsPage(label string) {
 
 // closeSettings keeps the settings, or puts back what they were.
 func (a *application) closeSettings(keep bool) {
- a.cancelNativeOAuth()
+	a.cancelNativeOAuth()
 	a.resetV3PermissionView()
 	a.editing, a.dialog = false, false
 	a.hubTesting = false
@@ -799,23 +799,31 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		if a.nativeStartupMessage != "" {
 			ui.Text(c, lang.T(a.nativeStartupMessage)).FontSize(12).TextColor(k.amber).MaxWidth(440)
 		}
-  row(c,"OAuth 登录",func(){
-   if a.nativeAuthBusy{
-    if ui.Button(c.Key("native-auth-cancel"),lang.T("取消登录")).Clicked(){a.cancelNativeOAuth()}
-    if a.nativeAuthURL!=""&&ui.Button(c.Key("native-auth-open"),lang.T("打开授权页")).Clicked()&&a.openExternal!=nil{_ = a.openExternal(a.nativeAuthURL)}
-    ui.Text(c,lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
-   }else{
-    label:=lang.T("登录 Longbridge OAuth")
-    if a.nativePrefs.ClientID!=""{label=lang.T("重新登录")}
-    if ui.Button(c.Key("native-auth-login"),label).Clicked(){a.startNativeOAuth()}
-   }
-  })
-  if !a.nativeAuthBusy{
-   row(c,"历史缓存",func(){
-    ui.Checkbox(c.Key("native-retention"),&a.nativeDraft.RetentionAllowed,lang.T("允许在本机保留已授权的历史行情"))
-   })
-  }
-  ui.Text(c,lang.T("授权将在浏览器完成，无需输入 Client ID。重新授权会建立独立缓存配置，历史保留需要重新确认。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		row(c, "OAuth 登录", func() {
+			if a.nativeAuthBusy {
+				if ui.Button(c.Key("native-auth-cancel"), lang.T("取消登录")).Clicked() {
+					a.cancelNativeOAuth()
+				}
+				if a.nativeAuthURL != "" && ui.Button(c.Key("native-auth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
+					_ = a.openExternal(a.nativeAuthURL)
+				}
+				ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
+			} else {
+				label := lang.T("登录 Longbridge OAuth")
+				if a.nativePrefs.ClientID != "" {
+					label = lang.T("重新登录")
+				}
+				if ui.Button(c.Key("native-auth-login"), label).Clicked() {
+					a.startNativeOAuth()
+				}
+			}
+		})
+		if !a.nativeAuthBusy {
+			row(c, "历史缓存", func() {
+				ui.Checkbox(c.Key("native-retention"), &a.nativeDraft.RetentionAllowed, lang.T("允许在本机保留已授权的历史行情"))
+			})
+		}
+		ui.Text(c, lang.T("授权将在浏览器完成，无需输入 Client ID。重新授权会建立独立缓存配置，历史保留需要重新确认。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 
 	} else if a.v3LocalChild {
 		ui.Text(c, lang.T("本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
