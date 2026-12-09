@@ -4,6 +4,7 @@ package v3child
 
 import (
 	"context"
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,16 +34,27 @@ type Child struct{
 	done chan struct{}
 	once sync.Once
 	stopErr error
+	waitErr error // written before done is closed
 }
 func(c *Child) Token()string{return c.token}
 func(c *Child) Done()<-chan struct{}{return c.done}
 
 func stage(o Options)(string,string,error){
-	if !filepath.IsAbs(o.Binary)||!filepath.IsAbs(o.Config)||!hex64.MatchString(o.SHA256)||!hex40.MatchString(o.Commit){return "","",errors.New("absolute paths and trusted binary/source digests required")}
+	if !filepath.IsAbs(o.Config)||!hex40.MatchString(o.Commit){return "","",errors.New("absolute config and pinned source required")}
+	if o.Binary==""{
+		digest,ok:=BundleDigest()
+		if !ok||o.SHA256!=""{return "","",errors.New("verified embedded V3 binary unavailable")}
+		return stageReader(bytes.NewReader(bundledBinary),int64(len(bundledBinary)),digest)
+	}
+	if !filepath.IsAbs(o.Binary)||!hex64.MatchString(o.SHA256){return "","",errors.New("absolute binary path and trusted digest required")}
 	st,e:=os.Lstat(o.Binary)
 	if e!=nil||!st.Mode().IsRegular()||st.Size()<1||st.Size()>MaxBinary{return "","",errors.New("invalid V3 child binary")}
 	in,e:=os.Open(o.Binary);if e!=nil{return "","",errors.New("cannot open V3 child binary")};defer in.Close()
 	now,e:=in.Stat();if e!=nil||!os.SameFile(st,now){return "","",errors.New("child binary changed")}
+	return stageReader(in,st.Size(),o.SHA256)
+}
+func stageReader(in io.Reader,size int64,digest string)(string,string,error){
+	if size<1||size>MaxBinary||!hex64.MatchString(digest){return "","",errors.New("invalid V3 payload")}
 	dir,e:=os.MkdirTemp("","openbar-v3-child-");if e!=nil{return "","",errors.New("cannot create private child directory")}
 	ok:=false;defer func(){if !ok{os.RemoveAll(dir)}}()
 	name:="longbridge-hub-v3";if runtime.GOOS=="windows"{name+=".exe"}
@@ -51,7 +63,7 @@ func stage(o Options)(string,string,error){
 	h:=sha256.New()
 	n,e:=io.Copy(io.MultiWriter(out,h),io.LimitReader(in,MaxBinary+1))
 	closeErr:=out.Close()
-	if e!=nil||closeErr!=nil||n!=st.Size()||hex.EncodeToString(h.Sum(nil))!=o.SHA256{return "","",errors.New("child binary digest mismatch")}
+	if e!=nil||closeErr!=nil||n!=size||hex.EncodeToString(h.Sum(nil))!=digest{return "","",errors.New("child binary digest mismatch")}
 	if e=os.Chmod(dest,0700);e!=nil{return "","",e}
 	ok=true;return dir,dest,nil
 }
@@ -94,7 +106,7 @@ func launch(cmd *exec.Cmd,token string,cleanup func())(*Child,error){
 	pipe,e:=cmd.StdinPipe();if e!=nil{return nil,e}
 	if e=cmd.Start();e!=nil{pipe.Close();return nil,e}
 	c:=&Child{cmd:cmd,pipe:pipe,token:token,done:make(chan struct{})}
-	go func(){_ = cmd.Wait();cleanup();close(c.done)}()
+	go func(){c.waitErr=cmd.Wait();cleanup();close(c.done)}()
 	if _,e=io.WriteString(pipe,token+"\n");e!=nil{_ = c.Stop();return nil,errors.New("V3 child pipe failed")}
 	return c,nil
 }
@@ -143,7 +155,7 @@ func(c *Child) Stop()error{
 	if c==nil{return nil}
 	c.once.Do(func(){
 		_ = c.pipe.Close()
-		select{case <-c.done:return;case <-time.After(12*time.Second):}
+		select{case <-c.done:if c.waitErr!=nil{c.stopErr=fmt.Errorf("V3 child exited unsuccessfully")};return;case <-time.After(12*time.Second):}
 		_ = c.cmd.Process.Kill()
 		select{
 		case <-c.done:c.stopErr=fmt.Errorf("V3 child required forced termination")

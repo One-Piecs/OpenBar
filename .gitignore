@@ -3,3 +3,6 @@ outputs/
 *.exe
 .DS_Store
 work/candle
+
+# Generated verified embedded Hub payload (CI/build only)
+/work/market/v3child/bundle/

@@ -55,3 +55,19 @@ func TestChildSupervisedExit(t *testing.T){
 	if e=c.Stop();e!=nil{t.Fatal(e)}
 	select{case <-c.Done():case <-time.After(time.Second):t.Fatal("child not reaped")}
 }
+
+
+func TestBundledPayloadDigest(t *testing.T){
+	oldBytes,oldDigest:=bundledBinary,bundledSHA256
+	defer func(){bundledBinary,bundledSHA256=oldBytes,oldDigest}()
+	bundledBinary=[]byte("embedded test bytes")
+	h:=sha256.Sum256(bundledBinary)
+	bundledSHA256=hex.EncodeToString(h[:])
+	if got,ok:=BundleDigest();!ok||got!=bundledSHA256{t.Fatal("valid payload rejected")}
+	o:=Options{Config:filepath.Join(t.TempDir(),"hub.env"),Commit:strings.Repeat("a",40)}
+	dir,file,e:=stage(o);if e!=nil{t.Fatal(e)};defer os.RemoveAll(dir)
+	b,e:=os.ReadFile(file);if e!=nil||string(b)!=string(bundledBinary){t.Fatal("payload changed",e)}
+	bundledBinary[0]^=1
+	if _,ok:=BundleDigest();ok{t.Fatal("tampered payload accepted")}
+	if _,_,e=stage(o);e==nil{t.Fatal("tampered payload staged")}
+}

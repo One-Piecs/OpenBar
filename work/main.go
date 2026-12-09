@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,6 +26,12 @@ import (
 )
 
 func main() {
+	if len(os.Args)>1&&os.Args[1]=="--v3-bundle-info"{
+		if len(os.Args)!=2{os.Exit(2)}
+		digest,ok:=v3child.BundleDigest()
+		if json.NewEncoder(os.Stdout).Encode(map[string]any{"available":ok,"hub_commit":v3ChildHubCommit,"hub_sha256":digest})!=nil{os.Exit(1)}
+		return
+	}
 	if len(os.Args)>1 && os.Args[1]=="--v3-sync" {
 		if err:=runV3Sync(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){
 			fmt.Fprintln(os.Stderr,err);os.Exit(1)

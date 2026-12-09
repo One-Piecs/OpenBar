@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 1a8bd0a072b87c60f1af744b1a2bcb6184c0f6d8.
+Both deployment and historical wire gates pin Hub f517a46fdcf901eda6006230959017c9b3bf1f6d.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -104,5 +104,20 @@ restart or V2 fallback. Parent exit closes the pipe; bounded graceful
 shutdown escalates to termination if needed. Child uses the existing owner
 lock and cache, not a fresh database. Explicit GUI session only; settings
 cannot switch to V2 while the child is selected. Ordinary startup remains
-external Hub mode. This does not yet bundle a binary or provide an installer;
+external Hub mode. The ordinary candidate is unbundled; the separate bundled candidate is described below. No installer yet;
 real OAuth and native lifecycle/crash testing remain release gates.
+
+The separate unsigned `openbar-v3-bundled-<commit>` CI artifact embeds the
+pinned V3 Hub payload inside each OpenBar desktop executable (no external
+binary download at runtime). The builder verifies source/build identities,
+actual embedded bytes and hashes; Windows offline --v3-bundle-info checks
+its runtime payload. The normal candidate and formal release remain separate.
+
+For a bundled candidate, the explicit invocation simplifies to:
+
+```sh
+OpenBar --v3-local-hub -env-file /absolute/standard/hub.env -confirm-owner-stopped
+````
+Use `OpenBar --v3-bundle-info` to check the embedded payload without launching
+any service. Existing installed configuration, stopped/disabled competing
+owners and authorization are still prerequisites. No automatic child startup.

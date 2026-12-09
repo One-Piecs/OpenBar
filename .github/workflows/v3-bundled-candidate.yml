@@ -1,0 +1,55 @@
+name: V3 bundled child candidate
+on:
+  push:
+    branches: [feat/v3-unified-deployment]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: f517a46fdcf901eda6006230959017c9b3bf1f6d
+          path: pinned-hub-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache: false
+      - name: Build verified Hub payloads and embed into desktop candidates
+        run: |
+          printf '\n/pinned-hub-source/\n' >> .git/info/exclude
+          python3 tools/build-v3-bundled.py "$GITHUB_WORKSPACE/pinned-hub-source" "$RUNNER_TEMP/openbar-v3-bundled"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbar-v3-bundled-\${{ github.sha }}
+          path: \${{ runner.temp }}/openbar-v3-bundled/
+          if-no-files-found: error
+          retention-days: 7
+  windows-smoke:
+    needs: bundle
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openbar-v3-bundled-\${{ github.sha }}
+          path: \${{ runner.temp }}/openbar-v3-bundled
+      - name: Inspect embedded payload identity offline
+        shell: powershell
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'openbar-v3-bundled'
+          $m=Get-Content -Raw (Join-Path $dir 'manifest.json') | ConvertFrom-Json
+          $entry=$m.executables | Where-Object { $_.target -ceq 'windows/amd64' }
+          $exe=Join-Path $dir 'OpenBar-windows-amd64.exe'
+          if ($m.source_commit -cne $env:GITHUB_SHA -or $m.hub_commit -cne 'f517a46fdcf901eda6006230959017c9b3bf1f6d' -or $m.signed -ne $false) { throw 'Unexpected manifest' }
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256) { throw 'Candidate checksum mismatch' }
+          # GUI-subsystem executable stdout is captured through Python.
+          $raw=python -c "import subprocess,sys; print(subprocess.check_output([sys.argv[1],'--v3-bundle-info'],timeout=10,text=True))" $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Bundle info failed' }
+          $v=$raw | ConvertFrom-Json
+          if ($v.available -ne $true -or $v.hub_commit -cne $m.hub_commit -or $v.hub_sha256 -cne $entry.hub_sha256) { throw 'Embedded payload mismatch' }
