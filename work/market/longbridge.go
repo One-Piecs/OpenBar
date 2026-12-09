@@ -1344,10 +1344,10 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 }
 
 func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), preview ...func(CandlePricePreview)) error {
-	return h.hubStreamEvents(ctx,symbol,interval,fn,repair,nil,preview...)
+	return h.hubStreamEvents(ctx,symbol,interval,fn,repair,nil,nil,preview...)
 }
 
-func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), preview ...func(CandlePricePreview)) error {
+func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), preview ...func(CandlePricePreview)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1433,6 +1433,8 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 			From int64 `json:"from"`
 			To int64 `json:"to"`
 			Repaired []hubCandle `json:"repairedCandles"`
+			PendingTimes []int64 `json:"pendingTimes"`
+			PendingOverflow bool `json:"pendingOverflow"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
@@ -1444,7 +1446,14 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 		}
 		if v.Type == "candle_reconcile_needed" {
 			if hasRepairCapability && v.Symbol == hs && v.Period == interval &&
-				v.Reason == "closed_bar_mismatch" && v.From > 0 && v.To >= v.From && v.To <= nowMs/1000 {
+				v.Reason == "closed_bar_mismatch" {
+				if integrity!=nil {
+					integrity(hubIntegrityNotice(v.PendingTimes,v.PendingOverflow,v.Repaired,v.From,v.To,nowMs))
+				}
+				if v.From<=0 || v.To<v.From || v.To>nowMs/1000 {
+					if repair!=nil {repair()}
+					return nil
+				}
 				// Historical corrections are never emitted through the live
 				// bar callback. A range hint still requests verification
 				// because it may contain unresolved rows as well.
@@ -1543,9 +1552,11 @@ func (h Longbridge) StreamWithPreview(ctx context.Context, symbol, interval stri
 
 // StreamWithCorrections adds a distinct historical-repair path without
 // changing the upstream Feed interface.
-func (h Longbridge) StreamWithCorrections(ctx context.Context,symbol,interval string,fn func(Bar,bool,int64),preview func(CandlePricePreview),onRepair func(),corrected func([]Bar))error{
+func (h Longbridge) StreamWithCorrections(ctx context.Context,symbol,interval string,fn func(Bar,bool,int64),preview func(CandlePricePreview),onRepair func(),corrected func([]Bar), notices ...func(CandleIntegrityNotice))error{
+	var integrity func(CandleIntegrityNotice)
+	if len(notices)>0 {integrity=notices[0]}
 	for ctx.Err() == nil {
-		err := h.hubStreamEvents(ctx, symbol, interval, fn, onRepair,corrected,preview)
+		err := h.hubStreamEvents(ctx, symbol, interval, fn, onRepair,corrected,integrity,preview)
 		if preview != nil {
 			preview(CandlePricePreview{})
 		}

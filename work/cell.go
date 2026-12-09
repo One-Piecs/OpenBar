@@ -200,6 +200,7 @@ type sharedFeed struct {
 	lastPreviewPull atomic.Int64
 	// Nonzero until an overlapping recovery page reaches this local anchor.
 	recoveryAnchor atomic.Int64
+	integrity marketCandleIntegrity
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

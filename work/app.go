@@ -713,6 +713,13 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				}
 			},func(rows []market.Bar){
 				a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)
+			},func(n market.CandleIntegrityNotice){
+				if ctx.Err()!=nil {return}
+				f.integrity.note(n)
+				a.post(func(){
+					if ctx.Err()!=nil || a.feeds[f.key]!=f{return}
+					if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
+				})
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

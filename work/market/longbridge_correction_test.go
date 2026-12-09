@@ -39,3 +39,10 @@ func TestMarketRepairFenceRejectsLatePushAndBoundsMemory(t *testing.T){
 	if ok,overflow:=f.repair(9999,1);ok||!overflow{t.Fatal("overflow did not require resync")}
 	if ok,_:=f.live(1000,0);ok{t.Fatal("overflow forgot old repair")}
 }
+
+func TestMarketIntegrityNoticeUnitsAndUnknownRange(t *testing.T){
+	n:=hubIntegrityNotice([]int64{120,60,120},false,nil,60,120,180_000)
+	if n.Unknown||len(n.Times)!=2||n.Times[0]!=60_000||n.Times[1]!=120_000{t.Fatalf("notice=%+v",n)}
+	if n:=hubIntegrityNotice(nil,false,nil,60,120,180_000);!n.Unknown{t.Fatal("old range falsely exact")}
+	if n:=hubIntegrityNotice(nil,false,nil,60,60,180_000);n.Unknown||len(n.Times)!=1{t.Fatal("single bucket lost")}
+}

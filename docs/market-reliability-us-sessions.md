@@ -73,3 +73,15 @@ requests fresh history for unresolved portions. Repairs never call the
 real-time price/indicator alert handlers. Cross-provider corporate-action
 basis equivalence (including Yahoo fallback) is not established by this
 change and still requires validation.
+
+## Short-gap integrity gate
+
+Exact uncertain buckets are tracked in per-feed state outside the UI queue.
+Known unresolved history disables automation and strategy webhooks through
+the existing history-gap gate. A fresh page must contain the exact closed
+row, survive the push watermark and have been requested after its close
+plus 15 seconds before clearing that row. A notice received during the
+query cannot be cleared by the older response. Unknown or overflow coverage
+is sticky for the feed lifetime; reopening starts a new feed, not proof of
+historical completeness. An ambiguous forming candle may still be displayed,
+but is not deemed verified by this mechanism.

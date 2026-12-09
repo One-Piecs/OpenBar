@@ -75,6 +75,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			count = 5
 		}
 		rev := watermark.version()
+		integrityCut:=f.integrity.version()
+		requestedAt:=time.Now().UnixMilli()
 		anchor := f.recoveryAnchor.Load()
 		timeout := 20*time.Second
 		if anchor>0 {
@@ -139,6 +141,11 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			if anchor>0 && allConnected {
 				f.recoveryAnchor.CompareAndSwap(anchor,0)
 			}
+			if allConnected {
+				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
+					f.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
+				}
+			}
 		})
 	}
 }
@@ -174,7 +181,7 @@ func (f *sharedFeed) requireMarketAnchor(anchor int64){
 }
 
 func (a *application) marketHistoryUncertain()bool{
-	return a.share!=nil && a.share.recoveryAnchor.Load()>0
+	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain())
 }
 
 // Apply Hub history revisions on the UI thread, never through onPrice or
