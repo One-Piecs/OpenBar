@@ -53,6 +53,7 @@ func syncRangesValid(r []Interval,want Interval)bool{
 // automatic chart integration. The Hub owns durable history quotas. Raw
 // acquisition is intentionally independent of factor availability.
 func(c *Client) Sync(ctx context.Context,d Dataset,i Interval,age int64,priority string)(SyncResult,error){
+	if c==nil||c.ReadOnlyRemote(){return SyncResult{},ErrInvalid}
 	if !d.valid()||d.Basis!="date-v1"||!syncScopeValid(d.Scope)||d.Session!="regular"||
 		(d.Period!="1m"&&d.Period!="1d")||!i.valid()||i.End>time.Now().UnixMilli()||
 		age<0||age>86400||(priority!="interactive"&&priority!="prefetch"){return SyncResult{},ErrInvalid}

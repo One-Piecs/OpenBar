@@ -32,7 +32,7 @@ func startProvisionalSSEWithBudget(ctx context.Context,v v3ChartFeed,ref v3feed.
 		defer close(ch)
 		defer release()
 		defer markRevoked()
-		c,e:=v3feed.New(v.base,v.token,1);if e!=nil{return}
+		c,e:=v.client(1);if e!=nil{return}
 		defer c.Close()
 		_ = c.WatchProvisionalSSE(ctx,ref,func(state v3feed.ProvisionalState){
 			// Publish the terminal veto before touching the history mailbox.

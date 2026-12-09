@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 66e7434d9442fc770dec570dc98408e057016067.
+Both deployment and historical wire gates pin Hub 7089d1572a2b60833cbe5ef38d31d286a135a7cc.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -25,3 +25,27 @@ provenance, native macOS and real provider/desktop readiness remain separate.
 
     python3 tools/v3-candidate-evidence.py --profile unified --source SOURCE_SHA --hub HUB_SHA --ci-run CI_ID --wire-run WIRE_ID --hub-run HUB_ID --deployment-run PREFLIGHT_ID --installer-run INSTALLER_ID
 Native macOS release validation is unchanged. No release or main update.
+
+
+## Optional private LAN chart transport
+
+Hub retains the local HTTP owner listener. Enable its separate TLS LAN
+listener using its documented private CIDR, independent LAN token and server
+certificate. Configure OpenBar with:
+
+```sh
+export OPENBAR_V3_HUB_URL=https://192.168.4.5:44431
+export OPENBAR_V3_LAN_CA_FILE=/absolute/path/trusted-ca.pem
+export OPENBAR_V3_LAN_TOKEN=YOUR_INDEPENDENT_LAN_TOKEN
+```
+
+Use the actual Hub private IPv4 address in the certificate IP SAN. Explicit
+CA trust is required; no insecure option, proxy, DNS endpoint, redirect or
+HTTP fallback. LB_HUB_TOKEN stays local and is never used for remote HTTPS.
+Ordinary chart reads, revision HTTP/WSS, quote and optional SSE use the
+explicit TLS transport without widening the original loopback constructor.
+Remote automatic sync is suppressed and the remote client refuses Sync
+before any request. Manual sync and research CLI remain loopback-only.
+Populate the Hub cache on the owner host. Existing data-scope, factor pin,
+quota and live-session policies remain unchanged. No remote trade execution.
+This is an opt-in development candidate, not a public Internet endpoint.

@@ -188,6 +188,7 @@ type Client struct {
 	base, token string
 	http *http.Client
 	maxBars int
+	remote bool // explicit TLS LAN mode; never permits sync mutations
 }
 
 // New requires an explicit HTTP loopback IP, never DNS, proxy or redirects.

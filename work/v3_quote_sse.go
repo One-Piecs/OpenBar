@@ -48,7 +48,7 @@ func(a *application) startV3QuoteSSE(ctx context.Context,key quoteWatchKey,ss []
 	}
 	if len(symbols)==0||len(symbols)>v3feed.MaxQuoteStreamSymbols||len(names)!=len(symbols){return}
 	a.spawn(func(){
-		c,e:=v3feed.New(key.base,key.token,1);if e!=nil{return}
+		c,e:=(v3ChartFeed{base:key.base,token:key.token,lanCA:key.lanCA,lanToken:key.lanToken}).client(1);if e!=nil{return}
 		defer c.Close()
 		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(b quoteDisplayBatch){
 			a.adoptQuoteBatch(ctx,key,names,b)

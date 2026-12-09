@@ -76,7 +76,7 @@ func(g *autoSyncGate) run(ctx context.Context,key autoSyncKey,now time.Time,fn f
 // not a calendar completeness claim; do not infer gaps or stale sessions.
 // Doctor, Klines and research callers never invoke this method.
 func(s *v3ChartSession) fillEmptyCache(ctx context.Context,p autoSyncPolicy,g *autoSyncGate)error{
-	if !p.allowed||len(s.prior.Bars)!=0{return nil}
+	if !p.allowed||len(s.prior.Bars)!=0||(s.client!=nil&&s.client.ReadOnlyRemote()){return nil}
 	d,i:=s.prior.Dataset,s.prior.Interval
 	if d.Session!="regular"||(d.Period!="1m"&&d.Period!="1d"){return nil}
 	if p.scope==""||p.scope!=d.Scope{return errors.New("V3 auto-sync requires matching explicit owner scope")}
@@ -91,7 +91,7 @@ func(s *v3ChartSession) fillEmptyCache(ctx context.Context,p autoSyncPolicy,g *a
 // evidence rather than bar spacing. The server replans the same bounded
 // interval at admission; recent unknown evidence is not marked complete.
 func(s *v3ChartSession) refreshCachePlan(ctx context.Context,p autoSyncPolicy,g *autoSyncGate,enabled bool)error{
-	if !enabled||!p.allowed||len(s.prior.Bars)==0{return nil}
+	if !enabled||!p.allowed||len(s.prior.Bars)==0||(s.client!=nil&&s.client.ReadOnlyRemote()){return nil}
 	d,i:=s.prior.Dataset,s.prior.Interval
 	if d.Session!="regular"||(d.Period!="1m"&&d.Period!="1d"){return nil}
 	if p.scope==""||p.scope!=d.Scope{return errors.New("V3 refresh requires matching explicit owner scope")}
@@ -107,6 +107,7 @@ func(s *v3ChartSession) refreshCachePlan(ctx context.Context,p autoSyncPolicy,g 
 }
 
 func(s *v3ChartSession) fillPinnedRange(ctx context.Context,g *autoSyncGate,want v3feed.Interval,age int64)error{
+	if s.client!=nil&&s.client.ReadOnlyRemote(){return v3feed.ErrInvalid}
 	d,i:=s.prior.Dataset,s.prior.Interval
 	ctx,cancel:=context.WithTimeout(ctx,45*time.Second)
 	defer cancel()

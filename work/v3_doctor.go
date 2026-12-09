@@ -45,7 +45,7 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 	v.token=token
 	fs:=flag.NewFlagSet("v3-doctor",flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&v.base,"hub",v.base,"HTTP loopback Hub address")
+	fs.StringVar(&v.base,"hub",v.base,"HTTP loopback or explicitly configured HTTPS private LAN Hub address")
 	symbol:=fs.String("symbol","","optional OpenBar symbol (e.g. US:AAPL)")
 	iv:=fs.String("interval","1m","ordinary chart interval")
 	session:=fs.String("session","regular","regular or all (US intraday only)")
@@ -79,7 +79,7 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 		return nil
 	}
 	ctx,cancel:=context.WithTimeout(ctx,35*time.Second);defer cancel()
-	c,e:=v3feed.New(v.base,v.token,1)
+	c,e:=v.client(1)
 	if e!=nil{return finish("invalid_local_configuration",true)}
 	defer c.Close()
 	caps,e:=c.Capabilities(ctx)

@@ -17,6 +17,7 @@ import (
 // chart loader may invoke explicitly authorized empty-cache auto-fill.
 type v3ChartFeed struct {
 	base, token string
+	lanCA, lanToken string
 	expectedScope, expectedPin string // optional owner preconditions; pin used by Doctor only
 	extended bool
 	intradayAdjustment string // empty/none: raw; forward: optional retrospective
@@ -28,7 +29,7 @@ type v3ChartFeed struct {
 func newV3ChartFeed(extended bool) v3ChartFeed {
 	base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
 	if base==""{base="http://127.0.0.1:44131"}
-	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),expectedScope:os.Getenv("OPENBAR_V3_EXPECTED_SCOPE"),extended:extended,intradayAdjustment:os.Getenv("OPENBAR_V3_INTRADAY_ADJUSTMENT"),websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS"),dailyHistoryDays:os.Getenv("OPENBAR_V3_DAILY_HISTORY_DAYS")}
+	return v3ChartFeed{base:base,token:os.Getenv("LB_HUB_TOKEN"),lanCA:os.Getenv("OPENBAR_V3_LAN_CA_FILE"),lanToken:os.Getenv("OPENBAR_V3_LAN_TOKEN"),expectedScope:os.Getenv("OPENBAR_V3_EXPECTED_SCOPE"),extended:extended,intradayAdjustment:os.Getenv("OPENBAR_V3_INTRADAY_ADJUSTMENT"),websocket:os.Getenv("OPENBAR_V3_REVISION_TRANSPORT")=="ws",historyDays:os.Getenv("OPENBAR_V3_HISTORY_DAYS"),dailyHistoryDays:os.Getenv("OPENBAR_V3_DAILY_HISTORY_DAYS")}
 }
 
 func (a *application) useV3Hub(sym string)bool{
@@ -107,7 +108,7 @@ func (v v3ChartFeed) open(ctx context.Context,sym,iv string,end int64,limit int)
 	if e!=nil{return nil,e}
 	ctx,cancel:=context.WithTimeout(ctx,30*time.Second)
 	defer cancel()
-	c,e:=v3feed.New(v.base,v.token,10000)
+	c,e:=v.client(10000)
 	if e!=nil{return nil,e}
 	ok:=false
 	defer func(){if !ok{c.Close()}}()

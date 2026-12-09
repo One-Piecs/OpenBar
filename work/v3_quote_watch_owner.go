@@ -15,6 +15,7 @@ import(
 // changes, so unrelated watchlist edits cannot reset exhausted budgets.
 type quoteWatchKey struct{
 	symbol,base,token string
+	lanCA,lanToken string
 	renew,multi bool
 }
 type quoteWatchOwner struct{
@@ -77,7 +78,7 @@ func(a *application) syncQuoteWatch(){
 	ss:=a.quoteWatchSymbols(multi)
 	if len(ss)==0{a.stopQuoteWatch();return}
 	v:=newV3ChartFeed(false)
-	key:=quoteWatchKey{symbol:strings.Join(ss,","),base:v.base,token:v.token,renew:liveRenewalEnabled(),multi:multi}
+	key:=quoteWatchKey{symbol:strings.Join(ss,","),base:v.base,token:v.token,lanCA:v.lanCA,lanToken:v.lanToken,renew:liveRenewalEnabled(),multi:multi}
 	ctx,changed:=a.v3QuoteWatch.reconcile(key)
 	if !changed{return}
 	clear(a.v3DisplayQuotes)
