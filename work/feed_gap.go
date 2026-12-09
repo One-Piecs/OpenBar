@@ -24,6 +24,7 @@ func (a *application) recoverFeedGap(f *sharedFeed, feed market.Feed, symbol, in
 		return
 	}
 	f.recovering = true
+	epoch := f.feedEpoch
 	limit = min(limit, 1000)
 	a.spawn(func() {
 		ctx, cancel := context.WithTimeout(f.ctx, 30*time.Second)
@@ -31,6 +32,9 @@ func (a *application) recoverFeedGap(f *sharedFeed, feed market.Feed, symbol, in
 		bars, err := feed.Klines(ctx, symbol, interval, current-1, limit)
 		requestErr := ctx.Err()
 		a.post(func() {
+			if f.feedEpoch != epoch {
+				return
+			}
 			f.recovering = false
 			if err != nil || requestErr != nil || a.feeds[f.key] != f || f.ctx.Err() != nil {
 				return
@@ -58,6 +62,7 @@ func (a *application) recoverFeedBootstrap(f *sharedFeed, feed market.Feed, symb
 		return
 	}
 	f.bootstrapChecked = true
+	epoch := f.feedEpoch
 	iv, ok := market.ParseInterval(interval)
 	if !ok || !iv.Intraday() || !hasRecentFeedGap(f.key, symbol, iv.Ms(), initial) {
 		return
@@ -68,7 +73,7 @@ func (a *application) recoverFeedBootstrap(f *sharedFeed, feed market.Feed, symb
 		bars, err := feed.Klines(ctx, symbol, interval, 0, 128)
 		requestErr := ctx.Err()
 		a.post(func() {
-			if err != nil || requestErr != nil || a.feeds[f.key] != f || f.ctx.Err() != nil || len(bars) == 0 {
+			if f.feedEpoch != epoch || err != nil || requestErr != nil || a.feeds[f.key] != f || f.ctx.Err() != nil || len(bars) == 0 {
 				return
 			}
 			a.each(f, func() { a.addBars(missingFeedRows(a.live(),bars)) })

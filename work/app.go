@@ -717,6 +717,8 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 			// Replace the entire series, never append a backup provider to
 			// the V3 snapshot or retain its provisional display ticket.
 			f.feed, f.v3Fallback = feed, true
+			f.feedEpoch++
+			f.recovering = false
 			f.v3Bars, f.v3QuoteBasis = nil, nil
 			f.v3Provisional = v3feed.DisplayTicket{}
 			f.v3ProvisionalRevoked.Store(true)

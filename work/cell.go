@@ -201,6 +201,7 @@ type sharedFeed struct {
 	stop                 context.CancelFunc
 	cells                []*cell
 	recovering           bool
+	feedEpoch            uint64 // invalidates in-flight repair on source replacement
 	bootstrapChecked     bool
 	v3Bars               []market.Bar              // full bounded projection, main-thread ownership only
 	v3QuoteBasis         *v3feed.QuotePreviewBasis // immutable; adopted with v3Bars
