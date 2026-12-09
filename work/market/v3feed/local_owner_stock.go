@@ -10,3 +10,7 @@ func OpenLocalOwner(context.Context, LocalOwnerConfig) (*LocalOwner, error) {
 }
 
 func NativeDesktopBuild() bool { return false }
+
+func AuthorizeLocalDesktop(context.Context, func(string)) (string, error) {
+	return "", ErrNativeBuild
+}

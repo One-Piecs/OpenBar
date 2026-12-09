@@ -12,4 +12,9 @@ func init() {
 	en["长桥数据目录不可用"] = "Longbridge data directory unavailable"
 	en["长桥行情引擎启动失败，请检查授权及是否有其他 Hub 正在运行"] = "Longbridge engine could not start. Check authorization and whether another Hub is running."
 	en["尚未允许历史行情保留，可在设置中选择"] = "Historical data retention is not yet enabled. You can allow it in settings."
+ en["授权将在浏览器完成，无需输入 Client ID。重新授权会建立独立缓存配置，历史保留需要重新确认。"] = "Authorize in your browser; no Client ID entry is needed. Reauthorization creates a separate cache profile and requires renewed retention consent."
+ en["正在等待长桥授权"] = "Waiting for Longbridge authorization"
+ en["长桥授权已取消，重新打开 OpenBar 恢复之前的配置"] = "Authorization cancelled. Reopen OpenBar to restore the previous configuration."
+ en["长桥授权失败，请重试或重新打开 OpenBar"] = "Longbridge authorization failed. Retry or reopen OpenBar."
+ en["长桥授权已保存，重新打开 OpenBar 后生效"] = "Longbridge authorization saved. Reopen OpenBar to apply."
 }

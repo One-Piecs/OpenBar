@@ -241,6 +241,10 @@ type application struct {
 	v3NativeRestartOwner     *v3feed.LocalOwner
 	nativePrefs, nativeDraft nativeDesktopPrefs
 	nativeStartupMessage     string
+ nativeAuthBusy bool
+ nativeAuthCancel context.CancelFunc
+ nativeAuthDone chan struct{}
+ nativeAuthURL string
 	hubTestedFor             hubConfig
 	hubAutoQueried           bool
 	hubAuthChanged           bool
@@ -414,6 +418,7 @@ func (a *application) syncHubConfig() {
 }
 
 func (a *application) close() {
+ a.closeNativeOAuth()
 	a.stopQuoteWatch()
 	a.resetV3PermissionView()
 	closeV3NativeOwner(a.v3NativeOwner)
@@ -471,6 +476,7 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+ a.cancelNativeOAuth()
 	a.stopQuoteWatch()
 	a.resetV3PermissionView()
 	closeV3NativeOwner(a.v3NativeOwner)

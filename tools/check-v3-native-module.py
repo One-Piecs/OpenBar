@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "404246c273e79a5d5474f432dd67d8da099b59ca"
+PIN = "f4b9c8f5a97b4e7251686eab83d0ce3079bde5e0"
 HUB = "github.com/One-Piecs/longbridge-hub/v3"
 SDK = "github.com/longbridge/openapi-go"
 PROTOCOL = "github.com/longbridge/openapi-protocol/go"
@@ -55,7 +55,8 @@ def main():
         "v3_chart_feed.go", "main.go", "app.go", "settings_view.go",
         "v3_remote.go", "v3_quote_display.go", "v3_quote_sse.go",
         "v3_permission_view.go", "v3_quote_watch_owner.go",
-        "v3_native_launch.go", "v3_native_launch_test.go"))
+        "v3_native_launch.go", "v3_native_launch_test.go",
+        "v3_native_oauth.go", "v3_native_oauth_test.go"))
     sources.append(ROOT / "work/lang/en_native_desktop.go")
     require(not run("gofmt", "-l", *sources, capture=True).strip(),
             "native adapter Go sources must be gofmt clean")

@@ -45,3 +45,9 @@ func OpenLocalOwner(startup context.Context, c LocalOwnerConfig) (*LocalOwner, e
 }
 
 func NativeDesktopBuild() bool { return true }
+
+// AuthorizeLocalDesktop never exposes a token. The previous owner must have
+// completely drained before the Hub acquires its exclusive provider lock.
+func AuthorizeLocalDesktop(ctx context.Context, open func(string)) (string, error) {
+	return native.AuthorizeDesktop(ctx, "", open)
+}

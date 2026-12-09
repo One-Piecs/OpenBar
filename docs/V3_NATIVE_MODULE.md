@@ -121,3 +121,14 @@ bundle and corrected package CI remain required.
 Ordinary CI identified missing English translations for the desktop settings
 panel. The local Native preference, restart and startup-failure messages now
 have English mappings and the new Go file is included in the format gate.
+
+Interactive Native authorization: pin updated to f4b9c8f5a97b4e7251686eab83d0ce3079bde5e0. The settings
+login button initiates fresh public-client registration and PKCE browser
+consent, not manual Client ID input. Existing owner admission is replaced
+with an unavailable Native facade before drain and registration. Closing
+the settings or application cancels authorization. On success, only the
+new client ID is saved with a new local cache identity and retention off.
+A normal application reopen applies the new profile; no launch flags.
+Existing cached OAuth profiles remain readable; no legacy data migration or
+provider revocation is claimed. Live-account testing and final signed
+release are still pending.

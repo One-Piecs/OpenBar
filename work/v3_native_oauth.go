@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"candle/market/v3feed"
+)
+
+// Do not allow a new authorization while the old owner is still draining.
+// The caller never receives or persists an access/refresh token.
+func authorizeDesktopProfile(ctx context.Context, close func(context.Context) error, authorize func(context.Context, func(string)) (string, error), open func(string)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	drain, cancel := context.WithTimeout(ctx, 10*time.Second)
+	err := close(drain)
+	cancel()
+	if err != nil {
+		return "", err
+	}
+	if err = ctx.Err(); err != nil {
+		return "", err
+	}
+	id, err := authorize(ctx, open)
+	if err != nil {
+		return "", err
+	}
+	if err = ctx.Err(); err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", v3feed.ErrInvalid
+	}
+	return id, nil
+}
+
+func (a *application) startNativeOAuth() {
+	if a.v3NativeOwner == nil || a.nativeAuthBusy || !v3feed.NativeDesktopBuild() {
+		return
+	}
+	// Remove the previous facade before launching the worker. All new
+	// chart/quote work fails closed, never selecting localhost HTTP.
+	old := a.v3NativeOwner
+	a.v3NativeOwner = v3feed.UnavailableLocalOwner()
+	a.nativeDraft = a.nativePrefs
+	a.stopQuoteWatch()
+	a.resetV3PermissionView()
+	a.reloadHubCharts()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	done := make(chan struct{})
+	a.nativeAuthBusy, a.nativeAuthCancel, a.nativeAuthDone = true, cancel, done
+	a.nativeAuthURL = ""
+	a.nativeStartupMessage = "正在等待长桥授权"
+	a.spawn(func() {
+		defer close(done)
+		id, err := authorizeDesktopProfile(ctx, old.Close, v3feed.AuthorizeLocalDesktop, func(u string) {
+			a.post(func() {
+				if ctx.Err() != nil || a.nativeAuthDone != done {
+					return
+				}
+				a.nativeAuthURL = u
+				if a.openExternal != nil {
+					_ = a.openExternal(u)
+				}
+			})
+		})
+		a.post(func() {
+			if a.nativeAuthDone != done {
+				return
+			}
+			cancelled := ctx.Err() != nil || errors.Is(err, context.Canceled)
+			cancel()
+			a.nativeAuthBusy, a.nativeAuthCancel, a.nativeAuthDone = false, nil, nil
+			a.nativeAuthURL = ""
+			if cancelled {
+				a.nativeStartupMessage = "长桥授权已取消，重新打开 OpenBar 恢复之前的配置"
+				return
+			}
+			if err != nil {
+				a.nativeStartupMessage = "长桥授权失败，请重试或重新打开 OpenBar"
+				return
+			}
+			// Fresh registration is a new identity; do not carry the old
+			// account's retention consent or profile to the new account.
+			next, err := saveDesktopNativePrefs(a.file, a.nativePrefs, nativeDesktopPrefs{ClientID: id})
+			if err != nil {
+				a.nativeStartupMessage = "保存长桥设置失败"
+				return
+			}
+			a.nativePrefs, a.nativeDraft = next, next
+			a.nativeStartupMessage = "长桥授权已保存，重新打开 OpenBar 后生效"
+			a.notify(a.nativeStartupMessage, "")
+		})
+	})
+}
+
+func (a *application) cancelNativeOAuth() {
+	if a.nativeAuthCancel != nil {
+		a.nativeAuthCancel()
+	}
+	a.nativeAuthURL = ""
+}
+
+// The worker does not wait for a GUI post. On quit, cancel and wait for
+// bounded teardown of the transient authorization callback.
+func (a *application) closeNativeOAuth() {
+	a.cancelNativeOAuth()
+	if a.nativeAuthDone != nil {
+		select {
+		case <-a.nativeAuthDone:
+		case <-time.After(10 * time.Second):
+		}
+	}
+}
