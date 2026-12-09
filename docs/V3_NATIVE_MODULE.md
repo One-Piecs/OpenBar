@@ -50,3 +50,7 @@ partial commit receipts. Direct quote pull/subscribe share existing quote
 and event validation; cached permission, explicit refresh and probe map to
 existing reports. Synthetic tests exercise scope rejection, partial receipts,
 quote ordering and symbol rejection. No chart route switch or auto-fill.
+
+P5.4/P5.5 format baseline 926abbc: eight modified Go sources formatted
+and checked for idempotence with the selected Go toolchain. The one-shot
+workflow is removed; the Native CI format check covers all these files.
