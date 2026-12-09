@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"candle/market/v3feed"
@@ -37,8 +38,25 @@ func authorizeDesktopProfile(ctx context.Context, close func(context.Context) er
 }
 
 func (a *application) startNativeOAuth() {
-	if a.v3NativeOwner == nil || a.nativeAuthBusy || a.nativeStart != nil || !v3feed.NativeDesktopBuild() {
+	if a.nativeClosing || a.nativeAuthBusy || a.nativeStart != nil || !v3NativeDesktopSelected(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) || a.hubDraft != a.currentHubConfig() {
 		return
+	}
+	if a.v3NativeOwner == nil {
+		// A missing Owner must not prevent first authorization. Establish
+		// a fail-closed facade only after disabling the old V2 admission.
+		if a.embeddedHub != nil {
+			if err := a.embeddedHub.SetEnabled(false); err != nil {
+				a.nativeStartupMessage = "长桥行情引擎停止失败，请重新打开 OpenBar"
+				return
+			}
+		}
+		p, err := readDesktopNativePrefs(a.file)
+		if err != nil {
+			a.nativeStartupMessage = "长桥本机配置无效，请检查设置"
+			return
+		}
+		a.nativePrefs, a.nativeDraft = p, p
+		a.v3NativeOwner = v3feed.UnavailableLocalOwner()
 	}
 	// Remove the previous facade before launching the worker. All new
 	// chart/quote work fails closed, never selecting localhost HTTP.

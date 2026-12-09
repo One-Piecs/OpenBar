@@ -15,6 +15,7 @@ import (
 
 	"candle/lang"
 	"candle/market"
+	"candle/market/v3feed"
 )
 
 // The settings dialog, after TradingView's: its pages on the left, a page's
@@ -838,17 +839,27 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		row(c, "内嵌节点", func() {
 			ui.Text(c, lang.T("国际（默认）")).FontSize(12).TextColor(t.TextMuted)
 		})
-		if a.hubDraft != a.currentHubConfig() {
+		pending := a.hubDraft != a.currentHubConfig()
+		draft := applyHubConfig(a.set, a.hubDraft)
+		nativeRequested := v3NativeDesktopRequested(draft, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL"))
+		nativeActionReady := !pending && !draft.HubOff && v3feed.NativeDesktopBuild() && a.nativeStart == nil && !a.nativeClosing
+		if pending {
 			ui.Text(c, lang.T("请确认设置后再测试行情或登录。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
-		} else if a.v3NativeOwner != nil && !a.hubDraft.off {
-			ui.Text(c, lang.T("长桥行情引擎已集成到 OpenBar，无需独立服务。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
-			if a.nativeStartupMessage != "" {
+		}
+		if nativeRequested {
+			switch {
+			case !v3feed.NativeDesktopBuild():
+				ui.Text(c, lang.T("当前安装版本未集成 V3 内嵌引擎，请使用支持内嵌行情的版本。")).FontSize(12).TextColor(k.amber).MaxWidth(440)
+			case draft.HubOff:
+				ui.Text(c, lang.T("请先启用 Longbridge Hub 并确认设置。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+			default:
+				ui.Text(c, lang.T("长桥行情引擎已集成到 OpenBar，无需独立服务。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+			}
+			if a.nativeStartupMessage != "" && !pending {
 				ui.Text(c, lang.T(a.nativeStartupMessage)).FontSize(12).TextColor(k.amber).MaxWidth(440)
 			}
 			row(c, "OAuth 登录", func() {
-				if a.nativeStart != nil {
-					ui.Text(c, lang.T("正在启动内嵌长桥行情引擎")).FontSize(12).TextColor(t.TextMuted)
-				} else if a.nativeAuthBusy {
+				if a.nativeAuthBusy {
 					if ui.Button(c.Key("native-auth-cancel"), lang.T("取消登录")).Clicked() {
 						a.cancelNativeOAuth()
 					}
@@ -861,32 +872,28 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 					if a.nativePrefs.ClientID != "" {
 						label = lang.T("重新登录")
 					}
-					if ui.Button(c.Key("native-auth-login"), label).Clicked() {
+					if ui.Button(c.Key("native-auth-login"), label).Clicked() && nativeActionReady {
 						a.startNativeOAuth()
 					}
 					if a.nativePrefs.ClientID != "" {
-						if ui.Button(c.Key("native-auth-logout"), lang.T("退出登录")).Clicked() {
+						if ui.Button(c.Key("native-auth-logout"), lang.T("退出登录")).Clicked() && nativeActionReady {
 							a.logoutNativeDesktop()
 						}
-						ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
+						ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(t.TextMuted)
 					}
 				}
 			})
-			if !a.nativeAuthBusy && a.nativeStart == nil && a.nativePrefs.MemberID != "" {
+			if nativeActionReady && !a.nativeAuthBusy && a.nativePrefs.MemberID != "" {
 				row(c, "历史缓存", func() {
 					ui.Checkbox(c.Key("native-retention"), &a.nativeDraft.RetentionAllowed, lang.T("允许在本机保留已授权的历史行情"))
 				})
 			}
 			ui.Text(c, lang.T("授权将在浏览器完成。同账户重新授权保留原历史缓存；切换账户使用独立缓存。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
-
-		} else if !a.hubDraft.off && v3NativeDesktopSelected(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) {
-			ui.Text(c, lang.T("重新打开 OpenBar 后启用内嵌长桥行情引擎。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 		}
-		if !a.hubDraft.off && a.hubDraft == a.currentHubConfig() {
-			a.v3PermissionPanel(c, t, k)
-		} else {
+		if pending || draft.HubOff || (nativeRequested && (!v3feed.NativeDesktopBuild() || a.nativeStart != nil || a.nativeAuthBusy)) {
 			a.resetV3PermissionView()
 		}
+		a.v3PermissionPanel(c, t, k)
 		ui.Text(c, lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	}
 	if a.hubDraft.v2 {

@@ -30,4 +30,6 @@ func init() {
 	en["长桥授权失败，正在恢复此前配置"] = "Authorization failed; restoring the previous configuration."
 	en["长桥授权已保存，正在启动行情引擎"] = "Authorization saved; starting the market data engine."
 	en["正在启动内嵌长桥行情引擎"] = "Starting the built-in Longbridge engine"
+	en["当前安装版本未集成 V3 内嵌引擎，请使用支持内嵌行情的版本。"] = "This installation does not include the V3 built-in engine. Use a build with built-in market data support."
+	en["请先启用 Longbridge Hub 并确认设置。"] = "Enable Longbridge Hub and apply settings first."
 }

@@ -388,3 +388,38 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 		t.Fatalf("取消 left Hub settings dirty: %+v", a.set)
 	}
 }
+
+func TestV3EmbeddedSettingsActionsVisible(t *testing.T) {
+	t.Setenv("OPENBAR_V3_HUB_URL", "")
+	a := testApp()
+	a.set.HubV2 = false
+	a.set.HubOff = false
+	a.set.V3HubEmbeddedOff = false
+	a.set.V3HubURL = ""
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	openSettings(t, tt, "数据源")
+	check := func() {
+		t.Helper()
+		for _, want := range []string{"OAuth 登录", "登录 Longbridge OAuth", "行情权限", "测试并查询行情"} {
+			if !tt.HasText(want) {
+				t.Fatalf("missing V3 settings action %q", want)
+			}
+		}
+	}
+	check() // no Owner, before first login
+	a.nativeStartupMessage = "长桥行情引擎启动失败，请检查授权及是否有其他 Hub 正在运行"
+	tt.Frame()
+	check()
+	a.hubDraft.off = true
+	tt.Frame()
+	check() // controls remain visible while editing
+	a.hubDraft.off = false
+	a.hubDraft.v3Token = "draft"
+	tt.Frame()
+	check()
+	if !tt.HasText("请确认设置后再测试行情或登录。") {
+		t.Fatal("missing pending configuration guidance")
+	}
+	click(t, tt, "取消")
+}

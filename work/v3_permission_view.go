@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -34,7 +35,22 @@ func (a *application) resetV3PermissionView() {
 // closing settings, disabling Hub or switching V2 invalidates the result.
 func (a *application) queryV3PermissionView(probe, refresh bool) {
 	v := &a.v3PermissionUI
-	if v.busy || !a.dialog || a.set.HubOff || a.set.HubV2 || probe && refresh {
+	if v.busy || !a.dialog || a.set.HubV2 || probe && refresh {
+		return
+	}
+	if a.set.HubOff {
+		v.message = "请先启用 Longbridge Hub 并确认设置。"
+		return
+	}
+	if a.hubDraft != a.currentHubConfig() || a.nativeStart != nil || a.nativeAuthBusy {
+		v.message = "请确认设置后再测试行情或登录。"
+		return
+	}
+	if v3NativeDesktopRequested(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) && !v3feed.NativeDesktopBuild() {
+		v.message = "当前安装版本未集成 V3 内嵌引擎，请使用支持内嵌行情的版本。"
+		return
+	}
+	if a.nativeClosing {
 		return
 	}
 	if refresh && (v.report == nil || !v.report.Permissions.RefreshSupported) {

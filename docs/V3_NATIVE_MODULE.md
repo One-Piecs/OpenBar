@@ -183,3 +183,11 @@ changed, formatter CI passed. Remove the one-shot workflow. Final guards
 prevent queued OAuth completions from restarting Native during shutdown and
 ensure legacy V2 restart never ignores a failed drain. Final strict format
 and desktop CI remain mandatory.
+
+V3 settings visibility regression: OAuth and permission actions are rendered
+from requested configuration, not the existence of a running Owner or a
+clean draft. Pending edits remain explicit; no query uses an uncommitted
+route. A stock build displays the missing embedded capability instead of
+hiding login. Initial authorization can create a fail-closed facade after
+legacy admission is disabled even when no Native Owner exists. The UI test
+covers nil Owner, failed startup and dirty draft in both desktop builds.
