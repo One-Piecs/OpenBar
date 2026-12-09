@@ -93,6 +93,9 @@ func (a *application) render(c *ui.Context) {
 					a.watchBandView(c, t, k)
 				}
 			})
+			if a.set.ChanPricePane {
+				a.chanPricePanel(c, t, k)
+			}
 			if a.set.OrderBook {
 				a.orderBookPanel(c, t, k)
 			}
@@ -619,6 +622,16 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 		a.latestButton(c, k)
 	}
 	if len(a.bars) > 0 {
+		a.zoomBar(c, k, hx, hy, over)
+		a.legends(c, t, k, a.legendBar(hx, hy, over))
+		a.scaleButtons(c, k, over && hx > a.plotW)
+		a.drawingBar(c, t, k)
+		a.plusButton(c, k, hx, hy, over)
+		a.replayBar(c, t, k)
+		a.paperBar(c, t, k)
+		a.realTradingBar(c, t, k)
+		a.realTradingOverlay(c, t, k)
+		// Keep the Chan buttons above chart legend input targets in a narrow plot.
 		for i := range a.indicators {
 			ind := &a.indicators[i]
 			if ind.Kind != "chan" || ind.Hidden {
@@ -643,7 +656,7 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 			}
 			ui.Row(c.Key("chan-plan-toggle")).Absolute().Top(top).Right(axisW + 12).Gap(3).Children(func() {
 				calloutsBtn := ui.ButtonBase(c.Key("chan-callouts-toggle")).Padding(5, 10).Radius(4).Cursor(ui.CursorPointer).
-					Label(lang.T("价位")).Tooltip(lang.T("显示或隐藏图表上的预判和计划价位标注"))
+					Label(lang.T("价位")).Tooltip(lang.T("显示或隐藏图表价位标注及缠论价位面板"))
 				calloutsColor := k.text
 				if showCallouts {
 					calloutsBtn.Background(k.accent)
@@ -652,13 +665,18 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 					calloutsBtn.Background(k.field)
 				}
 				if calloutsBtn.Children(func() { ui.Text(c, lang.T("价位")).FontSize(12).TextColor(calloutsColor) }).Clicked() {
+					// Preserve the original callout toggle, including its
+					// persisted indicator parameter. The dock follows the
+					// new visibility on this explicit chart-button action.
 					ind.fix()
 					if showCallouts {
 						ind.Params[7] = 0
 					} else {
 						ind.Params[7] = 1
 					}
+					a.set.ChanPricePane = !showCallouts
 					a.save()
+					c.Invalidate()
 				}
 				if !showCallouts {
 					return
@@ -722,15 +740,6 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 			})
 			break
 		}
-		a.zoomBar(c, k, hx, hy, over)
-		a.legends(c, t, k, a.legendBar(hx, hy, over))
-		a.scaleButtons(c, k, over && hx > a.plotW)
-		a.drawingBar(c, t, k)
-		a.plusButton(c, k, hx, hy, over)
-		a.replayBar(c, t, k)
-		a.paperBar(c, t, k)
-		a.realTradingBar(c, t, k)
-		a.realTradingOverlay(c, t, k)
 	}
 	if a.older {
 		ui.Text(c, lang.T("正在加载更早的 K 线…")).Absolute().Left(14).Bottom(timeH + 10).FontSize(12).TextColor(t.TextMuted).PassThrough()
@@ -1268,6 +1277,9 @@ func (a *application) watchMaxWidth() float32 {
 	}
 	room := a.winW - chartMinW
 	if a.set.OrderBook {
+		room -= orderBookWidth
+	}
+	if a.set.ChanPricePane {
 		room -= orderBookWidth
 	}
 	if a.set.GEX {

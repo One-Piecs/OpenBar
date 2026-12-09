@@ -607,7 +607,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	a.chanForecastPick = 0
 	s.forecastDraft.Direction = "neutral"
 	tt := newTester(a, true)
-	click(t, tt, "缠论")
+	openChanPriceDock(t, tt, a, "价位")
 	if _, ok := tt.Find("预判"); !ok {
 		t.Fatal("forecast mode button missing")
 	}
@@ -732,6 +732,9 @@ func TestChanCalloutsToggle(t *testing.T) {
 	}
 
 	click(t, tt, "价位")
+	if a.set.ChanPricePane {
+		t.Fatal("disabling callouts must also close the dock")
+	}
 	if ind.Params[7] != 0 {
 		t.Fatalf("expected callouts param off, got %v", ind.Params)
 	}
@@ -753,6 +756,11 @@ func TestChanCalloutsToggle(t *testing.T) {
 	}
 
 	click(t, tt, "价位")
+	if !a.set.ChanPricePane {
+		t.Fatal("enabling callouts must also open the dock")
+	}
+	// Check chart-only controls without duplicate panel labels.
+	click(t, tt, "关闭缠论价位面板")
 	if ind.Params[7] != 1 {
 		t.Fatalf("expected callouts param on, got %v", ind.Params)
 	}

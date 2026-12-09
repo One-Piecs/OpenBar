@@ -885,9 +885,6 @@ func (a *application) watchDetailTabList() []detailTabSpec {
 	if a.newsAvailable(a.symbol) {
 		tabs = append(tabs, detailTabSpec{detailTabNews, "watch-detail-tab-news", "资讯"})
 	}
-	if a.hasVisibleChanIndicator() {
-		tabs = append(tabs, detailTabSpec{detailTabChan, "watch-detail-tab-chan", "缠论"})
-	}
 	if a.activeWaveIndicator() != nil {
 		tabs = append(tabs, detailTabSpec{detailTabWave, "watch-detail-tab-wave", "波浪"})
 	}
@@ -1018,8 +1015,6 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				switch activeTab {
 				case detailTabNews:
 					a.watchNewsDetail(c, t, k)
-				case detailTabChan:
-					a.watchChanDetail(c, t, k, false)
 				case detailTabWave:
 					a.watchWaveDetail(c, t, k, false)
 				default:
