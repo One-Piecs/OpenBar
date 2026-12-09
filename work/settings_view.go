@@ -101,6 +101,7 @@ func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
 	a.beforeHub = a.currentHubConfig()
+ a.nativeDraft=a.nativePrefs
 	a.hubTesting, a.hubSource, a.hubMeta, a.hubTestErr, a.hubAutoQueried = false, market.LongbridgeSourceNone, nil, "", false
 	a.hubTestGen++
 	a.hubAuthChanged = false
@@ -136,6 +137,13 @@ func (a *application) closeSettings(keep bool) {
 	a.hubTestGen++
 	a.cancelHubOAuth()
 	if keep {
+  if a.v3NativeOwner!=nil&&a.nativeDraft!=a.nativePrefs {
+   next,err:=saveDesktopNativePrefs(a.file,a.nativePrefs,a.nativeDraft)
+   if err!=nil{a.notify(lang.T("保存长桥设置失败"),"")}else{
+    a.nativePrefs=next
+    a.notify(lang.T("长桥设置已保存，重新打开 OpenBar 后生效"),"")
+   }
+  }
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
 		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
 		a.syncHubConfig()
@@ -775,7 +783,15 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	ui.Text(c, lang.T("默认 Hub V3：美股/港股及受支持的沪深股票缓存，支持美股延长时段独立分钟缓存、常规时段日线及有明确边界的周月线，非实时行情，缺失时不自动回退。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
 	if a.v3NativeOwner != nil {
-		ui.Text(c, "本次使用 V3 进程内行情引擎；退出后才能切换行情所有者。").FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		ui.Text(c, lang.T("长桥行情引擎已集成到 OpenBar，无需独立服务。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+  if a.nativeStartupMessage!=""{ui.Text(c,lang.T(a.nativeStartupMessage)).FontSize(12).TextColor(k.amber).MaxWidth(440)}
+  row(c,"OAuth Client ID",func(){
+   ui.TextInput(c.Key("native-client-id"),&a.nativeDraft.ClientID).Width(260).Height(28).Label("OAuth Client ID")
+  })
+  row(c,"历史缓存",func(){
+   ui.Checkbox(c.Key("native-retention"),&a.nativeDraft.RetentionAllowed,lang.T("允许在本机保留已授权的历史行情"))
+  })
+  ui.Text(c,lang.T("当前版本复用已有 V3 OAuth 授权。修改配置后重新打开应用生效；未授权不回退。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	} else if a.v3LocalChild {
 		ui.Text(c, lang.T("本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	} else {

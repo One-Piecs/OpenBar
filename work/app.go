@@ -238,6 +238,8 @@ type application struct {
 	v3PermissionUI    v3PermissionViewState
 	v3LocalChild      bool
 	v3NativeOwner     *v3feed.LocalOwner
+ nativePrefs, nativeDraft nativeDesktopPrefs
+ nativeStartupMessage string
 	hubTestedFor      hubConfig
 	hubAutoQueried    bool
 	hubAuthChanged    bool

@@ -8,3 +8,5 @@ import "context"
 func OpenLocalOwner(context.Context, LocalOwnerConfig) (*LocalOwner, error) {
 	return nil, ErrNativeBuild
 }
+
+func NativeDesktopBuild() bool { return false }

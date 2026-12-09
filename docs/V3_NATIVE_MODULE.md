@@ -83,3 +83,15 @@ formatted and checked. Full desktop CI exposed the P5.6 missing optional
 FetchProvisional method; ChartClient now includes it and Native explicitly
 revokes/declines this transport-only feature. No hidden HTTP fallback.
 The strict format gate covers both corrected adapter files as well.
+
+P5.8 ordinary desktop entry: verified Native builds now select the in-process
+owner on normal startup when V3 is enabled and no explicit external URL or
+legacy child mode is selected. The temporary --v3-native-hub entry is retired.
+The device-local longbridge-native.json records only the client ID, explicit
+retention consent and generated profile identity; the app config directory
+owns hub-v3/<profile>. First startup does not enable history persistence.
+Profile changes isolate new caches, not claim actual account identity.
+Startup failure retains a fail-closed Native facade and leaves the GUI open.
+The settings panel accepts existing cached OAuth client ID and retention
+consent for next launch. Interactive OAuth, legacy cache migration and the
+signed Native packaging pipeline are still separate gates; do not publish.

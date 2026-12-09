@@ -49,3 +49,9 @@ func (o *LocalOwner) Close(ctx context.Context) error {
 	o.closed.Store(true)
 	return o.close(ctx)
 }
+
+// UnavailableLocalOwner pins the selected Native route after startup
+// failure. A failed owner must never fall through to an external service.
+func UnavailableLocalOwner() *LocalOwner {
+ return &LocalOwner{client:func(int)(MarketDataClient,error){return nil,ErrNativeOwnerClosed},close:func(context.Context)error{return nil}}
+}

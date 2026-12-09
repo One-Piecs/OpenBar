@@ -13,15 +13,18 @@ import (
 // Startup deadline must not become the Engine lifetime. A separate lifetime
 // is canceled only on startup failure or application shutdown.
 func OpenLocalOwner(startup context.Context, c LocalOwnerConfig) (*LocalOwner, error) {
-	if startup == nil || !syncScopeValid(c.Scope) || !c.RetentionAllowed {
+	if startup == nil || !syncScopeValid(c.Scope) {
 		return nil, ErrInvalid
 	}
 	if err := startup.Err(); err != nil {
 		return nil, err
 	}
-	h := native.DefaultHistoryConfig(c.Scope)
-	h.RetentionAllowed = true
-	h.FactorSource = c.FactorSource
+	var h native.HistoryConfig
+ if c.RetentionAllowed {
+  h=native.DefaultHistoryConfig(c.Scope)
+  h.RetentionAllowed=true
+  h.FactorSource=c.FactorSource
+ }
 	e, err := native.New(native.Config{DataDir: c.DataDir, ClientID: c.ClientID, ProxyURL: c.ProxyURL, History: h})
 	if err != nil {
 		return nil, err
@@ -40,3 +43,5 @@ func OpenLocalOwner(startup context.Context, c LocalOwnerConfig) (*LocalOwner, e
 		return NewNativeClient(e, c.Scope, maxBars)
 	}, close: func(ctx context.Context) error { cancel(); return e.Close(ctx) }}, nil
 }
+
+func NativeDesktopBuild() bool { return true }
