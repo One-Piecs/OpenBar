@@ -117,3 +117,7 @@ check falsely matched the existing licenses/github.com/One-Piecs/longbridge-hub
 directory after validating the executable's build metadata. Only files and
 symlinks are now checked for standalone Hub executable names. Final macOS
 bundle and corrected package CI remain required.
+
+Ordinary CI identified missing English translations for the desktop settings
+panel. The local Native preference, restart and startup-failure messages now
+have English mappings and the new Go file is included in the format gate.

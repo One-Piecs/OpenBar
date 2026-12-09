@@ -56,6 +56,7 @@ def main():
         "v3_remote.go", "v3_quote_display.go", "v3_quote_sse.go",
         "v3_permission_view.go", "v3_quote_watch_owner.go",
         "v3_native_launch.go", "v3_native_launch_test.go"))
+    sources.append(ROOT / "work/lang/en_native_desktop.go")
     require(not run("gofmt", "-l", *sources, capture=True).strip(),
             "native adapter Go sources must be gofmt clean")
     original = {name: (ROOT / "work" / name).read_bytes()
