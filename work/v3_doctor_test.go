@@ -76,13 +76,14 @@ func TestV3DoctorPermissionOnly(t *testing.T){
 	s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		calls.Add(1)
 		if r.Method!="GET"||r.URL.RequestURI()!="/health?permissions=1"||r.Header.Get("Authorization")!="Bearer "+token{t.Error("unexpected permission request")}
-		body:=`{"status":"running","permissions":{"state":"profile_reported","source":"sdk_raw_profile","observed_at":"2026-12-09T00:00:00Z","quote_level":"fixture","raw_profile_available":true,"packages":[{"key":"US","name":"Fixture US","end_at":"2027-01-01T00:00:00Z"}],"markets":[],"member_id":987654321}}`
+		body:=`{"status":"running","permissions":{"state":"profile_reported","source":"sdk_raw_profile","observed_at":"2026-12-09T00:00:00Z","quote_level":"fixture","raw_profile_available":true,"packages":[{"key":"US","name":"Fixture US","end_at":"2027-01-01T00:00:00Z"}],"markets":[] }}`
 		if mode.Load()==1{body=`{"status":"auth_required","permissions":{"state":"auth_required","source":"none","packages":[],"markets":[]}}`}
+		if mode.Load()==3{body=strings.Replace(body,"\"markets\":[]","\"markets\":[],\"member_id\":987654321",1)}
 		if mode.Load()==2{body=`{"status":"running","permissions":{"state":"profile_reported","source":"none","packages":[],"markets":[]}}`}
 		w.Write([]byte(body))
 	}))
 	defer s.Close()
-	for i,want:=range []string{"profile_reported","auth_required","permissions_unavailable"}{
+	for i,want:=range []string{"profile_reported","auth_required","permissions_unavailable","permissions_unavailable"}{
 		mode.Store(int32(i));calls.Store(0)
 		var out bytes.Buffer
 		e:=runV3Doctor(context.Background(),[]string{"-hub",s.URL,"-permissions"},token,&out,&out)

@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 695d09b8ccfd3c05d03d44d13780748b53519cad.
+Both deployment and historical wire gates pin Hub cff1fe5d3c7c0bf429936163d8f48ae720e68fde.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -66,3 +66,10 @@ The explicit Hub profile candidate artifact enables original package fields.
 A reported profile is not proof of current individual-symbol access. This
 option is mutually exclusive with other chart diagnostic flags (except -hub).
 LAN requests are refused before any network call.
+
+V3 settings > Data source > quote permissions: explicitly read the local
+cached permission profile, or separately enter one canonical stock symbol
+(e.g. AAPL.US, 700.HK, 600519.SH) and click Probe symbol. The probe uses
+one shared Hub quote pull budget unit on its existing WS context. It does
+not subscribe or request history and cannot establish real-time entitlement.
+No requests are made merely by opening settings. LAN readers are refused.

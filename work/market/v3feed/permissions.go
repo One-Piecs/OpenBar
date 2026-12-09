@@ -3,6 +3,9 @@ package v3feed
 import(
 	"context"
 	"net/url"
+	"net/http"
+	"io"
+	"strings"
 	"time"
 )
 
@@ -65,4 +68,36 @@ func(c *Client) Permissions(ctx context.Context)(PermissionReport,error){
 	default:return PermissionReport{},ErrInvalid
 	}
 	return v,nil
+}
+
+
+type PermissionProbeReport struct{
+	Symbol string `json:"symbol"`
+	State string `json:"state"`
+	ObservedAt string `json:"observed_at"`
+	QuoteEventAt int64 `json:"quote_event_at,omitempty"`
+	ProviderAttempted bool `json:"provider_attempted"`
+	RealtimeVerified bool `json:"realtime_verified"`
+}
+
+// Explicit local POST, no automatic retry. Only the caller-selected symbol
+// may be checked; no symbol list, subscription or price output.
+func(c *Client) ProbePermission(ctx context.Context,symbol string)(PermissionProbeReport,error){
+	var v PermissionProbeReport
+	if c==nil||c.ReadOnlyRemote()||!symbolPattern.MatchString(symbol){return v,ErrInvalid}
+	req,e:=http.NewRequestWithContext(ctx,"POST",c.base+"/v3/permissions/probe?"+url.Values{"symbol":{symbol}}.Encode(),strings.NewReader(""))
+	if e!=nil{return v,ErrInvalid}
+	req.Header.Set("Authorization","Bearer "+c.token)
+	resp,e:=c.http.Do(req);if e!=nil{return v,e};defer resp.Body.Close()
+	if resp.StatusCode==429{return v,ErrLimit}
+	if resp.StatusCode!=200{return v,ErrInvalid}
+	b,e:=io.ReadAll(io.LimitReader(resp.Body,16385))
+	if e!=nil||len(b)>16384||!decodeWire(b,&v)||v.Symbol!=symbol||!v.ProviderAttempted||v.RealtimeVerified{return PermissionProbeReport{},ErrInvalid}
+	if _,e=time.Parse(time.RFC3339Nano,v.ObservedAt);e!=nil{return PermissionProbeReport{},ErrInvalid}
+	switch v.State{
+	case "quote_access_observed":if v.QuoteEventAt<=0{return PermissionProbeReport{},ErrInvalid}
+	case "permission_denied","symbol_not_found","unknown":if v.QuoteEventAt!=0{return PermissionProbeReport{},ErrInvalid}
+	default:return PermissionProbeReport{},ErrInvalid
+	}
+	return v,ctx.Err()
 }

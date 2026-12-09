@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"candle/lang"
+	"candle/market/v3feed"
+	"github.com/egoist/mygo/ui"
+)
+
+type v3PermissionViewState struct{
+	gen uint64
+	cancel context.CancelFunc
+	busy bool
+	report *v3feed.PermissionReport
+	probe *v3feed.PermissionProbeReport
+	symbol, message string
+}
+func(a *application) resetV3PermissionView(){
+	v:=&a.v3PermissionUI
+	if v.cancel!=nil{v.cancel()}
+	gen:=v.gen+1
+	*v=v3PermissionViewState{gen:gen}
+}
+
+// Called only by an explicit button click. The worker never mutates UI state;
+// closing settings, disabling Hub or switching V2 invalidates the result.
+func(a *application) queryV3PermissionView(probe bool){
+	v:=&a.v3PermissionUI
+	if v.busy||!a.dialog||a.set.HubOff||a.set.HubV2{return}
+	feed:=newV3ChartFeed(false)
+	symbol:=strings.ToUpper(strings.TrimSpace(v.symbol))
+	if probe&&symbol==""{v.message="请输入证券代码";return}
+	v.gen++;gen:=v.gen
+	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+	v.cancel=cancel;v.busy=true;v.message=""
+	if probe{v.probe=nil}else{v.report=nil}
+	a.spawn(func(){
+		defer cancel()
+		var report v3feed.PermissionReport
+		var result v3feed.PermissionProbeReport
+		c,e:=v3feed.New(feed.base,feed.token,1)
+		if e==nil{
+			defer c.Close()
+			if probe{result,e=c.ProbePermission(ctx,symbol)}else{report,e=c.Permissions(ctx)}
+		}
+		a.post(func(){
+			v:=&a.v3PermissionUI
+			if v.gen!=gen||!a.dialog||a.set.HubOff||a.set.HubV2{return}
+			v.busy=false;v.cancel=nil
+			if e!=nil{
+				v.message="V3 权限诊断不可用"
+				if errors.Is(e,v3feed.ErrLimit){v.message="行情请求预算已用尽"}
+				return
+			}
+			if probe{v.probe=&result}else{v.report=&report}
+		})
+	})
+}
+
+func v3PermissionMarketLabel(key string)string{
+	if key=="USOption"{return lang.T("美股期权")}
+	return hubMarketLabel(key)
+}
+func v3PermissionStateLabel(state string)string{
+	switch state{
+	case "profile_reported":return lang.T("已读取权限快照")
+	case "auth_required":return lang.T("尚未完成 OAuth 授权")
+	case "quote_access_observed":return lang.T("已取得指定证券报价")
+	case "permission_denied":return lang.T("供应商明确拒绝行情权限")
+	case "symbol_not_found":return lang.T("供应商未找到证券")
+	default:return lang.T("权限未知")
+	}
+}
+func(a *application) v3PermissionPanel(c *ui.Context,t *ui.Theme,k palette){
+	v:=&a.v3PermissionUI
+	section(c,t,"行情权限")
+	ui.Text(c,lang.T("读取本机缓存权限不消耗行情配额。账户权限快照不代表实时行情权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+	if v.busy{
+		ui.Text(c,lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
+	}else if ui.Button(c.Key("v3-permissions"),lang.T("读取行情权限")).Clicked(){a.queryV3PermissionView(false)}
+	if v.message!=""{ui.Text(c,lang.T(v.message)).FontSize(12).TextColor(k.amber)}
+	if v.report!=nil{
+		p:=v.report.Permissions
+		ui.Column(c).FillWidth().Padding(10,12).Gap(6).Radius(6).Background(k.field).Children(func(){
+			ui.Text(c,v3PermissionStateLabel(p.State)).FontWeight(600).FontSize(12)
+			if p.QuoteLevel!=""{ui.Text(c,lang.F("行情等级：%s",p.QuoteLevel)).FontSize(12).MaxWidth(440)}
+			if p.ObservedAt!=""{ui.Text(c,lang.F("权限观察时间：%s",p.ObservedAt)).FontSize(11).MaxWidth(440)}
+			if p.SubscribeLimit!=nil{ui.Text(c,lang.F("订阅限制：%d",*p.SubscribeLimit)).FontSize(12)}
+			if p.HistoryCandlestickLimit!=nil{ui.Text(c,lang.F("历史 K 线限制：%d",*p.HistoryCandlestickLimit)).FontSize(12)}
+			if !p.RawProfileAvailable{ui.Text(c,lang.T("当前 Hub 未返回完整套餐信息。")).FontSize(12).TextColor(k.amber)}
+			for _,m:=range p.Markets{
+				ui.Text(c,v3PermissionMarketLabel(m.Key)).FontSize(12).FontWeight(600)
+				if m.Warning!=""{ui.Text(c,m.Warning).FontSize(11.5).TextColor(k.amber).MaxWidth(420)}
+				for _,pkg:=range m.Packages{v3PermissionPackageRow(c,t,k,pkg)}
+			}
+			if len(p.Packages)>0{
+				ui.Text(c,lang.T("已开通行情包")).FontSize(12).FontWeight(600)
+				for _,pkg:=range p.Packages{v3PermissionPackageRow(c,t,k,pkg)}
+			}
+		})
+	}
+	ui.Text(c,lang.T("指定证券验证会使用一次行情请求预算，不订阅、不补历史；不能证明实时权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(6,0,0,0)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func(){
+		ui.TextInput(c.Key("v3-permission-symbol"),&v.symbol).Width(160).Height(28).Placeholder("AAPL.US").Label(lang.T("证券代码"))
+		if !v.busy&&ui.Button(c.Key("v3-permission-probe"),lang.T("验证指定证券")).Clicked(){a.queryV3PermissionView(true)}
+	})
+	if v.probe!=nil{
+		p:=v.probe
+		ui.Text(c,fmt.Sprintf("%s · %s",p.Symbol,v3PermissionStateLabel(p.State))).FontSize(12).MaxWidth(440)
+		if p.QuoteEventAt>0{ui.Text(c,lang.F("报价时间：%s",time.UnixMilli(p.QuoteEventAt).Local().Format("2006-01-02 15:04:05"))).FontSize(11).TextColor(t.TextMuted)}
+	}
+}
+func v3PermissionPackageRow(c *ui.Context,t *ui.Theme,k palette,p v3feed.PermissionPackage){
+	name:=p.Name;if name==""{name=p.Key}
+	ui.Text(c,name).FontSize(12).TextColor(k.text).MaxWidth(420)
+	if p.StartAt!=""||p.EndAt!=""{
+		from,to:=formatHubDate(p.StartAt),formatHubDate(p.EndAt)
+		if from==""{from=lang.T("未知")};if to==""{to=lang.T("未知")}
+		ui.Text(c,lang.F("有效期：%s 至 %s",from,to)).FontSize(11).TextColor(t.TextMuted).MaxWidth(420)
+	}
+	if p.Description!=""{ui.Text(c,p.Description).FontSize(11).TextColor(t.TextMuted).MaxWidth(420)}
+}

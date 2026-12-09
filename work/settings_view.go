@@ -97,6 +97,7 @@ func hubSourceLabel(src market.LongbridgeSource) string {
 }
 
 func (a *application) openSettings() {
+	a.resetV3PermissionView()
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
 	a.beforeHub = a.currentHubConfig()
@@ -129,6 +130,7 @@ func (a *application) openSettingsPage(label string) {
 
 // closeSettings keeps the settings, or puts back what they were.
 func (a *application) closeSettings(keep bool) {
+	a.resetV3PermissionView()
 	a.editing, a.dialog = false, false
 	a.hubTesting = false
 	a.hubTestGen++
@@ -781,6 +783,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	if !a.set.HubV2 {
 		ui.Text(c, lang.T("V3: OPENBAR_V3_HUB_URL（默认 http://127.0.0.1:44131）、LB_HUB_TOKEN。旧版地址、令牌与 OAuth 仅在 V2 模式使用。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	}
+	if !a.set.HubV2 && !a.set.HubOff { a.v3PermissionPanel(c,t,k) } else { a.resetV3PermissionView() }
 	if a.set.HubV2 {
 	row(c, "服务地址", func() {
 		ui.TextInput(c.Key("hub-url"), &a.set.HubURL).Width(260).Height(28).FontSize(13).

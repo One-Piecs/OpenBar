@@ -235,6 +235,7 @@ type application struct {
 	hubMeta           *market.LongbridgeMeta
 	hubTestErr        string
 	hubTestGen        int
+	v3PermissionUI    v3PermissionViewState
 	hubTestedFor      hubConfig
 	hubAutoQueried    bool
 	hubAuthChanged    bool
