@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.17.0.202612100337 (基于上游 v0.17.0)
 
 - **Chan 价位窗口**：原「价位」按钮继续控制 K 线预判和计划价位标注，并新增 Chan 非模态 Dock 的开关；沿用盘口深度窗口类型和宽度，Chan、盘口、GEX 可同时打开，独立关闭及保存状态。保留原有 Chan/Wave 计算及行情 OHLCV 行为。
 
