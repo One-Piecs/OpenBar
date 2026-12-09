@@ -244,3 +244,14 @@ intraday charts, the matching session/current bucket, and unconfirmed
 rows. Missing buckets request authoritative recovery at the existing
 bounded cadence. Replay, maintenance, confirmed rows, volume and open
 remain untouched. This does not claim exact trade-tape reconstruction.
+
+## Preview eligibility and source generation
+
+An invalid or out-of-session observation no longer suppresses an eligible
+forming-candle observation solely because its timestamp is newer. Candidates
+are validated before selection; a latest price equal to the canonical close
+does not revive an older preview. The chart marker keeps the current bar
+basis during pending provider changes and on fallback charts, and rejects
+nonfinite quote values. The native offscreen regression includes RTH with
+ETH both off and on, pre-market, post-market and overnight. These cases are
+synthetic, not live venue or OS acceptance.

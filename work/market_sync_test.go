@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -193,4 +194,84 @@ func TestMarketQuotePreviewUsesLatestWithoutHubPreview(t *testing.T){
 	a.share.closedThrough=0
 	a.replay.active=true
 	if _,ok:=a.marketPreviewBars(a.bars,at+11_000);ok{t.Fatal("replay candle altered")}
+}
+
+func TestMarketPreviewRejectsIneligibleNewerObservation(t *testing.T) {
+	a := testApp()
+	a.set.HubOff = false
+	a.set.StocksETH = true
+	a.open("US:AAPL", "1m")
+	a.set.Chart.Type = "candle"
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 9, 8, 0, 0, 0, loc).UnixMilli()
+	a.cell.marketSource = a.share.beginMarketSource(market.ChartHub)
+	a.bars = []market.Bar{{T: at, O: 100, H: 102, L: 99, C: 101, V: 20, Session: "Pre"}}
+	now := at + 15_000
+	quote := market.Ticker{Symbol: a.symbol, Last: 104, ExchangeTime: at + 10_000, HubSession: "Pre"}
+	preview := market.CandlePricePreview{T: at, At: at + 9_000, Price: 103, Session: "Pre"}
+	for _, tc := range []struct {
+		name string
+		q market.Ticker
+		p market.CandlePricePreview
+		want float64
+	}{
+		{"newer wrong-session quote", market.Ticker{Last: 105, ExchangeTime: at + 11_000, HubSession: "Post"}, preview, 103},
+		{"newer nonfinite quote", market.Ticker{Last: math.NaN(), ExchangeTime: at + 11_000, HubSession: "Pre"}, preview, 103},
+		{"future quote", market.Ticker{Last: 105, ExchangeTime: at + 30_000, HubSession: "Pre"}, preview, 103},
+		{"newer wrong-bucket preview", quote, market.CandlePricePreview{T: at + 60_000, At: at + 12_000, Price: 105, Session: "Pre"}, 104},
+		{"newer wrong-session preview", quote, market.CandlePricePreview{T: at, At: at + 12_000, Price: 105, Session: "Post"}, 104},
+		{"newer valid preview", quote, market.CandlePricePreview{T: at, At: at + 12_000, Price: 105, Session: "Pre"}, 105},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.quotes[a.symbol] = tc.q
+			a.share.pricePreview.Store(&tc.p)
+			got, ok := a.marketPreviewBars(a.bars, now)
+			if !ok || got[0].C != tc.want || got[0].O != 100 || got[0].V != 20 || a.bars[0].C != 101 {
+				t.Fatalf("visual=%+v ok=%v want=%v", got, ok, tc.want)
+			}
+		})
+	}
+	// A legitimate newest observation equal to the canonical close must not
+	// revive an older, different preview.
+	a.quotes[a.symbol] = market.Ticker{Last: 101, ExchangeTime: at + 10_000, HubSession: "Pre"}
+	a.share.pricePreview.Store(&preview)
+	if _, ok := a.marketPreviewBars(a.bars, now); ok {
+		t.Fatal("older price revived after newest quote matched close")
+	}
+}
+
+func TestMarketPriceLineRespectsSourceGeneration(t *testing.T) {
+	a := testApp()
+	a.set.HubOff = false
+	a.set.StocksETH = true
+	a.open("US:AAPL", "1m")
+	last := market.Bar{T: 1000, C: 101}
+	a.quotes[a.symbol] = market.Ticker{Last: 103, ExchangeTime: 2000, HubSession: "Intraday"}
+	a.cell.marketSource = a.share.beginMarketSource(market.ChartHub)
+	if a.marketLinePrice(last) != 103 {
+		t.Fatal("applied Hub quote not displayed")
+	}
+	fallback := a.share.beginMarketSource(market.ChartFallback)
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("pending source transition used unrelated quote")
+	}
+	a.cell.marketSource = fallback
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("fallback chart used unrelated quote")
+	}
+	hub := a.share.beginMarketSource(market.ChartHub)
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("pending Hub seed used unrelated quote")
+	}
+	a.cell.marketSource = hub
+	if a.marketLinePrice(last) != 103 {
+		t.Fatal("Hub quote not restored")
+	}
+	a.quotes[a.symbol] = market.Ticker{Last: math.Inf(1), ExchangeTime: 2000}
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("nonfinite quote reached chart axis")
+	}
 }

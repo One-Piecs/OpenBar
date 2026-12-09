@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"fmt"
 	"time"
 	"candle/market"
 )
@@ -11,8 +12,8 @@ import (
 func TestQuoteCandleOffscreen(t *testing.T){
 	loc,err:=time.LoadLocation("America/New_York")
 	if err!=nil{t.Fatal(err)}
-	for _,tc:=range []struct{hour int;session string;eth bool}{{10,"Intraday",false},{8,"Pre",true}}{
-		t.Run(tc.session,func(t *testing.T){
+	for _,tc:=range []struct{hour int;session string;eth bool}{{10,"Intraday",false},{10,"Intraday",true},{8,"Pre",true},{17,"Post",true},{21,"Overnight",true}}{
+		t.Run(fmt.Sprintf("%s/ETH=%t",tc.session,tc.eth),func(t *testing.T){
 			a:=testApp()
 			a.set.HubOff=false
 			a.set.StocksETH=tc.eth

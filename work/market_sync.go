@@ -187,11 +187,11 @@ func (a *application) resumeMarketQuotes() {
 // marketLinePrice selects the live price independently of OHLCV. Historical
 // replay, synthetic bricks and regular-only charts keep their own price basis.
 func (a *application) marketLinePrice(last market.Bar) float64 {
-	if a.set.HubOff || !market.HubSupportsSymbol(a.symbol) || a.replay.active || a.replay.picking || a.set.Chart.Type == "renko" {
+	if a.set.HubOff || !market.HubSupportsSymbol(a.symbol) || a.marketSourceDegraded() || a.replay.active || a.replay.picking || a.set.Chart.Type == "renko" {
 		return last.C
 	}
 	q := a.quotes[a.symbol]
-	if q.ExchangeTime <= 0 || q.ExchangeTime < last.T || q.Last <= 0 {
+	if q.ExchangeTime <= 0 || q.ExchangeTime < last.T || q.Last <= 0 || math.IsNaN(q.Last) || math.IsInf(q.Last, 0) {
 		return last.C
 	}
 	if market.IsUSStock(a.symbol) && !a.eth() && (q.Ext != nil || (q.HubSession!=""&&!strings.EqualFold(q.HubSession,"intraday"))) {
@@ -228,12 +228,16 @@ func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, i
 // previewCandle returns a display copy of an existing forming bar. A quote
 // is not a trade tape: neither volume nor Open is inferred. A missing bucket
 // remains missing until the candle stream/authoritative pull supplies it.
+func validCandlePreview(last market.Bar, p market.CandlePricePreview, ivMs, now int64) bool {
+	return p.T == last.T && p.At >= last.T && p.At < last.T+ivMs &&
+		now < last.T+ivMs && p.At >= now-120_000 && p.At <= now+2_000 &&
+		p.Price > 0 && !math.IsNaN(p.Price) && !math.IsInf(p.Price, 0) &&
+		(last.Session == "" || strings.EqualFold(last.Session, p.Session))
+}
+
 func previewCandle(last market.Bar, p market.CandlePricePreview, ivMs, now int64) (market.Bar, bool) {
-	if p.T != last.T || p.At < last.T || p.At >= last.T+ivMs ||
-		now >= last.T+ivMs || p.At < now-120_000 || p.At > now+2_000 ||
-		p.Price <= 0 || math.IsNaN(p.Price)||math.IsInf(p.Price,0)||p.Price == last.C ||
-		(last.Session != "" && !strings.EqualFold(last.Session,p.Session)) {
-		return last,false
+	if !validCandlePreview(last, p, ivMs, now) || p.Price == last.C {
+		return last, false
 	}
 	last.C = p.Price
 	last.H, last.L = max(last.H,p.Price), min(last.L,p.Price)
@@ -279,11 +283,20 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	last:=bars[len(bars)-1]
 	if last.T<=a.share.closedThrough{return bars,false}
 	q:=a.quotes[a.symbol]
-	p:=a.share.pricePreview.Load()
-	if candidate,ok:=quoteCandlePreview(last,q,a.intervalMs(),now,a.eth());ok&&(p==nil||candidate.At>=p.At){
-		p=&candidate
+	p := a.share.pricePreview.Load()
+	// Compare timestamps only after checking the observation's eligibility.
+	// A later quote from a different session or a future/old bucket cannot
+	// veto a valid preview. An invalid dedicated preview cannot veto a quote.
+	if p != nil && (!validCandlePreview(last, *p, a.intervalMs(), now) ||
+		(!a.eth() && !strings.EqualFold(p.Session, "intraday"))) {
+		p = nil
 	}
-	if p==nil || (!a.eth()&&!strings.EqualFold(p.Session,"intraday")) || p.At<q.ExchangeTime{return bars,false}
+	if candidate, ok := quoteCandlePreview(last, q, a.intervalMs(), now, a.eth()); ok && (p == nil || candidate.At >= p.At) {
+		p = &candidate
+	}
+	if p == nil {
+		return bars, false
+	}
 	b,ok:=previewCandle(last,*p,a.intervalMs(),now)
 	if !ok{return bars,false}
 	out:=slices.Clone(bars)
