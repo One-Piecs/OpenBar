@@ -95,7 +95,8 @@ func (a *application) render(c *ui.Context) {
 			})
 			if a.set.ChanPricePane {
 				a.chanPricePanel(c, t, k)
-			} else if a.set.OrderBook {
+			}
+			if a.set.OrderBook {
 				a.orderBookPanel(c, t, k)
 			}
 			if a.set.GEX {
@@ -1265,7 +1266,10 @@ func (a *application) watchMaxWidth() float32 {
 		return watchMaxW
 	}
 	room := a.winW - chartMinW
-	if a.set.OrderBook || a.set.ChanPricePane {
+	if a.set.OrderBook {
+		room -= orderBookWidth
+	}
+	if a.set.ChanPricePane {
 		room -= orderBookWidth
 	}
 	if a.set.GEX {

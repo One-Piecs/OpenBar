@@ -96,9 +96,6 @@ func (a *application) stopOrderBook() {
 func (a *application) toggleOrderBook() {
 	a.toolsMenu = false
 	a.set.OrderBook = !a.set.OrderBook
-	if a.set.OrderBook {
-		a.set.ChanPricePane = false
-	}
 	a.save()
 	if !a.set.OrderBook {
 		a.stopOrderBook()

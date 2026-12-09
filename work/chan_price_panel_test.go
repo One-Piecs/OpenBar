@@ -4,6 +4,8 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestChanPriceDock(t *testing.T) {
@@ -18,7 +20,7 @@ func TestChanPriceDock(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	if !a.set.ChanPricePane || a.set.OrderBook || a.modalOpen() {
-		t.Fatal("price dock must be non-modal in the order book slot")
+		t.Fatal("price dock must be non-modal")
 	}
 	if math.Abs(float64(before-a.area.W)-orderBookWidth) > 1.5 {
 		t.Fatalf("expected dock width %d, before=%v after=%v", orderBookWidth, before, a.area.W)
@@ -34,22 +36,74 @@ func TestChanPriceDock(t *testing.T) {
 	click(t, tt, "价位")
 	click(t, tt, "关闭缠论价位面板")
 	if a.set.ChanPricePane { t.Fatal("header close did not close dock") }
-	// Opening depth takes the same slot; opening levels stops depth.
-	a.set.OrderBook = true
-	a.toggleChanPricePane()
-	if !a.set.ChanPricePane || a.set.OrderBook { t.Fatal("price dock did not replace depth") }
-	a.toggleOrderBook()
-	if a.set.ChanPricePane || !a.set.OrderBook { t.Fatal("depth did not replace price dock") }
-	a.toggleOrderBook()
 }
 
-func TestChanPriceDockSettingsMutualExclusion(t *testing.T) {
-	s := parseSettings([]byte(`{"ChanPricePane":true,"OrderBook":true}`))
-	if !s.ChanPricePane || s.OrderBook {
-		t.Fatal("conflicting persisted docks were not normalized")
+func TestChanPriceDockIndependentWindows(t *testing.T) {
+	a := withIndicators("chan")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.WatchDetail = false
+	// A wide viewport leaves enough room for all three existing-width docks.
+	tt := ui.NewTester(a.render, 2200, 820)
+	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Frame()
+	before := a.area.W
+	a.toggleOrderBook()
+	a.toggleGEX()
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "价位")
+	if !a.set.ChanPricePane || !a.set.OrderBook || !a.set.GEX {
+		t.Fatal("opening levels closed an independent dock")
+	}
+	for _, label := range []string{"缠论价位面板", "盘口深度", "期权 Gamma（GEX）"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing simultaneous dock %q", label)
+		}
+	}
+	if math.Abs(float64(before-a.area.W)-(2*orderBookWidth+gexWidth)) > 1.5 {
+		t.Fatalf("combined dock widths: before=%v after=%v", before, a.area.W)
+	}
+	s := loadSettings(a.file)
+	if !s.ChanPricePane || !s.OrderBook || !s.GEX {
+		t.Fatal("all open states must persist independently")
+	}
+	click(t, tt, "关闭缠论价位面板")
+	if a.set.ChanPricePane || !a.set.OrderBook || !a.set.GEX {
+		t.Fatal("closing levels affected another dock")
+	}
+	click(t, tt, "价位")
+	a.toggleOrderBook()
+	a.toggleGEX()
+	if !a.set.ChanPricePane || a.set.OrderBook || a.set.GEX {
+		t.Fatal("closing other docks affected levels")
+	}
+	a.toggleOrderBook()
+	a.toggleGEX()
+	if !a.set.ChanPricePane || !a.set.OrderBook || !a.set.GEX {
+		t.Fatal("opening other docks affected levels")
+	}
+	a.toggleOrderBook()
+	a.toggleGEX()
+}
+
+func TestChanPriceDockSettingsIndependent(t *testing.T) {
+	s := parseSettings([]byte(`{"ChanPricePane":true,"OrderBook":true,"GEX":true}`))
+	if !s.ChanPricePane || !s.OrderBook || !s.GEX {
+		t.Fatal("independent saved docks must all be restored")
 	}
 	s = parseSettings([]byte(`{"OrderBook":true}`))
 	if s.ChanPricePane || !s.OrderBook {
 		t.Fatal("legacy order book preference changed")
+	}
+}
+
+func TestChanPriceDockWatchWidthAccountsForBoth(t *testing.T) {
+	a := testApp()
+	a.winW = chartMinW + 2*orderBookWidth + watchMinW + 40
+	a.set.OrderBook, a.set.ChanPricePane = true, true
+	if got := a.watchMaxWidth(); got != watchMinW+40 {
+		t.Fatalf("both dock widths must be reserved: %v", got)
 	}
 }

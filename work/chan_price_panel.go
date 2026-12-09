@@ -6,14 +6,11 @@ import (
 	"candle/lang"
 )
 
-// The levels dock occupies the existing order-book slot. It owns no analysis
-// state; the active cell and its existing Chan series remain authoritative.
+// The levels dock uses the same non-modal layout as the order book and GEX.
+// It has an independent open state and owns no analysis state; the active
+// cell and its existing Chan series remain authoritative.
 func (a *application) toggleChanPricePane() {
 	a.set.ChanPricePane = !a.set.ChanPricePane
-	if a.set.ChanPricePane && a.set.OrderBook {
-		a.set.OrderBook = false
-		a.stopOrderBook()
-	}
 	a.save()
 }
 

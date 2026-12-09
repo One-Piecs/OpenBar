@@ -432,10 +432,6 @@ func parseSettings(data []byte) settings {
 	saved.Charts = nil
 	json.Unmarshal(data, &saved)
 	s := saved.settings
-	// Both docks occupy the same slot. Normalize inconsistent saved state.
-	if s.ChanPricePane {
-		s.OrderBook = false
-	}
 	if len(s.Charts) == 0 {
 		s.Charts = []chartSettings{{Symbol: saved.Symbol, Interval: saved.Interval, Indicators: saved.Indicators}}
 	}
