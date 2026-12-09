@@ -216,3 +216,14 @@ replaced only after successful builds and verification. --skip-dmg is
 preserved; local macOS may generate DMG, Linux creates App/ZIP. Candidate
 CI checks all desktop packaging entry points and records the source commit
 in the artifact manifest. This does not republish any old release.
+
+Desktop chart usability correction: a live Native status distinguishes
+missing authorization, disabled history and unavailable owner. Explicit
+member-bound history retention enables bounded chart auto-sync without
+environment flags, with a rolling five-minute local attempt window; provider
+budget and scope checks still apply. Native default daily charts are clearly
+unadjusted, separate from the explicit forward-factor path (no fallback
+on factor errors). Weekly/monthly and live provisional support remain
+separate limitations. Login can apply only the source draft; permission
+row is compact and reports the failure category. Live-account chart
+acceptance and signed packaging remain required.

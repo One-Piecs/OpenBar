@@ -32,4 +32,11 @@ func init() {
 	en["正在启动内嵌长桥行情引擎"] = "Starting the built-in Longbridge engine"
 	en["当前安装版本未集成 V3 内嵌引擎，请使用支持内嵌行情的版本。"] = "This installation does not include the V3 built-in engine. Use a build with built-in market data support."
 	en["请先启用 Longbridge Hub 并确认设置。"] = "Enable Longbridge Hub and apply settings first."
+	en["登录将应用当前行情源设置。"] = "Signing in applies the selected market data route."
+	en["允许本机缓存及自动同步历史行情"] = "Allow local history caching and automatic synchronization"
+	en["内嵌分钟线和日线支持不复权缓存；同账户续期保留数据。"] = "Built-in minute and daily charts support unadjusted cached bars; renewal retains data."
+	en["无法自动打开浏览器，请点击打开授权页"] = "Could not open the browser. Click Open authorization page."
+	en["长桥行情引擎未就绪"] = "Longbridge engine is not ready"
+	en["长桥行情查询超时"] = "Longbridge market data query timed out"
+	en["长桥权限响应或连接配置无效"] = "Invalid Longbridge permission response or connection configuration"
 }

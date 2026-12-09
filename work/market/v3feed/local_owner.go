@@ -8,6 +8,8 @@ import (
 
 var ErrNativeBuild = errors.New("Native V3 requires the verified SDK build")
 var ErrNativeOwnerClosed = errors.New("Native V3 application owner closed")
+var ErrNativeHistoryDisabled = errors.New("V3 history is disabled; enable history cache in Data Sources")
+var ErrNativeAuthorizationRequired = errors.New("V3 OAuth authorization required")
 
 type LocalOwnerConfig struct {
 	DataDir, ClientID, Scope, FactorSource, ProxyURL string
@@ -20,6 +22,7 @@ type LocalOwnerConfig struct {
 // previous timed-out drain; it never permits a replacement owner.
 type LocalOwner struct {
 	scope  string
+	status func() (string, bool)
 	client func(int) (MarketDataClient, error)
 	close  func(context.Context) error
 	closed atomic.Bool
@@ -55,4 +58,21 @@ func (o *LocalOwner) Close(ctx context.Context) error {
 // failure. A failed owner must never fall through to an external service.
 func UnavailableLocalOwner() *LocalOwner {
 	return &LocalOwner{client: func(int) (MarketDataClient, error) { return nil, ErrNativeOwnerClosed }, close: func(context.Context) error { return nil }}
+}
+
+func (o *LocalOwner) HistoryReady() error {
+	if o == nil || o.closed.Load() || o.status == nil {
+		return ErrNativeOwnerClosed
+	}
+	state, history := o.status()
+	if state == "auth_required" {
+		return ErrNativeAuthorizationRequired
+	}
+	if state != "ok" {
+		return ErrNativeOwnerClosed
+	}
+	if !history {
+		return ErrNativeHistoryDisabled
+	}
+	return nil
 }

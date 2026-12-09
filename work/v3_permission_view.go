@@ -101,7 +101,14 @@ func (a *application) queryV3PermissionView(probe, refresh bool) {
 			v.cancel = nil
 			if e != nil {
 				v.message = "V3 权限诊断不可用"
-				if errors.Is(e, v3feed.ErrLimit) {
+				switch {
+				case errors.Is(e, v3feed.ErrNativeOwnerClosed):
+					v.message = "长桥行情引擎未就绪"
+				case errors.Is(e, context.DeadlineExceeded):
+					v.message = "长桥行情查询超时"
+				case errors.Is(e, v3feed.ErrInvalid):
+					v.message = "长桥权限响应或连接配置无效"
+				case errors.Is(e, v3feed.ErrLimit):
 					v.message = "行情请求预算已用尽"
 				}
 				if refresh {
@@ -145,26 +152,20 @@ func v3PermissionStateLabel(state string) string {
 }
 func (a *application) v3PermissionPanel(c *ui.Context, t *ui.Theme, k palette) {
 	v := &a.v3PermissionUI
-	section(c, t, "行情权限")
-	ui.Text(c, lang.T("读取本机缓存权限不消耗行情配额。账户权限快照不代表实时行情权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
-	if v.busy {
-		ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
-	} else {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("v3-permissions"), lang.T("测试并查询行情")).Clicked() {
-				a.queryV3PermissionView(false, false)
-			}
-			if !v.busy && v.report != nil && v.report.Permissions.RefreshSupported && ui.Button(c.Key("v3-permissions-refresh"), lang.T("刷新权限")).Clicked() {
-				a.queryV3PermissionView(false, true)
-			}
-		})
-		if v.report != nil && v.report.Permissions.RefreshSupported {
-			ui.Text(c, lang.T("刷新会发起一次上游权限查询，至少间隔 60 秒。")).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(440)
+	row(c, "行情权限", func() {
+		if ui.Button(c.Key("v3-permissions"), lang.T("测试并查询行情")).Clicked() && !v.busy {
+			a.queryV3PermissionView(false, false)
 		}
-	}
-	if v.message != "" {
-		ui.Text(c, lang.T(v.message)).FontSize(12).TextColor(k.amber)
-	}
+		switch {
+		case v.busy:
+			ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
+		case v.message != "":
+			ui.Text(c, lang.T(v.message)).FontSize(12).TextColor(k.amber).MaxWidth(210)
+		case v.report != nil:
+			ui.Text(c, v3PermissionStateLabel(v.report.Permissions.State)).FontSize(12).TextColor(k.upInk)
+		}
+	})
+
 	if v.report != nil {
 		p := v.report.Permissions
 		ui.Column(c).FillWidth().Padding(10, 12).Gap(6).Radius(6).Background(k.field).Children(func() {
@@ -201,6 +202,8 @@ func (a *application) v3PermissionPanel(c *ui.Context, t *ui.Theme, k palette) {
 			}
 		})
 	}
+	if v.report == nil {return}
+	if v.report.Permissions.RefreshSupported && !v.busy && ui.Button(c.Key("v3-permissions-refresh"), lang.T("刷新权限")).Clicked() {a.queryV3PermissionView(false,true)}
 	ui.Text(c, lang.T("指定证券验证会使用一次行情请求预算，不订阅、不补历史；不能证明实时权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(6, 0, 0, 0)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.TextInput(c.Key("v3-permission-symbol"), &v.symbol).Width(160).Height(28).Placeholder("AAPL.US").Label(lang.T("证券代码"))

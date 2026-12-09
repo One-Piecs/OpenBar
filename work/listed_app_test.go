@@ -418,7 +418,7 @@ func TestV3EmbeddedSettingsActionsVisible(t *testing.T) {
 	a.hubDraft.v3Token = "draft"
 	tt.Frame()
 	check()
-	if !tt.HasText("请确认设置后再测试行情或登录。") {
+	if !tt.HasText("登录将应用当前行情源设置。") {
 		t.Fatal("missing pending configuration guidance")
 	}
 	click(t, tt, "取消")

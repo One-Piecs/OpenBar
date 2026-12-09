@@ -38,7 +38,15 @@ func authorizeDesktopProfile(ctx context.Context, close func(context.Context) er
 }
 
 func (a *application) startNativeOAuth() {
-	if a.nativeClosing || a.nativeAuthBusy || a.nativeStart != nil || !v3NativeDesktopSelected(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) || a.hubDraft != a.currentHubConfig() {
+	if a.nativeClosing || a.nativeAuthBusy || a.nativeStart != nil {
+		return
+	}
+	if !v3NativeDesktopSelected(applyHubConfig(a.set, a.hubDraft), a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) {
+		a.nativeStartupMessage = "请先启用 Longbridge Hub 并确认设置。"
+		return
+	}
+	if err := a.applyHubAction(); err != nil {
+		a.nativeStartupMessage = "行情源切换失败，已保留原配置"
 		return
 	}
 	if a.v3NativeOwner == nil {
@@ -88,7 +96,7 @@ func (a *application) startNativeOAuth() {
 				}
 				a.nativeAuthURL = u
 				if a.openExternal != nil {
-					_ = a.openExternal(u)
+					if err := a.openExternal(u); err != nil {a.nativeStartupMessage = "无法自动打开浏览器，请点击打开授权页"}
 				}
 			})
 		})

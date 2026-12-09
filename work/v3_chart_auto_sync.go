@@ -34,12 +34,22 @@ type autoSyncFlight struct{
 type autoSyncGate struct{
 	mu sync.Mutex
 	attempts int
+	rolling bool
+	windowStart time.Time
 	last time.Time
 	active *autoSyncFlight
 	key autoSyncKey
 	seen map[autoSyncKey]bool
 }
 var chartAutoSyncGate autoSyncGate
+// Native admission is still bounded, but the development lifetime cap
+// must not permanently exhaust a desktop session after four charts.
+var nativeChartAutoSyncGate = autoSyncGate{rolling:true}
+func(v v3ChartFeed)autoSyncPolicy()autoSyncPolicy{
+ if v.owner==nil{return chartAutoSyncPolicy()}
+ return autoSyncPolicy{allowed:v.owner.HistoryReady()==nil,scope:v.owner.Scope()}
+}
+
 
 // A single process-wide mutation lane. Identical in-flight requests join;
 // different keys are rejected while occupied, rather than silently queued.
@@ -51,6 +61,9 @@ func(g *autoSyncGate) run(ctx context.Context,key autoSyncKey,now time.Time,fn f
 		f:=g.active
 		g.mu.Unlock()
 		select{case <-ctx.Done():return ctx.Err();case <-f.done:return f.err}
+	}
+	if g.rolling&&g.active==nil&&(g.windowStart.IsZero()||now.Sub(g.windowStart)>=5*time.Minute){
+		g.windowStart=now;g.attempts=0;g.seen=nil
 	}
 	if g.active!=nil||g.attempts>=autoSyncMaxAttempts||g.seen[key]||(!g.last.IsZero()&&now.Sub(g.last)<autoSyncMinInterval){
 		g.mu.Unlock()
@@ -83,7 +96,9 @@ func(s *v3ChartSession) fillEmptyCache(ctx context.Context,p autoSyncPolicy,g *a
 	now:=time.Now()
 	if i.End>now.UnixMilli(){return errors.New("V3 auto-sync cannot request future factor coverage")}
 	want:=i
-	want.Start=max(i.Start,i.End-autoSyncMaxSpan)
+	span:=autoSyncMaxSpan
+	if d.Period=="1d"&&g.rolling{span=31*86400000}
+	want.Start=max(i.Start,i.End-span)
 	return s.fillPinnedRange(ctx,g,want,300)
 }
 

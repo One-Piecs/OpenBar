@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"time"
@@ -106,4 +108,40 @@ func (a *application) logoutNativeDesktop() {
 	a.nativePrefs, a.nativeDraft = next, next
 	a.nativeStartupMessage = "已退出本机长桥登录，历史缓存保留"
 	a.reloadHubCharts()
+}
+
+func (a *application) applyHubAction() error {
+	if a.hubDraft == a.currentHubConfig() {
+		return nil
+	}
+	old, draft := a.currentHubConfig(), a.hubDraft
+	persisted := defaultSettings()
+	raw, err := os.ReadFile(a.file)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil || !json.Valid(raw):
+		return v3feed.ErrInvalid
+	default:
+		persisted = parseSettings(raw)
+	}
+	if err = a.applyHubDraft(); err != nil {
+		return err
+	}
+	if err = saveSettings(a.file, applyHubConfig(persisted, a.currentHubConfig())); err != nil {
+		a.hubDraft = old
+		_ = a.applyHubDraft()
+		a.hubDraft = draft
+		a.syncHubConfig()
+		if a.v3NativeOwner == nil {
+			a.beginNativeStartup()
+		}
+		a.reloadHubCharts()
+		return err
+	}
+	a.beforeHub = a.currentHubConfig()
+	a.hubDraft = a.beforeHub
+	a.syncHubConfig()
+	a.resetV3PermissionView()
+	a.reloadHubCharts()
+	return nil
 }

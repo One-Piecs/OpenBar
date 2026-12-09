@@ -39,7 +39,10 @@ func OpenLocalOwner(startup context.Context, c LocalOwnerConfig) (*LocalOwner, e
 		defer done()
 		return nil, errors.Join(err, startup.Err(), e.Close(cleanup))
 	}
-	return &LocalOwner{scope: c.Scope, client: func(maxBars int) (MarketDataClient, error) {
+	return &LocalOwner{scope: c.Scope, status: func() (string, bool) {
+		s := e.Status()
+		return string(s.State), s.HistoryAvailable
+	}, client: func(maxBars int) (MarketDataClient, error) {
 		return NewNativeClient(e, c.Scope, maxBars)
 	}, close: func(ctx context.Context) error { cancel(); return e.Close(ctx) }}, nil
 }

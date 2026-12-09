@@ -127,6 +127,7 @@ type v3ChartSession struct {
 	days                                      int
 	websocket                                 bool
 	rawMinute                                 bool
+	rawDaily                                  bool
 	incrementalRawRoll                        bool // default on; explicit full-window rollback
 	rawRecoveryAttempts, rawRecoverySuccesses int
 	rawRecoveryLast                           time.Time
@@ -155,6 +156,11 @@ func (v v3ChartFeed) open(ctx context.Context, sym, iv string, end int64, limit 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if v.owner != nil {
+		if e := v.owner.HistoryReady(); e != nil {
+			return nil, e
+		}
+	}
 	c, e := v.marketClient(10000)
 	if e != nil {
 		return nil, e
@@ -194,6 +200,21 @@ func (v v3ChartFeed) open(ctx context.Context, sym, iv string, end int64, limit 
 		ok = true
 		return &v3ChartSession{client: c, prior: p, limit: limit, interval: iv, days: days, websocket: v.websocket, rawMinute: true, incrementalRawRoll: incremental}, nil
 	}
+	// Native desktop daily charts use explicitly labelled unadjusted
+	// provider bars unless forward adjustment was explicitly requested.
+	// Never synthesize a factor or fallback after a factor error.
+	if v.owner != nil && period == "1d" && v.intradayAdjustment != "forward" && v.expectedPin == "" {
+		d := v3feed.Dataset{Symbol: symbol, Period: period, Session: session, Adjustment: "none", Source: "longbridge", Basis: "date-v1", Scope: v.expectedScope}
+		p, err := c.Load(ctx, d, rawMinuteWindow(days, time.Now()))
+		if err != nil {
+			return nil, err
+		}
+		if err = v3feed.ValidateRawDailyCheckpoint(p, time.Now()); err != nil {
+			return nil, err
+		}
+		ok = true
+		return &v3ChartSession{client: c, prior: p, limit: limit, interval: iv, days: days, rawDaily: true}, nil
+	}
 	raw, pin, e := c.FetchFactorRecordForSession(ctx, symbol, period, session)
 	if e != nil {
 		return nil, e
@@ -219,6 +240,9 @@ func (v v3ChartFeed) open(ctx context.Context, sym, iv string, end int64, limit 
 func (s *v3ChartSession) bars(ctx context.Context, p v3feed.Checkpoint) ([]market.Bar, error) {
 	if s.rawMinute {
 		return s.rawBars(ctx, p, time.Now())
+	}
+	if s.rawDaily {
+		return s.rawDailyBars(ctx, p, time.Now())
 	}
 	proj, e := v3feed.ProjectSnapshot(ctx, p, s.factor, s.pin, time.Now())
 	if e != nil {
@@ -359,7 +383,7 @@ func (a *application) publishV3Chart(ctx context.Context, f *sharedFeed, v v3Cha
 			a.loading = false
 			a.atStart = true
 			a.streamSource = v.FeedSource()
-			if v3ChartMinutes(a.interval) > 0 && v.intradayAdjustment != "forward" {
+			if (v3ChartMinutes(a.interval) > 0 || (v.owner != nil && a.interval == "1d" && v.expectedPin == "")) && v.intradayAdjustment != "forward" {
 				a.streamSource += "; raw (no adjustment)"
 			} else {
 				a.streamSource += "; forward adjusted"
@@ -387,6 +411,7 @@ func (a *application) publishV3Chart(ctx context.Context, f *sharedFeed, v v3Cha
 }
 
 func (s *v3ChartSession) quoteBasis() *v3feed.QuotePreviewBasis {
+	if s.rawDaily {return nil}
 	if s.rawMinute {
 		b, _ := v3feed.NewRawQuotePreviewBasis(s.prior, time.Now())
 		return b
@@ -402,15 +427,17 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		return
 	}
 	defer s.client.Close()
-	policy := chartAutoSyncPolicy()
+	policy := v.autoSyncPolicy()
+	gate := &chartAutoSyncGate
+	if v.owner != nil {gate = &nativeChartAutoSyncGate}
 	var refreshErr error
 	if len(s.prior.Bars) == 0 {
-		if e = s.fillEmptyCache(ctx, policy, &chartAutoSyncGate); e != nil {
+		if e = s.fillEmptyCache(ctx, policy, gate); e != nil {
 			a.publishV3Chart(ctx, f, v, nil, e)
 			return
 		}
 	} else {
-		refreshErr = s.refreshCachePlan(ctx, policy, &chartAutoSyncGate, os.Getenv("OPENBAR_V3_ALLOW_GAP_SYNC") == "1")
+		refreshErr = s.refreshCachePlan(ctx, policy, gate, v.owner != nil || os.Getenv("OPENBAR_V3_ALLOW_GAP_SYNC") == "1")
 	}
 	bars, e := s.bars(ctx, s.prior)
 	a.publishV3Chart(ctx, f, v, bars, e, s.quoteBasis())
@@ -471,7 +498,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		case <-historyTick.C:
 			k++
 		}
-		if !s.rawMinute && rollEnabled && v3ShouldRollFactor(s.prior.Dataset.Period, k) {
+		if !s.rawMinute && !s.rawDaily && rollEnabled && v3ShouldRollFactor(s.prior.Dataset.Period, k) {
 			rolled, changed, err := s.rollFactor(ctx)
 			if ctx.Err() != nil {
 				return
