@@ -25,3 +25,30 @@ func TestMarketHubAdjustmentContract(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketHubFreshQuoteRejectsCache(t *testing.T) {
+	for _, tc := range []struct{
+		name string
+		body string
+		ok bool
+	}{
+		{"fresh", `{"quotes":[{"symbol":"700.HK","lastDone":11,"prevClose":10,"time":1796282940}],"cacheHitCount":0,"streamHitCount":0}`, true},
+		{"cached", `{"quotes":[{"symbol":"700.HK","lastDone":11,"time":1796282940}],"cacheHitCount":0,"streamHitCount":1}`, false},
+		{"legacy", `{"quotes":[{"symbol":"700.HK","lastDone":11,"time":1796282940}]}`, false},
+	}{
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("fresh") != "1" { t.Error("fresh query missing") }
+				fmt.Fprint(w, tc.body)
+			}))
+			defer srv.Close()
+			h := Longbridge{Base:srv.URL, HTTP:srv.Client(), Fallback:&hubFallback{}}
+			quotes, err := h.FreshQuotes(t.Context(), []string{"HKEX:00700"})
+			if tc.ok {
+				if err != nil || len(quotes) != 1 || quotes[0].ExchangeTime != 1796282940000 { t.Fatalf("quotes=%+v err=%v", quotes, err) }
+			} else if err == nil || len(quotes) != 0 {
+				t.Fatalf("unverified snapshot accepted: %+v, %v", quotes, err)
+			}
+		})
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -127,6 +128,7 @@ type application struct {
 	query         string          // what is typed in the search box
 	qb            searchBox       // the box's caret, selection and composition
 	stopWatch     context.CancelFunc
+	marketSync    marketSyncState
 	watchedQuoted []string
 	icons         icons                          // the coins' icons
 	usFound       map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
@@ -480,6 +482,10 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+	a.marketSync.watchEpoch++
+	if a.marketSync.cancel != nil {
+		a.marketSync.cancel()
+	}
 	for _, cl := range a.allCells() {
 		a.on(cl, func() {
 			a.stopCompares()
@@ -906,6 +912,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 // restarting when they change: Binance's pairs on its stream, futures and
 // stocks from Yahoo.
 func (a *application) watchQuotes() {
+	a.marketSync.watchEpoch++
 	if a.stopWatch != nil {
 		a.stopWatch()
 	}
@@ -951,37 +958,27 @@ var (
 )
 
 func (a *application) follow(ctx context.Context, feed market.Feed, list []string) {
-	var mu sync.Mutex
-	pending := map[string]market.Ticker{}
-	var timer *time.Timer
-	send := func() {
-		mu.Lock()
-		batch := pending
-		pending, timer = map[string]market.Ticker{}, nil
-		mu.Unlock()
-		if len(batch) > 0 {
-			a.post(func() {
-				if ctx.Err() == nil {
-					a.applyMarketQuotes(batch)
-				}
-			})
-		}
-	}
+	var mailbox marketQuoteMailbox
 	pause := time.Second
 	for {
-		heard := false
+		var heard atomic.Bool
 		feed.Watch(ctx, list, func(t market.Ticker) {
-			heard = true
-			mu.Lock()
-			if marketQuoteAccepts(pending[t.Symbol], t) {
-				pending[t.Symbol] = t
+			if ctx.Err() != nil {
+				return
 			}
-			if timer == nil {
-				timer = time.AfterFunc(followFlushDelay, send)
+			heard.Store(true)
+			if mailbox.offer(t) {
+				time.AfterFunc(followFlushDelay, func() {
+					a.post(func() {
+						batch := mailbox.drain()
+						if ctx.Err() == nil {
+							a.applyMarketQuotes(batch)
+						}
+					})
+				})
 			}
-			mu.Unlock()
 		})
-		if heard {
+		if heard.Load() {
 			pause = time.Second
 		}
 		select {

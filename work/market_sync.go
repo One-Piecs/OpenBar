@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"slices"
+	"sync"
 	"time"
 
 	"candle/market"
@@ -9,14 +12,20 @@ import (
 // marketQuoteAccepts compares exchange event times where both providers
 // expose them. Legacy untimed fallback quotes retain upstream behavior.
 func marketQuoteAccepts(current, incoming market.Ticker) bool {
+	if incoming.ExchangeTime == 0 {
+		return true // keep legacy feed behavior, including negative futures prices
+	}
 	return incoming.Last > 0 &&
-		(current.ExchangeTime == 0 || incoming.ExchangeTime == 0 ||
-			incoming.ExchangeTime >= current.ExchangeTime)
+		(current.ExchangeTime == 0 || incoming.ExchangeTime >= current.ExchangeTime)
 }
 
 // applyMarketQuotes is called on the UI thread. Keep the price, extended
 // session state and alert input on the same accepted quote revision.
 func (a *application) applyMarketQuotes(batch map[string]market.Ticker) {
+	a.mergeMarketQuotes(batch, true)
+}
+
+func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify bool) {
 	now := time.Now()
 	for _, t := range batch {
 		if !marketQuoteAccepts(a.quotes[t.Symbol], t) {
@@ -30,6 +39,105 @@ func (a *application) applyMarketQuotes(batch map[string]market.Ticker) {
 				a.ext[t.Symbol] = extState{asked: now}
 			}
 		}
-		a.onPrice(t.Symbol, t.Last)
+		if notify {
+			a.onPrice(t.Symbol, t.Last)
+		}
 	}
+}
+
+// One pending UI task per subscription group. The latest accepted quote stays
+// outside the UI queue until it is consumed, even while the window is hidden.
+type marketQuoteMailbox struct {
+	mu sync.Mutex
+	pending map[string]market.Ticker
+	scheduled bool
+}
+
+func (m *marketQuoteMailbox) offer(t market.Ticker) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pending == nil {
+		m.pending = make(map[string]market.Ticker)
+	}
+	if !marketQuoteAccepts(m.pending[t.Symbol], t) {
+		return false
+	}
+	m.pending[t.Symbol] = t
+	if m.scheduled {
+		return false
+	}
+	m.scheduled = true
+	return true
+}
+
+func (m *marketQuoteMailbox) drain() map[string]market.Ticker {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	batch := m.pending
+	m.pending, m.scheduled = nil, false
+	return batch
+}
+
+type marketSyncState struct {
+	watchEpoch uint64
+	lastRecovery time.Time
+	recovering bool
+	cancel context.CancelFunc
+}
+
+// Called on the UI thread on focus/show/restore. Recovery snapshots update
+// display state but are not replayed as real-time alert events.
+func (a *application) resumeMarketQuotes() {
+	state := &a.marketSync
+	if a.set.HubOff || state.recovering || time.Since(state.lastRecovery) < 3*time.Second {
+		return
+	}
+	type request struct {
+		feed market.Longbridge
+		symbols []string
+	}
+	var requests []request
+	list := a.quotedSymbols()
+	// Active chart first; the remaining watchlist shares batched requests.
+	if i := slices.Index(list, a.symbol); i > 0 {
+		list = slices.Clone(list)
+		list[0], list[i] = list[i], list[0]
+	}
+	for _, group := range byFeed(list) {
+		if feed, ok := a.feedOf(group[0]).(market.Longbridge); ok {
+			for start := 0; start < len(group); start += 50 {
+				requests = append(requests, request{feed, slices.Clone(group[start:min(start+50, len(group))])})
+			}
+		}
+	}
+	if len(requests) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	state.cancel = cancel
+	state.recovering, state.lastRecovery = true, time.Now()
+	epoch := state.watchEpoch
+	a.spawn(func() {
+		defer cancel()
+		got := make(map[string]market.Ticker)
+		for _, req := range requests {
+			if ctx.Err() != nil {
+				break
+			}
+			rows, _ := req.feed.FreshQuotes(ctx, req.symbols)
+			for _, row := range rows {
+				if row.ExchangeTime > 0 {
+					got[row.Symbol] = row
+				}
+			}
+		}
+		a.post(func() {
+			state.recovering = false
+			state.cancel = nil
+			if epoch != state.watchEpoch || a.set.HubOff {
+				return
+			}
+			a.mergeMarketQuotes(got, false)
+		})
+	})
 }

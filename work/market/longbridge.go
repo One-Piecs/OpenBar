@@ -787,6 +787,16 @@ func (h Longbridge) usPreviousClose(ctx context.Context, id, day string) (float6
 	return 0, false
 }
 func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
+	return h.quotes(ctx, ids, false)
+}
+
+// FreshQuotes requests an upstream quote snapshot rather than a cached quote.
+// Old Hub deployments that serve a cache hit are not treated as fresh.
+func (h Longbridge) FreshQuotes(ctx context.Context, ids []string) ([]Ticker, error) {
+	return h.quotes(ctx, ids, true)
+}
+
+func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Ticker, error) {
 	var names []string
 	bySymbol := map[string]string{}
 	var missing []string
@@ -803,8 +813,22 @@ func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) 
 		var days []string
 		var r struct {
 			Quotes []hubQuote `json:"quotes"`
+			CacheHits *int `json:"cacheHitCount"`
+			StreamHits *int `json:"streamHitCount"`
 		}
-		err := h.get(ctx, "/v1/quote", url.Values{"symbols": {strings.Join(names, ",")}}, &r)
+		params := url.Values{"symbols": {strings.Join(names, ",")}}
+		if fresh {
+			params.Set("fresh", "1")
+		}
+		err := h.get(ctx, "/v1/quote", params, &r)
+		if fresh {
+			if err != nil {
+				return nil, err
+			}
+			if r.CacheHits == nil || r.StreamHits == nil || *r.CacheHits != 0 || *r.StreamHits != 0 {
+				return nil, fmt.Errorf("longbridge hub: quote recovery returned cached or unverifiable data")
+			}
+		}
 		if err == nil {
 			for _, q := range r.Quotes {
 				if id, ok := bySymbol[q.Symbol]; ok {
@@ -845,6 +869,9 @@ func (h Longbridge) Quotes(ctx context.Context, ids []string) ([]Ticker, error) 
 				delete(bySymbol, s)
 			}
 		}
+	}
+	if fresh && len(missing) > 0 {
+		return out, fmt.Errorf("longbridge hub: %d quote snapshots unavailable", len(missing))
 	}
 	if len(missing) > 0 && ctx.Err() == nil {
 		type quoter interface {

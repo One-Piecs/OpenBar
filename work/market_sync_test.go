@@ -25,3 +25,21 @@ func TestMarketQuoteEventWatermark(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketQuoteMailboxCoalescesUntilUIConsumes(t *testing.T) {
+	var mailbox marketQuoteMailbox
+	for i := int64(1); i <= 1000; i++ {
+		scheduled := mailbox.offer(market.Ticker{Symbol:"US:AAPL", Last:float64(i), ExchangeTime:i})
+		if scheduled != (i == 1) {
+			t.Fatalf("update %d scheduled=%v", i, scheduled)
+		}
+	}
+	mailbox.offer(market.Ticker{Symbol:"US:AAPL", Last:1, ExchangeTime:1})
+	got := mailbox.drain()
+	if len(got) != 1 || got["US:AAPL"].Last != 1000 {
+		t.Fatalf("drained=%+v", got)
+	}
+	if !mailbox.offer(market.Ticker{Symbol:"US:AAPL", Last:1001, ExchangeTime:1001}) {
+		t.Fatal("new UI task not scheduled after drain")
+	}
+}

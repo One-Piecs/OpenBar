@@ -123,6 +123,10 @@ func main() {
 		})
 		win.OnClosed(a.shutdown)
 		a.start()
+		resumeMarket := func() { win.Update(a.resumeMarketQuotes) }
+		win.OnFocus(resumeMarket)
+		win.OnShow(resumeMarket)
+		win.OnRestore(resumeMarket)
 	})
 	if err := mygo.App.Run(); err != nil {
 		os.Exit(1)
