@@ -17,7 +17,7 @@ import (
 
 func TestWavePerfMultiChartConcurrentFetch(t *testing.T) {
 	mgr := newWaveDataManager()
-	feed := &countingFeed{
+	feed := &waveCountingFeed{
 		bars:  fakeBars(260, 3_600_000),
 		delay: 15 * time.Millisecond,
 	}
@@ -48,7 +48,7 @@ func TestWavePerfMultiChartConcurrentFetch(t *testing.T) {
 
 func TestWavePerfRapidSwitchCancellation(t *testing.T) {
 	mgr := newWaveDataManager()
-	feed := &countingFeed{
+	feed := &waveCountingFeed{
 		bars:  fakeBars(120, 86_400_000),
 		delay: 80 * time.Millisecond,
 	}
@@ -118,7 +118,7 @@ func TestWavePerfDataRevisionAndSymbolInvalidation(t *testing.T) {
 
 func TestWavePerfNetworkFailureAndRecovery(t *testing.T) {
 	mgr := newWaveDataManager()
-	feed := &countingFeed{err: errors.New("upstream 503")}
+	feed := &waveCountingFeed{err: errors.New("upstream 503")}
 	key := waveBarKey{Symbol: "US:NVDA", Interval: "1d", Session: "eth"}
 	now := time.Now()
 
@@ -196,7 +196,7 @@ func BenchmarkWaveMultiChartLayout(b *testing.B) {
 		b.Run(fmt.Sprintf("%d_charts", charts), func(b *testing.B) {
 			mgr := newWaveDataManager()
 			defer mgr.close()
-			feed := &countingFeed{bars: fakeBars(260, 86_400_000)}
+			feed := &waveCountingFeed{bars: fakeBars(260, 86_400_000)}
 			syms := make([]string, charts)
 			for i := range charts {
 				// Half of multi-pane setups share the same ticker on different layouts/intervals.
@@ -343,7 +343,7 @@ func TestWavePerfMetricsReport(t *testing.T) {
 	runtime.ReadMemStats(&mAfter)
 
 	// Measure stale drop & cancel rate on concurrent singleflight + scheduler.
-	feed := &countingFeed{bars: bars, delay: 20 * time.Millisecond}
+	feed := &waveCountingFeed{bars: bars, delay: 20 * time.Millisecond}
 	var cancelled atomic.Int32
 	var wg sync.WaitGroup
 	for i := range 12 {

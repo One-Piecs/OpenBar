@@ -282,7 +282,7 @@ func TestWavePineHistoricalStateParity(t *testing.T) {
 	if env.WaveMode != "full" || len(env.WaveStates) != 0 {
 		t.Fatalf("expected fail-closed full mode while loading, got mode=%q states=%d", env.WaveMode, len(env.WaveStates))
 	}
-	s.update(kind, ind.Params, ind.Source, bars, a.gen, env, envKey)
+	s.update(kind, ind.Params, ind.Source, bars, a.gen, env, envKey, a)
 	if s.vm.Plots[0][len(bars)-1] != 0 || !math.IsNaN(s.vm.Plots[1][len(bars)-1]) {
 		t.Fatalf("loading state leaked Local values: modeFlag=%v dir=%v", s.vm.Plots[0][len(bars)-1], s.vm.Plots[1][len(bars)-1])
 	}
@@ -295,7 +295,7 @@ func TestWavePineHistoricalStateParity(t *testing.T) {
 
 	env2, envKey2 := a.pineEnv()
 	env2, envKey2 = a.attachWaveFullEnv(kind, s, bars, env2, envKey2)
-	s.update(kind, ind.Params, ind.Source, bars, a.gen, env2, envKey2)
+	s.update(kind, ind.Params, ind.Source, bars, a.gen, env2, envKey2, a)
 	if s.vm.Plots[0][len(bars)-1] != 1 {
 		t.Fatalf("expected Full mode active after load, got plot=%v", s.vm.Plots[0][len(bars)-1])
 	}

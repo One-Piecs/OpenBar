@@ -7,8 +7,6 @@ on:
     branches:
       - release/market-freeze-v015
       - release/upstream-v017
-    paths:
-      - .github/workflows/release.yml
   workflow_dispatch:
     inputs:
       base_ref:

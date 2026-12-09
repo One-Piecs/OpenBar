@@ -16,7 +16,7 @@ import (
 	"candle/wave"
 )
 
-type countingFeed struct {
+type waveCountingFeed struct {
 	calls atomic.Int32
 	bars  []market.Bar
 	err   error
@@ -68,7 +68,7 @@ func (*barrierFeed) Stream(context.Context, string, string, func(market.Bar, boo
 func (*barrierFeed) Symbols(context.Context, ...string) ([]market.Symbol, error) { return nil, nil }
 func (*barrierFeed) Watch(context.Context, []string, func(market.Ticker)) error  { return nil }
 
-func (f *countingFeed) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]market.Bar, error) {
+func (f *waveCountingFeed) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]market.Bar, error) {
 	f.calls.Add(1)
 	if f.delay > 0 {
 		select {
@@ -83,17 +83,17 @@ func (f *countingFeed) Klines(ctx context.Context, symbol, interval string, end 
 	return f.bars, nil
 }
 
-func (f *countingFeed) Stream(context.Context, string, string, func(market.Bar, bool, int64)) error {
+func (f *waveCountingFeed) Stream(context.Context, string, string, func(market.Bar, bool, int64)) error {
 	panic("wave data manager must never call Stream")
 }
 
-func (f *countingFeed) Symbols(context.Context, ...string) ([]market.Symbol, error) { return nil, nil }
-func (f *countingFeed) Watch(context.Context, []string, func(market.Ticker)) error  { return nil }
+func (f *waveCountingFeed) Symbols(context.Context, ...string) ([]market.Symbol, error) { return nil, nil }
+func (f *waveCountingFeed) Watch(context.Context, []string, func(market.Ticker)) error  { return nil }
 
 func TestWaveDataManagerSingleflightAndBoundedCache(t *testing.T) {
 	mgr := newWaveDataManager()
 	bars := fakeBars(40, 86_400_000)
-	feed := &countingFeed{bars: bars, delay: 30 * time.Millisecond}
+	feed := &waveCountingFeed{bars: bars, delay: 30 * time.Millisecond}
 	key := waveBarKey{Symbol: "US:SPY", Interval: "1d", Session: "eth", Adjustment: "forward"}
 	now := time.Now()
 
@@ -179,7 +179,7 @@ func TestWaveLRUCapacityWithTenThousandKeys(t *testing.T) {
 
 func TestWaveFailureBackoffExpiryAndBound(t *testing.T) {
 	mgr := newWaveDataManager()
-	feed := &countingFeed{err: errors.New("temporary upstream failure")}
+	feed := &waveCountingFeed{err: errors.New("temporary upstream failure")}
 	base := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 	key := waveBarKey{Symbol: "US:SPY", Interval: "1d"}
 	first := mgr.fetchBarsWithDedupe(context.Background(), feed, key, 0, 10, 86_400_000, time.Minute, base)
@@ -275,7 +275,7 @@ func TestWaveDataManagerReusesSharedFeedAndIsolatesReplay(t *testing.T) {
 
 	// Replay cache isolation: distinct ReplayAt key never shares live cache.
 	mgr := newWaveDataManager()
-	liveFeed := &countingFeed{bars: fakeBars(30, 86_400_000)}
+	liveFeed := &waveCountingFeed{bars: fakeBars(30, 86_400_000)}
 	now := time.Now()
 	liveKey := waveBarKey{Symbol: "BTCUSDT", Interval: "1d", Session: "default", Adjustment: "none", ReplayAt: 0}
 	replayKey := waveBarKey{Symbol: "BTCUSDT", Interval: "1d", Session: "default", Adjustment: "none", ReplayAt: 1700000000000}
@@ -639,7 +639,7 @@ func TestWaveLRU10000KeysMemoryBound(t *testing.T) {
 func TestWaveFailureBackoffTimingAndTimeout(t *testing.T) {
 	mgr := newWaveDataManager()
 	// DeadlineExceeded (upstream timeout) must trigger failure backoff.
-	toFeed := &countingFeed{err: context.DeadlineExceeded}
+	toFeed := &waveCountingFeed{err: context.DeadlineExceeded}
 	base := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
 	k1 := waveBarKey{Symbol: "US:NVDA", Interval: "1d"}
 	res := mgr.fetchBarsWithDedupe(context.Background(), toFeed, k1, 0, 10, 86_400_000, time.Minute, base)
@@ -652,7 +652,7 @@ func TestWaveFailureBackoffTimingAndTimeout(t *testing.T) {
 	}
 
 	// Completion-time backoff starts after Klines finishes, not before slow Klines starts.
-	slowFeed := &countingFeed{err: errors.New("503"), delay: 40 * time.Millisecond}
+	slowFeed := &waveCountingFeed{err: errors.New("503"), delay: 40 * time.Millisecond}
 	k2 := waveBarKey{Symbol: "US:MSFT", Interval: "1d"}
 	mgr.fetchBarsWithDedupe(context.Background(), slowFeed, k2, 0, 10, 86_400_000, time.Minute, base)
 	mgr.mu.Lock()
@@ -770,7 +770,7 @@ func TestWaveManagerCloseAndIndicatorDeleteCleanup(t *testing.T) {
 	if a.waveData.ctx.Err() == nil {
 		t.Fatal("shutdown did not cancel waveDataManager lifecycle context")
 	}
-	ent := a.waveData.fetchBarsWithDedupe(context.Background(), &countingFeed{bars: fakeBars(10, 86_400_000)}, waveBarKey{Symbol: "BTCUSDT", Interval: "1d"}, 0, 10, 86_400_000, time.Minute, time.Now())
+	ent := a.waveData.fetchBarsWithDedupe(context.Background(), &waveCountingFeed{bars: fakeBars(10, 86_400_000)}, waveBarKey{Symbol: "BTCUSDT", Interval: "1d"}, 0, 10, 86_400_000, time.Minute, time.Now())
 	if ent.err == "" {
 		t.Fatal("closed waveDataManager accepted new fetch")
 	}

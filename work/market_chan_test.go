@@ -12,13 +12,13 @@ func TestMarketChanInteriorRevisionInvalidatesStructure(t *testing.T){
 	bars:=closedTestBars(120,60_000)
 	k,_:=kindOf("chan")
 	var s series
-	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"")
+	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"",nil)
 	before:=s.chanInputHash
 	bars[10].H+=100
-	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"")
+	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"",nil)
 	if s.chanInputHash==before||s.from!=0{t.Fatal("interior revision did not force full structure rebuild")}
 	bars[10].Session="Pre"
-	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"")
+	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"",nil)
 	if s.from!=0{t.Fatal("session correction did not rebuild")}
 }
 
