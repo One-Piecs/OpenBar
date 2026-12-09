@@ -883,7 +883,7 @@ func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte
 		base, token = ep.Base, ep.Token
 	}
 	err := h.streamOnce(ctx, base, token, request, receive)
-	if err != nil && h.Resolver != nil && ctx.Err() == nil {
+	if err != nil && h.Resolver != nil && ctx.Err() == nil && !errors.Is(err, errHubResync) {
 		h.Resolver.ReportFailure(ep)
 	}
 	return err
@@ -900,6 +900,9 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		u.Scheme = "ws"
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
+	query := u.Query()
+	query.Set("protocol", "reliable-v1")
+	u.RawQuery = query.Encode()
 	hdr := http.Header{}
 	if token != "" {
 		hdr.Set("Authorization", "Bearer "+token)
@@ -919,16 +922,17 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 	defer stop()
 	timer := time.AfterFunc(12*time.Second, stop)
 	defer timer.Stop()
+	var wire hubWireState
 	for {
 		_, msg, err := conn.Read(readctx)
 		if err != nil {
 			return err
 		}
-		var envelope struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-		}
+		var envelope hubWireEnvelope
 		if err = json.Unmarshal(msg, &envelope); err != nil {
+			return err
+		}
+		if err = wire.accept(envelope); err != nil {
 			return err
 		}
 		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" {
@@ -1360,8 +1364,14 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 }
 func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
 	for ctx.Err() == nil {
-		if err := h.hubStream(ctx, symbol, interval, fn); err == nil || ctx.Err() != nil {
+		err := h.hubStream(ctx, symbol, interval, fn)
+		if err == nil || ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, errHubResync) {
+			// The application already has a full history reconciliation path
+			// on Stream return. Do not hide a gap behind an internal reconnect.
+			return err
 		}
 		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
 		_ = h.Fallback.Stream(fallback, symbol, interval, fn)
@@ -1481,6 +1491,16 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 		})
 		if err == nil || ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, errHubResync) {
+			// Re-subscribe for a new quote snapshot without treating a data
+			// gap as a failure of the entire Hub endpoint.
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+				continue
+			}
 		}
 		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
 		_ = h.Fallback.Watch(fallback, []string{id}, fn)
