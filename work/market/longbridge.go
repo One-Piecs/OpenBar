@@ -1367,16 +1367,33 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		req["session"] = s
 	}
 	var state usOvernightState
+	// Keep the compatibility bridge for old or incapable Hub endpoints.
+	// Only a negotiated, valid price preview proves that this subscription
+	// can use the Hub-owned price path. Thereafter the app pulls verified
+	// candles on demand, instead of maintaining a second quote subscription.
+	var hubManaged atomic.Bool
+	var bridgeWG sync.WaitGroup
+	bridgeCtx, stopBridge := context.WithCancel(ctx)
+	defer func() {
+		stopBridge()
+		bridgeWG.Wait()
+	}()
 	if iv, hasIV := ParseInterval(interval); IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
-		var bridgeWG sync.WaitGroup
-		bridgeCtx, stopBridge := context.WithCancel(ctx)
 		bridgeWG.Go(func() {
-			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, emit)
+			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, func(b Bar, closed bool, at int64) {
+				if !hubManaged.Load() {
+					emit(b,closed,at)
+				}
+			})
 		})
-		defer func() {
-			stopBridge()
-			bridgeWG.Wait()
-		}()
+	}
+	var hasPreviewCapability bool
+	var lastPreviewAt,lastPreviewT int64
+	clearPreview := func(t int64) {
+		if lastPreviewT != 0 && t >= lastPreviewT && len(preview) != 0 && preview[0] != nil {
+			lastPreviewT = 0
+			preview[0](CandlePricePreview{})
+		}
 	}
 	return h.stream(ctx, req, func(msg []byte) error {
 		var v struct {
@@ -1385,13 +1402,21 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 			Candles   []hubSnapshotCandle `json:"candlesticks"`
 			Confirmed bool        `json:"isConfirmed"`
 			Preview hubPricePreview `json:"preview"`
+			Features []string `json:"features"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
 		}
 		nowMs := hubNow().UnixMilli()
-		if v.Type == "candle_price_preview" && len(preview) != 0 && preview[0] != nil {
-			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok {
+		if v.Type == "capabilities" {
+			hasPreviewCapability = slices.Contains(v.Features, "candle_price_preview")
+		}
+		if v.Type == "candle_price_preview" && hasPreviewCapability && len(preview) != 0 && preview[0] != nil {
+			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok && p.At >= lastPreviewAt {
+				lastPreviewAt, lastPreviewT = p.At,p.T
+				if !hubManaged.Swap(true) {
+					stopBridge()
+				}
 				preview[0](p)
 			}
 			return nil
@@ -1407,6 +1432,7 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 					state.curQuoteTime = 0
 				}
 				state.mu.Unlock()
+				clearPreview(b.T)
 				emit(b, v.Confirmed, nowMs)
 			}
 		}
@@ -1432,6 +1458,7 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 			}
 			state.mu.Unlock()
 			for _, b := range toEmit {
+				clearPreview(b.T)
 				emit(b, false, nowMs)
 			}
 		}

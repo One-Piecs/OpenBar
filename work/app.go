@@ -597,7 +597,7 @@ func (a *application) open(sym, iv string) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}, recoverMarket: make(chan struct{}, 1)}
+	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}, recoverMarket: make(chan struct{}, 1), previewRecovery: make(chan struct{},1)}
 	a.feeds[key], a.share = f, f
 	feed := a.barFeed(sym)
 	_, known := a.infos[sym]
@@ -706,7 +706,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		}
 		if lb, ok := feed.(market.Longbridge); ok {
 			lb.StreamWithPreview(ctx, sym, iv, onBar, func(p market.CandlePricePreview) {
-				a.publishCandlePreview(ctx, f, p)
+				a.publishCandlePreview(ctx, f, iv, p)
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

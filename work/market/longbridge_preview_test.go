@@ -1,6 +1,16 @@
 package market
 
-import "testing"
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
 
 func TestMarketHubPricePreviewContract(t *testing.T) {
 	p := hubPricePreview{Symbol:"AAPL.US",Period:"1m",Session:"Pre",BarTime:1000,EventTime:1020,Price:103,HasTradeActivity:true}
@@ -13,5 +23,52 @@ func TestMarketHubPricePreviewContract(t *testing.T) {
 		{"AAPL.US","1m","all",1200_000},
 	} {
 		if _,ok:=p.forChart(tc.symbol,tc.interval,tc.session,tc.now);ok {t.Fatalf("accepted wrong/stale preview: %+v",tc)}
+	}
+}
+
+func TestMarketHubManagedPreviewStopsCompatibilityBridge(t *testing.T) {
+	prevNow, prevStart := hubNow,hubOvernightStartDelay
+	t.Cleanup(func(){hubNow,hubOvernightStartDelay=prevNow,prevStart})
+	at:=time.Date(2026,12,9,8,5,20,0,newYork)
+	hubNow=func() time.Time{return at}
+	hubOvernightStartDelay=500*time.Millisecond
+	var quoteSubscriptions,barCalls atomic.Int32
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path!="/v1/stream" { w.WriteHeader(503);return }
+		c,err:=websocket.Accept(w,r,nil)
+		if err!=nil{return}
+		defer c.CloseNow()
+		var req map[string]any
+		if wsjson.Read(r.Context(),c,&req)!=nil{return}
+		if req["action"]!="subscribe_candlesticks" {quoteSubscriptions.Add(1);return}
+		frames:=[]map[string]any{
+			{"type":"capabilities","protocol":"reliable-v1","sequenceScope":"connection","features":[]string{"candle_price_preview"}},
+			{"type":"candlesticks_snapshot","watermark":"2","candlesticks":[]any{}},
+			{"type":"candle_price_preview","preview":map[string]any{"symbol":"AAPL.US","period":"1m","session":"Pre","barTime":at.Truncate(time.Minute).Unix(),"eventTime":at.Unix(),"price":103,"hasTradeActivity":true}},
+		}
+		for i, frame:=range frames {
+			frame["connectionId"],frame["streamEpoch"],frame["sequence"]="c","e",string(rune('1'+i))
+			if wsjson.Write(r.Context(),c,frame)!=nil{return}
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:"all"}
+	ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second)
+	defer cancel()
+	got:=make(chan CandlePricePreview,1)
+	done:=make(chan error,1)
+	go func(){done<-h.hubStream(ctx,"US:AAPL","1m",func(Bar,bool,int64){barCalls.Add(1)},func(p CandlePricePreview){
+		if p.At!=0 { select { case got<-p:default: } }
+	})}()
+	defer func(){cancel();<-done}()
+	select {
+	case p:=<-got:
+		if p.Price!=103 {t.Fatalf("preview=%+v",p)}
+	case <-ctx.Done(): t.Fatal("negotiated preview not delivered")
+	}
+	select {case <-ctx.Done():t.Fatal("stream stopped");case <-time.After(650*time.Millisecond):}
+	if quoteSubscriptions.Load()!=0 || barCalls.Load()!=0 {
+		t.Fatalf("preview duplicated legacy bridge or mutated bars: subscriptions=%d bars=%d",quoteSubscriptions.Load(),barCalls.Load())
 	}
 }

@@ -101,3 +101,19 @@ func TestMarketCandlePreviewIsDisplayOnly(t *testing.T) {
 	p.Session="Post"
 	if _,ok:=previewCandle(last,p,60_000,81_000);ok { t.Fatal("preview crossed sessions") }
 }
+
+func TestMarketPreviewRecoveryIsCoalesced(t *testing.T) {
+	f := &sharedFeed{previewRecovery:make(chan struct{},1)}
+	f.requestPreviewRecovery("1m",1000)
+	for i:=int64(1001); i<6000; i++ {
+		f.requestPreviewRecovery("1m",i)
+	}
+	if len(f.previewRecovery)!=1 || f.lastPreviewPull.Load()!=1000 {
+		t.Fatal("preview triggered unbounded pulls")
+	}
+	<-f.previewRecovery
+	f.requestPreviewRecovery("1m",6000)
+	if len(f.previewRecovery)!=1 || f.lastPreviewPull.Load()!=6000 {
+		t.Fatal("preview recovery did not rearm")
+	}
+}

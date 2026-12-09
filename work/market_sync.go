@@ -167,7 +167,7 @@ func (a *application) marketLinePrice(last market.Bar) float64 {
 
 // The preview store is independent of the UI queue and shared across cells.
 // At most one redraw request per shared feed can be pending.
-func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, p market.CandlePricePreview) {
+func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, interval string, p market.CandlePricePreview) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -183,6 +183,7 @@ func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, p
 				break
 			}
 		}
+		f.requestPreviewRecovery(interval,time.Now().UnixMilli())
 	}
 	if f.previewPaintPending.CompareAndSwap(false,true) {
 		a.post(func() { f.previewPaintPending.Store(false) })
@@ -220,4 +221,25 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	out := slices.Clone(bars)
 	out[len(out)-1]=b
 	return out,true
+}
+
+// The preview provides a cheap trigger for authoritative pull recovery. It
+// does not itself create a bar. Coalesce each series and cap request cadence
+// even if the quote stream is very active; Hub enforces the shared quota.
+func (f *sharedFeed) requestPreviewRecovery(interval string, now int64) {
+	iv, ok := market.ParseInterval(interval)
+	if !ok || !iv.Intraday() {
+		return
+	}
+	delay := min(int64(22_000),max(int64(5_000),iv.Ms()/30))
+	for {
+		last := f.lastPreviewPull.Load()
+		if last != 0 && now-last < delay {
+			return
+		}
+		if f.lastPreviewPull.CompareAndSwap(last,now) {
+			select { case f.previewRecovery <- struct{}{}: default: }
+			return
+		}
+	}
 }

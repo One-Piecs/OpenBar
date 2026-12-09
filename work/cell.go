@@ -196,6 +196,8 @@ type sharedFeed struct {
 	recoverMarket chan struct{} // coalesces recovery requests per shared feed
 	pricePreview atomic.Pointer[market.CandlePricePreview]
 	previewPaintPending atomic.Bool
+	previewRecovery chan struct{}
+	lastPreviewPull atomic.Int64
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

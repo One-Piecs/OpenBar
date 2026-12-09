@@ -69,6 +69,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		case <-ticker.C:
 		case <-f.recoverMarket:
 			count = 1000
+		case <-f.previewRecovery:
+			count = 5
 		}
 		rev := watermark.version()
 		query, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -91,6 +93,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				// Never bridge a disjoint page with fabricated continuity.
 				// The existing reconnect path handles ranges exceeding a page.
 				if len(before) == 0 || rows[0].T > before[len(before)-1].T {
+					if count < 1000 {
+						select { case f.recoverMarket <- struct{}{}: default: }
+					}
 					return
 				}
 				if !marketRecoveryChanges(before, rows) {
