@@ -23,6 +23,9 @@ const (
 func (h Longbridge) ChartKlinesAt(ctx context.Context,symbol,interval string,end int64,limit int,source ChartSource)([]Bar,error){
 	switch source {
 	case ChartHub:
+		if h.VendorOHLCV && end==0 {
+			return h.FreshKlines(ctx,symbol,interval,limit)
+		}
 		return h.hubKlines(ctx,symbol,interval,end,limit)
 	case ChartFallback:
 		switch f:=h.Fallback.(type){
@@ -100,7 +103,17 @@ func(h Longbridge)streamFallbackAt(ctx context.Context,symbol,interval string,so
 	return fmt.Errorf("fallback chart source unavailable")
 }
 
+// UseVendorOHLCV limits the first strict-parity rollout to raw native US
+// intraday periods. Custom periods and other providers retain their policy.
+func(h Longbridge) UseVendorOHLCV(symbol,interval string)bool{
+	iv,ok:=ParseInterval(interval)
+	return IsUSStock(symbol)&&ok&&iv.Intraday()&&slices.Contains(hubPeriods,interval)&&h.adjustForPeriod(symbol,interval)=="none"
+}
+
 type ChartStreamHooks struct {
+	// Activity is only a pull hint, not an OHLCV update.
+	Activity func()
+
 	// Connection reports subscription readiness separately from canonical bars.
 	Connection func(ChartSource,bool)
 	Bar func(ChartSource,Bar,bool,int64)
@@ -129,13 +142,36 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 	for ctx.Err()==nil {
 		switch source {
 		case ChartHub:
-			err:=h.hubStreamEventsReady(ctx,symbol,interval,func(b Bar,closed bool,at int64){hooks.Bar(ChartHub,b,closed,at)},hooks.Repair,hooks.Correction,hooks.Integrity,func(){
+			correction,integrity:=hooks.Correction,hooks.Integrity
+			repair:=hooks.Repair
+			if h.VendorOHLCV {
+				// Local aggregation uncertainty is not uncertainty of our
+				// independently fetched vendor series. Hints still requery.
+				correction,integrity=nil,nil
+				repair=hooks.Activity // local audit mismatches need a bounded pull, not full-page fanout
+			}
+			err:=h.hubStreamEventsReady(ctx,symbol,interval,func(b Bar,closed bool,at int64){
+				if h.VendorOHLCV {
+					if hooks.Activity!=nil{hooks.Activity()}
+					return
+				}
+				hooks.Bar(ChartHub,b,closed,at)
+			},repair,correction,integrity,func(){
 				if hooks.Connection!=nil{hooks.Connection(ChartHub,true)}
 			},hooks.Preview)
 			if hooks.Connection!=nil{hooks.Connection(ChartHub,false)}
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}
 			if err==nil || errors.Is(err,errHubResync){return err}
+			if h.VendorOHLCV {
+				// A broken aggregation socket does not disprove the official
+				// REST data path. Retain the source and let the chart's single
+				// recovery worker continue when a fresh probe succeeds.
+				probe,cancel:=context.WithTimeout(ctx,8*time.Second)
+				rows,probeErr:=h.FreshKlines(probe,symbol,interval,2)
+				cancel()
+				if probeErr==nil&&len(rows)>0{return errHubResync}
+			}
 			if switchErr:=switchTo(ChartFallback,ChartSecondary);switchErr!=nil{return err}
 		case ChartFallback,ChartSecondary:
 			current:=source

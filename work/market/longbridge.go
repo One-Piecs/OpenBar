@@ -34,6 +34,8 @@ type Longbridge struct {
 	Session string
 	// Adjust selects the chart price basis. Empty preserves the legacy default.
 	Adjust string
+	// VendorOHLCV is a chart-only policy: raw vendor snapshots own the series.
+	VendorOHLCV bool
 	freshSnapshot bool
 }
 
@@ -1403,7 +1405,7 @@ func (h Longbridge) hubStreamEventsReady(ctx context.Context, symbol, interval s
 		stopBridge()
 		bridgeWG.Wait()
 	}()
-	if iv, hasIV := ParseInterval(interval); IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
+	if iv, hasIV := ParseInterval(interval); !h.VendorOHLCV && IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
 		bridgeWG.Go(func() {
 			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, func(b Bar, closed bool, at int64) {
 				repairFence.mu.Lock()

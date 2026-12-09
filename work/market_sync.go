@@ -241,6 +241,7 @@ func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, i
 		now:=time.Now().UnixMilli()
 		if epoch:=f.marketSource.Load();epoch!=nil&&epoch.source==market.ChartHub{
 			epoch.candles.observe(p,now)
+			if epoch.vendorOHLCV{epoch.vendorActivity.Store(now)}
 		}
 		f.requestPreviewRecovery(interval,now)
 	}
@@ -311,7 +312,7 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		return bars,false
 	}
 	epoch:=a.share.marketSource.Load()
-	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch{return bars,false}
+	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch||epoch.vendorOHLCV{return bars,false}
 	last:=bars[len(bars)-1]
 	if last.T<=a.share.closedThrough{return bars,false}
 	q:=a.quotes[a.symbol]
@@ -350,6 +351,7 @@ func(a *application)requestQuoteCandleRecovery(q market.Ticker,now int64){
 		if !ok||!iv.Intraday(){continue}
 		last:=c.bars[len(c.bars)-1]
 		if q.ExchangeTime>=last.T&&(q.Last!=last.C||q.ExchangeTime>=last.T+iv.Ms()){
+			if epoch.vendorOHLCV{epoch.vendorActivity.Store(now)}
 			f.requestPreviewRecovery(c.interval,now)
 		}
 	}

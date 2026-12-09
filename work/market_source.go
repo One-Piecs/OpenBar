@@ -3,6 +3,8 @@ package main
 import(
 	"context"
 	"slices"
+	"sync/atomic"
+	"time"
 
 	"candle/market"
 )
@@ -11,14 +13,20 @@ import(
 // -> Hub must still reject callbacks from the first Hub generation.
 type marketSourceEpoch struct{
 	source market.ChartSource
+	vendorOHLCV bool // immutable for this source generation
+	vendorActivity atomic.Int64
+	vendorHealthPending atomic.Bool
+	vendorWasStale bool // UI-thread transition tracking
+	lastVendorAt int64 // UI-thread application time, even for unchanged rows
+	vendorAlertClosedThrough int64
 	candles marketCandleHealth
 	vendorClosed marketVendorClosed
 	// UI-thread receipt/application timestamps, not exchange event times.
 	lastBarAt,lastPollAt int64
 }
 
-func(f *sharedFeed)beginMarketSource(source market.ChartSource)*marketSourceEpoch{
-	token:= &marketSourceEpoch{source:source}
+func(f *sharedFeed)beginMarketSource(source market.ChartSource,vendor ...bool)*marketSourceEpoch{
+	token:= &marketSourceEpoch{source:source,vendorOHLCV:source==market.ChartHub&&len(vendor)>0&&vendor[0]}
 	f.marketSource.Store(token)
 	return token
 }
@@ -31,14 +39,18 @@ func(a *application)marketSourceDegraded()bool{
 
 // Source switches explicitly replace the chart's seed. They do not claim
 // cross-provider price-basis equivalence or carry old signals across it.
-func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv string,source market.ChartSource,rows []market.Bar){
+func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv string,source market.ChartSource,rows []market.Bar,vendor ...bool){
 	if ctx.Err()!=nil{return}
-	token:=f.beginMarketSource(source)
+	token:=f.beginMarketSource(source,vendor...)
 	f.recoveryAnchor.Store(0)
 	f.pricePreview.Store(nil)
 	a.post(func(){
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=token{return}
 		f.closedThrough=0
+		if token.vendorOHLCV {
+			token.lastVendorAt=time.Now().UnixMilli()
+			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){token.vendorAlertClosedThrough=marketVendorElapsedThrough(rows,token.lastVendorAt,p.Ms())}
+		}
 		a.each(f,func(){
 			if a.cell==a.activeCell(){a.resetTradingChartContext()}
 			a.resetWaveReplayState()

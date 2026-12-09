@@ -255,6 +255,8 @@ var en = map[string]string{
 	"已连接，等待K线": "Connected, awaiting candles",
 	"已连接，轮询更新": "Connected, polling candles",
 	"K线待同步": "Candles pending sync",
+	"权威K线待更新": "Vendor candles pending update",
+	"权威K线轮询": "Vendor candle polling",
 	"加载失败":   "Failed",
 	"晚 %d 分": "%d min late",
 	"实时":     "Live",

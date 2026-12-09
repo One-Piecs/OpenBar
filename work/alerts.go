@@ -441,7 +441,8 @@ func (a *application) seedIndicatorAlerts(sym, iv string, bars []market.Bar) {
 	}
 }
 
-func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, closed bool) {
+func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, closed bool, closeVerification ...bool) {
+	verifyClose:=len(closeVerification)>0&&closeVerification[0]
 	if len(bars) == 0 {
 		return
 	}
@@ -460,6 +461,7 @@ func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, cl
 		if !al.Active || al.IndKind == "" || al.Symbol != sym || (al.Interval != "" && al.Interval != iv) {
 			continue
 		}
+		if verifyClose&&al.Cond!="cond"&&al.Cond!="call"{continue}
 		kind, ok := kindOf(al.IndKind)
 		if !ok || kind.broken != "" {
 			continue
@@ -486,7 +488,7 @@ func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, cl
 		case "call":
 			if s.vm != nil && len(s.vm.AlertCalls) > 0 {
 				ac := s.vm.AlertCalls[len(s.vm.AlertCalls)-1]
-				if ac.Bar == last && (!ac.CloseOnly || closed) && al.LastBarT != barT {
+				if ac.Bar == last && (!ac.CloseOnly || closed) && (!verifyClose||ac.CloseOnly) && al.LastBarT != barT {
 					triggered, extraMsg = true, ac.Message
 				}
 			}

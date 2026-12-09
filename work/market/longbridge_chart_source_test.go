@@ -132,3 +132,59 @@ func TestMarketChartAcknowledgedWithoutCanonicalBar(t *testing.T){
 		})
 	}
 }
+
+func TestMarketVendorChartSeedRequiresFreshUpstream(t *testing.T){
+	for _,fresh:=range []bool{false,true}{
+		t.Run(fmt.Sprint(fresh),func(t *testing.T){
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				if r.URL.Query().Get("fresh")!="1"||r.URL.Query().Get("adjust")!="none"||r.URL.Query().Get("session")!="intraday"{t.Errorf("wrong vendor query: %s",r.URL.RawQuery)}
+				source:="cache";if fresh{source="upstream"}
+				fmt.Fprintf(w,`{"fresh":%t,"source":%q,"candles":[{"time":1796828640,"open":13.535,"high":13.566,"low":13.530,"close":13.565,"volume":26200,"session":"Intraday"}]}`,fresh,source)
+			}))
+			defer srv.Close()
+			fallback:=&hubFallback{}
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Session:"intraday",VendorOHLCV:true}
+			if !h.UseVendorOHLCV("US:MUU","1m")||h.UseVendorOHLCV("US:MUU","1d"){t.Fatal("native policy scope")}
+			rows,source,err:=h.ChartSeed(t.Context(),"US:MUU","1m")
+			if err!=nil||len(rows)!=1{t.Fatalf("seed=%+v err=%v",rows,err)}
+			if fresh&&(source!=ChartHub||rows[0].C!=13.565||fallback.calls.Load()!=0){t.Fatalf("vendor row altered: %+v source=%v",rows,source)}
+			if !fresh&&(source!=ChartFallback||fallback.calls.Load()!=1){t.Fatal("cache accepted as fresh")}
+		})
+	}
+}
+
+func TestMarketVendorChartStreamOnlyHints(t *testing.T){
+	for _,session:=range []string{"intraday","all"}{
+		t.Run(session,func(t *testing.T){
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				if r.URL.Path!="/v1/stream"{t.Errorf("unexpected legacy HTTP pull: %s",r.URL.Path);w.WriteHeader(503);return}
+				c,err:=websocket.Accept(w,r,nil);if err!=nil{return};defer c.CloseNow()
+				var req map[string]any
+				if wsjson.Read(r.Context(),c,&req)!=nil{return}
+				if req["session"]!=session{t.Errorf("session=%v",req)}
+				frames:=[]map[string]any{
+					{"type":"capabilities","protocol":"reliable-v1","sequenceScope":"connection"},
+					{"type":"candlesticks_snapshot","watermark":"2","candlesticks":[]any{}},
+					{"type":"candlestick","symbol":"MUU.US","period":"1m","candlestick":map[string]any{"time":1796828640,"open":13.53,"high":13.57,"low":13.52,"close":13.54,"volume":100,"session":"Intraday"}},
+				}
+				for i,frame:=range frames{
+					frame["connectionId"],frame["streamEpoch"],frame["sequence"]="c","e",fmt.Sprint(i+1)
+					if wsjson.Write(r.Context(),c,frame)!=nil{return}
+				}
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:session,VendorOHLCV:true}
+			ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second);defer cancel()
+			hints:=0
+			_ = h.StreamChart(ctx,"US:MUU","1m",ChartHub,ChartStreamHooks{
+				Activity:func(){hints++;cancel()},
+				Bar:func(ChartSource,Bar,bool,int64){t.Error("local aggregate wrote vendor chart")},
+				Switch:func(ChartSource,[]Bar){t.Error("unexpected provider switch")},
+				Correction:func([]Bar){t.Error("aggregate correction wrote vendor chart")},
+				Integrity:func(CandleIntegrityNotice){t.Error("aggregate uncertainty poisoned vendor chart")},
+			})
+			if hints!=1{t.Fatalf("activity=%d",hints)}
+		})
+	}
+}

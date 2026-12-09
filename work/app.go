@@ -648,9 +648,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	var err error
 	var initialSource *marketSourceEpoch
 	if lb,ok:=feed.(market.Longbridge);ok{
+		lb.VendorOHLCV=lb.UseVendorOHLCV(sym,iv)
+		feed=lb // chart-local copy; Watch/other Feed consumers are unchanged.
 		var source market.ChartSource
 		bars,source,err=lb.ChartSeed(ctx,sym,iv)
-		if err==nil{initialSource=f.beginMarketSource(source)}
+		if err==nil{initialSource=f.beginMarketSource(source,lb.VendorOHLCV)}
 	}else{bars,err=feed.Klines(ctx,sym,iv,0,1000)}
 	if ctx.Err() != nil {
 		return
@@ -673,6 +675,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			}
 		})
 		if err == nil {
+			if initialSource!=nil&&initialSource.vendorOHLCV {
+				initialSource.lastVendorAt=time.Now().UnixMilli()
+				if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
+			}
 			a.seedIndicatorAlerts(sym, iv, bars)
 		}
 	})
@@ -747,6 +753,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			sourceEpoch:=f.marketSource.Load()
 			if sourceEpoch==nil{return}
 			lb.StreamChart(ctx,sym,iv,sourceEpoch.source,market.ChartStreamHooks{
+				Activity:func(){
+					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&ctx.Err()==nil{
+						heard.Store(true)
+						now:=time.Now().UnixMilli()
+						epoch.vendorActivity.Store(now)
+						f.requestPreviewRecovery(iv,now)
+					}
+				},
 				Bar:func(source market.ChartSource,b market.Bar,closed bool,at int64){
 					if epoch:=f.marketSource.Load();epoch!=nil && epoch.source==source{onBar(b,closed,at)}
 				},
@@ -772,7 +786,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
 					})
 				},
-				Switch:func(source market.ChartSource,rows []market.Bar){a.replaceMarketSource(ctx,f,sym,iv,source,rows)},
+				Switch:func(source market.ChartSource,rows []market.Bar){a.replaceMarketSource(ctx,f,sym,iv,source,rows,lb.VendorOHLCV)},
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

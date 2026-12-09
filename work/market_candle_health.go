@@ -93,3 +93,17 @@ func marketRecoveryUpdatesTail(before,rows []market.Bar)bool{
 	tail:=rows[len(rows)-1]
 	return tail.T>last.T||tail.T==last.T&&tail!=last
 }
+
+func(a *application)marketVendorStatus(now int64)(active,stale bool){
+	if a.share==nil{return false,false}
+	e:=a.share.marketSource.Load()
+	if e==nil||e!=a.cell.marketSource||!e.vendorOHLCV{return false,false}
+	return true,e.vendorStale(now)
+}
+
+func(e *marketSourceEpoch)vendorStale(now int64)bool{
+	if !e.vendorOHLCV{return false}
+	maxAge:=int64(90_000)
+	if marketVendorRecentlyActive(e.vendorActivity.Load(),now){maxAge=35_000}
+	return e.lastVendorAt==0||now<e.lastVendorAt||now-e.lastVendorAt>maxAge
+}

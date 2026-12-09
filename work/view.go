@@ -454,6 +454,7 @@ func (a *application) status(c *ui.Context, t *ui.Theme, k palette) {
 // 晚 10 分, 连接中.
 func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 	text, col := lang.T("连接中"), k.muted
+	vendorActive,vendorStale:=a.marketVendorStatus(time.Now().UnixMilli())
 	switch {
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
@@ -463,6 +464,10 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 		text,col=lang.T("行情待补数"),k.amber
 	case a.marketCandleMissing():
 		text,col=lang.T("K线待同步"),k.amber
+	case vendorStale:
+		text,col=lang.T("权威K线待更新"),k.amber
+	case vendorActive:
+		text,col=lang.T("权威K线轮询"),k.muted
 	case (a.stream==subscribed||a.stream==live)&&a.marketPollingCandles(time.Now().UnixMilli()):
 		text,col=lang.T("已连接，轮询更新"),k.amber
 	case a.stream == live && a.delay() > 0:

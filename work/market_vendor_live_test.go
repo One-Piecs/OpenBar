@@ -1,0 +1,55 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"candle/market"
+)
+
+func TestMarketVendorOHLCVDoesNotPaintQuoteAsCandle(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.set.StocksETH=true
+	a.open("US:AAPL","1m")
+	a.set.Chart.Type="candle"
+	loc,err:=time.LoadLocation("America/New_York")
+	if err!=nil{t.Fatal(err)}
+	for _,session:=range []struct{hour int;name string;eth bool}{{10,"Intraday",false},{10,"Intraday",true},{8,"Pre",true},{17,"Post",true},{21,"Overnight",true}}{
+		a.set.StocksETH=session.eth
+		at:=time.Date(2026,12,9,session.hour,15,0,0,loc).UnixMilli()
+		a.cell.marketSource=a.share.beginMarketSource(market.ChartHub,true)
+		a.bars=[]market.Bar{{T:at,O:13.535,H:13.566,L:13.530,C:13.565,V:26200,Session:session.name}}
+		a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:13.53,ExchangeTime:at+11_000,HubSession:session.name}
+		a.share.pricePreview.Store(&market.CandlePricePreview{T:at,At:at+12_000,Price:13.60,Session:session.name,HasTradeActivity:true})
+		got,preview:=a.marketPreviewBars(a.bars,at+13_000)
+		if preview||got[0]!=a.bars[0]{t.Fatalf("quote modified vendor OHLCV: %+v",got)}
+		if a.marketLinePrice(a.bars[0])!=13.53{t.Fatal("quote marker stopped")}
+	}
+}
+
+func TestMarketVendorShortPollClassification(t *testing.T){
+	bar:=func(at int64,c float64)market.Bar{return market.Bar{T:at,O:10,H:12,L:9,C:c,V:10,Session:"Intraday"}}
+	before:=[]market.Bar{bar(60_000,10),bar(120_000,11)}
+	if !marketVendorLiveTail(before,[]market.Bar{before[0],bar(120_000,12)},130_000,135_000,60_000){t.Fatal("current vendor update suppressed")}
+	if !marketVendorLiveTail(before,[]market.Bar{before[1],bar(180_000,12)},175_000,185_000,60_000){t.Fatal("adjacent new bucket suppressed")}
+	if marketVendorLiveTail(before,[]market.Bar{bar(60_000,11),bar(120_000,12)},130_000,135_000,60_000){t.Fatal("historical correction treated as live")}
+	if marketVendorLiveTail(before,[]market.Bar{bar(240_000,12)},235_000,245_000,60_000){t.Fatal("gap treated as live")}
+	if marketVendorLiveTail(before,[]market.Bar{bar(120_000,12)},100_000,135_000,60_000){t.Fatal("stale poll treated as live")}
+	if got:=marketVendorRecentClose(before,195_000,60_000,0);got!=120_000{t.Fatalf("close=%d",got)}
+	if marketVendorRecentClose(before,195_000,60_000,120_000)!=0{t.Fatal("closed row replayed")}
+	if marketVendorRecentClose(before,240_000,60_000,0)!=0{t.Fatal("old close replayed")}
+}
+
+func TestMarketVendorStatusAndSeedCloseBoundary(t *testing.T){
+	a:=testApp();a.set.HubOff=false;a.open("US:AAPL","1m")
+	e:=a.share.beginMarketSource(market.ChartHub,true);a.cell.marketSource=e
+	e.lastVendorAt=100_000
+	e.vendorActivity.Store(100_000)
+	if active,stale:=a.marketVendorStatus(134_000);!active||stale{t.Fatal("healthy vendor marked stale")}
+	if active,stale:=a.marketVendorStatus(136_000);!active||!stale{t.Fatal("active vendor failure hidden")}
+	e.vendorActivity.Store(0)
+	if _,stale:=a.marketVendorStatus(180_000);stale{t.Fatal("quiet vendor marked stale before audit")}
+	rows:=[]market.Bar{{T:60_000},{T:120_000},{T:180_000}}
+	if got:=marketVendorElapsedThrough(rows,195_000,60_000);got!=120_000{t.Fatalf("seed close boundary=%d",got)}
+}

@@ -321,3 +321,34 @@ replace the fenced row. Forming candles retain the existing live path.
 Initial cache-first chart seeds request recent verification; reconnects use
 the same attested recovery worker instead of merging a possibly stale ring.
 The MUU regression is synthetic, not a captured vendor trace.
+
+## Vendor-only native US intraday chart path
+
+The primary OpenBar chart now opts into vendor OHLCV for unadjusted native
+US intraday periods, including both RTH and ETH. Initial/switch seeds
+request fresh upstream rows. The candle socket still supplies connection
+state and activity hints, but its locally aggregated Bar, history correction,
+and ambiguity frames do not write the vendor-owned series. The legacy
+overnight quote-to-OHLCV bridge is not started in this mode. A quote updates
+the independent price axis/watchlist and may trigger a pull; it cannot
+rewrite the drawing's O/H/L/C/V. The existing one-per-feed recovery worker
+is the only live chart writer. Active hints keep rearming short pulls for
+120 seconds, using the existing 5–22 second throttle; quiet charts retain
+the 60-second full-tail check. Fresh responses must be attested by Hub.
+The status distinguishes vendor polling from stale vendor fetches, even
+if the latest OHLCV is unchanged. A socket failure alone does not justify
+fallback if a fresh vendor probe still succeeds.
+Continuous short-tail changes may evaluate indicators; broad recovery,
+history corrections and multi-bucket gaps reseed instead. Close-only
+evaluation is bounded to a recent verified row, once per generation.
+This deliberately trades tick-level candle motion for vendor snapshot
+parity; quotes remain push-driven. This is a synthetic correctness rollout,
+not a real-account comparison with the official app. Other chart periods
+and providers retain their existing policy.
+
+The vendor health timeout is 35 seconds with recent activity and 90 seconds
+otherwise, and gates existing automated chart signals. A coalesced UI
+health tick surfaces transitions even when requests fail. Historical seed
+and recovery advance the alert close boundary without replaying closes.
+Close verification evaluates indicator conditions and close-only calls
+without rewinding numeric crossing baselines.

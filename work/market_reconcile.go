@@ -82,7 +82,20 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 						if a.share==f&&a.marketCandleMissing(){a.resetTradingChartContext()}
 					})
 				}
-				if pending{f.requestPreviewRecovery(iv,now)}
+				// Continue short vendor polling after the final activity
+				// event, independently of UI paint or any later trade push.
+				if epoch.vendorOHLCV&&epoch.vendorHealthPending.CompareAndSwap(false,true){
+					a.post(func(){
+						defer epoch.vendorHealthPending.Store(false)
+						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
+						stale:=epoch.vendorStale(time.Now().UnixMilli())
+						if stale&&!epoch.vendorWasStale&&a.share==f{a.resetTradingChartContext()}
+						epoch.vendorWasStale=stale
+					})
+				}
+				if pending||(epoch.vendorOHLCV&&marketVendorRecentlyActive(epoch.vendorActivity.Load(),now)){
+					f.requestPreviewRecovery(iv,now)
+				}
 			}
 			continue
 		case <-f.recoverMarket:
@@ -130,7 +143,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				return
 			}
 			var recovered,latest []market.Bar
-			wasUncertain:=f.integrity.uncertain()||f.recoveryAnchor.Load()>0||sourceEpoch.candles.overdue(time.Now().UnixMilli())
+			var liveVendorUpdate,historicalVendorChange bool
+			var vendorPeriod int64
+			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){vendorPeriod=p.Ms()}
+			wasUncertain:=f.integrity.uncertain()||f.recoveryAnchor.Load()>0||sourceEpoch.candles.overdue(time.Now().UnixMilli())||sourceEpoch.vendorStale(time.Now().UnixMilli())
 			allConnected := true
 			a.each(f, func() {
 				if a.cell.marketSource!=sourceEpoch{allConnected=false;return}
@@ -146,28 +162,57 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					return
 				}
 				latest=before
+				// Only a continuous short-poll tail update is a live event.
+				// Backfill, corrections and recovery after a quiet gap re-seed.
+				isLiveVendor:=sourceEpoch.vendorOHLCV&&count==5&&anchor==0&&!wasUncertain&&
+					marketVendorLiveTail(before,rows,sourceEpoch.lastVendorAt,requestedAt,vendorPeriod)
 				if !marketRecoveryChanges(before, rows) {
 					sourceEpoch.candles.cover(before)
 					return
 				}
 				tailUpdated:=marketRecoveryUpdatesTail(before,rows)
-				if a.cell == a.activeCell() {
+				if a.cell == a.activeCell() && !isLiveVendor {
 					at := a.autoState()
 					at.Queue, at.resync, at.SignalT = nil, true, 0
 				}
 				a.addBars(rows)
 				recovered = a.live()
 				latest=recovered
+				liveVendorUpdate=liveVendorUpdate||isLiveVendor
+				historicalVendorChange=historicalVendorChange||!isLiveVendor
 				sourceEpoch.candles.cover(recovered)
 				if tailUpdated{sourceEpoch.lastPollAt=time.Now().UnixMilli()}
 			})
-			if len(recovered) > 0 {
-				a.seedIndicatorAlerts(sym, iv, recovered)
+			if len(recovered)>0 && (!liveVendorUpdate||historicalVendorChange||!allConnected) {
+				a.seedIndicatorAlerts(sym,iv,recovered)
 			}
 			if anchor>0 && allConnected {
 				f.recoveryAnchor.CompareAndSwap(anchor,0)
 			}
 			if allConnected {
+				if sourceEpoch.vendorOHLCV {
+					// Record a successful upstream read even when OHLCV did
+					// not change. Market silence is not a stale HTTP path.
+					previousVendorAt:=sourceEpoch.lastVendorAt
+					sourceEpoch.lastVendorAt=time.Now().UnixMilli()
+					continuous:=!wasUncertain&&!historicalVendorChange&&!f.integrity.uncertain()&&!sourceEpoch.candles.overdue(sourceEpoch.lastVendorAt)&&f.recoveryAnchor.Load()==0&&count==5&&anchor==0&&marketVendorContinuous(previousVendorAt,requestedAt)&&vendorPeriod>0
+					if continuous {
+						// Evaluate a newly verified close before the forming
+						// tail. The close-specific path cannot rewind numeric
+						// crossing baselines or replay ordinary intrabar calls.
+						if t:=marketVendorRecentClose(rows,requestedAt,vendorPeriod,sourceEpoch.vendorAlertClosedThrough);t>0{
+							i:=sort.Search(len(latest),func(i int)bool{return latest[i].T>=t})
+							if i<len(latest)&&latest[i].T==t{
+								sourceEpoch.vendorAlertClosedThrough=t
+								a.checkIndicatorAlerts(sym,iv,latest[:i+1],true,true)
+							}
+						}
+						if liveVendorUpdate{a.checkIndicatorAlerts(sym,iv,latest,false)}
+					}else{
+						sourceEpoch.vendorAlertClosedThrough=max(sourceEpoch.vendorAlertClosedThrough,marketVendorElapsedThrough(latest,requestedAt,vendorPeriod))
+						if len(latest)>0{a.seedIndicatorAlerts(sym,iv,latest)}
+					}
+				}
 				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
 					sourceEpoch.vendorClosed.verify(rows,requestedAt,period.Ms())
 					f.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
@@ -211,7 +256,8 @@ func (f *sharedFeed) requireMarketAnchor(anchor int64){
 }
 
 func (a *application) marketHistoryUncertain()bool{
-	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain() || a.marketSourceDegraded() || a.marketCandleMissing())
+	_,vendorStale:=a.marketVendorStatus(time.Now().UnixMilli())
+	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain() || a.marketSourceDegraded() || a.marketCandleMissing() || vendorStale)
 }
 
 // Apply Hub history revisions on the UI thread, never through onPrice or
