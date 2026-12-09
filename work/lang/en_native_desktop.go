@@ -40,7 +40,7 @@ func init() {
 	en["长桥行情查询超时"] = "Longbridge market data query timed out"
 	en["长桥权限响应或连接配置无效"] = "Invalid Longbridge permission response or connection configuration"
 	en["内嵌暂支持常规时段、不复权分钟线和日线。"] = "Built-in history currently supports regular-session, unadjusted minute and daily bars."
-	en["优先使用 Longbridge Hub V3；普通图表加载失败时回退到 Yahoo 或东方财富，历史缓存与实时行情分别显示。"] = "Prefer Longbridge Hub V3. Ordinary charts fall back to Yahoo or Eastmoney on load failure; cached history and live quotes are distinct."
+	en["默认使用 Longbridge Hub V2；V3 尚未完成实时行情功能对等验收，仅供主动选择测试。"] = "Longbridge Hub V2 is the default. V3 has not passed live market-data parity acceptance and is opt-in for testing."
 	en["V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用内嵌引擎。行情失败时使用备用行情源。"] = "V3 address and token are separate. An explicit endpoint takes priority; otherwise use the built-in engine. Failed market data uses a backup feed."
 	en["V3 历史缓存"] = "V3 history cache"
 	en["备用行情"] = "Backup feed"

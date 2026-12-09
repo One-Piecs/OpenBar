@@ -48,8 +48,9 @@ type settings struct {
 	// settings.json. HubEmbeddedOff disables the built-in OAuth Longbridge Hub
 	// fallback, and HubRegion selects its upstream endpoint region ("" or "cn").
 	HubOff bool `json:",omitempty"`
-	// HubV2 is explicit legacy opt-in. Missing/false selects the V3 cache-only route.
-	HubV2            bool   `json:",omitempty"`
+	// HubV2 defaults to true on load until V3 passes production parity.
+	// Persist false as an explicit V3 opt-in; older omitted values default to V2.
+	HubV2            bool
 	HubURL, HubToken string `json:",omitempty"`
 	HubEmbeddedOff   bool   `json:",omitempty"`
 	HubRegion        string `json:",omitempty"`
@@ -379,6 +380,7 @@ func defaultSettings() settings {
 		Magnet:       true,
 		AutoUpdate:   true,
 		StocksETH:    true,
+		HubV2:        true,
 		FavTools:     []string{"trend", "hline", "rect", "fib", "long", "short"},
 		FavBar:       true,
 		FavX:         1,
