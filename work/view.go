@@ -1280,7 +1280,7 @@ func (a *application) watchMaxWidth() float32 {
 		room -= orderBookWidth
 	}
 	if a.set.ChanPricePane {
-		room -= orderBookWidth
+		room -= a.chanPriceWidth()
 	}
 	if a.set.GEX {
 		room -= gexWidth

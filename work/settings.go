@@ -81,6 +81,7 @@ type settings struct {
 	FibTool      string  `json:",omitempty"`
 	OrderBook    bool    `json:",omitempty"`
 	ChanPricePane bool   `json:",omitempty"` // docked Chan outlook and plans
+	ChanPriceW float64 `json:",omitempty"` // preferred width in DIPs; zero uses the original width
 	GEX          bool    `json:",omitempty"` // the options gamma panel open
 	NotesAll     bool    `json:",omitempty"`
 	AlertsEvery  bool    `json:",omitempty"`

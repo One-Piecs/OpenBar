@@ -37,6 +37,7 @@ var en = map[string]string{
 	"缠论价位面板": "Chan levels panel",
 	"显示或隐藏图表价位标注及缠论价位面板": "Show or hide chart level callouts and the Chan levels panel",
 	"关闭缠论价位面板": "Close Chan levels panel",
+	"拖动调整缠论价位面板的宽度": "Drag to resize the Chan levels panel",
 	"请为当前图表启用缠论指标": "Enable the Chan indicator on the active chart",
 	"显示预判价位": "Show outlook levels", "价位": "Levels", "显示或隐藏图表上的预判和计划价位标注": "Show or hide outlook and plan level callouts on the chart",
 	"笔": "B", "段": "S", "上沿 ZG": "Upper ZG", "下沿 ZD": "Lower ZD",
