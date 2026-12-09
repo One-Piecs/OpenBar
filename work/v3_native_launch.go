@@ -34,6 +34,7 @@ func rejectRetiredNativeLaunch(args []string) error {
 	}
 	return nil
 }
+
 // Native intent is independent of build support and current Owner state.
 func v3NativeDesktopRequested(set settings, child bool, externalURL string) bool {
 	return !set.HubV2 && !set.V3HubEmbeddedOff && !child && strings.TrimSpace(externalURL) == "" && strings.TrimSpace(set.V3HubURL) == ""
