@@ -169,7 +169,7 @@ func (a *application) findCross(area ui.Element, n int) {
 		}
 		a.on(c, func() {
 			hx, hy := x-r.X, y-r.Y
-			bars, _ := a.displayBars()
+			bars, _, _ := a.chartDisplayBars()
 			if len(bars) == 0 || hx >= a.plotW || hy >= a.boxH-timeH {
 				return
 			}
@@ -198,7 +198,7 @@ func (a *application) syncedSlot() (int, bool) {
 	if !a.set.Sync.Crosshair || a.cross.from == nil || a.cross.from == a.cell {
 		return 0, false
 	}
-	bars, _ := a.displayBars()
+	bars, _, _ := a.chartDisplayBars()
 	if len(bars) == 0 {
 		return 0, false
 	}
@@ -213,7 +213,7 @@ func (a *application) syncedSlot() (int, bool) {
 // on this chart or, synced, on another, else the newest.
 func (a *application) legendBar(hx, hy float32, over bool) int {
 	if i, ok := a.syncedSlot(); ok && !over {
-		bars, _ := a.displayBars()
+		bars, _, _ := a.chartDisplayBars()
 		return min(max(i, 0), len(bars)-1)
 	}
 	return a.hoverBar(hx, hy, over)
@@ -262,13 +262,13 @@ func indexAt(bars []market.Bar, t, ivMs int64) float32 {
 // looking back, they have the time at its right edge at theirs. Those in
 // bars as long take its zoom too.
 func (a *application) syncTime() {
-	srcBars, _ := a.displayBars()
+	srcBase,_:=a.displayBars()
+	srcBars,_,_:=a.chartDisplayBars()
 	n := len(srcBars)
 	if !a.set.Sync.Time || a.shownCells() < 2 || n == 0 || a.plotW <= 0 {
 		return
 	}
-	src, v := a.cell, a.view
-	a.clampView(&v, a.plotW, n)
+	src,v:=a.cell,a.chartDisplayView(n,a.plotW)
 	_, to := v.span(a.plotW, n)
 	newest := to >= n-1
 	edge := timeAt(srcBars, v.right(n), a.intervalMs())
@@ -288,8 +288,9 @@ func (a *application) syncTime() {
 				a.view.spacing = v.spacing
 			}
 			switch {
-			case same && (newest || (!renko && bars[m-1].T == srcBars[n-1].T)):
-				a.view.offset = v.offset
+			case same && (newest || (!renko && len(srcBase)>0 && bars[m-1].T==srcBase[len(srcBase)-1].T)):
+				// Persist canonical offset, not the temporary visual offset.
+				a.view.offset=src.view.offset
 			case newest:
 				a.view.offset = a.home()
 			default:

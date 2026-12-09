@@ -315,19 +315,14 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch{return bars,false}
 	last:=bars[len(bars)-1]
 	if epoch.vendorOHLCV {
-		// The drawing may show a newer Hub aggregate, but the canonical
-		// series, volume panel, indicators and alerts stay on vendor rows.
+		// The complete Hub aggregate is a display observation; canonical
+		// OHLCV and formal analysis remain on vendor rows.
 		if epoch.vendorSeedPending.Load(){return bars,false}
 		p:=epoch.vendorForming.Load()
 		if p==nil||p.bar.T<=a.share.closedThrough||!marketVendorFormingEligible(last,*p,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth()){return bars,false}
 		out:=slices.Clone(bars)
-		if p.bar.T>last.T{
-			b:=p.bar
-			b.V=0 // unverified volume is not displayed as official
-			return append(out,b),true
-		}
+		if p.bar.T>last.T{return append(out,p.bar),true}
 		out[len(out)-1]=p.bar
-		out[len(out)-1].V=last.V
 		return out,out[len(out)-1]!=last
 	}
 	if last.T<=a.share.closedThrough{return bars,false}

@@ -106,6 +106,7 @@ type cell struct {
 	// Cached transformed bars (Heikin Ashi / Renko) so displayBars() stays O(1)
 	// across per-bar draw loops and legend readouts within a frame.
 	dispCache displayBarCache
+	chartFrame *marketChartFrame // scoped to one painter pass, UI thread only
 
 	// The footprint chart's trades, while it shows one.
 	fp *footprint

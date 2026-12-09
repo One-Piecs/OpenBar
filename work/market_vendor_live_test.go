@@ -100,10 +100,16 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		b:=last;b.C=50.15;b.L=50.15;b.V=1500
 		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
 		got,preview:=a.marketPreviewBars(a.bars,72_000)
-		if !preview||got[0].C!=50.15||got[0].V!=last.V||a.bars[0]!=last{t.Fatalf("session=%s preview=%v got=%+v canonical=%+v",session.name,preview,got,a.bars)}
+		if !preview||got[0].C!=50.15||got[0].V!=b.V||a.bars[0]!=last{t.Fatalf("session=%s preview=%v got=%+v canonical=%+v",session.name,preview,got,a.bars)}
 		e.lastVendorAt=71_000
 		e.vendorTailChangedAt=71_000
+		// A truly newer vendor cumulative row fences older content;
+		// receipt time alone must not discard a more complete frame.
+		official:=b;official.V++
+		a.bars[0]=official
 		if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("old preview overwrote new vendor response")}
+		a.bars[0]=last
+		if _,preview:=a.marketPreviewBars(a.bars,72_000);!preview{t.Fatal("receipt time discarded more complete frame")}
 		e.lastVendorAt=70_000
 		e.vendorTailChangedAt=70_000
 		for _,bad:=range []market.Bar{
@@ -165,8 +171,56 @@ func TestMarketVendorNextBucketAndUnchangedSnapshot(t *testing.T){
 	e.vendorForming.Store(&marketVendorForming{bar:next,at:121_000})
 	a.share.closedThrough=last.T
 	visual,ok=a.marketPreviewBars(a.bars,122_000)
-	if !ok||len(visual)!=2||visual[1].C!=50.14||visual[1].V!=0||len(a.bars)!=1||a.bars[0]!=last{t.Fatalf("new bucket=%+v ok=%v",visual,ok)}
+	if !ok||len(visual)!=2||visual[1].C!=50.14||visual[1].V!=next.V||len(a.bars)!=1||a.bars[0]!=last{t.Fatalf("new bucket=%+v ok=%v",visual,ok)}
 	next.T=180_000
 	e.vendorForming.Store(&marketVendorForming{bar:next,at:181_000})
 	if _,ok:=a.marketPreviewBars(a.bars,182_000);ok{t.Fatal("disjoint bucket accepted")}
+}
+
+func TestMarketUnifiedChartSequenceAndZeroMargin(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	a.set.Chart.RightBars=0
+	a.set.Chart.LockEdges=false
+	e:=a.share.beginMarketSource(market.ChartHub,true)
+	a.cell.marketSource=e
+	now:=int64(1796832250000)
+	start:=now-now%60_000
+	last:=market.Bar{T:start-60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:1000,Session:"Intraday"}
+	next:=market.Bar{T:start,O:50.22,H:50.23,L:50.14,C:50.15,V:125,Session:"Intraday"}
+	a.bars=[]market.Bar{last}
+	e.vendorForming.Store(&marketVendorForming{bar:next,at:now})
+	a.plotW=600
+	a.boxH=400
+	a.view=defaultView();a.view.offset=0
+	visual,_,ok:=a.chartDisplayBarsAt(now)
+	if !ok||len(visual)!=2||visual[1]!=next{t.Fatalf("visual=%+v ok=%v",visual,ok)}
+	// Pin a synthetic painter snapshot for deterministic interaction and
+	// volume checks, without a wall-clock boundary race.
+	a.chartFrame=&marketChartFrame{bars:visual,provisional:ok}
+	defer func(){a.chartFrame=nil}()
+	if canonical,_:=a.displayBars();len(canonical)!=1||canonical[0]!=last{t.Fatal("canonical series changed")}
+	v:=a.chartDisplayView(len(visual),a.plotW)
+	x:=v.x(1,a.plotW,len(visual))
+	if x<0||x>=a.plotW{t.Fatal("new bucket not visible with zero right margin")}
+	if slot,ts:=a.hoverSlot(x);slot!=1||ts!=next.T{t.Fatalf("crosshair slot=%d time=%d",slot,ts)}
+	if a.hoverBar(x,10,true)!=1{t.Fatal("legend does not see displayed bucket")}
+	if dm:=a.mapper();len(dm.bars)!=2||dm.bars[1]!=next{t.Fatal("drawing mapper uses old series")}
+	if got:=a.marketChartPrice(last,visual,true);got!=next.C{t.Fatalf("axis=%v",got)}
+	ind:=&indicator{ID:99,Kind:"vol",Params:[]float64{2}}
+	vs:=a.chartSeriesFor(ind)
+	if len(vs.out[0])!=2||vs.out[0][1]!=next.V{t.Fatal("VOL pane did not consume displayed volume")}
+	cs:=a.seriesFor(ind)
+	if len(cs.out[0])!=1||cs.out[0][0]!=last.V{t.Fatal("visual volume polluted canonical series")}
+	// An explicit visual view must retain the historical right edge.
+	a.chartFrame=nil
+	a.bars=make([]market.Bar,40)
+	for i:=range a.bars{a.bars[i]=last;a.bars[i].T=last.T-int64(39-i)*60_000}
+	a.view.offset=-10
+	before:=a.view
+	a.clampView(&before,a.plotW,len(a.bars))
+	after:=a.chartDisplayView(len(a.bars)+1,a.plotW)
+	if after.right(len(a.bars)+1)!=before.right(len(a.bars)){t.Fatal("preview shifted historical viewport")}
 }

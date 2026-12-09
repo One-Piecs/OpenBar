@@ -18,7 +18,8 @@ type marketSourceEpoch struct{
 	vendorQuoteAt int64 // UI-thread, latest eligible Hub quote exchange time
 	vendorLagSince int64 // UI-thread, first unresolved quote/tail discrepancy
 	vendorTail market.Bar // last applied official snapshot row, not preview
-	vendorForming atomic.Pointer[marketVendorForming]
+	vendorForming atomic.Pointer[marketVendorForming] // applied only on UI thread
+	vendorFormingInbox atomic.Pointer[marketVendorForming]
 	vendorFormingPaint atomic.Bool
 	vendorActivity atomic.Int64
 	vendorHealthPending atomic.Bool

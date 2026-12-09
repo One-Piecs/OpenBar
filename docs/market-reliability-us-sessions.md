@@ -481,3 +481,27 @@ The normal status tooltip shows only provider and selected route (plus
 status when the toolbar is folded). Detailed OHLCV, timestamps, update
 mode and sanitized errors are retained in the explicit chart context-menu
 action Copy market data diagnostics. Nothing is copied unless selected.
+
+## Unified visual candle sequence
+
+The native US forming display consumes the entire Hub candle including its
+provisional volume; compatible cumulative progress is not discarded just
+because an older official snapshot arrived later. A socket inbox publishes
+on the UI thread. Candles, price marker, countdown, volume overlay, VOL
+pane, VPVR, visible extremes, time axis, session bands, OHLC legend,
+comparison display and drawing/crosshair coordinates use chartDisplayBars.
+A next-bucket frame is included in the same viewport, including zero
+right margin. Provisional volume is marked by the candle/legend tilde and
+never enters stored history or formal indicator/alert/strategy state. The
+built-in VOL pane computes a separate visual copy of its canonical output.
+Other indicator/strategy inputs stay canonical. An adjacent bucket is
+not synthesized from quotes and disjoint missing buckets still require
+recovery. This is not a full multi-bucket provisional ledger. Side detail
+shows the chart source name; the compact toolbar tooltip remains intact.
+
+The painter scopes a single immutable visual snapshot for its nested
+consumers. Per-bar volume coloring uses the canonical historical prefix
+without repeated copies. Cross-chart time synchronization uses the visual
+source edge but persists canonical view offsets. The synthetic gate covers
+zero right margin, crosshair, mapper, volume pane isolation and historical
+viewport preservation.

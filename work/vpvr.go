@@ -220,8 +220,22 @@ func (a *application) visibleSpan() (from, to int, ok bool) {
 	return from, to, true
 }
 
+// chartVisibleSpan is the displayed range, distinct from the canonical
+// span used by analysis or history management.
+func(a *application)chartVisibleSpan()(from,to int,ok bool){
+	bars,_,_:=a.chartDisplayBars()
+	n:=len(bars)
+	if n==0{return 0,-1,false}
+	w:=a.plotW
+	if w<=0{w=a.bounds.W-axisW}
+	if w<=0{return 0,n-1,true}
+	v:=a.chartDisplayView(n,w)
+	from,to=v.span(w,n)
+	return from,to,to>=from
+}
+
 func (a *application) vpvrProfile(ind *indicator, from, to int) vpvrProfile {
-	bars, _ := a.displayBars()
+	bars, _, _ := a.chartDisplayBars()
 	if from < 0 || to < from || to >= len(bars) {
 		return vpvrProfile{}
 	}
@@ -237,7 +251,8 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 		return
 	}
 	rightEdge := plot.X + plot.W
-	avoidChan := a.chanCalloutsActive(to)
+	base,_:=a.displayBars()
+	avoidChan := a.chanCalloutsActive(min(to,len(base)-1))
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if ind.Hidden || ind.Kind != "vpvr" {

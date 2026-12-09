@@ -79,6 +79,14 @@ jobs:
       - name: Longbridge transport parity tool tests
         run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
 
+      # One-time dependency checksum capture, independent of chart build.
+      # The next pin uses the verified Go module sums, not guessed hashes.
+      - name: Resolve verified Hub dependency checksum
+        if: github.ref_name == 'fix/market-minimal-reliability-v015'
+        continue-on-error: true
+        working-directory: work
+        run: go mod download -json github.com/One-Piecs/longbridge-hub/v2@v2.3.5-0.20261209173221-002281b864df
+
       - name: Build darwin/arm64, windows/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)

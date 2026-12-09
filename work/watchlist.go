@@ -996,6 +996,10 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Row(c).Padding(4, 14, 0, 14).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(7, 7).Radius(3.5).Background(col)
 				ui.Text(c, text).FontSize(12).TextColor(col).SingleLine()
+				// Chart source (quote provider may be independently routed).
+				if name:=a.marketSourceLabel(false);name!=""{
+					ui.Text(c, name).FontSize(12).TextColor(t.TextMuted).SingleLine().Tooltip(a.marketSourceTooltip())
+				}
 			})
 			tabs := a.watchDetailTabList()
 			activeTab := detailTabQuote

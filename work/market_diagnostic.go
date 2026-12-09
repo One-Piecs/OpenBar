@@ -12,6 +12,12 @@ import (
 // marketSourceTooltip is intentionally limited to the provider and selected
 // route. Detailed data quality evidence is available via the chart menu.
 func(a *application)marketSourceTooltip()string{
+	name:=a.marketSourceLabel(true)
+	if name==""{return ""}
+	return lang.T("行情源")+": "+name
+}
+
+func(a *application)marketSourceLabel(includeRoute bool)string{
 	if a.share==nil{return ""}
 	e:=a.share.marketSource.Load()
 	name:=""
@@ -29,7 +35,7 @@ func(a *application)marketSourceTooltip()string{
 			case market.LongbridgeSourceManual:route=lang.T("手工配置")
 			case market.LongbridgeSourceEmbedded:route=lang.T("内嵌服务")
 			}
-			if route!=""{name+=" ("+route+")"}
+			if includeRoute&&route!=""{name+=" ("+route+")"}
 		case market.ChartFallback:
 			name=lang.T("备用行情")
 			if market.IsYahoo(a.symbol){name="Yahoo Finance"}else if market.IsEastmoney(a.symbol){name=lang.T("东方财富")}
@@ -38,8 +44,7 @@ func(a *application)marketSourceTooltip()string{
 			if market.IsEastmoney(a.symbol){name=lang.T("腾讯")}
 		}
 	}
-	if name==""{return ""}
-	return lang.T("行情源")+": "+name
+	return name
 }
 
 func(a *application)marketDataDiagnostic()string{
@@ -93,9 +98,9 @@ func(a *application)marketDataDiagnostic()string{
 			q:=a.quotes[a.symbol]
 			if q.Last>0{parts=append(parts,fmt.Sprintf("Quote last=%.8g / Candle close=%.8g",q.Last,b.C))}
 		}
-		if visual,ok:=a.marketPreviewBars(bars,time.Now().UnixMilli());ok{
+		if visual,_,ok:=a.chartDisplayBars();ok{
 			p:=visual[len(visual)-1]
-			parts=append(parts,fmt.Sprintf("~ O=%.8g H=%.8g L=%.8g C=%.8g",p.O,p.H,p.L,p.C))
+			parts=append(parts,fmt.Sprintf("~ O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",p.O,p.H,p.L,p.C,p.V))
 		}
 	}
 	if reason:=a.share.marketDiagnostic.Load();reason!=nil&&*reason!=""{parts=append(parts,*reason)}

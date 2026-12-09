@@ -594,8 +594,8 @@ func (a *application) compareLegendRow(c *ui.Context, t *ui.Theme, k palette, cs
 			fixedText(c, span(lang.T("对比没加载上"), 12, k.down, 0)).Margin(0, 4)
 		default:
 			valText, valCol := "—", t.TextMuted
-			bars, _ := a.displayBars()
-			if from, to, ok := a.visibleSpan(); ok && len(bars) > 0 && len(cs.Bars) > 0 {
+			bars, _, _ := a.chartDisplayBars()
+			if from, to, ok := a.chartVisibleSpan(); ok && len(bars) > 0 && len(cs.Bars) > 0 {
 				pct := a.set.Chart.Scale == "percent" && from >= 0 && from < len(bars) && bars[from].C > 0
 				if _, pctVals, _, ok := projectCompare(bars, cs.Bars, from, to, pct); ok {
 					idx := min(max(i, 0), len(pctVals)-1)

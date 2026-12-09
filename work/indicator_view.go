@@ -210,7 +210,7 @@ func (a *application) legendRow(c *ui.Context, t *ui.Theme, k palette, ind *indi
 		fixedText(c, ui.Span{Text: kind.short, Size: 12, Weight: 500, Color: name}, span(" "+ind.paramText(), 12, t.TextMuted, 0)).Margin(0, 4, 0, 0)
 		var s *series
 		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
-			s = a.seriesFor(ind)
+			s = a.chartSeriesFor(ind)
 			if kind.script != nil && kind.script.IsStrategy && s != nil && s.vm != nil && s.vm.Strategy != nil {
 				a.strategyLegendPill(c, t, k, id, kind, s.vm.Strategy)
 			}
@@ -266,7 +266,7 @@ func (a *application) legendRow(c *ui.Context, t *ui.Theme, k palette, ind *indi
 			_, _, _, showVA := vpvrParams(ind)
 			pocCol, vaCol := ind.color(kind, 1), ind.color(kind, 2)
 			var prof vpvrProfile
-			if from, to, ok := a.visibleSpan(); ok {
+			if from, to, ok := a.chartVisibleSpan(); ok {
 				prof = a.vpvrProfile(ind, from, to)
 			}
 			if len(prof.Bins) > 0 {

@@ -440,13 +440,17 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			p.Line(r.X, yy, r.X+r.W, yy, px, k.line)
 		}
 	}
-	bars, _ := a.displayBars()
+	canonical, _ := a.displayBars()
+	bars, brick, previewing := a.chartDisplayBars()
+	cell:=a.cell
+	previousFrame:=cell.chartFrame
+	cell.chartFrame=&marketChartFrame{bars:bars,brick:brick,provisional:previewing}
+	defer func(){cell.chartFrame=previousFrame}()
 	n := len(bars)
 	if n == 0 || plot.W <= 0 || plot.H <= 0 {
 		return
 	}
-	v := a.view
-	a.clampView(&v, plot.W, n)
+	v := a.chartDisplayView(n,plot.W)
 	from, to := v.span(plot.W, n)
 	if to < from {
 		return
@@ -458,30 +462,17 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	bandTop, bandBottom := st.band()
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}
 	a.axis = ax
-	last := bars[n-1]
-	visualBars, previewing := a.marketPreviewBars(bars,time.Now().UnixMilli()+a.clock)
-	// Keep canonical indices for indicators, drawings, crosshair and volume.
-	// A real next-bucket Hub push can be drawn in the existing future margin.
-	// Do not shift the historical viewport or feed an extra row to indicators.
-	visualTo:=to
-	vVisual:=v
-	if len(visualBars)>n{
-		if to==n-1&&v.x(n,plot.W,n)>=0&&v.x(n,plot.W,n)+v.spacing/2<=plot.W{
-			visualTo=n
-			vVisual.offset--
-		}else{
-			visualBars,previewing=bars,false
-		}
-	}
-	displayPrice := a.marketChartPrice(last,visualBars,previewing)
-	displayLast:=visualBars[len(visualBars)-1]
+	analysisTo:=min(to,len(canonical)-1)
+	displayLast:=bars[n-1]
+	displayPrice:=a.marketChartPrice(canonical[len(canonical)-1],bars,previewing)
+	if previewing{p.After(500*time.Millisecond)} // expire a silent provisional row
 	sc := a.scale
 	if !sc.manual {
-		sc.lo, sc.hi = priceRange(visualBars[from : visualTo+1])
+		sc.lo, sc.hi = priceRange(bars[from : to+1])
 		if to == n-1 && displayPrice > 0 {
 			sc.lo, sc.hi = min(sc.lo, displayPrice), max(sc.hi, displayPrice)
 		}
-		sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		if from<=analysisTo{sc.lo, sc.hi = a.overlayRange(from, analysisTo, sc.lo, sc.hi, ax.log)}
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 	}
 	a.shown = sc
@@ -519,7 +510,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	if st.Type == "baseline" {
 		basePrice = baselineLevel(bars, from, to)
 	}
-	lastCol := a.barInkColor(visualBars, len(visualBars)-1, k)
+	lastCol := a.barInkColor(bars, n-1, k)
 	switch st.Type {
 	case "line", "area":
 		lastCol = st.Line.or(k.accent)
@@ -677,12 +668,14 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			i = j + 1
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
-		a.drawBars(p, plot, k, visualBars, vVisual, from, visualTo, y, basePrice, bw, px, mid, snap)
+		a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
 		if previewing && to == n-1 {
 			// The tilde marks a provisional display, not confirmed OHLCV.
-			label(p, mid(xAt(len(visualBars)-1)), mid(y(displayLast.H))-9, span("~",size,k.muted,600),alignCenter)
+			label(p, mid(xAt(n-1)), mid(y(displayLast.H))-9, span("~",size,k.muted,600),alignCenter)
 		}
-		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
+		if from<=analysisTo{
+			a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: analysisTo, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
+		}
 		drawCompares(p, cmps, xAt, y, from, to)
 		if showLine {
 			dash(p, plot.X, mid(y(displayPrice)), plot.X+plot.W, mid(y(displayPrice)), px, lastCol, "")
@@ -704,6 +697,8 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			}
 		}
 		a.drawDrawings(p, plot, dm, k, hx, hy, over)
+		// Paper overlays are visual only; orders/signals retain their own
+		// canonical inputs. Use displayed coordinates for their time anchors.
 		a.drawPaper(p, plot, bars, v, from, to, y, k, size, px, mid)
 		a.drawRealTrading(p, plot, y, k)
 		a.drawMeasure(p, plot, dm, k)
@@ -732,13 +727,16 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 
 	scales := make([]paneScale, len(panes))
 	for i, pn := range panes {
-		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, to, k, bw, px, mid)
+		end:=analysisTo
+		if a.indicators[pn.idx].Kind=="vol"{end=to}
+		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, end, k, bw, px, mid)
 	}
 
 	// The crosshair runs down every pane; its line across, and the label on
 	// the axis, are in the pane the pointer is in.
 	if over && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
-		slot, t := a.hoverSlot(hx)
+		slot:=int(math.Round(float64(v.index(hx,plot.W,n))))
+		t:=timeAt(bars,float32(slot),ivMs)
 		cx, cy := mid(plot.X+v.x(slot, plot.W, n)), mid(r.Y+hy)
 		cross := st.Cross.or(k.cross)
 		dash(p, cx, plot.Y, cx, bottom, px, cross, st.CrossStyle)
@@ -975,7 +973,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 // status line settings pick the parts.
 func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 	st := &a.set.Chart
-	bars, brickSize := a.displayBars()
+	bars, brickSize, provisional := a.chartDisplayBars()
 	if len(bars) == 0 {
 		return nil, nil
 	}
@@ -1014,6 +1012,7 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 		}
 	}
 	if st.Values {
+		if provisional&&i==len(bars)-1{spans=append(spans,span("~ ",12,k.muted,600))}
 		col := a.barInkColor(bars, i, k)
 		for _, f := range []struct {
 			name string

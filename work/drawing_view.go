@@ -72,9 +72,8 @@ var drawTextSizes = []option{{"12", "12"}, {"14", "14"}, {"16", "16"}, {"20", "2
 
 // mapper lays anchors out as the last frame did.
 func (a *application) mapper() mapper {
-	bars, _ := a.displayBars()
-	v := a.view
-	a.clampView(&v, a.plotW, len(bars))
+	bars, _, _ := a.chartDisplayBars()
+	v := a.chartDisplayView(len(bars),a.plotW)
 	return mapper{v: v, w: a.plotW, h: a.plotH, bars: bars, iv: a.intervalMs(), sc: a.shown, ax: a.axis}
 }
 
