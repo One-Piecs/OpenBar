@@ -352,3 +352,19 @@ health tick surfaces transitions even when requests fail. Historical seed
 and recovery advance the alert close boundary without replaying closes.
 Close verification evaluates indicator conditions and close-only calls
 without rewinding numeric crossing baselines.
+
+## Hub availability versus vendor snapshot readiness
+
+A 1000-row fresh seed failure is not itself a provider failure. Primary
+US vendor charts try smaller official pages (200, then 20) within a
+bounded deadline; rate-limited or unattested responses stop the fresh
+fanout. If fresh reads are unavailable but the ordinary Hub supplies
+valid rows, the chart remains on Hub with a display-only pending seed
+and the existing vendor-stale signal gate. A pending seed is replaced
+wholesale by the next attested seed, never merged with it; older history
+can be paged again. Pending retries are spaced at least 30 seconds.
+A socket failure plus a failed fresh probe does not switch the chart
+when the same Hub can still serve the series; the existing verified
+chart is retained and may become stale. If both Hub paths fail,
+normal fallback remains available. A scoped fresh HTTP 5xx does not
+evict the resolver's endpoint; normal readiness checks still apply.

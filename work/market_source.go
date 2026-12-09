@@ -14,6 +14,7 @@ import(
 type marketSourceEpoch struct{
 	source market.ChartSource
 	vendorOHLCV bool // immutable for this source generation
+	vendorSeedPending atomic.Bool
 	vendorActivity atomic.Int64
 	vendorHealthPending atomic.Bool
 	vendorWasStale bool // UI-thread transition tracking
@@ -27,6 +28,7 @@ type marketSourceEpoch struct{
 
 func(f *sharedFeed)beginMarketSource(source market.ChartSource,vendor ...bool)*marketSourceEpoch{
 	token:= &marketSourceEpoch{source:source,vendorOHLCV:source==market.ChartHub&&len(vendor)>0&&vendor[0]}
+	token.vendorSeedPending.Store(token.vendorOHLCV&&len(vendor)>1&&vendor[1])
 	f.marketSource.Store(token)
 	return token
 }
@@ -47,7 +49,7 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 	a.post(func(){
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=token{return}
 		f.closedThrough=0
-		if token.vendorOHLCV {
+		if token.vendorOHLCV&&!token.vendorSeedPending.Load() {
 			token.lastVendorAt=time.Now().UnixMilli()
 			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){token.vendorAlertClosedThrough=marketVendorElapsedThrough(rows,token.lastVendorAt,p.Ms())}
 		}
@@ -56,7 +58,7 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 			a.resetWaveReplayState()
 			a.replay,a.glide=replayState{},glide{}
 			a.cell.marketSource=token
-			a.bars,a.atStart=slices.Clone(rows),len(rows)<1000
+			a.bars,a.atStart=slices.Clone(rows),len(rows)<1000&&!token.vendorOHLCV
 			a.loading,a.older,a.err,a.stream=false,false,"",connecting
 			a.scale=prices{}
 			a.view.offset=a.home()

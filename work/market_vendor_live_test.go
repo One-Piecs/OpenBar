@@ -53,3 +53,17 @@ func TestMarketVendorStatusAndSeedCloseBoundary(t *testing.T){
 	rows:=[]market.Bar{{T:60_000},{T:120_000},{T:180_000}}
 	if got:=marketVendorElapsedThrough(rows,195_000,60_000);got!=120_000{t.Fatalf("seed close boundary=%d",got)}
 }
+
+func TestMarketVendorPendingSeedCannotClaimFreshness(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	e:=a.share.beginMarketSource(market.ChartHub,true,true)
+	a.cell.marketSource=e
+	e.lastVendorAt=100_000
+	if a.marketSourceDegraded(){t.Fatal("pending Hub incorrectly classified as fallback")}
+	if active,stale:=a.marketVendorStatus(101_000);!active||!stale{t.Fatal("unverified seed claimed freshness")}
+	if !a.marketHistoryUncertain(){t.Fatal("pending seed did not gate signals")}
+	e.vendorSeedPending.Store(false)
+	if active,stale:=a.marketVendorStatus(101_000);!active||stale{t.Fatal("verified seed failed freshness gate")}
+}

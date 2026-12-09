@@ -651,8 +651,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		lb.VendorOHLCV=lb.UseVendorOHLCV(sym,iv)
 		feed=lb // chart-local copy; Watch/other Feed consumers are unchanged.
 		var source market.ChartSource
-		bars,source,err=lb.ChartSeed(ctx,sym,iv)
-		if err==nil{initialSource=f.beginMarketSource(source,lb.VendorOHLCV)}
+		var verified bool
+		bars,source,verified,err=lb.ChartSeedWithStatus(ctx,sym,iv)
+		if err==nil{initialSource=f.beginMarketSource(source,lb.VendorOHLCV,!verified)}
 	}else{bars,err=feed.Klines(ctx,sym,iv,0,1000)}
 	if ctx.Err() != nil {
 		return
@@ -669,13 +670,13 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				return
 			}
 			a.cell.marketSource=initialSource
-			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
+			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000 && (initialSource==nil||!initialSource.vendorOHLCV)
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
 				a.invalidateWaveInputs(sym, iv)
 			}
 		})
 		if err == nil {
-			if initialSource!=nil&&initialSource.vendorOHLCV {
+			if initialSource!=nil&&initialSource.vendorOHLCV&&!initialSource.vendorSeedPending.Load() {
 				initialSource.lastVendorAt=time.Now().UnixMilli()
 				if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
 			}
@@ -786,7 +787,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
 					})
 				},
-				Switch:func(source market.ChartSource,rows []market.Bar){a.replaceMarketSource(ctx,f,sym,iv,source,rows,lb.VendorOHLCV)},
+				SwitchSeed:func(source market.ChartSource,rows []market.Bar,verified bool){a.replaceMarketSource(ctx,f,sym,iv,source,rows,lb.VendorOHLCV,!verified)},
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

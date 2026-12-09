@@ -60,6 +60,62 @@ func (h Longbridge) ChartSeed(ctx context.Context,symbol,interval string)([]Bar,
 	return h.chartSeedFrom(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary})
 }
 
+// ChartSeedWithStatus distinguishes a display-only Hub bootstrap from
+// a verified vendor seed. Only the primary chart consumes pending seeds.
+func(h Longbridge)ChartSeedWithStatus(ctx context.Context,symbol,interval string)([]Bar,ChartSource,bool,error){
+	return h.chartSeedFromWithStatus(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary})
+}
+
+// FreshChartSeed retries smaller official pages within one bounded budget.
+// A large-page failure is not evidence that small vendor reads are unavailable.
+func(h Longbridge)FreshChartSeed(ctx context.Context,symbol,interval string,limit int)([]Bar,error){
+	ctx,cancel:=context.WithTimeout(ctx,12*time.Second)
+	defer cancel()
+	var failures error
+	previous:=0
+	for _,count:=range []int{limit,min(limit,200),min(limit,20)}{
+		if count<=0||count==previous{continue}
+		previous=count
+		q,stop:=context.WithTimeout(ctx,5*time.Second)
+		rows,err:=h.FreshKlines(q,symbol,interval,count)
+		stop()
+		if err==nil&&len(rows)>0{return rows,nil}
+		if err==nil{err=fmt.Errorf("empty fresh chart seed")}
+		failures=errors.Join(failures,err)
+		var status hubStatusError
+		if ctx.Err()!=nil||errors.Is(err,errHubUnverifiedCandles)||
+			(errors.As(err,&status)&&status.status==429){break}
+	}
+	return nil,failures
+}
+
+func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval string,sources []ChartSource)([]Bar,ChartSource,bool,error){
+	var failures error
+	for _,source:=range sources{
+		if ctx.Err()!=nil{return nil,source,false,ctx.Err()}
+		if source==ChartHub&&h.VendorOHLCV{
+			rows,err:=h.FreshChartSeed(ctx,symbol,interval,1000)
+			if err==nil&&len(rows)>0{return rows,source,true,nil}
+			failures=errors.Join(failures,err)
+			// A valid ordinary Hub seed is still useful for display while
+			// waiting for fresh data. Never call it verified or merge it
+			// into the eventual official replacement.
+			q,stop:=context.WithTimeout(ctx,8*time.Second)
+			rows,err=h.hubKlines(q,symbol,interval,0,200)
+			stop()
+			if err==nil&&len(rows)>0{return rows,source,false,nil}
+			failures=errors.Join(failures,err)
+			continue
+		}
+		rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
+		if err==nil&&len(rows)>0{return rows,source,true,nil}
+		if err==nil{err=fmt.Errorf("empty chart seed")}
+		failures=errors.Join(failures,err)
+	}
+	if failures==nil{failures=fmt.Errorf("chart seed unavailable")}
+	return nil,0,false,failures
+}
+
 func(h Longbridge)chartSeedFrom(ctx context.Context,symbol,interval string,sources []ChartSource)([]Bar,ChartSource,error){
 	var err error
 	for _,source:=range sources{
@@ -122,20 +178,29 @@ type ChartStreamHooks struct {
 	Correction func([]Bar)
 	Integrity func(CandleIntegrityNotice)
 	Switch func(ChartSource,[]Bar)
+	SwitchSeed func(ChartSource,[]Bar,bool) // verified flag for the primary chart
 }
 
 // StreamChart changes provider only after retrieving a replacement seed.
 // A provider transition is a series replacement, never an additive merge.
 // Ordinary Feed.Stream remains compatible for other upstream consumers.
 func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,source ChartSource,hooks ChartStreamHooks)error{
-	if hooks.Bar==nil || hooks.Switch==nil{return fmt.Errorf("chart stream callbacks required")}
+	if hooks.Bar==nil || (hooks.Switch==nil&&hooks.SwitchSeed==nil){return fmt.Errorf("chart stream callbacks required")}
 	// The history basis also controls the live path, including US daily.
 	h.Adjust=h.adjustForPeriod(symbol,interval)
 	switchTo:=func(sources ...ChartSource)error{
-		rows,next,err:=h.chartSeedFrom(ctx,symbol,interval,sources)
+		var rows []Bar
+		var next ChartSource
+		var err error
+		verified:=true
+		if hooks.SwitchSeed!=nil{
+			rows,next,verified,err=h.chartSeedFromWithStatus(ctx,symbol,interval,sources)
+		}else{
+			rows,next,err=h.chartSeedFrom(ctx,symbol,interval,sources)
+		}
 		if err!=nil{return err}
 		if ctx.Err()!=nil{return ctx.Err()}
-		hooks.Switch(next,rows)
+		if hooks.SwitchSeed!=nil{hooks.SwitchSeed(next,rows,verified)}else{hooks.Switch(next,rows)}
 		source=next
 		return nil
 	}
@@ -169,6 +234,13 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 				// recovery worker continue when a fresh probe succeeds.
 				probe,cancel:=context.WithTimeout(ctx,8*time.Second)
 				rows,probeErr:=h.FreshKlines(probe,symbol,interval,2)
+				cancel()
+				if probeErr==nil&&len(rows)>0{return errHubResync}
+				// A cached Hub read proves the route is still serving this
+				// series, not that its candles are fresh. Keep the current
+				// chart and its stale-data gate; do not replace its OHLCV.
+				probe,cancel=context.WithTimeout(ctx,5*time.Second)
+				rows,probeErr=h.hubKlines(probe,symbol,interval,0,2)
 				cancel()
 				if probeErr==nil&&len(rows)>0{return errHubResync}
 			}

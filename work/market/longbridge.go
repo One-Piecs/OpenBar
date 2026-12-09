@@ -149,6 +149,8 @@ func HubSupportsSymbol(id string) bool {
 	return ok
 }
 
+var errHubUnverifiedCandles=errors.New("longbridge hub: candle recovery returned unverifiable data")
+
 type hubStatusError struct {
 	status int
 }
@@ -169,6 +171,10 @@ func(h Longbridge)getWithEndpoint(ctx context.Context,path string,q url.Values,o
 	if err==nil||ctx.Err()!=nil||h.Resolver==nil{return ep,err}
 	var se hubStatusError
 	if errors.As(err,&se)&&(se.status==http.StatusBadRequest||se.status==http.StatusNotFound||se.status==http.StatusNotImplemented||se.status==http.StatusTooManyRequests){return ep,err}
+	// A fresh candle endpoint may report a scoped vendor failure while
+	// the Hub remains healthy. Let its normal readiness TTL decide tier
+	// changes instead of evicting a working quote/socket endpoint.
+	if h.VendorOHLCV&&path=="/v1/kline"&&q.Get("fresh")=="1"&&errors.As(err,&se)&&se.status>=500{return ep,err}
 	h.Resolver.ReportFailure(ep)
 	ep2,err2:=h.Resolver.ResolveFresh(ctx,ep.Source)
 	if err2!=nil{return ep,err}
@@ -547,7 +553,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 		return nil, err
 	}
 	if h.freshSnapshot && end == 0 && (!response.Fresh || response.Source != "upstream") {
-		return nil, fmt.Errorf("longbridge hub: candle recovery returned unverifiable data")
+		return nil, errHubUnverifiedCandles
 	}
 	bars := make([]Bar, 0, len(response.Candles))
 	var earliestT int64
@@ -927,6 +933,9 @@ func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte
 func(h Longbridge)streamAt(ctx context.Context,ep LongbridgeEndpoint,request any,receive func([]byte)error,ready ...func())error{
 	err:=h.streamOnce(ctx,ep.Base,ep.Token,request,receive,ready...)
 	if err!=nil&&h.Resolver!=nil&&ctx.Err()==nil&&!errors.Is(err,errHubResync)&&!hubScopedStreamError(err){
+		if h.VendorOHLCV{
+			if _,probeErr:=probeHubMeta(ctx,h.HTTP,ep.Base,ep.Token,2*time.Second);probeErr==nil{return err}
+		}
 		h.Resolver.ReportFailure(ep)
 	}
 	return err

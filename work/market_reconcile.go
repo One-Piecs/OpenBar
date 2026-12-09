@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -66,6 +67,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 	defer healthTick.Stop()
 	var lastAnchor int64
 	var lastAnchorAttempt time.Time
+	var lastPendingEpoch *marketSourceEpoch
+	var lastPendingAttempt time.Time
 	for {
 		count := 200
 		select {
@@ -93,7 +96,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 						epoch.vendorWasStale=stale
 					})
 				}
-				if pending||(epoch.vendorOHLCV&&marketVendorRecentlyActive(epoch.vendorActivity.Load(),now)){
+				if pending||epoch.vendorSeedPending.Load()||(epoch.vendorOHLCV&&marketVendorRecentlyActive(epoch.vendorActivity.Load(),now)){
 					f.requestPreviewRecovery(iv,now)
 				}
 			}
@@ -105,6 +108,11 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		}
 		sourceEpoch:=f.marketSource.Load()
 		if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub{continue}
+		pendingSeed:=sourceEpoch.vendorSeedPending.Load()
+		if pendingSeed{
+			if lastPendingEpoch==sourceEpoch&&time.Since(lastPendingAttempt)<30*time.Second{continue}
+			lastPendingEpoch,lastPendingAttempt=sourceEpoch,time.Now()
+		}
 		rev := watermark.version()
 		integrityCut:=f.integrity.version()
 		requestedAt:=time.Now().UnixMilli()
@@ -125,7 +133,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		query, cancel := context.WithTimeout(ctx, timeout)
 		var got []market.Bar
 		var err error
-		if anchor>0 {
+		if pendingSeed {
+			got,err=lb.FreshChartSeed(query,sym,iv,200)
+		}else if anchor>0 {
 			got,err=lb.FreshKlinesTo(query,sym,iv,anchor)
 		} else {
 			got,err=lb.FreshKlines(query,sym,iv,count)
@@ -136,6 +146,37 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		}
 		a.post(func() {
 			if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
+				return
+			}
+			if pendingSeed{
+				if !sourceEpoch.vendorSeedPending.Load(){return}
+				// Do not retain any unverified cache rows, even outside
+				// the returned official page. Historical paging can fill
+				// the older range again via the pinned Hub source.
+				var applied bool
+				a.each(f,func(){
+					if a.cell.marketSource!=sourceEpoch{return}
+					if a.cell==a.activeCell(){a.resetTradingChartContext()}
+					a.resetWaveReplayState()
+					a.replay,a.glide=replayState{},glide{}
+					a.bars,a.atStart=slices.Clone(got),false
+					a.scale=prices{}
+					a.view.offset=a.home()
+					if (iv=="1h"||iv=="1d")&&a.waveData!=nil{a.invalidateWaveInputs(sym,iv)}
+					applied=true
+				})
+				if !applied{return}
+				now:=time.Now().UnixMilli()
+				sourceEpoch.lastVendorAt=now
+				if period,ok:=market.ParseInterval(iv);ok&&period.Intraday(){
+					sourceEpoch.vendorAlertClosedThrough=marketVendorElapsedThrough(got,requestedAt,period.Ms())
+					sourceEpoch.vendorClosed.verify(got,requestedAt,period.Ms())
+				}
+				sourceEpoch.candles.cover(got)
+				f.recoveryAnchor.Store(0)
+				if a.waveData!=nil{a.waveData.invalidateSymbol(sym)}
+				a.seedIndicatorAlerts(sym,iv,got)
+				sourceEpoch.vendorSeedPending.Store(false)
 				return
 			}
 			rows := watermark.safe(got, rev)

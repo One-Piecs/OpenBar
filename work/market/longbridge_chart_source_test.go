@@ -188,3 +188,55 @@ func TestMarketVendorChartStreamOnlyHints(t *testing.T){
 		})
 	}
 }
+
+func TestMarketVendorSeedRetriesSmallPageBeforeFallback(t *testing.T){
+	for _,session:=range []string{"intraday","all"}{
+		t.Run(session,func(t *testing.T){
+			var counts []string
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				q:=r.URL.Query()
+				if q.Get("session")!=session||q.Get("fresh")!="1"{t.Errorf("wrong request: %s",r.URL.RawQuery)}
+				counts=append(counts,q.Get("count"))
+				if q.Get("count")=="1000"{w.WriteHeader(503);return}
+				fmt.Fprint(w,`{"fresh":true,"source":"upstream","candles":[{"time":1796828640,"open":13.535,"high":13.566,"low":13.530,"close":13.565,"volume":26200,"session":"Intraday"}]}`)
+			}))
+			defer srv.Close()
+			fallback:=&hubFallback{}
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Session:session,VendorOHLCV:true}
+			rows,source,verified,err:=h.ChartSeedWithStatus(t.Context(),"US:MUU","1m")
+			if err!=nil||source!=ChartHub||!verified||len(rows)!=1||fallback.calls.Load()!=0{t.Fatalf("seed=%+v source=%v verified=%v err=%v",rows,source,verified,err)}
+			if fmt.Sprint(counts)!="[1000 200]"{t.Fatalf("requests=%v",counts)}
+		})
+	}
+}
+func TestMarketVendorSeedKeepsHubCacheExplicitlyPending(t *testing.T){
+	for _,available:=range []bool{true,false}{
+		t.Run(fmt.Sprint(available),func(t *testing.T){
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				if r.URL.Query().Get("fresh")=="1"||!available{w.WriteHeader(429);return}
+				fmt.Fprint(w,`{"fresh":false,"source":"cache","candles":[{"time":1796828640,"open":13.535,"high":13.566,"low":13.530,"close":13.565,"volume":26200,"session":"Intraday"}]}`)
+			}))
+			defer srv.Close()
+			fallback:=&hubFallback{}
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Session:"intraday",VendorOHLCV:true}
+			rows,source,verified,err:=h.ChartSeedWithStatus(t.Context(),"US:MUU","1m")
+			if err!=nil||len(rows)!=1{t.Fatalf("seed=%+v err=%v",rows,err)}
+			if available&&(source!=ChartHub||verified||fallback.calls.Load()!=0){t.Fatal("available Hub cache caused fallback or claimed verification")}
+			if !available&&(source!=ChartFallback||fallback.calls.Load()!=1){t.Fatal("unavailable Hub did not fall back")}
+		})
+	}
+}
+func TestMarketVendorSocketFailureWithAvailableHubDoesNotSwitch(t *testing.T){
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path=="/v1/stream"||r.URL.Query().Get("fresh")=="1"{w.WriteHeader(503);return}
+		fmt.Fprint(w,`{"fresh":false,"source":"cache","candles":[{"time":1796828640,"open":13.535,"high":13.566,"low":13.530,"close":13.565,"volume":26200,"session":"Intraday"}]}`)
+	}))
+	defer srv.Close()
+	fallback:=&hubFallback{}
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Session:"intraday",VendorOHLCV:true}
+	err:=h.StreamChart(t.Context(),"US:MUU","1m",ChartHub,ChartStreamHooks{
+		Bar:func(ChartSource,Bar,bool,int64){t.Error("cached probe published a bar")},
+		SwitchSeed:func(ChartSource,[]Bar,bool){t.Error("scoped failure switched provider")},
+	})
+	if err!=errHubResync||fallback.calls.Load()!=0{t.Fatalf("err=%v fallback=%d",err,fallback.calls.Load())}
+}
