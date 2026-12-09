@@ -14,6 +14,7 @@ func (a *application) syncNativeBacktest(ind *indicator, k *indKind, s *series, 
 	key := fmt.Sprintf("%d|%d|%s|%s|%s|%v|%x|%s", a.gen, a.waveReplayGen, a.symbol, a.interval, k.key, ind.Params, chanBarsHash(bars), envKey)
 	if s.nativeKey != key {
 		s.nativeKey = key
+		s.nativeDone = ""
 		s.vm = nil
 		s.out = nil
 	}
