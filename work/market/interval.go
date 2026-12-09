@@ -176,7 +176,7 @@ func (g grouping) group(bars []Bar) []Bar {
 // klines are f's Klines of g.iv made of its base bars, asked page at most at
 // a time from the newest: enough for limit of them and the one before, the
 // oldest left out where it may be missing its first bars.
-func (g grouping) klines(ctx context.Context, f Feed, symbol string, end int64, limit, page int) ([]Bar, error) {
+func (g grouping) klines(ctx context.Context, f KlineReader, symbol string, end int64, limit, page int) ([]Bar, error) {
 	want := (limit + 1) * g.n
 	var src []Bar
 	more := true

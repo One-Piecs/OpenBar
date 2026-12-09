@@ -39,3 +39,12 @@ func TestNativeDesktopStreamSessionPreservesETH(t *testing.T) {
 		t.Fatal("unsupported live market")
 	}
 }
+
+func TestNativeGroupedShortPageIsNotHistoryStart(t *testing.T) {
+	if nativeDesktopAtStart(nativeDesktopChart{}, "12h", 3) {
+		t.Fatal("budget-limited page marked as start")
+	}
+	if !nativeDesktopAtStart(nativeDesktopChart{}, "12h", 0) || !nativeDesktopAtStart(nativeDesktopChart{}, "1m", 3) {
+		t.Fatal("empty grouped or short native page did not mark start")
+	}
+}

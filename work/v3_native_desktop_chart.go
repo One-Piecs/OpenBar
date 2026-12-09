@@ -30,12 +30,13 @@ func (f nativeDesktopChart) Klines(ctx context.Context, sym, iv string, end int6
 	if err != nil {
 		return nil, err
 	}
-	period := iv
-	switch period {
-	case "1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h", "1d", "1w", "1M":
-	default:
-		return nil, v3feed.ErrInvalid
+	if limit <= 0 {
+		return []market.Bar{}, nil
 	}
+	if !market.LongbridgeNativePeriod(iv) {
+		return market.LongbridgeGroupedKlines(ctx, f, sym, iv, end, limit, nativeGroupedSourceBudget)
+	}
+	period := iv
 	session := "regular"
 	if interval, ok := market.ParseInterval(iv); ok && interval.Intraday() && f.extended && market.IsUSStock(sym) {
 		session = "all"
@@ -53,7 +54,11 @@ func (f nativeDesktopChart) Klines(ctx context.Context, sym, iv string, end int6
 	if err != nil {
 		return nil, err
 	}
-	return desktopProviderBars(rows)
+	bars, err := desktopProviderBars(rows)
+	if err != nil {
+		return nil, err
+	}
+	return market.FilterLongbridgeDisplayBars(sym, iv, bars), nil
 }
 
 func desktopProviderBars(rows []v3feed.Bar) ([]market.Bar, error) {
@@ -80,13 +85,14 @@ func desktopProviderBars(rows []v3feed.Bar) ([]market.Bar, error) {
 // Poll actual upstream OHLCV. Never build candles from quote samples or
 // claim confirmed finality; budget and cancellation are owned by the Hub.
 func (f nativeDesktopChart) Stream(ctx context.Context, sym, iv string, fn func(market.Bar, bool, int64)) error {
+	poll, count := nativeDesktopPollPlan(iv)
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(15 * time.Second):
+		case <-time.After(poll):
 		}
-		rows, err := f.Klines(ctx, sym, iv, 0, 4)
+		rows, err := f.Klines(ctx, sym, iv, 0, count)
 		if err != nil {
 			return err
 		}
@@ -145,6 +151,7 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 				switch event.Kind {
 				case "snapshot":
 					rows, err := desktopProviderBars(event.Bars)
+					rows = market.FilterLongbridgeDisplayBars(sym, iv, rows)
 					if err != nil || len(rows) == 0 {
 						return v3feed.ErrInvalid
 					}
@@ -156,6 +163,10 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 					rows, err := desktopProviderBars([]v3feed.Bar{*event.Bar})
 					if err != nil {
 						return err
+					}
+					rows = market.FilterLongbridgeDisplayBars(sym, iv, rows)
+					if len(rows) == 0 {
+						return nil
 					}
 					b := rows[0]
 					// LocalClosed is not provider confirmation. Display-only
@@ -246,4 +257,24 @@ func nativeDesktopRetrySession(session string, now time.Time) bool {
 	}
 	wd, hour := local.Weekday(), local.Hour()
 	return wd >= time.Monday && wd <= time.Friday && hour >= 4 && hour < 20 && !market.IsUSMaintenancePause(local)
+}
+
+const nativeGroupedSourceBudget = 3000
+
+// A grouped page may be intentionally short to respect the Hub's separate
+// offset budget. Do not treat it as the start of market history.
+func nativeDesktopAtStart(feed market.Feed, interval string, n int) bool {
+	if _, ok := feed.(nativeDesktopChart); ok && !market.LongbridgeNativePeriod(interval) {
+		return n == 0
+	}
+	return n < 1000
+}
+
+func nativeDesktopPollPlan(interval string) (time.Duration, int) {
+	if market.LongbridgeNativePeriod(interval) {
+		return 15 * time.Second, 4
+	}
+	// Custom intervals use the V2 history-grouping path. Limit the recent
+	// poll to two groups, at most three source pages per request.
+	return 30 * time.Second, 2
 }

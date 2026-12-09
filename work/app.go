@@ -749,7 +749,7 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 				a.err = shorten(errText(err), 160)
 				return
 			}
-			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
+			a.bars, a.atStart = slices.Clone(bars), nativeDesktopAtStart(feed, iv, len(bars))
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
 				a.invalidateWaveInputs(sym, iv)
 			}
@@ -1056,10 +1056,14 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		return
 	}
 	a.atStart = len(got) < 1000
+	if a.nativeDesktopChartActive() {
+		a.atStart = nativeDesktopAtStart(a.share.feed, a.interval, len(got))
+	}
 	if len(a.bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
 	}
 	if len(got) == 0 {
+		a.atStart = true
 		return
 	}
 	var edgeT int64
