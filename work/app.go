@@ -802,7 +802,7 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 						a.quotes[sym] = q
 					}
 				})
-				if source != nativeCandlePushSource && previous > 0 && bar.T-previous > a.intervalMs() {
+				if source != nativeCandlePushSource && source != nativeCalendarSource && previous > 0 && bar.T-previous > a.intervalMs() {
 					a.recoverFeedGap(f, feed, sym, iv, previous, bar.T)
 				}
 				if !fallback && !native && len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {

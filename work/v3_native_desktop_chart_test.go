@@ -30,13 +30,13 @@ func TestNativeDesktopStreamSessionPreservesETH(t *testing.T) {
 			}
 		}
 	}
-	for _, iv := range []string{"7m", "1w", "1M"} {
+	for _, iv := range []string{"7m"} {
 		if _, ok := nativeDesktopStreamSession("US:AAPL", iv, true); ok {
 			t.Fatal("unsupported live period", iv)
 		}
 	}
-	if _, ok := nativeDesktopStreamSession("HKEX:700", "1m", true); ok {
-		t.Fatal("unsupported live market")
+	if got, ok := nativeDesktopStreamSession("HKEX:00700", "1m", true); !ok || got != "regular" {
+		t.Fatal("HK must remain regular", got, ok)
 	}
 }
 
@@ -53,6 +53,16 @@ func TestNativeDailyUsesRegularQuoteStream(t *testing.T) {
 	for _, extended := range []bool{false, true} {
 		if got, ok := nativeDesktopStreamSession("US:AAPL", "1d", extended); !ok || got != "regular" {
 			t.Fatal(extended, got, ok)
+		}
+	}
+}
+
+func TestNativeCalendarAndAsianRouting(t *testing.T) {
+	for _, sym := range []string{"US:AAPL", "HKEX:00700", "SSE:600519", "SZSE:000001"} {
+		for _, iv := range []string{"1d", "1w", "1M"} {
+			if got, ok := nativeDesktopStreamSession(sym, iv, true); !ok || got != "regular" {
+				t.Fatal(sym, iv, got, ok)
+			}
 		}
 	}
 }

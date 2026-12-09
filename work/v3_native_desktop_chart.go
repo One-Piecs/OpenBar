@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"candle/market"
@@ -116,6 +117,7 @@ func (a *application) nativeDesktopChartActive() bool {
 const (
 	nativeCandlePushSource = "Longbridge Hub V3 (live stream)"
 	nativeCandlePollSource = "Longbridge Hub V3 (provider polling)"
+	nativeCalendarSource   = "Longbridge Hub V3 (provider refresh)"
 )
 
 type nativeDesktopCandleStreamer interface {
@@ -143,6 +145,10 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 			return err
 		}
 		stream, ok := client.(nativeDesktopCandleStreamer)
+		source := nativeCandlePushSource
+		if iv == "1w" || iv == "1M" {
+			source = nativeCalendarSource
+		}
 		if ok {
 			err = stream.DesktopCandleStream(ctx, symbol, iv, session, 1000, func(event v3feed.DesktopCandleEvent) error {
 				if err := ctx.Err(); err != nil {
@@ -155,7 +161,7 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 					if err != nil || len(rows) == 0 {
 						return v3feed.ErrInvalid
 					}
-					snapshot(rows, nativeCandlePushSource)
+					snapshot(rows, source)
 				case "bar":
 					if event.Bar == nil {
 						return v3feed.ErrInvalid
@@ -175,7 +181,7 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 					if event.Quality == "provider_corrected" {
 						b.Finality = market.FinalityConfirmed
 					}
-					bar(b, event.Quality == "provider_corrected", time.Now().UnixMilli(), nativeCandlePushSource)
+					bar(b, event.Quality == "provider_corrected", time.Now().UnixMilli(), source)
 				case "reconnecting":
 					stale()
 				case "bootstrap", "gap":
@@ -225,7 +231,7 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 			for _, b := range rows {
 				bar(b, false, time.Now().UnixMilli(), nativeCandlePollSource)
 			}
-			if polls >= 3 && nativeDesktopRetrySession(session, time.Now()) {
+			if polls >= 3 && nativeDesktopRetryMarket(sym, session, time.Now()) {
 				break
 			}
 		}
@@ -233,17 +239,20 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 }
 
 func nativeDesktopStreamSession(sym, iv string, extended bool) (string, bool) {
-	if !market.IsUSStock(sym) {
+	if !market.HubSupportsSymbol(sym) {
+		return "", false
+	}
+	if _, err := v3ChartSymbol(sym); err != nil {
 		return "", false
 	}
 	switch iv {
-	case "1d":
+	case "1d", "1w", "1M":
 		return "regular", true
 	case "1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h":
 	default:
 		return "", false
 	}
-	if extended {
+	if extended && market.IsUSStock(sym) {
 		return "all", true
 	}
 	return "regular", true
@@ -279,4 +288,24 @@ func nativeDesktopPollPlan(interval string) (time.Duration, int) {
 	// Custom intervals use the V2 history-grouping path. Limit the recent
 	// poll to two groups, at most three source pages per request.
 	return 30 * time.Second, 2
+}
+
+func nativeDesktopRetryMarket(sym, session string, now time.Time) bool {
+	if market.IsUSStock(sym) {
+		return nativeDesktopRetrySession(session, now)
+	}
+	zone, end := "Asia/Shanghai", 15*60
+	if strings.HasPrefix(sym, "HKEX:") {
+		zone, end = "Asia/Hong_Kong", 16*60
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return false
+	}
+	at := now.In(loc)
+	if at.Weekday() == time.Saturday || at.Weekday() == time.Sunday {
+		return false
+	}
+	minute := at.Hour()*60 + at.Minute()
+	return minute >= 9*60+30 && minute < end
 }
