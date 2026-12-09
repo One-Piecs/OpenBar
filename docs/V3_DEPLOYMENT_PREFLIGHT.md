@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub e3a47b997961a096a7ffa0f17a127255b9479594.
+Both deployment and historical wire gates pin Hub 7b9e22815c05ab3e3b4574cdcd10dff742d69586.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -156,3 +156,10 @@ local diagnostics, and CLI dispatch into internal packages. Runtime remains
 the assembly root and the old CLI and wire-fixture paths stay compatible.
 OpenBar's external feed behavior is unchanged; Native Engine integration
 remains gated on the transport-independent Engine and SDK lifecycle.
+
+P2 provider/engine consolidation: Longbridge quote/history/calendar/OAuth
+cache adapters now reside in the provider package. HTTP-independent history
+resource ownership is in internal/engine; the existing HTTP adapter borrows
+it. Typed quote/history/minute policies are in internal/config. Existing
+wire fixtures and executable paths remain unchanged. Native owner startup,
+SDK cancellation and the public Engine service interface remain gated.
