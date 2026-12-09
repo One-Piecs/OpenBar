@@ -132,3 +132,7 @@ A normal application reopen applies the new profile; no launch flags.
 Existing cached OAuth profiles remain readable; no legacy data migration or
 provider revocation is claimed. Live-account testing and final signed
 release are still pending.
+
+OAuth format baseline 272ef97: seven affected Go files checked and
+formatted with the selected Go toolchain (three files required changes).
+The one-shot formatter workflow is removed; read-only CI enforces gofmt.
