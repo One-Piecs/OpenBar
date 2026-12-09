@@ -117,8 +117,10 @@ func (c *NativeClient) Poll(ctx context.Context, prior Checkpoint) (Update, erro
 	if err := prior.validate(c.maxBars); err != nil {
 		return Update{}, err
 	}
-	out,err:=c.readRevisionPage(ctx,prior.Dataset,prior.Cursor)
- if err!=nil{return Update{},err}
+	out, err := c.readRevisionPage(ctx, prior.Dataset, prior.Cursor)
+	if err != nil {
+		return Update{}, err
+	}
 	// Use the existing transition validator, not a second checkpoint store.
 	validator := Client{maxBars: c.maxBars}
 	u, err := validator.apply(prior, out)
@@ -131,19 +133,30 @@ func (c *NativeClient) Poll(ctx context.Context, prior Checkpoint) (Update, erro
 	return u, nil
 }
 
-func(c *NativeClient) readRevisionPage(ctx context.Context,d Dataset,token string)(eventPage,error){
- if ctx==nil||!c.accepts(d){return eventPage{},ErrInvalid}
- p,err:=nativeCursor(d,token,false);if err!=nil{return eventPage{},err}
- v,err:=c.reader.HistoryRevisions(ctx,native.HistoryDataset{Symbol:d.Symbol,Period:d.Period,Session:d.Session},&p.EventCursor,pageLimit)
- if err!=nil{return eventPage{},nativeReadError(err)}
- return nativeRevisionPage(d,v,pageLimit)
+func (c *NativeClient) readRevisionPage(ctx context.Context, d Dataset, token string) (eventPage, error) {
+	if ctx == nil || !c.accepts(d) {
+		return eventPage{}, ErrInvalid
+	}
+	p, err := nativeCursor(d, token, false)
+	if err != nil {
+		return eventPage{}, err
+	}
+	v, err := c.reader.HistoryRevisions(ctx, native.HistoryDataset{Symbol: d.Symbol, Period: d.Period, Session: d.Session}, &p.EventCursor, pageLimit)
+	if err != nil {
+		return eventPage{}, nativeReadError(err)
+	}
+	return nativeRevisionPage(d, v, pageLimit)
 }
-func nativeRevisionPage(d Dataset,v native.RevisionPage,limit int)(eventPage,error){
- if len(v.Events)>limit{return eventPage{},ErrInvalid}
- out:=eventPage{Dataset:d,Cursor:nativeEventToken(v.Cursor),Events:make([]event,0,len(v.Events)),More:v.More}
- for _,ev:=range v.Events{
-  if nativeDataset(ev.Dataset)!=d{return eventPage{},ErrInvalid}
-  out.Events=append(out.Events,event{ID:strconv.FormatInt(ev.ID,10),Type:ev.Type,Observation:nativeObservation(ev.Observation)})
- }
- return out,nil
+func nativeRevisionPage(d Dataset, v native.RevisionPage, limit int) (eventPage, error) {
+	if len(v.Events) > limit {
+		return eventPage{}, ErrInvalid
+	}
+	out := eventPage{Dataset: d, Cursor: nativeEventToken(v.Cursor), Events: make([]event, 0, len(v.Events)), More: v.More}
+	for _, ev := range v.Events {
+		if nativeDataset(ev.Dataset) != d {
+			return eventPage{}, ErrInvalid
+		}
+		out.Events = append(out.Events, event{ID: strconv.FormatInt(ev.ID, 10), Type: ev.Type, Observation: nativeObservation(ev.Observation)})
+	}
+	return out, nil
 }
