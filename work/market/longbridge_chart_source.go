@@ -175,6 +175,8 @@ func(h Longbridge) UseVendorOHLCV(symbol,interval string)bool{
 type ChartStreamHooks struct {
 	// Activity is only a pull hint, not an OHLCV update.
 	Activity func()
+	// Forming is display-only Hub aggregation. A zero bar clears it.
+	Forming func(Bar,int64)
 
 	// Connection reports subscription readiness separately from canonical bars.
 	Connection func(ChartSource,bool)
@@ -222,7 +224,9 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 				correction,integrity=nil,nil
 				repair=hooks.Activity // local audit mismatches need a bounded pull, not full-page fanout
 			}
-			err:=h.hubStreamEventsReady(ctx,symbol,interval,func(b Bar,closed bool,at int64){
+			var forming func(Bar,int64)
+			if h.VendorOHLCV{forming=hooks.Forming}
+			err:=h.hubStreamEventsReadyForming(ctx,symbol,interval,func(b Bar,closed bool,at int64){
 				if h.VendorOHLCV {
 					if hooks.Activity!=nil{hooks.Activity()}
 					return
@@ -230,7 +234,8 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 				hooks.Bar(ChartHub,b,closed,at)
 			},repair,correction,integrity,func(){
 				if hooks.Connection!=nil{hooks.Connection(ChartHub,true)}
-			},hooks.Preview)
+			},forming,hooks.Preview)
+			if forming!=nil{forming(Bar{},0)}
 			if hooks.Connection!=nil{hooks.Connection(ChartHub,false)}
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}

@@ -758,6 +758,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			sourceEpoch:=f.marketSource.Load()
 			if sourceEpoch==nil{return}
 			lb.StreamChart(ctx,sym,iv,sourceEpoch.source,market.ChartStreamHooks{
+				Forming:func(b market.Bar,at int64){
+					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&ctx.Err()==nil{
+						a.publishVendorForming(ctx,f,epoch,b,at)
+					}
+				},
 				Activity:func(){
 					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&ctx.Err()==nil{
 						heard.Store(true)

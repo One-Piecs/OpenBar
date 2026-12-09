@@ -79,3 +79,36 @@ func TestMarketVendorSuccessfulButLaggedSnapshot(t *testing.T){
 	e.vendorCheckLag(136_000,60_000)
 	if e.vendorStale(136_000){t.Fatal("vendor catchup did not clear lag")}
 }
+
+func TestMarketVendorFormingDisplayOnly(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	for _,session:=range []struct{name string;eth bool}{{"Intraday",false},{"Intraday",true},{"Pre",true},{"Post",true},{"Overnight",true}}{
+		a.set.StocksETH=session.eth
+		e:=a.share.beginMarketSource(market.ChartHub,true)
+		a.cell.marketSource=e
+		last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.16,C:50.22,V:1000,Session:session.name}
+		a.bars=[]market.Bar{last}
+		e.lastVendorAt=70_000
+		b:=last;b.C=50.15;b.L=50.15;b.V=1500
+		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		got,preview:=a.marketPreviewBars(a.bars,72_000)
+		if !preview||got[0].C!=50.15||got[0].V!=last.V||a.bars[0]!=last{t.Fatalf("session=%s preview=%v got=%+v canonical=%+v",session.name,preview,got,a.bars)}
+		e.lastVendorAt=71_000
+		if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("old preview overwrote new vendor response")}
+		e.lastVendorAt=70_000
+		for _,bad:=range []market.Bar{
+			{T:120_000,O:50.21,H:50.25,L:50.15,C:50.15,Session:session.name},
+			{T:60_000,O:50.20,H:50.25,L:50.15,C:50.15,Session:session.name},
+			{T:60_000,O:50.21,H:50.23,L:50.15,C:50.15,Session:session.name},
+		}{
+			e.vendorForming.Store(&marketVendorForming{bar:bad,at:71_000})
+			if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("incompatible aggregate accepted")}
+		}
+		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		if _,preview:=a.marketPreviewBars(a.bars,120_000);preview{t.Fatal("closed candle previewed")}
+		if _,preview:=a.marketPreviewBars(a.bars,82_000);preview{t.Fatal("expired stream preview")}
+	}
+}

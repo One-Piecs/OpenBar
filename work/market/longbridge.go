@@ -1369,6 +1369,12 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 }
 
 func (h Longbridge) hubStreamEventsReady(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), preview ...func(CandlePricePreview)) error {
+	return h.hubStreamEventsReadyForming(ctx,symbol,interval,fn,repair,corrected,integrity,ready,nil,preview...)
+}
+
+// forming receives actual provisional candle frames only, never cached
+// subscription snapshots, quote previews or legacy synthesized callbacks.
+func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, interval string, fn func(Bar,bool,int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar,int64), preview ...func(CandlePricePreview)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1533,6 +1539,9 @@ func (h Longbridge) hubStreamEventsReady(ctx context.Context, symbol, interval s
 				}
 				state.mu.Unlock()
 				clearPreview(b.T)
+				if forming!=nil && !v.Confirmed && v.Symbol==hs && v.Period==interval{
+					forming(b,nowMs)
+				}
 				emit(b, v.Confirmed && !v.Candle.Ambiguous, nowMs)
 			}
 		}

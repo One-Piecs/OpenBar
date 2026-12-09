@@ -312,9 +312,21 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		return bars,false
 	}
 	epoch:=a.share.marketSource.Load()
-	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch||epoch.vendorOHLCV{return bars,false}
+	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch{return bars,false}
 	last:=bars[len(bars)-1]
 	if last.T<=a.share.closedThrough{return bars,false}
+	if epoch.vendorOHLCV {
+		// The drawing may show a newer Hub aggregate, but the canonical
+		// series, volume panel, indicators and alerts stay on vendor rows.
+		if epoch.vendorSeedPending.Load(){return bars,false}
+		p:=epoch.vendorForming.Load()
+		if p==nil||!marketVendorFormingEligible(last,*p,epoch.lastVendorAt,a.intervalMs(),now,a.eth()){return bars,false}
+		out:=slices.Clone(bars)
+		out[len(out)-1]=p.bar
+		// Volume remains authoritative even in the visual copy.
+		out[len(out)-1].V=last.V
+		return out,out[len(out)-1]!=last
+	}
 	q:=a.quotes[a.symbol]
 	p := a.share.pricePreview.Load()
 	// Compare timestamps only after checking the observation's eligibility.
@@ -369,6 +381,11 @@ func (f *sharedFeed) requestPreviewRecovery(interval string, now int64) {
 		return
 	}
 	delay := min(int64(22_000),max(int64(5_000),iv.Ms()/30))
+	if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV{
+		// Native short periods need a faster official tail refresh. One
+		// coalesced request per feed, still subject to Hub quota/admission.
+		delay=min(delay,max(int64(2_000),iv.Ms()/60))
+	}
 	for {
 		last := f.lastPreviewPull.Load()
 		if last != 0 && now-last < delay {

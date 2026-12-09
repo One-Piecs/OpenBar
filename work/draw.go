@@ -462,7 +462,11 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	visualBars, previewing := a.marketPreviewBars(bars,time.Now().UnixMilli()+a.clock)
 	displayPrice := a.marketLinePrice(last)
 	if previewing {
-		displayPrice = visualBars[n-1].C
+		// Vendor preview is a trade-derived display, independent from
+		// the latest quote marker. Never hide their actual difference.
+		if e:=a.share.marketSource.Load();e==nil||!e.vendorOHLCV{
+			displayPrice = visualBars[n-1].C
+		}
 	}
 	sc := a.scale
 	if !sc.manual {
@@ -668,7 +672,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
 		a.drawBars(p, plot, k, visualBars, v, from, to, y, basePrice, bw, px, mid, snap)
 		if previewing && to == n-1 {
-			// The tilde marks a quote-derived display, not confirmed OHLCV.
+			// The tilde marks a provisional display, not confirmed OHLCV.
 			label(p, mid(xAt(n-1)), mid(y(visualBars[n-1].H))-9, span("~",size,k.muted,600),alignCenter)
 		}
 		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})

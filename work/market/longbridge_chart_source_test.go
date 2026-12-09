@@ -176,15 +176,20 @@ func TestMarketVendorChartStreamOnlyHints(t *testing.T){
 			defer srv.Close()
 			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:session,VendorOHLCV:true}
 			ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second);defer cancel()
-			hints:=0
+			hints,forming:=0,0
 			_ = h.StreamChart(ctx,"US:MUU","1m",ChartHub,ChartStreamHooks{
 				Activity:func(){hints++;cancel()},
+				Forming:func(b Bar,_ int64){
+					if b.T==0{return}
+					forming++
+					if b.C!=13.54{t.Errorf("wrong forming bar: %+v",b)}
+				},
 				Bar:func(ChartSource,Bar,bool,int64){t.Error("local aggregate wrote vendor chart")},
 				Switch:func(ChartSource,[]Bar){t.Error("unexpected provider switch")},
 				Correction:func([]Bar){t.Error("aggregate correction wrote vendor chart")},
 				Integrity:func(CandleIntegrityNotice){t.Error("aggregate uncertainty poisoned vendor chart")},
 			})
-			if hints!=1{t.Fatalf("activity=%d",hints)}
+			if hints!=1||forming!=1{t.Fatalf("activity=%d forming=%d",hints,forming)}
 		})
 	}
 }

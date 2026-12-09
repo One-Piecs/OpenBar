@@ -432,3 +432,19 @@ with a specified window or --recent. The local capture disallows redirects,
 proxies and nonlocal hosts; no token is included in its output. It uses two
 low-priority requests, not continuous polling. Synthetic tests are included
 in the existing Linux cross-compile job.
+
+## Separate live forming-candle display
+
+Native US vendor charts previously dropped every real-time candle frame
+into a pull hint; the quote axis could therefore move much faster than the
+candle. Actual Hub provisional candle frames now also populate one
+generation-scoped, coalesced display row. The row is eligible only for the
+existing forming bucket and matching session, with the vendor open and
+previously observed extremes preserved. It expires after ten seconds,
+on disconnect, on bucket close or a newer applied vendor response. It
+never enters stored OHLCV, volume, indicators, or alert/strategy inputs;
+the tilde denotes provisional display. The quote marker remains independent.
+No quote-generated body, cached subscription snapshot or fabricated missing
+bucket is used. Native vendor short-tail pull admission is reduced from
+5s to 2s for 1m (longer periods remain bounded); Hub quota still applies.
+This reduces display lag but is not proof of tick-level official parity.
