@@ -25,7 +25,7 @@ func OpenLocalOwner(startup context.Context, c LocalOwnerConfig) (*LocalOwner, e
 		h.RetentionAllowed = true
 		h.FactorSource = c.FactorSource
 	}
-	e, err := native.New(native.Config{DataDir: c.DataDir, ClientID: c.ClientID, ProxyURL: c.ProxyURL, History: h})
+	e, err := native.New(native.Config{DataDir: c.DataDir, ClientID: c.ClientID, ExpectedMemberID: c.ExpectedMemberID, ProxyURL: c.ProxyURL, History: h})
 	if err != nil {
 		return nil, err
 	}
@@ -50,4 +50,8 @@ func NativeDesktopBuild() bool { return true }
 // completely drained before the Hub acquires its exclusive provider lock.
 func AuthorizeLocalDesktop(ctx context.Context, open func(string)) (string, error) {
 	return native.AuthorizeDesktop(ctx, "", open)
+}
+
+func ResolveLocalMember(ctx context.Context, id string) (string, error) {
+	return native.ResolveDesktopMember(ctx, id, "")
 }

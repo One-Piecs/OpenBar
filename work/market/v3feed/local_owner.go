@@ -11,6 +11,7 @@ var ErrNativeOwnerClosed = errors.New("Native V3 application owner closed")
 
 type LocalOwnerConfig struct {
 	DataDir, ClientID, Scope, FactorSource, ProxyURL string
+	ExpectedMemberID string
 	RetentionAllowed                                 bool
 }
 

@@ -14,3 +14,7 @@ func NativeDesktopBuild() bool { return false }
 func AuthorizeLocalDesktop(context.Context, func(string)) (string, error) {
 	return "", ErrNativeBuild
 }
+
+func ResolveLocalMember(context.Context, string) (string, error) {
+	return "", ErrNativeBuild
+}

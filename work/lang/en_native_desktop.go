@@ -17,4 +17,6 @@ func init() {
 	en["长桥授权已取消，重新打开 OpenBar 恢复之前的配置"] = "Authorization cancelled. Reopen OpenBar to restore the previous configuration."
 	en["长桥授权失败，请重试或重新打开 OpenBar"] = "Longbridge authorization failed. Retry or reopen OpenBar."
 	en["长桥授权已保存，重新打开 OpenBar 后生效"] = "Longbridge authorization saved. Reopen OpenBar to apply."
+	en["授权将在浏览器完成。同账户重新授权保留原历史缓存；切换账户使用独立缓存。"] = "Authorize in your browser. Reauthorizing the same member retains history; a different member uses its own cache."
+	en["旧历史缓存尚未验证账户归属，请重新授权；旧数据保留但暂不读取"] = "The previous cache has no verified member binding. Authorize again; the old data is retained but not opened."
 }

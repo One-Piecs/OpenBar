@@ -818,12 +818,12 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 				}
 			}
 		})
-		if !a.nativeAuthBusy {
+		if !a.nativeAuthBusy && a.nativePrefs.MemberID != "" {
 			row(c, "历史缓存", func() {
 				ui.Checkbox(c.Key("native-retention"), &a.nativeDraft.RetentionAllowed, lang.T("允许在本机保留已授权的历史行情"))
 			})
 		}
-		ui.Text(c, lang.T("授权将在浏览器完成，无需输入 Client ID。重新授权会建立独立缓存配置，历史保留需要重新确认。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		ui.Text(c, lang.T("授权将在浏览器完成。同账户重新授权保留原历史缓存；切换账户使用独立缓存。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 
 	} else if a.v3LocalChild {
 		ui.Text(c, lang.T("本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)

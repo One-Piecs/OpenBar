@@ -66,6 +66,10 @@ func (a *application) startNativeOAuth() {
 				}
 			})
 		})
+		var member string
+		if err == nil {
+			member, err = v3feed.ResolveLocalMember(ctx, id)
+		}
 		a.post(func() {
 			if a.nativeAuthDone != done {
 				return
@@ -82,9 +86,8 @@ func (a *application) startNativeOAuth() {
 				a.nativeStartupMessage = "长桥授权失败，请重试或重新打开 OpenBar"
 				return
 			}
-			// Fresh registration is a new identity; do not carry the old
-			// account's retention consent or profile to the new account.
-			next, err := saveDesktopNativePrefs(a.file, a.nativePrefs, nativeDesktopPrefs{ClientID: id})
+			// Credential rotation is independent of member-owned history.
+			next, err := saveAuthorizedDesktopPrefs(a.file, a.nativePrefs, id, member)
 			if err != nil {
 				a.nativeStartupMessage = "保存长桥设置失败"
 				return
