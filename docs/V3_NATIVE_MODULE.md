@@ -37,3 +37,8 @@ prevent cross-dataset adoption. A synthetic multipage and correction fixture
 and a real missing-authorization Engine exercise the candidate path.
 The ordinary desktop chart route is unchanged. Sync, quote, factor,
 application lifecycle and final module adoption are subsequent gates.
+
+Formatting baseline 5725c51: the selected OpenBar toolchain formatted the
+three affected Go sources and verified idempotence. The native compatibility
+gate now checks them without modifying the checkout. The temporary formatting
+workflow is removed and Go checkouts use LF on Windows as well.

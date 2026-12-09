@@ -43,6 +43,10 @@ def main():
             "wrong Hub candidate revision")
     require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
             "dirty Hub checkout")
+    sources = [ROOT / "work/market/v3feed" / name for name in (
+        "client.go", "native_client.go", "native_client_test.go")]
+    require(not run("gofmt", "-l", *sources, capture=True).strip(),
+            "native adapter Go sources must be gofmt clean")
     original = {name: (ROOT / "work" / name).read_bytes()
                 for name in ("go.mod", "go.sum")}
     # Reuse the pinned Hub builder's checksum verification, patch anchors
