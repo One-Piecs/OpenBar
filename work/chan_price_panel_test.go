@@ -202,3 +202,72 @@ func TestChanPriceDockWidthConstraints(t *testing.T) {
 		t.Fatal("width and independent pane states did not round-trip")
 	}
 }
+
+
+// Chan and Wave are independent dock launchers, not exclusive detail pages.
+// The Chan launcher must not alter the original chart callout parameter.
+func TestChanDetailTabTogglesIndependentDock(t *testing.T) {
+	a := withIndicators("chan", "wave")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.WatchDetail = true
+	a.set.Chart.WatchDetailH = 600
+	ind := a.findIndicatorByKind("chan")
+	ind.fix()
+	ind.Params[7] = 0
+	tt := ui.NewTester(a.render, 2200, 900)
+	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
+	tt.Frame()
+	tt.Frame()
+	for _, label := range []string{"行情", "缠论", "波浪"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing detail launcher %q", label)
+		}
+	}
+	click(t, tt, "缠论")
+	tt.Frame()
+	tt.Frame()
+	if !a.set.ChanPricePane || a.detailTab != detailTabQuote || chanShowCallouts(ind.Params) {
+		t.Fatal("Chan launcher changed the selected detail page or chart callouts")
+	}
+	if !tt.HasText("缠论价位面板") {
+		t.Fatal("Chan dock did not render")
+	}
+	click(t, tt, "波浪")
+	tt.Frame()
+	tt.Frame()
+	if !a.set.ChanPricePane || !a.set.WavePane || a.detailTab != detailTabQuote {
+		t.Fatal("Chan and Wave must remain independent")
+	}
+	saved := loadSettings(a.file)
+	if !saved.ChanPricePane || !saved.WavePane {
+		t.Fatal("both launcher states must persist")
+	}
+	click(t, tt, "缠论")
+	if a.set.ChanPricePane || !a.set.WavePane || chanShowCallouts(ind.Params) {
+		t.Fatal("closing Chan via launcher affected Wave or chart callouts")
+	}
+	click(t, tt, "缠论")
+	click(t, tt, "关闭缠论价位面板")
+	if a.set.ChanPricePane || !a.set.WavePane {
+		t.Fatal("header close must update the same Chan state")
+	}
+}
+
+func TestChanDetailLauncherVisibility(t *testing.T) {
+	a := withIndicators("chan", "wave")
+	hasChan := func() bool {
+		for _, tab := range a.watchDetailTabList() {
+			if tab.tab == detailTabChan {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasChan() {
+		t.Fatal("visible Chan must expose launcher")
+	}
+	a.findIndicatorByKind("chan").Hidden = true
+	if hasChan() {
+		t.Fatal("hidden Chan must not expose launcher")
+	}
+}
