@@ -14,6 +14,7 @@ type ChartClient interface {
 	FetchFactorRecordForSession(context.Context, string, string, string) ([]byte, string, error)
 	PlanSync(context.Context, Dataset, Interval, int64) (SyncPlan, error)
 	Sync(context.Context, Dataset, Interval, int64, string) (SyncResult, error)
+	FetchProvisional(context.Context, *ProvisionalState, Dataset) error
 	ReadOnlyRemote() bool
 	Close()
 }

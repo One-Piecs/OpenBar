@@ -77,3 +77,9 @@ Native through the owner. Legacy transport-only provisional SSE is refused
 in Native mode pending a direct equivalent. The normal desktop route and
 research/CLI entries remain unchanged. Native compatibility CI additionally
 builds the actual Windows desktop on Linux and runs Windows desktop tests.
+
+P5.7 formatting baseline 4ae5d53: fifteen owner/desktop Go sources
+formatted and checked. Full desktop CI exposed the P5.6 missing optional
+FetchProvisional method; ChartClient now includes it and Native explicitly
+revokes/declines this transport-only feature. No hidden HTTP fallback.
+The strict format gate covers both corrected adapter files as well.

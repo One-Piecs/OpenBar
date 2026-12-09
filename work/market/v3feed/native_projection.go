@@ -123,3 +123,13 @@ func (c *NativeClient) RecoverRawMinute(ctx context.Context, prior Checkpoint, w
 	}
 	return recoverRawMinute(ctx, c, c.maxBars, prior, want, failure)
 }
+
+// FetchProvisional is explicitly unavailable until Native exposes the
+// independent trade-minute contract. Revoke any previously admitted view;
+// never substitute quote-derived or historical candles.
+func (c *NativeClient) FetchProvisional(_ context.Context, s *ProvisionalState, _ Dataset) error {
+	if s != nil {
+		s.Revoke()
+	}
+	return ErrInvalid
+}
