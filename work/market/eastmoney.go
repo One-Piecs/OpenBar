@@ -33,6 +33,8 @@ type Eastmoney struct {
 	// Raw asks for days, weeks and months as traded (不复权), not adjusted
 	// for dividends and splits from the newest back (前复权).
 	Raw bool
+	// Strict chart sessions never splice Tencent bars into Eastmoney.
+	chartNoTencent bool
 }
 
 const (

@@ -98,3 +98,15 @@ only on a successful switch. This is outer-provider isolation, not a claim
 that Yahoo's internal backup providers, compare charts, corporate-action
 factors or auxiliary wave inputs have identical bases. Those need separate
 validation. The public Feed interface is unchanged.
+
+## Secondary provider isolation
+
+Hub-decorated charts now distinguish Hub, primary fallback (Yahoo or
+Eastmoney), and secondary fallback (Sina/other existing Yahoo backup or
+Tencent). Primary fallback bypasses its internal automatic bar failover;
+Tencent history is fetched separately, not prepended to Eastmoney history.
+Each switch requires a nonempty independent seed and the existing source
+generation boundary. The normal unwrapped Feed APIs are unchanged.
+This does not establish equivalence of each provider's session coverage,
+corporate-action factors, or volume. The secondary source may have fewer
+historical bars or unsupported intervals; these are not fabricated.

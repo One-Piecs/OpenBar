@@ -48,3 +48,24 @@ func TestMarketChartSwitchRequiresSeedBeforeFallbackBar(t *testing.T){
 	})
 	if !switched||!emitted{t.Fatal("fallback not delivered")}
 }
+
+func TestMarketYahooSecondarySeedIsPinned(t *testing.T){
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.WriteHeader(503)}))
+	defer srv.Close()
+	backup:=&sourceTestBackup{}
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:Yahoo{Base:srv.URL,HTTP:srv.Client(),Backup:backup},Session:"all"}
+	rows,source,err:=h.ChartSeed(t.Context(),"US:AAPL","1m")
+	if err!=nil||source!=ChartSecondary||len(rows)!=1||backup.calls.Load()!=1{t.Fatalf("seed=%+v source=%v err=%v calls=%d",rows,source,err,backup.calls.Load())}
+	if _,err:=h.ChartKlinesAt(t.Context(),"US:AAPL","1m",0,10,ChartFallback);err==nil||backup.calls.Load()!=1{t.Fatal("Yahoo pin silently called secondary")}
+	if _,err:=h.ChartKlinesAt(t.Context(),"US:AAPL","1m",0,10,ChartSecondary);err!=nil||backup.calls.Load()!=2{t.Fatal("secondary pin failed")}
+}
+type sourceTestBackup struct{hubFallback}
+func(*sourceTestBackup)Has(string)bool{return true}
+func(*sourceTestBackup)Search(context.Context,string)([]Instrument,error){return nil,nil}
+
+func TestMarketEastmoneyStrictChartDisablesTencent(t *testing.T){
+	e:=Eastmoney{}
+	if bars,_:=e.tencent();bars==""{t.Fatal("default Tencent missing")}
+	e.chartNoTencent=true
+	if bars,prices:=e.tencent();bars!=""||prices!=""{t.Fatal("strict primary source still uses Tencent")}
+}

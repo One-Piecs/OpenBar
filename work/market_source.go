@@ -20,7 +20,7 @@ func(f *sharedFeed)beginMarketSource(source market.ChartSource)*marketSourceEpoc
 func(a *application)marketSourceDegraded()bool{
 	if a.share==nil{return false}
 	s:=a.share.marketSource.Load()
-	return s!=nil && (s.source==market.ChartFallback || a.cell.marketSource!=s)
+	return s!=nil && (s.source!=market.ChartHub || a.cell.marketSource!=s)
 }
 
 // Source switches explicitly replace the chart's seed. They do not claim

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -14,6 +15,7 @@ type ChartSource uint8
 const (
 	ChartHub ChartSource = iota+1
 	ChartFallback
+	ChartSecondary
 )
 
 // ChartKlinesAt never silently switches source. A history page belongs
@@ -23,16 +25,79 @@ func (h Longbridge) ChartKlinesAt(ctx context.Context,symbol,interval string,end
 	case ChartHub:
 		return h.hubKlines(ctx,symbol,interval,end,limit)
 	case ChartFallback:
-		if h.Fallback!=nil{return h.Fallback.Klines(ctx,symbol,interval,end,limit)}
+		switch f:=h.Fallback.(type){
+		case Yahoo:
+			f.Backup,f.rest=nil,nil
+			return f.klines(ctx,symbol,interval,end,limit)
+		case Eastmoney:
+			f.chartNoTencent=true
+			return f.Klines(ctx,symbol,interval,end,limit)
+		default:
+			if h.Fallback!=nil{return h.Fallback.Klines(ctx,symbol,interval,end,limit)}
+		}
+	case ChartSecondary:
+		switch f:=h.Fallback.(type){
+		case Yahoo:
+			if f.Backup!=nil && f.Backup.Has(symbol){return f.Backup.Klines(ctx,symbol,interval,end,limit)}
+		case Eastmoney:
+			if bars,_:=f.tencent();bars!=""{
+				in,err:=f.market(symbol)
+				if err!=nil{return nil,err}
+				rows,err:=f.tencentKlines(ctx,in,interval,end,limit)
+				if err!=nil{return nil,err}
+				if end>0{rows=slices.DeleteFunc(rows,func(b Bar)bool{return b.T>end})}
+				return rows[max(0,len(rows)-limit):],nil
+			}
+		}
 	}
 	return nil,fmt.Errorf("chart source unavailable")
 }
 
 func (h Longbridge) ChartSeed(ctx context.Context,symbol,interval string)([]Bar,ChartSource,error){
-	rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,ChartHub)
-	if err==nil || ctx.Err()!=nil{return rows,ChartHub,err}
-	rows,err=h.ChartKlinesAt(ctx,symbol,interval,0,1000,ChartFallback)
-	return rows,ChartFallback,err
+	return h.chartSeedFrom(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary})
+}
+
+func(h Longbridge)chartSeedFrom(ctx context.Context,symbol,interval string,sources []ChartSource)([]Bar,ChartSource,error){
+	var err error
+	for _,source:=range sources{
+		rows,e:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
+		if e==nil&&len(rows)>0{return rows,source,nil}
+		if ctx.Err()!=nil{return nil,source,ctx.Err()}
+		if e==nil{e=fmt.Errorf("empty chart seed")}
+		err=errors.Join(err,e)
+	}
+	return nil,0,err
+}
+
+// Only the primary chart route uses this strict secondary-provider path.
+func(h Longbridge)streamFallbackAt(ctx context.Context,symbol,interval string,source ChartSource,fn func(Bar,bool,int64))error{
+	switch f:=h.Fallback.(type){
+	case Yahoo:
+		if source==ChartFallback{
+			f.Backup,f.rest=nil,nil
+			return f.stream(ctx,symbol,interval,fn)
+		}
+		if source==ChartSecondary&&f.Backup!=nil&&f.Backup.Has(symbol){
+			return f.Backup.Stream(ctx,symbol,interval,fn)
+		}
+	case Eastmoney:
+		if source==ChartFallback{
+			f.chartNoTencent=true
+			return f.Stream(ctx,symbol,interval,fn)
+		}
+		if source==ChartSecondary{
+			for ctx.Err()==nil{
+				rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,2,source)
+				if err!=nil{return err}
+				for _,b:=range rows{fn(b,false,time.Now().UnixMilli())}
+				select{case <-ctx.Done():return ctx.Err();case <-time.After(5*time.Second):}
+			}
+			return ctx.Err()
+		}
+	default:
+		if source==ChartFallback&&h.Fallback!=nil{return h.Fallback.Stream(ctx,symbol,interval,fn)}
+	}
+	return fmt.Errorf("fallback chart source unavailable")
 }
 
 type ChartStreamHooks struct {
@@ -51,10 +116,9 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 	if hooks.Bar==nil || hooks.Switch==nil{return fmt.Errorf("chart stream callbacks required")}
 	// The history basis also controls the live path, including US daily.
 	h.Adjust=h.adjustForPeriod(symbol,interval)
-	switchTo:=func(next ChartSource)error{
-		rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,next)
+	switchTo:=func(sources ...ChartSource)error{
+		rows,next,err:=h.chartSeedFrom(ctx,symbol,interval,sources)
 		if err!=nil{return err}
-		if len(rows)==0{return fmt.Errorf("empty replacement chart seed")}
 		if ctx.Err()!=nil{return ctx.Err()}
 		hooks.Switch(next,rows)
 		source=next
@@ -67,16 +131,23 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}
 			if err==nil || errors.Is(err,errHubResync){return err}
-			if switchErr:=switchTo(ChartFallback);switchErr!=nil{return err}
-		case ChartFallback:
-			if h.Fallback==nil{return fmt.Errorf("fallback unavailable")}
+			if switchErr:=switchTo(ChartFallback,ChartSecondary);switchErr!=nil{return err}
+		case ChartFallback,ChartSecondary:
+			current:=source
 			fallback,cancel:=context.WithTimeout(ctx,30*time.Second)
-			_ = h.Fallback.Stream(fallback,symbol,interval,func(b Bar,closed bool,at int64){
-				if fallback.Err()==nil{hooks.Bar(ChartFallback,b,closed,at)}
+			streamErr:=h.streamFallbackAt(fallback,symbol,interval,current,func(b Bar,closed bool,at int64){
+				if fallback.Err()==nil{hooks.Bar(current,b,closed,at)}
 			})
+			timedOut:=fallback.Err()!=nil
 			cancel()
 			if ctx.Err()!=nil{return ctx.Err()}
-			_ = switchTo(ChartHub) // remain on fallback if no complete seed
+			if current==ChartSecondary{
+				_ = switchTo(ChartHub,ChartFallback)
+			}else if streamErr!=nil&&!timedOut{
+				_ = switchTo(ChartHub,ChartSecondary)
+			}else{
+				_ = switchTo(ChartHub)
+			}
 			select{case <-ctx.Done():return ctx.Err();case <-time.After(time.Second):}
 		default:
 			return fmt.Errorf("unknown chart source")
