@@ -8,6 +8,8 @@ github.com/One-Piecs/longbridge-hub/v2 v2.3.4 h1:MhdW907bzyj+CUEEJ5yWKel3u9wy5Fv
 github.com/One-Piecs/longbridge-hub/v2 v2.3.4/go.mod h1:8Qj6dhPLy0G+6m7wPtolhHwXji7C37vwZwFpwT+ENxg=
 github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209131401-ea9ddb3f7e31 h1:NQhH22P/XUvicKdsqrEMj1M2caApSqMKVWp0ZRlWfBQ=
 github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209131401-ea9ddb3f7e31/go.mod h1:8Qj6dhPLy0G+6m7wPtolhHwXji7C37vwZwFpwT+ENxg=
+github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209133010-1200e5a6552b h1:ys4YLiCs6NJ1goPgcLE21MxyFoWhDFeXSdedgfMXf18=
+github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209133010-1200e5a6552b/go.mod h1:8Qj6dhPLy0G+6m7wPtolhHwXji7C37vwZwFpwT+ENxg=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=

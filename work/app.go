@@ -678,7 +678,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	pause := time.Second
 	for {
 		var heard atomic.Bool
-		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
+		onBar := func(bar market.Bar, closed bool, _ int64) {
 			heard.Store(true)
 			recovery.mark(bar.T)
 			a.post(func() {
@@ -703,7 +703,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
 			})
-		})
+		}
+		if lb, ok := feed.(market.Longbridge); ok {
+			lb.StreamWithPreview(ctx, sym, iv, onBar, func(p market.CandlePricePreview) {
+				a.publishCandlePreview(ctx, f, p)
+			})
+		} else {
+			feed.Stream(ctx, sym, iv, onBar)
+		}
 		if ctx.Err() != nil {
 			return
 		}

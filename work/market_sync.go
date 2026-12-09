@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -162,4 +163,61 @@ func (a *application) marketLinePrice(last market.Bar) float64 {
 		return last.C // extended quote has its own label in RTH / daily
 	}
 	return q.Last
+}
+
+// The preview store is independent of the UI queue and shared across cells.
+// At most one redraw request per shared feed can be pending.
+func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, p market.CandlePricePreview) {
+	if ctx.Err() != nil {
+		return
+	}
+	if p.At == 0 {
+		f.pricePreview.Store(nil)
+	} else {
+		for {
+			old := f.pricePreview.Load()
+			if old != nil && p.At < old.At {
+				return
+			}
+			if f.pricePreview.CompareAndSwap(old, &p) {
+				break
+			}
+		}
+	}
+	if f.previewPaintPending.CompareAndSwap(false,true) {
+		a.post(func() { f.previewPaintPending.Store(false) })
+	}
+}
+
+// previewCandle returns a display copy of an existing forming bar. A quote
+// is not a trade tape: neither volume nor Open is inferred. A missing bucket
+// remains missing until the candle stream/authoritative pull supplies it.
+func previewCandle(last market.Bar, p market.CandlePricePreview, ivMs, now int64) (market.Bar, bool) {
+	if p.T != last.T || p.At < last.T || p.At >= last.T+ivMs ||
+		now >= last.T+ivMs || p.At < now-120_000 || p.At > now+2_000 ||
+		p.Price <= 0 || p.Price == last.C ||
+		(last.Session != "" && !strings.EqualFold(last.Session,p.Session)) {
+		return last,false
+	}
+	last.C = p.Price
+	last.H, last.L = max(last.H,p.Price), min(last.L,p.Price)
+	return last,true
+}
+
+func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.Bar,bool) {
+	if len(bars)==0 || a.share==nil || a.set.HubOff || a.replay.active || a.replay.picking ||
+		!market.IsUSStock(a.symbol) || a.intervalMs() >= 86_400_000 ||
+		a.set.Chart.Type=="renko" || a.set.Chart.Type=="heikin" {
+		return bars,false
+	}
+	p := a.share.pricePreview.Load()
+	if p==nil || (!a.eth() && !strings.EqualFold(p.Session,"intraday")) ||
+		p.At < a.quotes[a.symbol].ExchangeTime {
+		return bars,false
+	}
+	b,ok := previewCandle(bars[len(bars)-1],*p,a.intervalMs(),now)
+	if !ok { return bars,false }
+	out := slices.Clone(bars)
+	out[len(out)-1]=b
+	return out,true
 }

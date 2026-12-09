@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -193,6 +194,8 @@ type sharedFeed struct {
 	stop  context.CancelFunc
 	cells []*cell
 	recoverMarket chan struct{} // coalesces recovery requests per shared feed
+	pricePreview atomic.Pointer[market.CandlePricePreview]
+	previewPaintPending atomic.Bool
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

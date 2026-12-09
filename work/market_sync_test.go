@@ -86,3 +86,18 @@ func TestMarketPriceLineUsesLiveQuote(t *testing.T) {
 		t.Fatal("live quote leaked into historical replay")
 	}
 }
+
+func TestMarketCandlePreviewIsDisplayOnly(t *testing.T) {
+	last := market.Bar{T:60_000,O:100,H:102,L:99,C:101,V:20,Session:"Pre"}
+	p := market.CandlePricePreview{T:60_000,At:80_000,Price:103,Session:"Pre"}
+	got,ok := previewCandle(last,p,60_000,81_000)
+	if !ok || got.C!=103 || got.H!=103 || got.O!=100 || got.L!=99 || got.V!=20 || last.C!=101 {
+		t.Fatalf("preview=%+v original=%+v ok=%v",got,last,ok)
+	}
+	p.T=120_000
+	if _,ok:=previewCandle(last,p,60_000,121_000);ok { t.Fatal("preview fabricated a missing bucket") }
+	p.T=60_000
+	if _,ok:=previewCandle(last,p,60_000,120_000);ok { t.Fatal("preview changed a closed bar") }
+	p.Session="Post"
+	if _,ok:=previewCandle(last,p,60_000,81_000);ok { t.Fatal("preview crossed sessions") }
+}

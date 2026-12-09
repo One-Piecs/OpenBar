@@ -1329,7 +1329,7 @@ func (h Longbridge) runUSOvernightBridge(
 	}
 }
 
-func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
+func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview ...func(CandlePricePreview)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1384,11 +1384,18 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 			Candle    hubCandle   `json:"candlestick"`
 			Candles   []hubSnapshotCandle `json:"candlesticks"`
 			Confirmed bool        `json:"isConfirmed"`
+			Preview hubPricePreview `json:"preview"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
 		}
 		nowMs := hubNow().UnixMilli()
+		if v.Type == "candle_price_preview" && len(preview) != 0 && preview[0] != nil {
+			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok {
+				preview[0](p)
+			}
+			return nil
+		}
 		if v.Type == "candlestick" && v.Candle.Time > 0 {
 			b := v.Candle.bar(in, interval)
 			if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 && !isUSClosedFlatBar(symbol, interval, b) {
@@ -1432,8 +1439,17 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 	})
 }
 func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
+	return h.StreamWithPreview(ctx, symbol, interval, fn, nil)
+}
+
+// StreamWithPreview preserves Feed.Stream. Preview messages are display-only
+// and must never enter the Bar callback used by indicators and strategies.
+func (h Longbridge) StreamWithPreview(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview func(CandlePricePreview)) error {
 	for ctx.Err() == nil {
-		err := h.hubStream(ctx, symbol, interval, fn)
+		err := h.hubStream(ctx, symbol, interval, fn, preview)
+		if preview != nil {
+			preview(CandlePricePreview{})
+		}
 		if err == nil || ctx.Err() != nil {
 			return ctx.Err()
 		}
