@@ -26,6 +26,7 @@ const (
 	connecting = iota
 	live
 	reconnecting
+	subscribed // acknowledged Hub chart; awaiting a canonical bar
 )
 
 // What the pointer drags.
@@ -719,6 +720,17 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				Bar:func(source market.ChartSource,b market.Bar,closed bool,at int64){
 					if epoch:=f.marketSource.Load();epoch!=nil && epoch.source==source{onBar(b,closed,at)}
 				},
+				Connection:func(source market.ChartSource,ready bool){
+					epoch:=f.marketSource.Load()
+					if epoch==nil||epoch.source!=source||ctx.Err()!=nil{return}
+					a.post(func(){
+						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
+						a.each(f,func(){
+							if a.cell.marketSource!=epoch{return}
+							if !ready{a.stream=reconnecting}else if a.stream!=live{a.stream=subscribed}
+						})
+					})
+				},
 				Preview:func(p market.CandlePricePreview){a.publishCandlePreview(ctx,f,iv,p)},
 				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
 				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)},
@@ -1032,22 +1044,27 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 	pause := time.Second
 	for {
 		var heard atomic.Bool
-		feed.Watch(ctx, list, func(t market.Ticker) {
+		receive := func(t market.Ticker,recovered bool) {
 			if ctx.Err() != nil {
 				return
 			}
 			heard.Store(true)
-			if mailbox.offer(t) {
+			if mailbox.offerEvent(t,recovered) {
 				time.AfterFunc(followFlushDelay, func() {
 					a.post(func() {
-						batch := mailbox.drain()
+						batch,recovered := mailbox.drainEvents()
 						if ctx.Err() == nil {
-							a.applyMarketQuotes(batch)
+							a.applyMarketQuoteEvents(batch,recovered)
 						}
 					})
 				})
 			}
-		})
+		}
+		if h,ok:=feed.(market.Longbridge);ok{
+			_ = h.WatchWithRecovery(ctx,list,func(t market.Ticker){receive(t,false)},func(t market.Ticker){receive(t,true)})
+		}else{
+			_ = feed.Watch(ctx,list,func(t market.Ticker){receive(t,false)})
+		}
 		if heard.Load() {
 			pause = time.Second
 		}

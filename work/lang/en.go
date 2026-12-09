@@ -252,6 +252,7 @@ var en = map[string]string{
 	"不复权：日线、周线和月线是当时实际成交的价格":                "Raw: days, weeks and months at the prices they traded at",
 	"分钟和小时 K 线本来就不复权，两种都一样":                 "Minutes and hours are never adjusted: both are the same",
 	"连接中":    "Connecting",
+	"已连接，等待K线": "Connected, awaiting candles",
 	"加载失败":   "Failed",
 	"晚 %d 分": "%d min late",
 	"实时":     "Live",

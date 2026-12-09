@@ -255,3 +255,33 @@ basis during pending provider changes and on fallback charts, and rejects
 nonfinite quote values. The native offscreen regression includes RTH with
 ETH both off and on, pre-market, post-market and overnight. These cases are
 synthetic, not live venue or OS acceptance.
+
+## Periodic watch quote reconciliation
+
+Every live Watch socket schedules a fresh upstream quote batch every 30
+seconds after its preceding audit, with at most three simultaneous REST
+requests per Watch and an eight-second request timeout. The same fresh
+response attestation as focus recovery is required; no cache hit, stream
+hit, implicit endpoint failover or per-symbol REST fanout is accepted.
+Each result is fenced by the socket lifetime, endpoint identity, member
+revision and exchange time. A same-second response cannot replace a push
+accepted during the query. Missing rows or failed queries leave existing
+values and connections intact. A verified missing seed may also retire the
+member's temporary fallback. Snapshot price changes and subsequent
+reference enrichment are marked as recovery through the UI mailbox and
+do not replay price alerts. The interval is conservative and not a hard
+latency guarantee; multiple Watch instances still rely on Hub account-wide
+rate limits. This does not prove tick completeness or quote-source
+entitlement, and no stale badge is added here.
+
+## Chart subscription status
+
+The toolbar used to leave the chart in Connecting until a canonical Bar
+callback, even if the reliable subscription was acknowledged and the
+quote-only preview was already moving. The chart stream now reports
+subscription readiness independently of OHLCV. ACK or an empty snapshot
+can display Connected, awaiting candles; actual Bar delivery retains the
+existing Live state, and stream exit reports Reconnecting. Provider and
+source generation fences still apply. Quote-only previews do not create
+bars, clear history integrity gates, or assert canonical data freshness.
+This path is shared by local HTTP/WS and embedded Hub.

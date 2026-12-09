@@ -27,6 +27,14 @@ func (a *application) applyMarketQuotes(batch map[string]market.Ticker) {
 	a.mergeMarketQuotes(batch, true)
 }
 
+// Recovery and live events share the same coalescing mailbox. The newest
+// event's provenance travels with it, so a snapshot is not replayed as an alert.
+func(a *application)applyMarketQuoteEvents(batch map[string]market.Ticker,recovered map[string]bool){
+	for id,t:=range batch{
+		a.mergeMarketQuotes(map[string]market.Ticker{id:t},!recovered[id])
+	}
+}
+
 func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify bool) {
 	now := time.Now()
 	for _, t := range batch {
@@ -58,19 +66,26 @@ func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify b
 type marketQuoteMailbox struct {
 	mu sync.Mutex
 	pending map[string]market.Ticker
+	recovered map[string]bool
 	scheduled bool
 }
 
 func (m *marketQuoteMailbox) offer(t market.Ticker) bool {
+	return m.offerEvent(t,false)
+}
+
+func (m *marketQuoteMailbox) offerEvent(t market.Ticker,recovered bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.pending == nil {
 		m.pending = make(map[string]market.Ticker)
+		m.recovered = make(map[string]bool)
 	}
 	if !marketQuoteAccepts(m.pending[t.Symbol], t) {
 		return false
 	}
 	m.pending[t.Symbol] = t
+	m.recovered[t.Symbol] = recovered
 	if m.scheduled {
 		return false
 	}
@@ -79,11 +94,16 @@ func (m *marketQuoteMailbox) offer(t market.Ticker) bool {
 }
 
 func (m *marketQuoteMailbox) drain() map[string]market.Ticker {
+	batch,_:=m.drainEvents()
+	return batch
+}
+
+func (m *marketQuoteMailbox) drainEvents() (map[string]market.Ticker,map[string]bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	batch := m.pending
-	m.pending, m.scheduled = nil, false
-	return batch
+	batch,recovered := m.pending,m.recovered
+	m.pending,m.recovered,m.scheduled = nil,nil,false
+	return batch,recovered
 }
 
 type marketSyncState struct {

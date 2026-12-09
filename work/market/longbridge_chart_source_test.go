@@ -6,6 +6,10 @@ import(
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 func TestMarketChartSourcePinnedHistory(t *testing.T){
@@ -89,5 +93,42 @@ func TestMarketChartFailedOrEmptySeedDoesNotSwitch(t *testing.T){
 			Bar:func(ChartSource,Bar,bool,int64){t.Error("unseeded bar published")},
 		})
 		if err==nil{t.Fatal("failed seed reported success")}
+	}
+}
+
+func TestMarketChartAcknowledgedWithoutCanonicalBar(t *testing.T){
+	for _,kind:=range []string{"ack","candlesticks_snapshot"}{
+		t.Run(kind,func(t *testing.T){
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				c,err:=websocket.Accept(w,r,nil);if err!=nil{return};defer c.CloseNow()
+				var req map[string]any
+				if wsjson.Read(r.Context(),c,&req)!=nil{return}
+				frames:=[]map[string]any{
+					{"type":"capabilities","protocol":"reliable-v1","sequenceScope":"connection"},
+					{"type":"ack","action":"subscribe"}, // unrelated ACK
+					{"type":kind,"action":"subscribe_candlesticks","watermark":"3","candlesticks":[]any{}},
+				}
+				for i,frame:=range frames{
+					frame["connectionId"],frame["streamEpoch"],frame["sequence"]="c","e",fmt.Sprint(i+1)
+					if wsjson.Write(r.Context(),c,frame)!=nil{return}
+				}
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:"intraday"}
+			ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second)
+			defer cancel()
+			var states []bool
+			_ = h.StreamChart(ctx,"US:AAPL","1m",ChartHub,ChartStreamHooks{
+				Bar:func(ChartSource,Bar,bool,int64){t.Error("ACK/snapshot fabricated a bar")},
+				Switch:func(ChartSource,[]Bar){t.Error("quiet subscription switched provider")},
+				Connection:func(source ChartSource,ready bool){
+					if source!=ChartHub{t.Error("wrong source")}
+					states=append(states,ready)
+					if ready{cancel()}
+				},
+			})
+			if len(states)!=2||!states[0]||states[1]{t.Fatalf("connection states %v",states)}
+		})
 	}
 }

@@ -275,3 +275,20 @@ func TestMarketPriceLineRespectsSourceGeneration(t *testing.T) {
 		t.Fatal("nonfinite quote reached chart axis")
 	}
 }
+
+func TestMarketMailboxPreservesRecoveryProvenance(t *testing.T){
+	var m marketQuoteMailbox
+	q:=market.Ticker{Symbol:"US:AAPL",Last:100,ExchangeTime:1000}
+	if !m.offer(q){t.Fatal("first event must schedule")}
+	q.Last,q.ExchangeTime=101,1001
+	if m.offerEvent(q,true){t.Fatal("recovery must coalesce")}
+	old:=q;old.ExchangeTime=1000
+	m.offer(old)
+	batch,recovered:=m.drainEvents()
+	if batch[q.Symbol].Last!=101||!recovered[q.Symbol]{t.Fatal("recovery provenance lost")}
+	m.offerEvent(q,true)
+	q.Last,q.ExchangeTime=102,1002
+	m.offer(q)
+	batch,recovered=m.drainEvents()
+	if batch[q.Symbol].Last!=102||recovered[q.Symbol]{t.Fatal("new live provenance lost")}
+}

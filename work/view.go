@@ -465,6 +465,8 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
 	case a.stream == live:
 		text, col = lang.T("实时"), paletteFor(t.Dark).up // green whichever way the bars are colored
+	case a.stream == subscribed:
+		text, col = lang.T("已连接，等待K线"), k.muted
 	case a.stream == reconnecting:
 		text, col = lang.T("重连中"), k.amber
 	}

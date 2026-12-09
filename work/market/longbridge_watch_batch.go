@@ -22,6 +22,8 @@ type hubWatchMember struct{
 	mu sync.Mutex
 	quote hubWatchQuoteState
 	active,seen bool
+	revision uint64
+	lastRecovered bool
 	endpoint LongbridgeEndpoint
 	stopMissing context.CancelFunc
 }
@@ -32,6 +34,8 @@ func(m *hubWatchMember)begin(ep LongbridgeEndpoint){
 	m.quote.reset()
 	m.endpoint=ep
 	m.active,m.seen=true,false
+	m.revision=0
+	m.lastRecovered=false
 	m.stopMissing=nil
 }
 func(m *hubWatchMember)end(){
@@ -47,14 +51,18 @@ func(m *hubWatchMember)consume(ctx context.Context,v hubWatchQuoteFrame,pool *hu
 	q,ok:=m.quote.accept(m.id,v.Type,v.Data,func(day string)float64{return pool.lookup(m,day)})
 	if !ok{return}
 	m.seen=true
+	m.revision++
+	m.lastRecovered=false
 	if m.stopMissing!=nil{m.stopMissing();m.stopMissing=nil}
 	fn(q)
 }
-func(m *hubWatchMember)referenceReady(ctx context.Context,ep LongbridgeEndpoint,day string,close float64,fn func(Ticker)){
+func(m *hubWatchMember)referenceReady(ctx context.Context,ep LongbridgeEndpoint,day string,close float64,fn,recovered func(Ticker)){
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.active||!m.seen||ctx.Err()!=nil||hubEndpointScope(m.endpoint)!=hubEndpointScope(ep){return}
-	if q,ok:=m.quote.enrich(day,close);ok{fn(q)}
+	if q,ok:=m.quote.enrich(day,close);ok{
+		if m.lastRecovered{recovered(q)}else{fn(q)}
+	}
 }
 func(m *hubWatchMember)fallback(ctx context.Context,h Longbridge,missing bool,fn func(Ticker)){
 	if h.Fallback==nil{return}
@@ -77,6 +85,9 @@ type hubWatchReferencePool struct{
 	ctx context.Context
 	h Longbridge
 	fn func(Ticker)
+	recovered func(Ticker)
+	recoverySlots chan struct{}
+	recoveryInterval time.Duration
 	mu sync.Mutex
 	entries map[string]hubWatchReferenceEntry
 	cache *hubReferenceCache
@@ -85,7 +96,7 @@ type hubWatchReferencePool struct{
 }
 
 func newHubWatchReferencePool(ctx context.Context,h Longbridge,fn func(Ticker))*hubWatchReferencePool{
-	p:=&hubWatchReferencePool{ctx:ctx,h:h,fn:fn,entries:make(map[string]hubWatchReferenceEntry),cache:h.referenceCache(),jobs:make(chan hubWatchReferenceJob,hubWatchReferenceLimit)}
+	p:=&hubWatchReferencePool{ctx:ctx,h:h,fn:fn,recovered:fn,recoverySlots:make(chan struct{},3),recoveryInterval:30*time.Second,entries:make(map[string]hubWatchReferenceEntry),cache:h.referenceCache(),jobs:make(chan hubWatchReferenceJob,hubWatchReferenceLimit)}
 	for range hubWatchReferenceWorkers{p.workers.Go(p.run)}
 	return p
 }
@@ -129,7 +140,7 @@ func(p *hubWatchReferencePool)run(){
 				p.entries[job.member.id]=e
 			}
 			p.mu.Unlock()
-			if valid&&price>0&&p.h.endpointCurrent(job.ep){job.member.referenceReady(p.ctx,job.ep,job.day,price,p.fn)}
+			if valid&&price>0&&p.h.endpointCurrent(job.ep){job.member.referenceReady(p.ctx,job.ep,job.day,price,p.fn,p.recovered)}
 		}
 	}
 }
@@ -143,10 +154,18 @@ func hubWatchPause(ctx context.Context,d time.Duration)bool{
 // Watch multiplexes up to 50 symbols per normal socket. Unsupported
 // symbols and rejected batches have isolated workers and never cancel peers.
 func(h Longbridge)Watch(ctx context.Context,symbols []string,fn func(Ticker))error{
+	return h.WatchWithRecovery(ctx,symbols,fn,fn)
+}
+
+// WatchWithRecovery keeps historical snapshot repairs distinct from live
+// events. The normal Feed.Watch contract still receives both.
+func(h Longbridge)WatchWithRecovery(ctx context.Context,symbols []string,fn,recovered func(Ticker))error{
 	if len(symbols)==0{return nil}
+	if recovered==nil{recovered=fn}
 	ctx,cancel:=context.WithCancel(ctx)
 	defer cancel()
 	pool:=newHubWatchReferencePool(ctx,h,fn)
+	pool.recovered=recovered
 	var workers sync.WaitGroup
 	var supported []*hubWatchMember
 	seen:=make(map[string]bool,len(symbols))
@@ -196,6 +215,9 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 		ep,resolveErr:=h.resolveEndpoint(session)
 		for _,m:=range members{m.begin(ep)}
 		var missing sync.WaitGroup
+		if resolveErr==nil{
+			missing.Go(func(){pool.reconcileLoop(session,ep,members,names)})
+		}
 		if resolveErr==nil&&h.Resolver!=nil{
 			missing.Go(func(){
 				t:=time.NewTicker(5*time.Second)

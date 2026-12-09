@@ -836,12 +836,7 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 	var out []Ticker
 	if len(names) > 0 {
 		var days []string
-		var r struct {
-			Quotes []hubQuote `json:"quotes"`
-			CacheHits *int `json:"cacheHitCount"`
-			StreamHits *int `json:"streamHitCount"`
-			Fresh bool `json:"fresh"`
-		}
+		var r hubQuoteSnapshotResponse
 		params := url.Values{"symbols": {strings.Join(names, ",")}}
 		if fresh {
 			params.Set("fresh", "1")
@@ -852,7 +847,7 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 			if err != nil {
 				return nil, err
 			}
-			if !r.Fresh || r.CacheHits == nil || r.StreamHits == nil || *r.CacheHits != 0 || *r.StreamHits != 0 {
+			if !r.verifiedFresh() {
 				return nil, fmt.Errorf("longbridge hub: quote recovery returned cached or unverifiable data")
 			}
 		}
@@ -921,21 +916,21 @@ func (h Longbridge) Symbols(ctx context.Context, names ...string) ([]Symbol, err
 
 // stream opens a dedicated subscription. The deadline applies only until the
 // server supplies the first snapshot, since quiet markets need no updates.
-func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte) error) error {
+func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte) error, ready ...func()) error {
 	ep,err:=h.resolveEndpoint(ctx)
 	if err!=nil{return err}
-	return h.streamAt(ctx,ep,request,receive)
+	return h.streamAt(ctx,ep,request,receive,ready...)
 }
 
-func(h Longbridge)streamAt(ctx context.Context,ep LongbridgeEndpoint,request any,receive func([]byte)error)error{
-	err:=h.streamOnce(ctx,ep.Base,ep.Token,request,receive)
+func(h Longbridge)streamAt(ctx context.Context,ep LongbridgeEndpoint,request any,receive func([]byte)error,ready ...func())error{
+	err:=h.streamOnce(ctx,ep.Base,ep.Token,request,receive,ready...)
 	if err!=nil&&h.Resolver!=nil&&ctx.Err()==nil&&!errors.Is(err,errHubResync)&&!hubScopedStreamError(err){
 		h.Resolver.ReportFailure(ep)
 	}
 	return err
 }
 
-func (h Longbridge) streamOnce(ctx context.Context, base, token string, request any, receive func([]byte) error) error {
+func (h Longbridge) streamOnce(ctx context.Context, base, token string, request any, receive func([]byte) error, ready ...func()) error {
 	u, err := url.Parse(base)
 	if err != nil {
 		return err
@@ -969,6 +964,7 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 	timer := time.AfterFunc(12*time.Second, stop)
 	defer timer.Stop()
 	var wire hubWireState
+	announced:=false
 	for {
 		_, msg, err := conn.Read(readctx)
 		if err != nil {
@@ -992,6 +988,14 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		}
 		if err = receive(msg); err != nil {
 			return err
+		}
+		// Only an acknowledged subscription or a successfully decoded
+		// data frame establishes readiness, not a TCP connection or ping.
+		if !announced && (hubSubscriptionAcknowledged(request,envelope) ||
+			envelope.Type=="candlesticks_snapshot"||envelope.Type=="candlestick"||
+			envelope.Type=="quote_snapshot"||envelope.Type=="quote"){
+			announced=true
+			if len(ready)>0&&ready[0]!=nil{ready[0]()}
 		}
 	}
 }
@@ -1343,6 +1347,10 @@ func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval 
 }
 
 func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), preview ...func(CandlePricePreview)) error {
+	return h.hubStreamEventsReady(ctx,symbol,interval,fn,repair,corrected,integrity,nil,preview...)
+}
+
+func (h Longbridge) hubStreamEventsReady(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), preview ...func(CandlePricePreview)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1545,7 +1553,7 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 			}
 		}
 		return nil
-	})
+	},ready)
 }
 func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
 	return h.StreamWithPreview(ctx, symbol, interval, fn, nil)

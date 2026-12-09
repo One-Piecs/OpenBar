@@ -101,6 +101,8 @@ func(h Longbridge)streamFallbackAt(ctx context.Context,symbol,interval string,so
 }
 
 type ChartStreamHooks struct {
+	// Connection reports subscription readiness separately from canonical bars.
+	Connection func(ChartSource,bool)
 	Bar func(ChartSource,Bar,bool,int64)
 	Preview func(CandlePricePreview)
 	Repair func()
@@ -127,7 +129,10 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 	for ctx.Err()==nil {
 		switch source {
 		case ChartHub:
-			err:=h.hubStreamEvents(ctx,symbol,interval,func(b Bar,closed bool,at int64){hooks.Bar(ChartHub,b,closed,at)},hooks.Repair,hooks.Correction,hooks.Integrity,hooks.Preview)
+			err:=h.hubStreamEventsReady(ctx,symbol,interval,func(b Bar,closed bool,at int64){hooks.Bar(ChartHub,b,closed,at)},hooks.Repair,hooks.Correction,hooks.Integrity,func(){
+				if hooks.Connection!=nil{hooks.Connection(ChartHub,true)}
+			},hooks.Preview)
+			if hooks.Connection!=nil{hooks.Connection(ChartHub,false)}
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}
 			if err==nil || errors.Is(err,errHubResync){return err}
