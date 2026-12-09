@@ -325,7 +325,9 @@ func (a *application) headline(c *ui.Context, t *ui.Theme, k palette) {
 			col = k.move(chg)
 		}
 		price := ui.Text(c, a.commaPrice(a.symbol, last)).FontSize(15.5).FontWeight(600).FontFeatures("tnum").TextColor(col).Width(priceW).Shrink(0).SingleLine()
-		if a.useV3Hub(a.symbol) { price.Tooltip(a.chartDisplayPriceLabel()) }
+		if a.useV3Hub(a.symbol) {
+			price.Tooltip(a.chartDisplayPriceLabel())
+		}
 		if moved {
 			ui.Text(c, fmt.Sprintf("%+.2f%%", chg*100)).FontSize(13).FontFeatures("tnum").TextColor(col).Width(pctW).Shrink(0)
 		}
@@ -353,7 +355,9 @@ func (a *application) sessionButtons(c *ui.Context, t *ui.Theme, k palette) {
 	if stock {
 		rth = &stockRTH
 		ethTip = lang.T("延长时段：加上纽约时间 4:00–9:30 的盘前和 16:00–20:00 的盘后；使用 Longbridge Hub 时还含 21:00–4:00 的夜盘（20:00–21:00 休市，雅虎回落源无夜盘），各时段底色不同")
-		if a.useV3Hub(a.symbol){ethTip=lang.T("V3 延长时段：仅显示已登记的美股 all 时段缓存，盘前、盘后及夜盘覆盖未知；不自动回退。")}
+		if a.useV3Hub(a.symbol) {
+			ethTip = lang.T("V3 延长时段：仅显示已登记的美股 all 时段缓存，盘前、盘后及夜盘覆盖未知；不自动回退。")
+		}
 		rthTip = lang.F("常规时段：纽约时间 9:30–16:00（你这里 %s）", local(6*time.Hour+30*time.Minute))
 	}
 	// Folded, the one chosen only, a click switching to the other.
@@ -457,8 +461,8 @@ func (a *application) streamTooltip() string {
 func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 	text, col := lang.T("连接中"), k.muted
 	switch {
-	case len(a.v3StaleBars)>0:
-		text,col="V3 Stale Snapshot",k.amber
+	case len(a.v3StaleBars) > 0:
+		text, col = "V3 Stale Snapshot", k.amber
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
 	case a.v3SnapshotChart() && !a.loading:
@@ -565,7 +569,9 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 	box.Cursor(cursor).
 		HandleInput(func(ev ui.InputEvent) bool {
 			return a.onCell(cl, func() bool {
-				if len(a.v3StaleBars)>0{return false}
+				if len(a.v3StaleBars) > 0 {
+					return false
+				}
 				if ev.Kind == ui.InputPointerDown {
 					a.menuPrice = math.NaN()
 					if ev.X >= 0 && ev.X < a.plotW && ev.Y >= 0 && ev.Y < a.plotH && a.shown.hi > a.shown.lo {
@@ -580,7 +586,13 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 				return took
 			})
 		}).
-		ContextMenu(func(m *ui.Menu) { a.on(cl, func() { if len(a.v3StaleBars)==0{a.chartMenu(m, a.menuPrice)} }) }).
+		ContextMenu(func(m *ui.Menu) {
+			a.on(cl, func() {
+				if len(a.v3StaleBars) == 0 {
+					a.chartMenu(m, a.menuPrice)
+				}
+			})
+		}).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			a.on(cl, func() { a.drawChart(p, r, k, hx, hy, over) })
 			if dot {
@@ -590,9 +602,11 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 	switch {
 	case len(a.bars) == 0 && a.err != "":
 		overlay(c).Children(func() {
-			if len(a.v3StaleBars)>0{
-				ui.Text(c,"V3 Stale Snapshot — display only").FontSize(15).FontWeight(600)
-			}else{ui.Text(c, lang.T("K 线没加载上")).FontSize(15).FontWeight(600)}
+			if len(a.v3StaleBars) > 0 {
+				ui.Text(c, "V3 Stale Snapshot — display only").FontSize(15).FontWeight(600)
+			} else {
+				ui.Text(c, lang.T("K 线没加载上")).FontSize(15).FontWeight(600)
+			}
 			ui.Text(c, a.err).FontSize(12).TextColor(t.TextMuted).MaxWidth(520).TextAlign(ui.Center)
 			if ui.Button(c, lang.T("重试")).Clicked() {
 				a.open(a.symbol, a.interval)
