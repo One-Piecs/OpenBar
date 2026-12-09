@@ -244,7 +244,7 @@ type application struct {
 	v3NativeRestartOwner     *v3feed.LocalOwner
 	nativePrefs, nativeDraft nativeDesktopPrefs
 	nativeStartupMessage     string
-	nativeStart *nativeStartJob
+	nativeStart              *nativeStartJob
 	nativeAuthBusy           bool
 	nativeAuthCancel         context.CancelFunc
 	nativeAuthDone           chan struct{}

@@ -44,10 +44,13 @@ func (a *application) startNativeOAuth() {
 	// chart/quote work fails closed, never selecting localhost HTTP.
 	old := a.v3NativeOwner
 	a.stopQuoteWatch()
-	drain, stop:=context.WithTimeout(context.Background(),10*time.Second)
-	err:=old.Close(drain)
+	drain, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	err := old.Close(drain)
 	stop()
-	if err!=nil{a.nativeStartupMessage="长桥行情引擎停止失败，请重新打开 OpenBar";return}
+	if err != nil {
+		a.nativeStartupMessage = "长桥行情引擎停止失败，请重新打开 OpenBar"
+		return
+	}
 	a.v3NativeOwner = v3feed.UnavailableLocalOwner()
 	a.nativeDraft = a.nativePrefs
 	a.stopQuoteWatch()

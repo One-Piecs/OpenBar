@@ -145,21 +145,21 @@ func (a *application) closeSettings(keep bool) {
 			a.notify(lang.T("行情源切换失败，已保留原配置"), "")
 		}
 		nativeChanged := false
-		if a.v3NativeOwner != nil && a.nativeStart==nil && !a.nativeAuthBusy && a.nativeDraft != a.nativePrefs {
+		if a.v3NativeOwner != nil && a.nativeStart == nil && !a.nativeAuthBusy && a.nativeDraft != a.nativePrefs {
 			next, err := saveDesktopNativePrefs(a.file, a.nativePrefs, a.nativeDraft)
 			if err != nil {
 				a.notify(lang.T("保存长桥设置失败"), "")
 			} else {
 				a.stopQuoteWatch()
-				ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
-				err:=a.v3NativeOwner.Close(ctx)
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				err := a.v3NativeOwner.Close(ctx)
 				cancel()
-				a.nativePrefs=next
-				nativeChanged=true
-				if err!=nil{
-					a.nativeStartupMessage="长桥行情引擎停止失败，请重新打开 OpenBar"
-				}else{
-					a.v3NativeOwner=nil
+				a.nativePrefs = next
+				nativeChanged = true
+				if err != nil {
+					a.nativeStartupMessage = "长桥行情引擎停止失败，请重新打开 OpenBar"
+				} else {
+					a.v3NativeOwner = nil
 				}
 
 			}
@@ -167,7 +167,9 @@ func (a *application) closeSettings(keep bool) {
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
 		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
 		a.syncHubConfig()
-		if a.v3NativeOwner==nil {a.beginNativeStartup()}
+		if a.v3NativeOwner == nil {
+			a.beginNativeStartup()
+		}
 		if port, ok := validatePortInput(a.apiPortInput); ok {
 			if port == defaultLocalAPIPort && a.beforeAPIPort == 0 {
 				a.set.LocalAPIPort = 0
@@ -275,7 +277,7 @@ func (a *application) cancelHubOAuth() {
 }
 
 func (a *application) startHubOAuth() {
-	if a.v3NativeOwner != nil || a.nativeStart!=nil || a.set.HubOff || a.set.HubEmbeddedOff || !a.set.HubV2 || a.embeddedHub == nil || a.hubOAuthLoggingIn {
+	if a.v3NativeOwner != nil || a.nativeStart != nil || a.set.HubOff || a.set.HubEmbeddedOff || !a.set.HubV2 || a.embeddedHub == nil || a.hubOAuthLoggingIn {
 		return
 	}
 	a.cancelHubOAuth()
@@ -808,11 +810,11 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 	} else {
 		row(c, "启用", func() {
 			on := !a.hubDraft.off
-			ui.Checkbox(c.Key("hub-on"), &on, lang.T("优先使用 Longbridge Hub")).Disabled(a.nativeAuthBusy || a.nativeStart!=nil)
+			ui.Checkbox(c.Key("hub-on"), &on, lang.T("优先使用 Longbridge Hub")).Disabled(a.nativeAuthBusy || a.nativeStart != nil)
 			a.hubDraft.off = !on
 		})
 		row(c, "协议", func() {
-			ui.Checkbox(c.Key("hub-v2"), &a.hubDraft.v2, lang.T("使用旧版 Hub V2（显式回滚）")).Disabled(a.nativeAuthBusy || a.nativeStart!=nil)
+			ui.Checkbox(c.Key("hub-v2"), &a.hubDraft.v2, lang.T("使用旧版 Hub V2（显式回滚）")).Disabled(a.nativeAuthBusy || a.nativeStart != nil)
 		})
 	}
 	if !a.hubDraft.v2 {
@@ -831,7 +833,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		}
 		row(c, "内嵌服务", func() {
 			embOn := !a.hubDraft.v3EmbeddedOff
-			ui.Checkbox(c.Key("v3-hub-embedded-on"), &embOn, lang.T("启用 OAuth 内嵌服务（无需外部 longbridge-hub）")).Disabled(a.nativeAuthBusy || a.nativeStart!=nil)
+			ui.Checkbox(c.Key("v3-hub-embedded-on"), &embOn, lang.T("启用 OAuth 内嵌服务（无需外部 longbridge-hub）")).Disabled(a.nativeAuthBusy || a.nativeStart != nil)
 			a.hubDraft.v3EmbeddedOff = !embOn
 		})
 		row(c, "内嵌节点", func() {
@@ -845,9 +847,9 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Text(c, lang.T(a.nativeStartupMessage)).FontSize(12).TextColor(k.amber).MaxWidth(440)
 			}
 			row(c, "OAuth 登录", func() {
-				if a.nativeStart!=nil {
-					ui.Text(c,lang.T("正在启动内嵌长桥行情引擎")).FontSize(12).TextColor(t.TextMuted)
-				}else if a.nativeAuthBusy {
+				if a.nativeStart != nil {
+					ui.Text(c, lang.T("正在启动内嵌长桥行情引擎")).FontSize(12).TextColor(t.TextMuted)
+				} else if a.nativeAuthBusy {
 					if ui.Button(c.Key("native-auth-cancel"), lang.T("取消登录")).Clicked() {
 						a.cancelNativeOAuth()
 					}
@@ -871,7 +873,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 					}
 				}
 			})
-			if !a.nativeAuthBusy && a.nativeStart==nil && a.nativePrefs.MemberID != "" {
+			if !a.nativeAuthBusy && a.nativeStart == nil && a.nativePrefs.MemberID != "" {
 				row(c, "历史缓存", func() {
 					ui.Checkbox(c.Key("native-retention"), &a.nativeDraft.RetentionAllowed, lang.T("允许在本机保留已授权的历史行情"))
 				})

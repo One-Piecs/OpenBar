@@ -20,8 +20,8 @@ import (
 type EmbeddedLongbridgeHub struct {
 	mu              sync.Mutex
 	startMu         sync.Mutex
-	disabled bool // guarded by startMu
-	stopErr error // guarded by startMu; failed drain requires process restart
+	disabled        bool  // guarded by startMu
+	stopErr         error // guarded by startMu; failed drain requires process restart
 	oauthConfigPath string
 	region          string
 	language        string
@@ -110,8 +110,12 @@ func (h *EmbeddedLongbridgeHub) EnsureStarted(ctx context.Context) (base, token 
 	}
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
-	if h.disabled || h.stopErr != nil {return "", "", LongbridgeMeta{}, errors.New("embedded longbridge hub: admission disabled")}
-	if err=ctx.Err();err!=nil{return "", "", LongbridgeMeta{},err}
+	if h.disabled || h.stopErr != nil {
+		return "", "", LongbridgeMeta{}, errors.New("embedded longbridge hub: admission disabled")
+	}
+	if err = ctx.Err(); err != nil {
+		return "", "", LongbridgeMeta{}, err
+	}
 	h.mu.Lock()
 	cfgPath := h.oauthConfigPath
 	region := h.region
@@ -241,9 +245,15 @@ func (h *EmbeddedLongbridgeHub) LoginOAuth(ctx context.Context, onOpenURL func(s
 
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
-	if h.disabled || h.stopErr != nil {return LongbridgeMeta{},errors.New("embedded longbridge hub: admission disabled")}
-	if err=ctx.Err();err!=nil{return LongbridgeMeta{},err}
-	if err=h.stopLocked();err!=nil{return LongbridgeMeta{},err}
+	if h.disabled || h.stopErr != nil {
+		return LongbridgeMeta{}, errors.New("embedded longbridge hub: admission disabled")
+	}
+	if err = ctx.Err(); err != nil {
+		return LongbridgeMeta{}, err
+	}
+	if err = h.stopLocked(); err != nil {
+		return LongbridgeMeta{}, err
+	}
 
 	h.mu.Lock()
 	cfgPath = h.oauthConfigPath
@@ -324,12 +334,18 @@ func (h *EmbeddedLongbridgeHub) Stop() error {
 // SetEnabled closes admission as well as the current server. Old resolver
 // snapshots cannot restart V2 after a desktop route switch.
 func (h *EmbeddedLongbridgeHub) SetEnabled(enabled bool) error {
- if h==nil{return nil}
- h.startMu.Lock()
- defer h.startMu.Unlock()
- h.disabled=!enabled
- if !enabled {if err:=h.stopLocked();err!=nil{return err}}
- return h.stopErr
+	if h == nil {
+		return nil
+	}
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
+	h.disabled = !enabled
+	if !enabled {
+		if err := h.stopLocked(); err != nil {
+			return err
+		}
+	}
+	return h.stopErr
 }
 
 // Close implements io.Closer for shutting down with the application.
@@ -363,7 +379,9 @@ func (h *EmbeddedLongbridgeHub) stopLocked() error {
 			firstErr = err
 		}
 	}
-	if firstErr!=nil{h.stopErr=firstErr}
+	if firstErr != nil {
+		h.stopErr = firstErr
+	}
 	return h.stopErr
 }
 

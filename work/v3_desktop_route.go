@@ -54,7 +54,9 @@ func (a *application) applyHubDraft() error {
 		a.v3NativeOwner = nil
 	}
 	if wantNative && a.v3NativeOwner == nil && a.embeddedHub != nil {
-		if err:=a.embeddedHub.SetEnabled(false);err!=nil{return err}
+		if err := a.embeddedHub.SetEnabled(false); err != nil {
+			return err
+		}
 	}
 	a.set = next
 	return nil
