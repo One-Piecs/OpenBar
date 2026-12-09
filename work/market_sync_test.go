@@ -60,3 +60,29 @@ func TestMarketBarRecoveryWatermark(t *testing.T) {
 		t.Fatal("identical recovery marked changed")
 	}
 }
+
+func TestMarketPriceLineUsesLiveQuote(t *testing.T) {
+	a := testApp()
+	a.open("US:AAPL", "1m")
+	a.set.HubOff = false
+	a.set.StocksETH = true
+	last := market.Bar{T:1000,O:100,H:102,L:99,C:101,V:20}
+	a.quotes[a.symbol] = market.Ticker{Symbol:a.symbol, Last:103, ExchangeTime:2000}
+	if got := a.marketLinePrice(last); got != 103 {
+		t.Fatalf("price line=%v want live quote", got)
+	}
+	a.quotes[a.symbol] = market.Ticker{Last:103, ExchangeTime:999}
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("stale quote replaced bar close")
+	}
+	a.quotes[a.symbol] = market.Ticker{Last:103, ExchangeTime:2000, Ext:&market.ExtQuote{Price:103, Base:101, Session:market.SessionOvernight}}
+	a.set.StocksETH = false
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("overnight quote changed regular-only marker")
+	}
+	a.set.StocksETH = true
+	a.replay.active = true
+	if a.marketLinePrice(last) != last.C {
+		t.Fatal("live quote leaked into historical replay")
+	}
+}

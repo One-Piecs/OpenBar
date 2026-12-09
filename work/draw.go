@@ -458,9 +458,14 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	bandTop, bandBottom := st.band()
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}
 	a.axis = ax
+	last := bars[n-1]
+	displayPrice := a.marketLinePrice(last)
 	sc := a.scale
 	if !sc.manual {
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
+		if to == n-1 && displayPrice > 0 {
+			sc.lo, sc.hi = min(sc.lo, displayPrice), max(sc.hi, displayPrice)
+		}
 		sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 	}
@@ -468,8 +473,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sc: sc, ax: ax}
 	y := func(price float64) float32 { return plot.Y + sc.y(price, ax) }
 	priceAt := func(py float32) float64 { return sc.at(py-plot.Y, ax) }
-	last := bars[n-1]
-	d := a.chartDecimals(last.C)
+	d := a.chartDecimals(displayPrice)
 	ivMs := a.intervalMs()
 	axisX := plot.X + plot.W + 8
 	size, textCol := float32(st.TextSize), st.TextColor.or(k.muted)
@@ -486,7 +490,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	var taken [][2]float32
 	showValue := st.LastPrice == "" || st.LastPrice == "value"
 	showLine := st.LastPrice == "" || st.LastPrice == "line"
-	ly := min(max(mid(y(last.C)), plot.Y+10), plot.Y+plot.H-24)
+	ly := min(max(mid(y(displayPrice)), plot.Y+10), plot.Y+plot.H-24)
 	now := time.Now().UnixMilli() + a.clock
 	iv, _ := intervalOf(a.interval)
 	closeAt := barClose(last.T, iv)
@@ -506,7 +510,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		lastCol = st.Line.or(k.accent)
 	case "baseline":
 		ki := k.withInk(st, st.Background.or(k.bg))
-		if last.C >= basePrice {
+		if displayPrice >= basePrice {
 			lastCol = ki.upInk
 		} else {
 			lastCol = ki.downInk
@@ -662,7 +666,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
 		drawCompares(p, cmps, xAt, y, from, to)
 		if showLine {
-			dash(p, plot.X, mid(y(last.C)), plot.X+plot.W, mid(y(last.C)), px, lastCol, "")
+			dash(p, plot.X, mid(y(displayPrice)), plot.X+plot.W, mid(y(displayPrice)), px, lastCol, "")
 		}
 		for _, e := range extremes {
 			dash(p, plot.X, mid(y(e)), plot.X+plot.W, mid(y(e)), px, k.cross, "dotted")
@@ -698,7 +702,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
 	if showValue {
 		p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
-		label(p, axisX, ly, span(priceText(last.C), size+0.5, onColor(lastCol), 600), alignStart)
+		label(p, axisX, ly, span(priceText(displayPrice), size+0.5, onColor(lastCol), 600), alignStart)
 	}
 	a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)
 	if running {

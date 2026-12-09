@@ -132,6 +132,7 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 			}
 		}
 	}
+	a.resetTradingChartContext()
 	for _, c := range a.allCells() { // the tabs not shown keep their feeds too
 		a.on(c, a.park)
 	}

@@ -146,6 +146,7 @@ func (a *application) saveWorkspace(name string) {
 // loadWorkspace shows the charts w keeps in place of those there: the
 // layout's charts stop asking for their bars and w's start.
 func (a *application) loadWorkspace(w workspace) {
+	a.resetTradingChartContext()
 	for _, c := range a.cells[:a.shownCells()] {
 		a.on(c, a.park)
 	}

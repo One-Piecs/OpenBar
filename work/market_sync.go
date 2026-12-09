@@ -147,3 +147,19 @@ func (a *application) resumeMarketQuotes() {
 		})
 	})
 }
+
+// marketLinePrice selects the live price independently of OHLCV. Historical
+// replay, synthetic bricks and regular-only charts keep their own price basis.
+func (a *application) marketLinePrice(last market.Bar) float64 {
+	if a.set.HubOff || !market.HubSupportsSymbol(a.symbol) || a.replay.active || a.replay.picking || a.set.Chart.Type == "renko" {
+		return last.C
+	}
+	q := a.quotes[a.symbol]
+	if q.ExchangeTime <= 0 || q.ExchangeTime < last.T || q.Last <= 0 {
+		return last.C
+	}
+	if market.IsUSStock(a.symbol) && !a.eth() && q.Ext != nil {
+		return last.C // extended quote has its own label in RTH / daily
+	}
+	return q.Last
+}
