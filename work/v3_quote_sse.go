@@ -58,6 +58,9 @@ func (a *application) startV3QuoteSSE(ctx context.Context, key quoteWatchKey, ss
 	var symbols []string
 	for _, sym := range ss {
 		s, e := v3ChartSymbol(sym)
+		if key.owner != nil {
+			s, e = nativeDesktopSymbol(sym)
+		}
 		if e != nil {
 			return
 		}
@@ -76,14 +79,7 @@ func (a *application) startV3QuoteSSE(ctx context.Context, key quoteWatchKey, ss
 		_ = runQuoteDisplaySampler(ctx, 250*time.Millisecond, a.post, func(b quoteDisplayBatch) {
 			a.adoptQuoteBatch(ctx, key, names, b)
 		}, func(offer func(quoteDisplayBatch)) error {
-			policy := quoteSessionPolicy(key.renew)
-			if key.owner != nil {
-				// Engine enforces rolling start and concurrent-stream quotas.
-				// Avoid the old minute-long chart-switch delay.
-				policy = liveSessionPolicy{hourlyStarts: 48, sessions: 32, cooldown: 2 * time.Second, retryPause: 2 * time.Second, waitForSlot: true}
-			}
-			policy.units = len(symbols)
-			runLiveSessionsClassified(ctx, &v3SSEBudget, policy, func() liveSessionEnd {
+			watch := func() liveSessionEnd {
 				var batch quoteDisplayBatch
 				heard := false
 				observe := func(q v3feed.Quote) {
@@ -104,7 +100,14 @@ func (a *application) startV3QuoteSSE(ctx context.Context, key quoteWatchKey, ss
 				}
 				offer(quoteDisplayBatch{})
 				return classifyQuoteSession(ctx, e, heard, key.renew, key.owner != nil)
-			})
+			}
+			if key.owner != nil {
+				runNativeQuoteSessions(ctx, watch)
+			} else {
+				policy := quoteSessionPolicy(key.renew)
+				policy.units = len(symbols)
+				runLiveSessionsClassified(ctx, &v3SSEBudget, policy, watch)
+			}
 			return nil
 		})
 	})
@@ -124,4 +127,33 @@ func classifyQuoteSession(ctx context.Context, err error, heard, renew, native b
 		return liveInterrupted
 	}
 	return liveStop
+}
+
+
+// Native Engine owns rolling per-symbol and concurrent-stream quotas.
+// A healthy lease may renew indefinitely; interruption backoff is bounded.
+func runNativeQuoteSessions(ctx context.Context, watch func() liveSessionEnd) {
+	runNativeQuoteSessionsWithWait(ctx, watch, waitLiveSession)
+}
+
+func runNativeQuoteSessionsWithWait(ctx context.Context, watch func() liveSessionEnd, wait func(context.Context, time.Duration) bool) {
+	consecutive := 0
+	for ctx.Err() == nil {
+		end := watch()
+		if end == liveStop {
+			return
+		}
+		if end == liveInterrupted {
+			consecutive++
+		} else {
+			consecutive = 0
+		}
+		delay := 2 * time.Second
+		if consecutive > 0 {
+			delay = min(delay*time.Duration(1<<min(consecutive-1, 5)), time.Minute)
+		}
+		if !wait(ctx, delay) {
+			return
+		}
+	}
 }

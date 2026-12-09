@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "590097cdc5bbf728e4029f9774490b3c4a920228"
+PIN = "6549ee9c5cdfcb7afe296068ee021bafbb087605"
 HUB = "github.com/One-Piecs/longbridge-hub/v3"
 SDK = "github.com/longbridge/openapi-go"
 PROTOCOL = "github.com/longbridge/openapi-protocol/go"
@@ -50,7 +50,7 @@ def main():
         "factor_http.go", "raw_roll.go", "market_client.go",
         "native_projection.go", "native_projection_test.go",
         "local_owner.go", "local_owner_verified.go", "local_owner_stock.go",
-        "local_owner_test.go", "raw_daily.go", "native_desktop_candles.go")]
+        "local_owner_test.go", "raw_daily.go", "native_desktop_candles.go", "desktop_candle_event.go", "desktop_candle_event_test.go")]
     sources.extend(ROOT / "work" / name for name in (
         "v3_chart_feed.go", "main.go", "app.go", "settings_view.go",
         "v3_remote.go", "v3_quote_display.go", "v3_quote_sse.go",
@@ -59,6 +59,7 @@ def main():
         "v3_native_oauth.go", "v3_native_oauth_test.go", "v3_desktop_route.go",
         "settings.go", "bundle.go", "listed_app_test.go", "v3_native_start.go", "v3_native_start_test.go", "v3_chart_auto_sync.go", "v3_chart_daily_raw.go", "v3_chart_daily_raw_test.go", "v3_desktop_fallback.go", "v3_desktop_fallback_test.go", "cell.go", "view.go", "v3_native_minute.go", "v3_native_minute_test.go", "v3_native_desktop_chart.go", "v3_native_desktop_chart_test.go"))
     sources.append(ROOT / "work/market/longbridge_embedded.go")
+    sources.extend(ROOT / "work/market" / name for name in ("longbridge_grouped.go", "longbridge_grouped_test.go"))
     sources.append(ROOT / "work/lang/en_native_desktop.go")
     require(not run("gofmt", "-l", *sources, capture=True).strip(),
             "native adapter Go sources must be gofmt clean")

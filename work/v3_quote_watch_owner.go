@@ -66,6 +66,9 @@ func (a *application) quoteWatchSymbols(multi bool) []string {
 			return
 		}
 		s, e := v3ChartSymbol(sym)
+		if a.nativeQuoteEnabled() {
+			s, e = nativeDesktopSymbol(sym)
+		}
 		if e != nil || seen[s] {
 			return
 		}
@@ -97,7 +100,7 @@ func (a *application) quoteWatchSymbols(multi bool) []string {
 	return out
 }
 func (a *application) syncQuoteWatch() {
-	multi := multiQuoteEnabled()
+	multi := multiQuoteEnabled() || a.nativeQuoteEnabled()
 	if !v3QuoteSSEEnabled() && !a.nativeQuoteEnabled() {
 		a.stopQuoteWatch()
 		return

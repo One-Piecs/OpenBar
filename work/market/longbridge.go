@@ -458,50 +458,8 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	if limit <= 0 {
 		return []Bar{}, nil
 	}
-	if g, ok := calendarGrouping(interval, in.clock()); ok {
-		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
-	}
 	if !slices.Contains(hubPeriods, interval) {
-		g, grouped, err := groupingOf(interval, hubPeriods, in.clock())
-		if err != nil || !grouped {
-			return nil, fmt.Errorf("unsupported interval")
-		}
-		if g.iv.Intraday() {
-			// Build custom intraday intervals from minute bars so boundaries
-			// follow the exchange session, including its midday break.
-			var source []Bar
-			want := (limit + 1) * int(g.iv.Ms()/60_000)
-			for len(source) < want {
-				count := min(1000, want-len(source))
-				page, err := h.hubKlines(ctx, symbol, "1m", end, count)
-				if err != nil {
-					return nil, err
-				}
-				source = append(page, source...)
-				if len(page) < count || len(page) == 0 {
-					break
-				}
-				end = page[0].T - 1
-			}
-			if len(source) == 0 {
-				return nil, nil
-			}
-			var bars []Bar
-			if in.Loc == shanghai || in.Loc == hongKong {
-				bars = in.group(source, in.starts(time.Duration(g.iv.Ms())*time.Millisecond, 1))
-			} else {
-				sessionStart := func(t int64) int64 {
-					start := in.SessionStart(t)
-					if t < start {
-						start -= ((start - t + g.iv.Ms() - 1) / g.iv.Ms()) * g.iv.Ms()
-					}
-					return start
-				}
-				bars = groupBars(source, int(g.iv.Ms()/60_000), 60_000, sessionStart, source[0].T)
-			}
-			return bars[max(0, len(bars)-limit):], nil
-		}
-		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
+		return LongbridgeGroupedKlines(ctx, hubOnly{h}, symbol, interval, end, limit, 0)
 	}
 	reqCount := min(limit, 1000)
 	if end > 0 {

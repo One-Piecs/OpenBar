@@ -9,6 +9,16 @@ import (
 	"github.com/One-Piecs/longbridge-hub/v3/native"
 )
 
+// Explicit projection keeps internal Hub candle metadata outside the
+// stable desktop quote API and avoids structural type-coupling.
+func nativeDisplayQuote(q native.Quote) Quote {
+	return Quote{
+		Symbol: q.Symbol, Last: q.Last, PrevClose: q.PrevClose,
+		EventAt: q.EventAt, ReceivedAt: q.ReceivedAt, Session: q.Session,
+		Quality: q.Quality, Source: q.Source, SourceSequence: q.SourceSequence,
+	}
+}
+
 type nativeQuoteReader interface {
 	PullQuotes(context.Context, []string) ([]native.Quote, error)
 	Subscribe(context.Context, []string, func(context.Context, <-chan native.Event) error) error
@@ -35,7 +45,7 @@ func (c *NativeClient) FetchQuotes(ctx context.Context, symbols []string) ([]Quo
 	}
 	out := make([]Quote, len(v))
 	for i, x := range v {
-		out[i] = Quote(x)
+		out[i] = nativeDisplayQuote(x)
 	}
 	return validateQuotePull(ctx, want, out)
 }
@@ -70,7 +80,7 @@ func (c *NativeClient) WatchQuotes(ctx context.Context, symbols []string, fn fun
 				if err := life.Err(); err != nil {
 					return err
 				}
-				v := quoteEvent{Type: ev.Type, Sequence: ev.Sequence, Quote: Quote(ev.Quote)}
+				v := quoteEvent{Type: ev.Type, Sequence: ev.Sequence, Quote: nativeDisplayQuote(ev.Quote)}
 				if err := state.accept(v); err != nil {
 					return err
 				}
