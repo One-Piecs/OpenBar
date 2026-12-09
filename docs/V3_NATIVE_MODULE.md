@@ -95,3 +95,13 @@ Startup failure retains a fail-closed Native facade and leaves the GUI open.
 The settings panel accepts existing cached OAuth client ID and retention
 consent for next launch. Interactive OAuth, legacy cache migration and the
 signed Native packaging pipeline are still separate gates; do not publish.
+
+Startup formatting baseline 75e8f56: affected Go sources formatted using
+the selected Go toolchain; the temporary write workflow is removed.
+P5.8 packaging adds a read-only unsigned MyGo candidate gate. It prepares
+the pinned Hub/SDK/protocol replacements in a temporary staged work tree,
+checks the actual embedded binary build info and refuses external Hub
+executables. The candidate generates Windows EXE and macOS app bundles on
+Linux without a native macOS runner. Updater configuration is removed only
+from unsigned staged candidates. Signed DMG, update manifests and release
+pipeline adoption remain gated on OAuth and end-to-end startup acceptance.

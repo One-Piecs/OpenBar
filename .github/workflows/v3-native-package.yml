@@ -1,0 +1,38 @@
+name: V3 native desktop package candidate
+on:
+  push:
+    branches: [feat/v3-unified-deployment]
+    paths:
+      - '.github/workflows/v3-native-package.yml'
+      - 'tools/build-v3-native-desktop.py'
+      - 'tools/check-v3-native-module.py'
+      - 'work/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: 404246c273e79a5d5474f432dd67d8da099b59ca
+          path: hub-native-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache: false
+      - name: Install packaging tool
+        run: GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+      - name: Build and verify actual desktop packages
+        run: python3 tools/build-v3-native-desktop.py hub-native-source "$RUNNER_TEMP/mygo-bin/mygo" "$RUNNER_TEMP/native-packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbar-native-desktop-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/native-packages/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Build unsigned ordinary-launch Native desktop packages from a pinned Hub."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECK = runpy.run_path(str(ROOT / "tools/check-v3-native-module.py"))
+PIN = CHECK["PIN"]
+HUB = CHECK["HUB"]
+SDK = CHECK["SDK"]
+PROTOCOL = CHECK["PROTOCOL"]
+TAGS = "hub_native_sdk,openbar_v3_native"
+ENV = dict(CHECK["ENV"])
+ENV.pop("MYGO_UPDATER_PRIVATE_KEY", None)
+
+
+def run(*args, cwd=ROOT, env=ENV, capture=False):
+    return subprocess.run(
+        [str(a) for a in args], cwd=cwd, env=env, check=True,
+        stdout=subprocess.PIPE if capture else None,
+    ).stdout
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def prepare(hub, work, patched):
+    require(run("git", "rev-parse", "HEAD", cwd=hub, capture=True).decode().strip() == PIN,
+            "incorrect Hub source pin")
+    require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
+            "dirty Hub checkout")
+    patched.mkdir()
+    runpy.run_path(str(hub / "deploy/v3/build-live.py"))["prepare"](patched)
+    run("go", "mod", "edit", "-require=" + HUB + "@v3.0.0",
+        "-replace=" + HUB + "=" + hub.as_posix(),
+        "-replace=" + SDK + "=" + (patched / "sdk").as_posix(),
+        "-replace=" + PROTOCOL + "=" + (patched / "protocol").as_posix(), cwd=work)
+    run("go", "mod", "tidy", cwd=work)
+    for module, version, directory in (
+        (HUB, "v3.0.0", hub),
+        (SDK, "v0.33.0", patched / "sdk"),
+        (PROTOCOL, "v0.5.0", patched / "protocol"),
+    ):
+        info = json.loads(run("go", "list", "-m", "-json", module,
+                              cwd=work, capture=True))
+        require(info.get("Version") == version and
+                Path(info["Replace"]["Dir"]).resolve() == directory.resolve(),
+                "incorrect module selected: " + module)
+
+
+def verify(binary, hub, patched):
+    require(binary.is_file(), "desktop executable missing: " + str(binary))
+    info = run("go", "version", "-m", binary, capture=True).decode()
+    require("openbar_v3_native" in info and "hub_native_sdk" in info,
+            "MyGo did not build the verified Native tags")
+    lines = [line.strip().split() for line in info.splitlines()]
+    for module, version, directory in (
+        (HUB, "v3.0.0", hub),
+        (SDK, "v0.33.0", patched / "sdk"),
+        (PROTOCOL, "v0.5.0", patched / "protocol"),
+    ):
+        found = False
+        for i, row in enumerate(lines[:-1]):
+            if row[:3] == ["dep", module, version]:
+                replacement = lines[i + 1]
+                found = (len(replacement) >= 2 and replacement[0] == "=>" and
+                         Path(replacement[1]).resolve() == directory.resolve())
+                break
+        require(found, "binary missing pinned replacement: " + module)
+    return hashlib.sha256(binary.read_bytes()).hexdigest()
+
+
+def main():
+    require(len(sys.argv) == 4, "usage: build-v3-native-desktop.py PINNED_HUB MYGO OUT")
+    hub, mygo, out = (Path(p).resolve() for p in sys.argv[1:])
+    require(mygo.is_file() and not out.exists(), "missing MyGo or output already exists")
+    original = {p: (ROOT / "work" / p).read_bytes() for p in ("go.mod", "go.sum", "mygo.json")}
+    manifest = {"hub_commit": PIN, "native_build": True, "signed": False,
+                "production_ready": False, "artifacts": {}}
+    with tempfile.TemporaryDirectory(prefix="openbar-native-packages-") as tmp:
+        temp = Path(tmp)
+        patched = temp / "patched"
+        # Each MyGo target gets its own staged work tree: generated source,
+        # resource metadata and output never touch the original checkout.
+        stage = temp / "source"
+        shutil.copytree(ROOT / "work", stage / "work")
+        shutil.copytree(ROOT / "licenses", stage / "licenses")
+        for name in ("LICENSE", "CHANGELOG.fork.md"):
+            shutil.copyfile(ROOT / name, stage / name)
+        work = stage / "work"
+        prepare(hub, work, patched)
+        config = json.loads((work / "mygo.json").read_text(encoding="utf-8"))
+        # Unsigned candidates cannot be offered as updater payloads. Disable
+        # the updater only in this staged test configuration.
+        config.pop("updates", None)
+        (work / "mygo.json").write_text(json.dumps(config, indent=2) + "\n",
+                                        encoding="utf-8")
+        build_env = dict(ENV, GOFLAGS="-mod=readonly -tags=" + TAGS)
+        for target, rel in (
+            ("windows/amd64", "OpenBar.exe"),
+            ("darwin/arm64", "OpenBar.app/Contents/MacOS/OpenBar"),
+        ):
+            slug = target.replace("/", "-")
+            tree = temp / slug
+            shutil.copytree(stage, tree)
+            run(mygo, "build", "-skip-installer", "-skip-dmg", "-platform", target,
+                cwd=tree / "work", env=build_env)
+            package = tree / "outputs" / slug
+            binary = package / rel
+            sha = verify(binary, hub, patched)
+            for f in package.rglob("*"):
+                require(f.name.lower() not in ("longbridge-hub", "longbridge-hub.exe"),
+                        "unexpected external Hub executable in package")
+            shutil.copytree(package, out / slug, symlinks=True)
+            manifest["artifacts"][slug] = {"executable": rel, "sha256": sha}
+    require(all((ROOT / "work" / p).read_bytes() == b for p, b in original.items()),
+            "tracked desktop configuration changed")
+    require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
+            "Hub checkout changed")
+    (out / "native-package-manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print("Unsigned Native desktop package candidate verified; no publication.")
+
+
+if __name__ == "__main__":
+    main()
