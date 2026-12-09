@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Offline P5 compatibility gate; no changes to the application's Go module."""
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = "3c64211be771507e2bb0a6df33d8f36bb382b3c2"
+HUB = "github.com/One-Piecs/longbridge-hub/v3"
+SDK = "github.com/longbridge/openapi-go"
+PROTOCOL = "github.com/longbridge/openapi-protocol/go"
+ENV = dict(os.environ, GOWORK="off", GOFLAGS="", GOENV="off")
+for key in ("GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOAMD64", "GOARM64"):
+    ENV.pop(key, None)
+
+
+def run(*args, cwd=ROOT, capture=False):
+    return subprocess.run(
+        [str(arg) for arg in args], cwd=cwd, env=ENV, check=True,
+        stdout=subprocess.PIPE if capture else None,
+    ).stdout
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def module_info(directory, module):
+    return json.loads(run("go", "list", "-m", "-json", module,
+                          cwd=directory, capture=True))
+
+
+def main():
+    require(len(sys.argv) == 2, "usage: check-v3-native-module.py PINNED_HUB")
+    hub = Path(sys.argv[1]).resolve()
+    require(run("git", "rev-parse", "HEAD", cwd=hub, capture=True).decode().strip() == PIN,
+            "wrong Hub candidate revision")
+    require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
+            "dirty Hub checkout")
+    original = {name: (ROOT / "work" / name).read_bytes()
+                for name in ("go.mod", "go.sum")}
+    # Reuse the pinned Hub builder's checksum verification, patch anchors
+    # and gofmt. No unverified SDK download or stock fallback on failure.
+    builder = runpy.run_path(str(hub / "deploy/v3/build-live.py"))
+    with tempfile.TemporaryDirectory(prefix="openbar-native-module-") as temp:
+        work = Path(temp)
+        patched = work / "patched"
+        patched.mkdir()
+        builder["prepare"](patched)
+        probe = work / "probe"
+        probe.mkdir()
+        for name, data in original.items():
+            (probe / name).write_bytes(data)
+        run("go", "mod", "edit", "-require=" + HUB + "@v3.0.0",
+            "-replace=" + HUB + "=" + hub.as_posix(),
+            "-replace=" + SDK + "=" + (patched / "sdk").as_posix(),
+            "-replace=" + PROTOCOL + "=" + (patched / "protocol").as_posix(),
+            cwd=probe)
+        test = probe / "native_module_test.go"
+        shutil.copyfile(ROOT / "tools/v3-native-module-smoke.go.txt", test)
+        run("gofmt", "-w", test, cwd=probe)
+        run("go", "test", "-mod=mod", "-race", "-count=1", "-tags=hub_native_sdk", ".", cwd=probe)
+        for module, version, location in (
+            (SDK, "v0.33.0", patched / "sdk"),
+            (PROTOCOL, "v0.5.0", patched / "protocol"),
+        ):
+            info = module_info(probe, module)
+            require(info.get("Version") == version and
+                    Path(info["Replace"]["Dir"]).resolve() == location.resolve(),
+                    "unexpected selected dependency or replacement: " + module)
+        # Compile and exercise real OpenBar market packages with the same
+        # dependency graph, not just an isolated import of Native Engine.
+        mod = work / "candidate.mod"
+        shutil.copyfile(probe / "go.mod", mod)
+        shutil.copyfile(probe / "go.sum", work / "candidate.sum")
+        run("go", "test", "-modfile=" + str(mod), "-mod=mod",
+            "-race", "-count=1", "-tags=hub_native_sdk",
+            "./market", "./market/v3feed", "./market/v3child", cwd=ROOT / "work")
+        run("go", "vet", "-modfile=" + str(mod), "-mod=mod",
+            "-tags=hub_native_sdk", "./market/...", cwd=ROOT / "work")
+    require(all((ROOT / "work" / name).read_bytes() == data for name, data in original.items()),
+            "tracked application module changed")
+    require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
+            "Hub checkout changed")
+    print("P5 native module compatibility candidate passed; no route switch or release.")
+
+
+if __name__ == "__main__":
+    main()

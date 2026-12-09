@@ -1,0 +1,35 @@
+name: V3 native module compatibility
+on:
+  push:
+    branches: [feat/v3-unified-deployment]
+    paths:
+      - '.github/workflows/v3-native-module.yml'
+      - 'tools/check-v3-native-module.py'
+      - 'tools/v3-native-module-smoke.go.txt'
+      - 'work/go.mod'
+      - 'work/go.sum'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: 3c64211be771507e2bb0a6df33d8f36bb382b3c2
+          path: hub-native-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache: false
+      - name: Verified SDK and V2/V3 compatibility gate
+        run: python tools/check-v3-native-module.py hub-native-source
