@@ -2,6 +2,8 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"未知": "Unknown",
+	"证券代码": "Symbol",
 	"美股期权": "US options",
 	"已读取权限快照": "Permission snapshot loaded",
 	"尚未完成 OAuth 授权": "OAuth authorization required",
