@@ -61,3 +61,7 @@ native revision drain; and ChartClient / MarketDataClient interfaces.
 The ordinary chart session depends on ChartClient, but its factory still
 selects HTTP. Native client Close is a borrowed-facade no-op, not an Engine
 shutdown. No factor fallback or new data authority is claimed.
+
+P5.6 format baseline 8728e96: seven affected Go sources were formatted
+with the selected Go toolchain and checked for idempotence. The one-shot
+workflow is removed, and the strict Native compatibility gate covers them.
