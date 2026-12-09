@@ -762,6 +762,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				Forming:func(b market.Bar,at int64){
 					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&ctx.Err()==nil{
 						a.publishVendorForming(ctx,f,epoch,b,at)
+						if b.T>0&&b.V>0{
+							epoch.candles.observe(market.CandlePricePreview{T:b.T,Session:b.Session,HasTradeActivity:true},at)
+						}
 					}
 				},
 				Activity:func(){

@@ -554,3 +554,18 @@ unverified row has a tilde; the legend uses the same per-row comparison.
 Disconnect/provider replacement clears the chain. The ring does not add
 requests or alter canonical history. Embedded Hub is pinned to 8a4159e
 with module sums captured in CI 48367870324, license manifest updated.
+
+### Consolidated display and recovery follow-up
+
+Raw native intraday Hub symbols use the vendor policy, including unadjusted
+HK/CN charts; forward-adjusted and custom periods retain their existing
+matching query basis. Never mix an unadjusted push with adjusted history.
+Actual positive-volume frames supply bucket evidence independently of quote
+previews. Overdue evidence upgrades a short recovery to a bounded 200-row
+read at most once per minute per source epoch. Chart resume is throttled
+independently of watchlist quote recovery. Pure built-in indicator outputs
+have a separate painter-local calculation/cache; structural and Pine inputs
+and formal signals remain canonical. Receipt-to-painter measures matched
+live frames only; it is not exchange latency or physical screen presentation.
+Real-account parity, market-specific trading-calendar edge cases and native
+window presentation still require deployment verification.

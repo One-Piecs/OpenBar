@@ -386,3 +386,37 @@ func TestMarketVendorVisualChainBoundedAndImmutable(t *testing.T){
 	q:=nextVendorForming(p,b,b.T+2000)
 	if q==nil||len(q.previous)!=len(p.previous)||q.bar.C!=50.24||p.bar.C==q.bar.C{t.Fatal("same-bucket update mutated prior frame")}
 }
+
+func TestMarketReceiptToPainterMatchingObservation(t *testing.T){
+	b:=market.Bar{T:60_000,O:50,H:51,L:49,C:50,V:100,Session:"Intraday"}
+	p:=&marketVendorForming{bar:b,at:71_000}
+	var m marketPaintLatency
+	m.record(p,b,71_025)
+	m.record(p,b,72_000)
+	if m.samples!=1||m.last!=25||m.max!=25{t.Fatalf("sample=%+v",m)}
+	next:=*p;next.at=72_000;next.bar.C=51
+	m.record(&next,b,72_050)
+	if m.samples!=1{t.Fatal("unpainted frame measured")}
+	m.record(&next,next.bar,72_050)
+	if m.samples!=2||m.last!=50||m.max!=50{t.Fatalf("sample=%+v",m)}
+}
+
+func TestMarketVisualBuiltInIndicatorDoesNotMutateCanonical(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	base:=market.Bar{T:60_000,O:50,H:51,L:49,C:50,V:100,Session:"Intraday"}
+	b:=base;b.T+=60_000;b.C=51
+	a.bars=[]market.Bar{base}
+	a.chartFrame=&marketChartFrame{bars:[]market.Bar{base,b},provisional:true}
+	defer func(){a.chartFrame=nil}()
+	for i,kind:=range []string{"ma","ema","vol"}{
+		ind:=&indicator{ID:int64(900+i),Kind:kind,Params:[]float64{1}}
+		c:=a.seriesFor(ind)
+		v:=a.chartSeriesFor(ind)
+		if len(v.out[0])!=2||len(c.out[0])!=1||v==c{t.Fatalf("%s canonical/display mismatch",kind)}
+		if v!=a.chartSeriesFor(ind){t.Fatal("duplicate calculation in one painter")}
+		if kind!="vol"&&v.out[0][1]!=51{t.Fatalf("%s close=%v",kind,v.out[0][1])}
+	}
+}

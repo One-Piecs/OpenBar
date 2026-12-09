@@ -86,6 +86,9 @@ func(a *application)marketDataDiagnostic()string{
 		if e.lastVendorAt>0{parts=append(parts,"Received "+time.UnixMilli(e.lastVendorAt).UTC().Format("15:04:05 UTC"))}
 		if e.vendorQuoteAt>0{parts=append(parts,"Quote "+time.UnixMilli(e.vendorQuoteAt).UTC().Format("15:04:05 UTC"))}
 		if e.vendorLagging(time.Now().UnixMilli()){parts=append(parts,"Quote ahead of vendor candle; not verified current")}
+		if m:=e.vendorPaint;m.samples>0{
+			parts=append(parts,fmt.Sprintf("Receipt-to-painter last=%dms max=%dms samples=%d (not screen-present latency)",m.last,m.max,m.samples))
+		}
 	}else if e.source==market.ChartHub{
 		mode:=lang.T("Hub K线推送")
 		if a.marketPollingCandles(time.Now().UnixMilli()){mode=lang.T("已连接，轮询更新")}
@@ -99,7 +102,7 @@ func(a *application)marketDataDiagnostic()string{
 			if q.Last>0{parts=append(parts,fmt.Sprintf("Quote last=%.8g / Candle close=%.8g",q.Last,b.C))}
 			p:=e.vendorForming.Load()
 			now:=time.Now().UnixMilli()
-			_,_,reason:=marketVendorVisualBars(bars,p,a.share.closedThrough,e.vendorTailChangedAt,a.intervalMs(),now+a.clock,a.eth())
+			_,_,reason:=marketVendorVisualBars(bars,p,a.share.closedThrough,e.vendorTailChangedAt,a.intervalMs(),now+a.clock,market.IsUSStock(a.symbol)&&a.eth())
 			if a.replay.active||a.replay.picking||a.set.Chart.Type=="renko"||a.set.Chart.Type=="heikin"{reason="DISPLAY_MODE"}
 			if reason==""{reason="ELIGIBLE"}
 			parts=append(parts,"Hub forming: "+reason)

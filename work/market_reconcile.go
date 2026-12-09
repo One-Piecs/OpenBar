@@ -69,6 +69,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 	var lastAnchorAttempt time.Time
 	var lastPendingEpoch *marketSourceEpoch
 	var lastPendingAttempt time.Time
+	var lastWideEpoch *marketSourceEpoch
+	var lastWideAttempt time.Time
 	for {
 		count := 200
 		lowPriority:=true
@@ -112,6 +114,14 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		}
 		sourceEpoch:=f.marketSource.Load()
 		if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub{continue}
+		// A short five-row pull may never cover an older evidenced hole.
+		// Reuse this worker for a wider reconciliation, at most once per
+		// minute per epoch. This is historical recovery, never an alert replay.
+		if count==5&&sourceEpoch.candles.overdue(time.Now().UnixMilli())&&
+			(lastWideEpoch!=sourceEpoch||time.Since(lastWideAttempt)>=time.Minute){
+			lastWideEpoch,lastWideAttempt=sourceEpoch,time.Now()
+			count=200
+		}
 		pendingSeed:=sourceEpoch.vendorSeedPending.Load()
 		if pendingSeed{
 			if lastPendingEpoch==sourceEpoch&&time.Since(lastPendingAttempt)<30*time.Second{continue}

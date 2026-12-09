@@ -109,6 +109,7 @@ func (m *marketQuoteMailbox) drainEvents() (map[string]market.Ticker,map[string]
 type marketSyncState struct {
 	watchEpoch uint64
 	lastRecovery time.Time
+	lastChartRecovery time.Time
 	recovering bool
 	cancel context.CancelFunc
 }
@@ -119,6 +120,7 @@ func(s *marketSyncState)advanceWatch(){
 	s.cancel=nil
 	s.recovering=false
 	s.lastRecovery=time.Time{}
+	s.lastChartRecovery=time.Time{}
 }
 
 // A recovery snapshot must not replace a concurrently applied quote at
@@ -133,15 +135,14 @@ func marketRecoveryQuoteAccepts(cut,current,incoming market.Ticker)bool{
 // display state but are not replayed as real-time alert events.
 func (a *application) resumeMarketQuotes() {
 	state := &a.marketSync
-	if a.set.HubOff || state.recovering || time.Since(state.lastRecovery) < 3*time.Second {
-		return
-	}
-	for _, f := range a.feeds {
-		select {
-		case f.recoverMarket <- struct{}{}:
-		default:
+	if a.set.HubOff{return}
+	if time.Since(state.lastChartRecovery)>=3*time.Second{
+		state.lastChartRecovery=time.Now()
+		for _,f:=range a.feeds{
+			select{case f.recoverMarket<-struct{}{}:default:}
 		}
 	}
+	if state.recovering||time.Since(state.lastRecovery)<3*time.Second{return}
 	type request struct {
 		feed market.Longbridge
 		symbols []string
@@ -307,7 +308,7 @@ func quoteCandlePreview(last market.Bar,q market.Ticker,ivMs,now int64,eth bool)
 
 func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.Bar,bool) {
 	if len(bars)==0 || a.share==nil || a.set.HubOff || a.replay.active || a.replay.picking ||
-		!market.IsUSStock(a.symbol) || a.intervalMs() >= 86_400_000 ||
+		a.intervalMs() >= 86_400_000 ||
 		a.set.Chart.Type=="renko" || a.set.Chart.Type=="heikin" {
 		return bars,false
 	}
@@ -319,10 +320,10 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		// OHLCV and formal analysis remain on vendor rows.
 		// Pending bootstrap gates formal analysis, not a valid live
 		// observation. It stays visibly provisional until verification.
-		out,changed,_:=marketVendorVisualBars(bars,epoch.vendorForming.Load(),a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth())
+		out,changed,_:=marketVendorVisualBars(bars,epoch.vendorForming.Load(),a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,market.IsUSStock(a.symbol)&&a.eth())
 		return out,changed
 	}
-	if last.T<=a.share.closedThrough{return bars,false}
+	if !market.IsUSStock(a.symbol)||last.T<=a.share.closedThrough{return bars,false}
 	q:=a.quotes[a.symbol]
 	p := a.share.pricePreview.Load()
 	// Compare timestamps only after checking the observation's eligibility.
@@ -348,13 +349,14 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 // Missing dedicated previews must not prevent authoritative recovery.
 // Reuse the existing bounded per-series throttle.
 func(a *application)requestQuoteCandleRecovery(q market.Ticker,now int64){
-	if a.set.HubOff||!market.IsUSStock(q.Symbol)||q.ExchangeTime<now-120_000||q.ExchangeTime>now+2_000{return}
+	if a.set.HubOff||!market.HubSupportsSymbol(q.Symbol)||q.ExchangeTime<now-120_000||q.ExchangeTime>now+2_000{return}
 	for _,f:=range a.feeds{
 		epoch:=f.marketSource.Load()
 		if epoch==nil||epoch.source!=market.ChartHub||len(f.cells)==0{continue}
 		c:=f.cells[0]
 		if c.symbol!=q.Symbol||c.marketSource!=epoch||len(c.bars)==0{continue}
-		if !a.set.StocksETH&&!strings.EqualFold(q.HubSession,"intraday"){continue}
+		if !market.IsUSStock(q.Symbol)&&!epoch.vendorOHLCV{continue}
+		if !(market.IsUSStock(q.Symbol)&&a.set.StocksETH)&&!strings.EqualFold(q.HubSession,"intraday"){continue}
 		iv,ok:=market.ParseInterval(c.interval)
 		if !ok||!iv.Intraday(){continue}
 		last:=c.bars[len(c.bars)-1]

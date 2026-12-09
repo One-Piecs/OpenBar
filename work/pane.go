@@ -492,24 +492,37 @@ func (ind *indicator) width(j int) float32 {
 	return 1
 }
 
-// chartSeriesFor keeps the built-in volume pane aligned with the displayed
-// OHLCV without feeding provisional rows into strategy/alert/Pine state.
+// Only pure built-in calculations are eligible for provisional display.
+// Never run a script, plan, forecast, strategy or alert on this path.
+func visualIndicator(k *indKind)bool{
+	return k!=nil&&k.calc!=nil&&k.script==nil&&k.broken==""&&k.key!="vpvr"
+}
+
 func(a *application)chartSeriesFor(ind *indicator)*series{
 	s:=a.seriesFor(ind)
-	if ind.Kind!="vol"||len(s.out)<2{return s}
+	k,ok:=kindOf(ind.Kind)
+	if !ok||!visualIndicator(k)||len(s.out)==0{return s}
 	bars,_,provisional:=a.chartDisplayBars()
 	if !provisional||len(bars)==0||s.n<=0{return s}
+	if f:=a.chartFrame;f!=nil{
+		if cached:=f.indicators[ind.ID];cached!=nil{return cached}
+	}
 	out:=make([][]float64,len(s.out))
 	for i,values:=range s.out{
 		out[i]=make([]float64,len(bars))
 		copy(out[i],values)
 	}
 	from:=max(0,min(s.n,len(bars))-1)
-	calcVOL(bars,nil,ind.Params,out,from)
+	k.calc(bars,source(bars,ind.Source),ind.Params,out,from)
 	visual:=*s
 	visual.out=out
 	visual.n=len(bars)
-	return &visual
+	result:=&visual
+	if f:=a.chartFrame;f!=nil{
+		if f.indicators==nil{f.indicators=make(map[int64]*series)}
+		f.indicators[ind.ID]=result
+	}
+	return result
 }
 
 // plotBarColor is the color of plot j's bar i: a histogram's by its side of
@@ -561,7 +574,7 @@ func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if k, ok := kindOf(ind.Kind); ok && (!k.pane || k.script != nil && k.script.ForceOverlay) && !ind.Hidden {
-			fn(ind, k, a.seriesFor(ind))
+			fn(ind, k, a.chartSeriesFor(ind))
 		}
 	}
 }
@@ -578,6 +591,9 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 			return
 		}
 		display, _ := a.displayBars()
+		to:=to
+		if !visualIndicator(k){to=min(to,len(display)-1)}
+		if from>to{return}
 		if k.key == "chan" && to == len(display)-1 && chanShowCallouts(ind.Params) {
 			addVal := func(v float64) {
 				if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) && (!log || v > 0) {
@@ -663,6 +679,14 @@ func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, to
 func (a *application) drawOverlays(cv canvas) {
 	p, x, y, from, to := cv.p, cv.x, cv.y, cv.from, cv.to
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
+		cv:=cv
+		to:=to
+		if !visualIndicator(k){
+			base,_:=a.displayBars()
+			to=min(to,len(base)-1)
+			cv.to=to
+		}
+		if from>to{return}
 		if k.key == "chan" {
 			// Renko bricks do not have a one-to-one mapping to the raw bars
 			// used by the Chan analysis, so drawing its indices would misalign.
@@ -757,7 +781,7 @@ type newest struct {
 func (a *application) newestTags(ind *indicator, k *indKind, s *series, main bool) []newest {
 	var out []newest
 	bars, _ := a.displayBars()
-	if k.key=="vol"{bars,_,_=a.chartDisplayBars()}
+	if visualIndicator(k){bars,_,_=a.chartDisplayBars()}
 	last := len(bars) - 1
 	for j, pl := range k.plots {
 		if plotNotIn(ind, k, s, j, pine.DisplayPriceScale) || k.script != nil && onCandles(k.pane, k.script.Plots[j].ForceOverlay) != main {

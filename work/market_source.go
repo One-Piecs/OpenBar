@@ -20,6 +20,7 @@ type marketSourceEpoch struct{
 	vendorTail market.Bar // last applied official snapshot row, not preview
 	vendorForming atomic.Pointer[marketVendorForming] // immutable socket publication
 	vendorFormingPaint atomic.Bool
+	vendorPaint marketPaintLatency // UI thread, observed live frame -> painter commands
 	vendorActivity atomic.Int64
 	vendorHealthPending atomic.Bool
 	vendorWasStale bool // UI-thread transition tracking

@@ -441,6 +441,14 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		}
 	}
 	canonical, _ := a.displayBars()
+	var paintEpoch *marketSourceEpoch
+	var paintObservation *marketVendorForming
+	if a.share!=nil{
+		if e:=a.share.marketSource.Load();e!=nil&&e==a.cell.marketSource&&e.vendorOHLCV{
+			paintEpoch=e
+			paintObservation=e.vendorForming.Load()
+		}
+	}
 	bars, brick, previewing := a.chartDisplayBars()
 	cell:=a.cell
 	previousFrame:=cell.chartFrame
@@ -472,7 +480,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		if to == n-1 && displayPrice > 0 {
 			sc.lo, sc.hi = min(sc.lo, displayPrice), max(sc.hi, displayPrice)
 		}
-		if from<=analysisTo{sc.lo, sc.hi = a.overlayRange(from, analysisTo, sc.lo, sc.hi, ax.log)}
+		sc.lo, sc.hi = a.overlayRange(from,to,sc.lo,sc.hi,ax.log)
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 	}
 	a.shown = sc
@@ -669,6 +677,9 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
 		a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
+		if previewing&&paintEpoch!=nil&&to==n-1{
+			paintEpoch.vendorPaint.record(paintObservation,bars[n-1],time.Now().UnixMilli())
+		}
 		if previewing {
 			// Mark every unverified displayed row, not only the newest.
 			for i:=max(from,len(canonical)-1);i<=to;i++{
@@ -677,9 +688,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 				}
 			}
 		}
-		if from<=analysisTo{
-			a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: analysisTo, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
-		}
+		a.drawOverlays(canvas{p:p,r:plot,x:xAt,xf:xfAt,timeX:timeXAt,y:y,from:from,to:to,bw:bw,px:px,sp:v.spacing,mid:mid,k:k,main:true})
 		drawCompares(p, cmps, xAt, y, from, to)
 		if showLine {
 			dash(p, plot.X, mid(y(displayPrice)), plot.X+plot.W, mid(y(displayPrice)), px, lastCol, "")
@@ -732,7 +741,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	scales := make([]paneScale, len(panes))
 	for i, pn := range panes {
 		end:=analysisTo
-		if a.indicators[pn.idx].Kind=="vol"{end=to}
+		if k,ok:=kindOf(a.indicators[pn.idx].Kind);ok&&visualIndicator(k){end=to}
 		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, end, k, bw, px, mid)
 	}
 

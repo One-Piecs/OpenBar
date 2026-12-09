@@ -245,3 +245,12 @@ func TestMarketVendorSocketFailureWithAvailableHubDoesNotSwitch(t *testing.T){
 	})
 	if err!=errHubResync||fallback.calls.Load()!=0{t.Fatalf("err=%v fallback=%d",err,fallback.calls.Load())}
 }
+
+func TestMarketVendorRawNativeScope(t *testing.T){
+	for _,symbol:=range []string{"US:MUU","HKEX:00700","SSE:600519","SZSE:000001"}{
+		h:=Longbridge{Adjust:"none",Session:"intraday"}
+		if !h.UseVendorOHLCV(symbol,"1m")||h.UseVendorOHLCV(symbol,"1d"){t.Fatalf("raw scope %s",symbol)}
+		h.Adjust="forward"
+		if h.UseVendorOHLCV(symbol,"1m"){t.Fatalf("adjusted scope %s",symbol)}
+	}
+}

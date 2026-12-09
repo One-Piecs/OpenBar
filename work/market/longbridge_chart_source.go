@@ -165,11 +165,11 @@ func(h Longbridge)streamFallbackAt(ctx context.Context,symbol,interval string,so
 	return fmt.Errorf("fallback chart source unavailable")
 }
 
-// UseVendorOHLCV limits the first strict-parity rollout to raw native US
-// intraday periods. Custom periods and other providers retain their policy.
+// UseVendorOHLCV applies the strict policy only to raw native minute
+// periods. Adjusted histories must never be spliced with raw pushes.
 func(h Longbridge) UseVendorOHLCV(symbol,interval string)bool{
 	iv,ok:=ParseInterval(interval)
-	return IsUSStock(symbol)&&ok&&iv.Intraday()&&slices.Contains(hubPeriods,interval)&&h.adjustForPeriod(symbol,interval)=="none"
+	return HubSupportsSymbol(symbol)&&ok&&iv.Intraday()&&slices.Contains(hubPeriods,interval)&&h.adjustForPeriod(symbol,interval)=="none"
 }
 
 type ChartStreamHooks struct {

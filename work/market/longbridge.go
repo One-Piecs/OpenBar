@@ -412,7 +412,7 @@ func validHubBar(b Bar)bool{
 }
 
 func validNativeHubSession(session,mode string)bool{
-	if mode==""{return true}
+	if mode==""{mode="intraday"}
 	switch strings.ToLower(session){
 	case "intraday":return true
 	case "pre","post","overnight":return mode=="all"
