@@ -118,8 +118,9 @@ def main():
             binary = package / rel
             sha = verify(binary, hub, patched)
             for f in package.rglob("*"):
-                require(f.name.lower() not in ("longbridge-hub", "longbridge-hub.exe"),
-                        "unexpected external Hub executable in package")
+                require(not ((f.is_file() or f.is_symlink()) and
+                             f.name.lower() in ("longbridge-hub", "longbridge-hub.exe")),
+                        "unexpected external Hub executable in package: " + str(f))
             shutil.copytree(package, out / slug, symlinks=True)
             manifest["artifacts"][slug] = {"executable": rel, "sha256": sha}
     require(all((ROOT / "work" / p).read_bytes() == b for p, b in original.items()),

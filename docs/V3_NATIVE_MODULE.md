@@ -111,3 +111,9 @@ cannot fall through to localhost HTTP on a settings change to V3; the
 Native route remains unavailable until normal restart. Changing client ID
 or withdrawing retention closes the active owner immediately. A profile
 switch never starts a second provider in the same session.
+
+Transition guard gofmt baseline 7748dc2 passed. The first unsigned package
+check falsely matched the existing licenses/github.com/One-Piecs/longbridge-hub
+directory after validating the executable's build metadata. Only files and
+symlinks are now checked for standalone Hub executable names. Final macOS
+bundle and corrected package CI remain required.
