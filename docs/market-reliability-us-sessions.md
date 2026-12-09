@@ -461,3 +461,16 @@ provider fallback, delayed entitlement and uncertain data keep their warnings.
 Tooltip contains the chart provider, resolver-selected tier (not per-row
 endpoint attestation), update mode, canonical and provisional OHLCV and safe
 failure detail. No credentials or network requests are made for the tooltip.
+
+## Chart price and forming bucket alignment
+
+The main candle-axis price and countdown now use the displayed candle close
+and time for native US vendor mode. Independent latest Quote remains in the
+watch/detail UI and diagnostics. This deliberately distinguishes quote price
+from OHLCV instead of inventing trades. Unchanged vendor responses no longer
+invalidate a received provisional row. An actual Hub forming frame for the
+immediately adjacent bucket may be drawn in the existing right margin;
+canonical history, volume, indicators and interaction indices remain unchanged.
+If no margin is available, or no valid Hub frame arrives, the chart waits for
+official data. No missing candles are fabricated. This is not a guarantee of
+real-time quote/official candle equality.

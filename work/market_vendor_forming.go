@@ -12,16 +12,21 @@ type marketVendorForming struct {
 	at int64 // local stream receipt time, not exchange event time
 }
 
-// Same-bucket display only. A Hub aggregate may lag or contain incomplete
-// trades. Do not accept a changed open or loss of an already observed extreme.
-// A fresh vendor application fences all previously received previews.
+// Display only: an actual Hub forming row may replace the current bucket
+// or occupy the immediately following bucket. Never invent a gap or trade.
+ // A changed vendor tail fences earlier same-bucket observations.
 func marketVendorFormingEligible(last market.Bar,p marketVendorForming,verifiedAt,period,now int64,eth bool)bool{
 	b:=p.bar
-	if period<=0||b.T!=last.T||now<last.T||now>=last.T+period||
-		p.at<=verifiedAt||p.at<last.T||p.at>=last.T+period||p.at>now+2_000||p.at<now-10_000||
-		b.Session==""||!strings.EqualFold(b.Session,last.Session)||(!eth&&!strings.EqualFold(b.Session,"intraday"))||
-		!validVendorClosed(b)||b.O!=last.O||b.H<last.H||b.L>last.L{return false}
-	return true
+	if period<=0||b.T<last.T||b.T>last.T+period||now<b.T||now>=b.T+period||
+		p.at<b.T||p.at>=b.T+period||p.at>now+2_000||p.at<now-10_000||
+		!validVendorClosed(b){return false}
+	switch strings.ToLower(b.Session){
+	case "intraday":
+	case "pre","post","overnight":if !eth{return false}
+	default:return false
+	}
+	if b.T>last.T{return b.T==last.T+period}
+	return p.at>verifiedAt&&strings.EqualFold(b.Session,last.Session)&&b.O==last.O&&b.H>=last.H&&b.L<=last.L
 }
 
 // Keep only one provisional row per provider generation, and coalesce

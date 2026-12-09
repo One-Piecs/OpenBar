@@ -460,17 +460,24 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	a.axis = ax
 	last := bars[n-1]
 	visualBars, previewing := a.marketPreviewBars(bars,time.Now().UnixMilli()+a.clock)
-	displayPrice := a.marketLinePrice(last)
-	if previewing {
-		// Vendor preview is a trade-derived display, independent from
-		// the latest quote marker. Never hide their actual difference.
-		if e:=a.share.marketSource.Load();e==nil||!e.vendorOHLCV{
-			displayPrice = visualBars[n-1].C
+	// Keep canonical indices for indicators, drawings, crosshair and volume.
+	// A real next-bucket Hub push can be drawn in the existing future margin.
+	// Do not shift the historical viewport or feed an extra row to indicators.
+	visualTo:=to
+	vVisual:=v
+	if len(visualBars)>n{
+		if to==n-1&&v.x(n,plot.W,n)>=0&&v.x(n,plot.W,n)+v.spacing/2<=plot.W{
+			visualTo=n
+			vVisual.offset--
+		}else{
+			visualBars,previewing=bars,false
 		}
 	}
+	displayPrice := a.marketChartPrice(last,visualBars,previewing)
+	displayLast:=visualBars[len(visualBars)-1]
 	sc := a.scale
 	if !sc.manual {
-		sc.lo, sc.hi = priceRange(visualBars[from : to+1])
+		sc.lo, sc.hi = priceRange(visualBars[from : visualTo+1])
 		if to == n-1 && displayPrice > 0 {
 			sc.lo, sc.hi = min(sc.lo, displayPrice), max(sc.hi, displayPrice)
 		}
@@ -501,9 +508,9 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	ly := min(max(mid(y(displayPrice)), plot.Y+10), plot.Y+plot.H-24)
 	now := time.Now().UnixMilli() + a.clock
 	iv, _ := intervalOf(a.interval)
-	closeAt := barClose(last.T, iv)
+	closeAt := barClose(displayLast.T, iv)
 	// No countdown in a replay or Renko: bricks do not close on a fixed clock.
-	running := showValue && st.Countdown && st.Type != "renko" && now >= last.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
+	running := showValue && st.Countdown && st.Type != "renko" && now >= displayLast.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
 	lh := float32(20)
 	if running {
 		lh = 34
@@ -512,7 +519,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	if st.Type == "baseline" {
 		basePrice = baselineLevel(bars, from, to)
 	}
-	lastCol := a.barInkColor(visualBars, n-1, k)
+	lastCol := a.barInkColor(visualBars, len(visualBars)-1, k)
 	switch st.Type {
 	case "line", "area":
 		lastCol = st.Line.or(k.accent)
@@ -670,10 +677,10 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			i = j + 1
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
-		a.drawBars(p, plot, k, visualBars, v, from, to, y, basePrice, bw, px, mid, snap)
+		a.drawBars(p, plot, k, visualBars, vVisual, from, visualTo, y, basePrice, bw, px, mid, snap)
 		if previewing && to == n-1 {
 			// The tilde marks a provisional display, not confirmed OHLCV.
-			label(p, mid(xAt(n-1)), mid(y(visualBars[n-1].H))-9, span("~",size,k.muted,600),alignCenter)
+			label(p, mid(xAt(len(visualBars)-1)), mid(y(displayLast.H))-9, span("~",size,k.muted,600),alignCenter)
 		}
 		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
 		drawCompares(p, cmps, xAt, y, from, to)

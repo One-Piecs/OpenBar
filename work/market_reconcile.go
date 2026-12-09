@@ -179,6 +179,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				if !applied{return}
 				now:=time.Now().UnixMilli()
 				sourceEpoch.lastVendorAt=now
+				sourceEpoch.vendorTailChangedAt=now
 				sourceEpoch.vendorTail=got[len(got)-1]
 				f.marketDiagnostic.Store(nil)
 				if period,ok:=market.ParseInterval(iv);ok&&period.Intraday(){
@@ -250,7 +251,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					// not change. Market silence is not a stale HTTP path.
 					previousVendorAt:=sourceEpoch.lastVendorAt
 					sourceEpoch.lastVendorAt=time.Now().UnixMilli()
-					if tail:=got[len(got)-1];tail.T>=sourceEpoch.vendorTail.T{sourceEpoch.vendorTail=tail}
+					if tail:=got[len(got)-1];tail.T>=sourceEpoch.vendorTail.T&&tail!=sourceEpoch.vendorTail{
+						sourceEpoch.vendorTail=tail
+						sourceEpoch.vendorTailChangedAt=sourceEpoch.lastVendorAt
+					}
 					sourceEpoch.vendorCheckLag(sourceEpoch.lastVendorAt,vendorPeriod)
 					f.marketDiagnostic.Store(nil)
 					continuous:=!wasUncertain&&!sourceEpoch.vendorStale(sourceEpoch.lastVendorAt)&&!historicalVendorChange&&!f.integrity.uncertain()&&!sourceEpoch.candles.overdue(sourceEpoch.lastVendorAt)&&f.recoveryAnchor.Load()==0&&count==5&&anchor==0&&marketVendorContinuous(previousVendorAt,requestedAt)&&vendorPeriod>0

@@ -314,19 +314,23 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	epoch:=a.share.marketSource.Load()
 	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch{return bars,false}
 	last:=bars[len(bars)-1]
-	if last.T<=a.share.closedThrough{return bars,false}
 	if epoch.vendorOHLCV {
 		// The drawing may show a newer Hub aggregate, but the canonical
 		// series, volume panel, indicators and alerts stay on vendor rows.
 		if epoch.vendorSeedPending.Load(){return bars,false}
 		p:=epoch.vendorForming.Load()
-		if p==nil||!marketVendorFormingEligible(last,*p,epoch.lastVendorAt,a.intervalMs(),now,a.eth()){return bars,false}
+		if p==nil||p.bar.T<=a.share.closedThrough||!marketVendorFormingEligible(last,*p,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth()){return bars,false}
 		out:=slices.Clone(bars)
+		if p.bar.T>last.T{
+			b:=p.bar
+			b.V=0 // unverified volume is not displayed as official
+			return append(out,b),true
+		}
 		out[len(out)-1]=p.bar
-		// Volume remains authoritative even in the visual copy.
 		out[len(out)-1].V=last.V
 		return out,out[len(out)-1]!=last
 	}
+	if last.T<=a.share.closedThrough{return bars,false}
 	q:=a.quotes[a.symbol]
 	p := a.share.pricePreview.Load()
 	// Compare timestamps only after checking the observation's eligibility.
@@ -396,4 +400,16 @@ func (f *sharedFeed) requestPreviewRecovery(interval string, now int64) {
 			return
 		}
 	}
+}
+
+// The candle-axis marker and countdown use the same displayed candle.
+// Independent Quote remains in the watch/detail panel and diagnostics.
+func(a *application)marketChartPrice(last market.Bar,visual []market.Bar,preview bool)float64{
+	if a.share!=nil{
+		if e:=a.share.marketSource.Load();e!=nil&&e==a.cell.marketSource&&e.vendorOHLCV&&!a.replay.active&&!a.replay.picking&&a.set.Chart.Type!="renko"&&a.set.Chart.Type!="heikin"{
+			return visual[len(visual)-1].C
+		}
+	}
+	if preview{return visual[len(visual)-1].C}
+	return a.marketLinePrice(last)
 }

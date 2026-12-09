@@ -96,13 +96,16 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.16,C:50.22,V:1000,Session:session.name}
 		a.bars=[]market.Bar{last}
 		e.lastVendorAt=70_000
+		e.vendorTailChangedAt=70_000
 		b:=last;b.C=50.15;b.L=50.15;b.V=1500
 		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
 		got,preview:=a.marketPreviewBars(a.bars,72_000)
 		if !preview||got[0].C!=50.15||got[0].V!=last.V||a.bars[0]!=last{t.Fatalf("session=%s preview=%v got=%+v canonical=%+v",session.name,preview,got,a.bars)}
 		e.lastVendorAt=71_000
+		e.vendorTailChangedAt=71_000
 		if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("old preview overwrote new vendor response")}
 		e.lastVendorAt=70_000
+		e.vendorTailChangedAt=70_000
 		for _,bad:=range []market.Bar{
 			{T:120_000,O:50.21,H:50.25,L:50.15,C:50.15,Session:session.name},
 			{T:60_000,O:50.20,H:50.25,L:50.15,C:50.15,Session:session.name},
@@ -140,4 +143,28 @@ func TestMarketVendorCompactLiveStatusAndTooltip(t *testing.T){
 	a.cell.marketSource=a.share.beginMarketSource(market.ChartFallback)
 	if got,_:=a.streamState(theme,k);got!=lang.T("备用行情"){t.Fatalf("fallback hidden: %q",got)}
 	if !strings.Contains(a.marketDataDiagnostic(),"Yahoo Finance"){t.Fatal("fallback provider absent")}
+}
+
+func TestMarketVendorNextBucketAndUnchangedSnapshot(t *testing.T){
+	a:=testApp();a.set.HubOff=false;a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	e:=a.share.beginMarketSource(market.ChartHub,true);a.cell.marketSource=e
+	last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:1000,Session:"Intraday"}
+	a.bars=[]market.Bar{last}
+	e.vendorTailChangedAt=70_000
+	e.lastVendorAt=73_000 // unchanged official snapshot does not fence a push
+	b:=last;b.C=50.15
+	e.vendorForming.Store(&marketVendorForming{bar:b,at:72_000})
+	visual,ok:=a.marketPreviewBars(a.bars,74_000)
+	if !ok||visual[0].C!=50.15{t.Fatal("unchanged poll hid newer preview")}
+	a.quotes[a.symbol]=market.Ticker{Last:50.14,ExchangeTime:73_000,HubSession:"Intraday"}
+	if got:=a.marketChartPrice(last,visual,ok);got!=50.15{t.Fatalf("axis diverged from candle: %v",got)}
+	next:=market.Bar{T:120_000,O:50.15,H:50.16,L:50.14,C:50.14,V:100,Session:"Intraday"}
+	e.vendorForming.Store(&marketVendorForming{bar:next,at:121_000})
+	a.share.closedThrough=last.T
+	visual,ok=a.marketPreviewBars(a.bars,122_000)
+	if !ok||len(visual)!=2||visual[1].C!=50.14||visual[1].V!=0||len(a.bars)!=1||a.bars[0]!=last{t.Fatalf("new bucket=%+v ok=%v",visual,ok)}
+	next.T=180_000
+	e.vendorForming.Store(&marketVendorForming{bar:next,at:181_000})
+	if _,ok:=a.marketPreviewBars(a.bars,182_000);ok{t.Fatal("disjoint bucket accepted")}
 }

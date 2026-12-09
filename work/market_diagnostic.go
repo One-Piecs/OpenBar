@@ -56,6 +56,10 @@ func(a *application)marketDataDiagnostic()string{
 	if bars:=a.live();len(bars)>0{
 		b:=bars[len(bars)-1]
 		parts=append(parts,fmt.Sprintf("Chart %s %s O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",time.UnixMilli(b.T).UTC().Format("2006-01-02 15:04:05 UTC"),b.Session,b.O,b.H,b.L,b.C,b.V))
+		if e.vendorOHLCV{
+			q:=a.quotes[a.symbol]
+			if q.Last>0{parts=append(parts,fmt.Sprintf("Quote last=%.8g / Candle close=%.8g",q.Last,b.C))}
+		}
 		if visual,ok:=a.marketPreviewBars(bars,time.Now().UnixMilli());ok{
 			p:=visual[len(visual)-1]
 			parts=append(parts,fmt.Sprintf("~ O=%.8g H=%.8g L=%.8g C=%.8g",p.O,p.H,p.L,p.C))

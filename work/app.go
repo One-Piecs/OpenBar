@@ -681,6 +681,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		if err == nil {
 			if initialSource!=nil&&initialSource.vendorOHLCV&&!initialSource.vendorSeedPending.Load() {
 				initialSource.lastVendorAt=time.Now().UnixMilli()
+				initialSource.vendorTailChangedAt=initialSource.lastVendorAt
 				if len(bars)>0{initialSource.vendorTail=bars[len(bars)-1]}
 				if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
 			}

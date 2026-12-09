@@ -24,6 +24,7 @@ type marketSourceEpoch struct{
 	vendorHealthPending atomic.Bool
 	vendorWasStale bool // UI-thread transition tracking
 	lastVendorAt int64 // UI-thread application time, even for unchanged rows
+	vendorTailChangedAt int64 // only advances when the official tail changes
 	vendorAlertClosedThrough int64
 	candles marketCandleHealth
 	vendorClosed marketVendorClosed
@@ -56,6 +57,7 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 		f.closedThrough=0
 		if token.vendorOHLCV&&!token.vendorSeedPending.Load() {
 			token.lastVendorAt=time.Now().UnixMilli()
+			token.vendorTailChangedAt=token.lastVendorAt
 			if len(rows)>0{token.vendorTail=rows[len(rows)-1]}
 			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){token.vendorAlertClosedThrough=marketVendorElapsedThrough(rows,token.lastVendorAt,p.Ms())}
 		}
