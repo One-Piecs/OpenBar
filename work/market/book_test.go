@@ -127,16 +127,40 @@ func TestStreamBook(t *testing.T) {
 				defer mu.Unlock()
 				seen = append(seen, fmt.Sprint(b.ID, maps.Collect(maps.All(b.Bids)), maps.Collect(maps.All(b.Asks))))
 			})
-			want := []string{tc.first, "24 map[97:1 98:1] map[103:1 104:1]"}
+			// A snapshot may finish before or after the next diff, especially
+			// under -race. Both intermediate states are valid, but the
+			// complete states at IDs 13 and 24 must appear in order with
+			// exactly the expected levels. No state from the gap may leak.
+			firstIntermediate := "11 map[100:1] map[101:1]"
+			if tc.name == "perp" {
+				firstIntermediate = "11 map[100:5] map[101:1]"
+			}
+			secondIntermediate := "23 map[97:1 98:1] map[103:1]"
+			final := "24 map[97:1 98:1] map[103:1 104:1]"
+			expected := []string{firstIntermediate, tc.first, secondIntermediate, final}
 			for {
 				mu.Lock()
-				got := strings.Join(seen, "; ")
+				got := append([]string(nil), seen...)
 				mu.Unlock()
-				if got == strings.Join(want, "; ") {
+				next := 0
+				for _, state := range got {
+					// Only the two intermediate states may be omitted.
+					if next == 0 && state == expected[1] {
+						next++
+					}
+					if next == 2 && state == expected[3] {
+						next++
+					}
+					if next >= len(expected) || state != expected[next] {
+						t.Fatalf("unexpected book sequence: %v, expected in order %v (intermediate states optional)", got, expected)
+					}
+					next++
+				}
+				if next == len(expected) {
 					break
 				}
 				if ctx.Err() != nil {
-					t.Fatalf("books: %s, want %s", got, strings.Join(want, "; "))
+					t.Fatalf("books: %v, missing required states %s and %s", got, tc.first, final)
 				}
 				time.Sleep(20 * time.Millisecond)
 			}

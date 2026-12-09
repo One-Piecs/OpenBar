@@ -402,6 +402,9 @@ func TestWatchDetail(t *testing.T) {
 
 func TestWatchDetailDragsPast320(t *testing.T) {
 	a := mixedApp()
+	// Exercise the original 176-to-416 drag independently of the fork's
+	// default height, which also accommodates its analysis tabs.
+	a.set.Chart.WatchDetailH = 176
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	tt := newTester(a, false)
 	grip, ok := tt.Find("拖动调整商品详情的高度")
