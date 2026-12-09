@@ -577,7 +577,6 @@ type series struct {
 	forecastReplay           map[string]chanForecastSnapshot
 	forecastReplayHistory    map[string][]chanForecastSnapshot
 	forecastReplayThrough    int64
-	forecastRefresh          bool
 	forecastHistory          []chanForecastSnapshot
 	forecastHistoryOpen      bool
 	forecastSaveErr          string

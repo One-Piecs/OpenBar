@@ -427,7 +427,6 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		s.forecastReplay = nil
 		s.forecastReplayHistory = nil
 		s.forecastReplayThrough = 0
-		s.forecastRefresh = false
 	}
 	if len(bars) == 0 {
 		return
@@ -461,75 +460,42 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		entries = a.forecastStore.entries
 		history = a.forecastStore.history
 	}
-	if a.chanForecastGen == a.gen && a.chanForecastPick != 0 {
-		if a.chanForecastPick < 0 {
-			s.forecastPreferred = "short"
-		} else {
-			s.forecastPreferred = "long"
+	// Model direction alone issues a record; advance both existing sides
+	// regardless of the user's presentation selection.
+	fresh := a.chanDataFresh()
+	last := bars[len(bars)-1]
+	for _, side := range []string{"long", "short"} {
+		key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), side, scope)
+		snap, exists := entries[key]
+		exists = exists && snap.valid()
+		changed := false
+		if exists && fresh && snap.resume(bars) {
+			changed = true
 		}
-	}
-	if s.forecastPreferred == "" {
-		for _, side := range []string{"long", "short"} {
-			key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), side,scope)
-			if snap, ok := entries[key]; ok && snap.valid() {
-				s.forecastPreferred = side
-				if side == draft.Direction {
-					break
+		var previous *chanForecastSnapshot
+		renew := !exists || snap.terminal() && last.T > snap.Forecast.LastClosedTime
+		// A correction/gap ends the old record; never move its frozen levels.
+		// Wait for a later valid closed bar, not a confirmation button.
+		if exists && (snap.Reason == "history-changed" || snap.Reason == "history-unavailable") {
+			renew = renew && last.T > snap.Ended
+		}
+		if fresh && renew && draft.Direction == side && draft.LastClosedTime == last.T {
+			created := chanForecastSnapshotNow() + a.clock
+			if a.replay.active {
+				created = chanBarAvailableAt(chanForecastBar{Bar: last}, a.interval)
+			}
+			if next, ok := newChanForecastSnapshot(draft, side, bars, old, a.chanRTH(), created, snap); ok {
+				if exists {
+					ended := snap
+					previous = &ended
 				}
+				next.Scope = scope
+				snap, exists, changed = next, true, true
 			}
 		}
-		if s.forecastPreferred == "" && (draft.Direction == "long" || draft.Direction == "short") {
-			s.forecastPreferred = draft.Direction
+		if !exists || !changed {
+			continue
 		}
-	}
-	if s.forecastPreferred == "" {
-		return
-	}
-	if a.chanForecastGen != a.gen || a.chanForecastPick == 0 {
-		a.chanForecastPick = 1
-		if s.forecastPreferred == "short" {
-			a.chanForecastPick = -1
-		}
-		a.chanForecastGen = a.gen
-	}
-	key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), s.forecastPreferred,scope)
-	snap, exists := entries[key]
-	if exists && !snap.valid() {
-		exists = false
-	}
-	changed := false
-	if exists && snap.resume(bars) {
-		changed = true
-	}
-	var previous *chanForecastSnapshot
-	autoRenew := exists && snap.terminal() && snap.Reason != "history-changed" && snap.Reason != "history-unavailable"
-	currentDraft := draft.LastClosedTime == bars[len(bars)-1].T
-	if (!exists || snap.terminal() && (autoRenew || s.forecastRefresh)) && a.chanDataFresh() && currentDraft {
-		created := chanForecastSnapshotNow() + a.clock
-		if a.replay.active {
-			if iv, ok := intervalOf(a.interval); ok {
-				created = barClose(bars[len(bars)-1].T, iv)
-			} else {
-				created = bars[len(bars)-1].T + 1
-			}
-		}
-		if next, ok := newChanForecastSnapshot(draft, s.forecastPreferred, bars, old, a.chanRTH(), created, snap); ok {
-			if exists {
-				ended := snap
-				previous = &ended
-			}
-			next.Scope=scope
-			snap, exists, changed = next, true, true
-			s.forecastRefresh = false
-		}
-	}
-	if !exists {
-		if s.forecast.Status == "ready" && s.forecast.Direction != "neutral" {
-			s.forecast.Status = "insufficient"
-		}
-		return
-	}
-	if changed {
 		if a.replay.active {
 			if previous != nil {
 				history[key] = appendChanForecastHistory(history[key], *previous)
@@ -541,7 +507,28 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 			s.forecastSaveErr = ""
 		}
 	}
-	s.forecastSnapshot, s.forecastSnapshotKey = snap, key
-	s.forecastHistory = history[key]
-	s.forecast = snap.Forecast
+	// Selection is presentation only; follow the model by default.
+	side := draft.Direction
+	if a.chanForecastGen == a.gen && a.chanForecastPick != 0 {
+		side = "long"
+		if a.chanForecastPick < 0 {
+			side = "short"
+		}
+	}
+	if side != "long" && side != "short" {
+		for _, candidate := range []string{"long", "short"} {
+			key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), candidate, scope)
+			if record, ok := entries[key]; ok && record.valid() {
+				side = candidate
+				break
+			}
+		}
+	}
+	s.forecastPreferred = side
+	key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), side, scope)
+	if record, ok := entries[key]; ok && record.valid() {
+		s.forecastSnapshot, s.forecastSnapshotKey = record, key
+		s.forecastHistory = history[key]
+		s.forecast = record.Forecast
+	}
 }
