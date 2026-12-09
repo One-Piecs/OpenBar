@@ -65,7 +65,7 @@ func (a *application) queryV3PermissionView(probe, refresh bool) {
 		defer cancel()
 		var report v3feed.PermissionReport
 		var result v3feed.PermissionProbeReport
-		c,e:=feed.marketClient(1)
+		c, e := feed.marketClient(1)
 		if e == nil {
 			defer c.Close()
 			if probe {

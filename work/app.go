@@ -51,13 +51,13 @@ const (
 )
 
 type hubConfig struct {
-	off         bool
-	v2          bool
-	url, token  string
-	embeddedOff bool
-	region      string
+	off                  bool
+	v2                   bool
+	url, token           string
+	embeddedOff          bool
+	region               string
 	v3URL, v3Token, v3CA string
-	v3EmbeddedOff bool
+	v3EmbeddedOff        bool
 }
 
 // application is the window's state. Everything here belongs to the main
@@ -232,7 +232,7 @@ type application struct {
 	beforeAPIPort            int
 	apiPortInput             string
 	beforeHub                hubConfig
-	hubDraft hubConfig
+	hubDraft                 hubConfig
 	hubTesting               bool
 	hubSource                market.LongbridgeSource
 	hubMeta                  *market.LongbridgeMeta

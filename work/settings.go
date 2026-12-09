@@ -47,7 +47,7 @@ type settings struct {
 	// HubURL and HubToken override local config when non-empty, kept as typed in
 	// settings.json. HubEmbeddedOff disables the built-in OAuth Longbridge Hub
 	// fallback, and HubRegion selects its upstream endpoint region ("" or "cn").
-	HubOff           bool   `json:",omitempty"`
+	HubOff bool `json:",omitempty"`
 	// HubV2 is explicit legacy opt-in. Missing/false selects the V3 cache-only route.
 	HubV2            bool   `json:",omitempty"`
 	HubURL, HubToken string `json:",omitempty"`
@@ -55,7 +55,7 @@ type settings struct {
 	HubRegion        string `json:",omitempty"`
 	// V3 endpoints are machine-local and independent of the V2 rollback config.
 	V3HubURL, V3HubToken, V3HubCA string `json:",omitempty"`
-	V3HubEmbeddedOff bool `json:",omitempty"`
+	V3HubEmbeddedOff              bool   `json:",omitempty"`
 	// Sections are the watchlist's sections in the order they show, by key
 	// (crypto, futures, us); Folded those folded away.
 	Sections []string `json:",omitempty"`

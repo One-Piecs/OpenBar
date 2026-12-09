@@ -35,7 +35,7 @@ func rejectRetiredNativeLaunch(args []string) error {
 	return nil
 }
 func v3NativeDesktopSelected(set settings, child bool, externalURL string) bool {
-	return v3feed.NativeDesktopBuild() && !set.HubOff && !set.HubV2 && !set.V3HubEmbeddedOff && !child && strings.TrimSpace(externalURL) == "" && strings.TrimSpace(set.V3HubURL)==""
+	return v3feed.NativeDesktopBuild() && !set.HubOff && !set.HubV2 && !set.V3HubEmbeddedOff && !child && strings.TrimSpace(externalURL) == "" && strings.TrimSpace(set.V3HubURL) == ""
 }
 func nativePrefsPath(settingsFile string) (string, error) {
 	if !filepath.IsAbs(settingsFile) {

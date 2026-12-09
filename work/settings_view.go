@@ -1,12 +1,12 @@
 package main
 
 import (
-	"os"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -81,7 +81,7 @@ func (a *application) currentHubConfig() hubConfig {
 		token:       a.set.HubToken,
 		embeddedOff: a.set.HubEmbeddedOff,
 		region:      a.set.HubRegion,
-		v3URL:a.set.V3HubURL,v3Token:a.set.V3HubToken,v3CA:a.set.V3HubCA,v3EmbeddedOff:a.set.V3HubEmbeddedOff,
+		v3URL:       a.set.V3HubURL, v3Token: a.set.V3HubToken, v3CA: a.set.V3HubCA, v3EmbeddedOff: a.set.V3HubEmbeddedOff,
 	}
 }
 
@@ -141,7 +141,9 @@ func (a *application) closeSettings(keep bool) {
 	a.hubTestGen++
 	a.cancelHubOAuth()
 	if keep {
-		if err:=a.applyHubDraft();err!=nil{a.notify(lang.T("行情源切换失败，已保留原配置"),"")}
+		if err := a.applyHubDraft(); err != nil {
+			a.notify(lang.T("行情源切换失败，已保留原配置"), "")
+		}
 		nativeChanged := false
 		if a.v3NativeOwner != nil && !a.nativeAuthBusy && a.nativeDraft != a.nativePrefs {
 			next, err := saveDesktopNativePrefs(a.file, a.nativePrefs, a.nativeDraft)
@@ -819,9 +821,9 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 			ui.TextInput(c.Key("v3-hub-token"), &a.hubDraft.v3Token).Password().Width(260).Height(28).FontSize(13).
 				Background(k.field).Placeholder(lang.T("外部服务令牌")).Label(lang.T("Longbridge Hub 令牌"))
 		})
-		if strings.HasPrefix(strings.TrimSpace(a.hubDraft.v3URL),"https://"){
-			row(c,"TLS CA 文件",func(){
-				ui.TextInput(c.Key("v3-hub-ca"),&a.hubDraft.v3CA).Width(260).Height(28).FontSize(13).Background(k.field).Label("TLS CA")
+		if strings.HasPrefix(strings.TrimSpace(a.hubDraft.v3URL), "https://") {
+			row(c, "TLS CA 文件", func() {
+				ui.TextInput(c.Key("v3-hub-ca"), &a.hubDraft.v3CA).Width(260).Height(28).FontSize(13).Background(k.field).Label("TLS CA")
 			})
 		}
 		row(c, "内嵌服务", func() {
@@ -829,55 +831,57 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Checkbox(c.Key("v3-hub-embedded-on"), &embOn, lang.T("启用 OAuth 内嵌服务（无需外部 longbridge-hub）")).Disabled(a.nativeAuthBusy)
 			a.hubDraft.v3EmbeddedOff = !embOn
 		})
-		row(c,"内嵌节点",func(){
-			ui.Text(c,lang.T("国际（默认）")).FontSize(12).TextColor(t.TextMuted)
+		row(c, "内嵌节点", func() {
+			ui.Text(c, lang.T("国际（默认）")).FontSize(12).TextColor(t.TextMuted)
 		})
-		if a.hubDraft != a.currentHubConfig(){
-			ui.Text(c,lang.T("请确认设置后再测试行情或登录。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
-		}else if a.v3NativeOwner != nil && !a.hubDraft.off {
-		ui.Text(c, lang.T("长桥行情引擎已集成到 OpenBar，无需独立服务。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
-		if a.nativeStartupMessage != "" {
-			ui.Text(c, lang.T(a.nativeStartupMessage)).FontSize(12).TextColor(k.amber).MaxWidth(440)
-		}
-		row(c, "OAuth 登录", func() {
-			if a.nativeAuthBusy {
-				if ui.Button(c.Key("native-auth-cancel"), lang.T("取消登录")).Clicked() {
-					a.cancelNativeOAuth()
-				}
-				if a.nativeAuthURL != "" && ui.Button(c.Key("native-auth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
-					_ = a.openExternal(a.nativeAuthURL)
-				}
-				ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
-			} else {
-				label := lang.T("登录 Longbridge OAuth")
-				if a.nativePrefs.ClientID != "" {
-					label = lang.T("重新登录")
-				}
-				if ui.Button(c.Key("native-auth-login"), label).Clicked() {
-					a.startNativeOAuth()
-				}
-				if a.nativePrefs.ClientID != "" {
-					if ui.Button(c.Key("native-auth-logout"), lang.T("退出登录")).Clicked() {
-						a.logoutNativeDesktop()
-					}
-					ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
-				}
+		if a.hubDraft != a.currentHubConfig() {
+			ui.Text(c, lang.T("请确认设置后再测试行情或登录。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		} else if a.v3NativeOwner != nil && !a.hubDraft.off {
+			ui.Text(c, lang.T("长桥行情引擎已集成到 OpenBar，无需独立服务。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+			if a.nativeStartupMessage != "" {
+				ui.Text(c, lang.T(a.nativeStartupMessage)).FontSize(12).TextColor(k.amber).MaxWidth(440)
 			}
-		})
-		if !a.nativeAuthBusy && a.nativePrefs.MemberID != "" {
-			row(c, "历史缓存", func() {
-				ui.Checkbox(c.Key("native-retention"), &a.nativeDraft.RetentionAllowed, lang.T("允许在本机保留已授权的历史行情"))
+			row(c, "OAuth 登录", func() {
+				if a.nativeAuthBusy {
+					if ui.Button(c.Key("native-auth-cancel"), lang.T("取消登录")).Clicked() {
+						a.cancelNativeOAuth()
+					}
+					if a.nativeAuthURL != "" && ui.Button(c.Key("native-auth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
+						_ = a.openExternal(a.nativeAuthURL)
+					}
+					ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
+				} else {
+					label := lang.T("登录 Longbridge OAuth")
+					if a.nativePrefs.ClientID != "" {
+						label = lang.T("重新登录")
+					}
+					if ui.Button(c.Key("native-auth-login"), label).Clicked() {
+						a.startNativeOAuth()
+					}
+					if a.nativePrefs.ClientID != "" {
+						if ui.Button(c.Key("native-auth-logout"), lang.T("退出登录")).Clicked() {
+							a.logoutNativeDesktop()
+						}
+						ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
+					}
+				}
 			})
-		}
-		ui.Text(c, lang.T("授权将在浏览器完成。同账户重新授权保留原历史缓存；切换账户使用独立缓存。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+			if !a.nativeAuthBusy && a.nativePrefs.MemberID != "" {
+				row(c, "历史缓存", func() {
+					ui.Checkbox(c.Key("native-retention"), &a.nativeDraft.RetentionAllowed, lang.T("允许在本机保留已授权的历史行情"))
+				})
+			}
+			ui.Text(c, lang.T("授权将在浏览器完成。同账户重新授权保留原历史缓存；切换账户使用独立缓存。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 
-		}else if !a.hubDraft.off && v3NativeDesktopSelected(a.set,a.v3LocalChild,os.Getenv("OPENBAR_V3_HUB_URL")){
-			ui.Text(c,lang.T("重新打开 OpenBar 后启用内嵌长桥行情引擎。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		} else if !a.hubDraft.off && v3NativeDesktopSelected(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) {
+			ui.Text(c, lang.T("重新打开 OpenBar 后启用内嵌长桥行情引擎。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 		}
-		if !a.hubDraft.off && a.hubDraft == a.currentHubConfig(){
-			a.v3PermissionPanel(c,t,k)
-		}else{a.resetV3PermissionView()}
-		ui.Text(c,lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		if !a.hubDraft.off && a.hubDraft == a.currentHubConfig() {
+			a.v3PermissionPanel(c, t, k)
+		} else {
+			a.resetV3PermissionView()
+		}
+		ui.Text(c, lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	}
 	if a.hubDraft.v2 {
 		row(c, "服务地址", func() {
@@ -896,66 +900,66 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		row(c, "内嵌节点", func() {
 			a.dropdown(c, "内嵌节点", hubRegions, a.hubDraft.region, func(v string) { a.hubDraft.region = v }).Width(200)
 		})
-		if a.hubDraft != a.currentHubConfig(){
-			ui.Text(c,lang.T("请确认设置后再测试行情或登录。")).FontSize(12).TextColor(t.TextMuted)
-		}else{
-		row(c, "OAuth 登录", func() {
-			hasAuth := a.embeddedHub != nil && a.embeddedHub.HasSavedAuth()
-			switch {
-			case a.hubOAuthLoggingIn:
-				if ui.Button(c.Key("hub-oauth-cancel"), lang.T("取消登录")).Clicked() {
-					a.cancelHubOAuth()
-				}
-				if a.hubOAuthURL != "" && ui.Button(c.Key("hub-oauth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
-					_ = a.openExternal(a.hubOAuthURL)
-				}
-				ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
-			case hasAuth:
-				if ui.Button(c.Key("hub-oauth-login"), lang.T("重新登录")).Clicked() {
-					a.startHubOAuth()
-				}
-				if ui.Button(c.Key("hub-oauth-logout"), lang.T("退出登录")).Clicked() {
-					a.logoutHubOAuth()
-				}
-				ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
-			default:
-				if ui.Button(c.Key("hub-oauth-login"), lang.T("登录 Longbridge OAuth")).Clicked() {
-					a.startHubOAuth()
-				}
-				ui.Text(c, lang.T("未登录（仅在本地/手工服务不可用时使用）")).FontSize(12).TextColor(t.TextMuted).MaxWidth(240)
-			}
-		})
-		if a.hubOAuthErr != "" {
-			ui.Text(c, lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).FontSize(12).TextColor(k.downInk).MaxWidth(440)
-		}
-		row(c, "行情权限", func() {
-			if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() {
-				a.queryHubMeta()
-			}
-			switch {
-			case a.hubTesting:
-				ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
-			case a.hubTestErr != "":
-				ui.Text(c, lang.F("查询失败：%s", shorten(a.hubTestErr, 60))).FontSize(12).TextColor(k.downInk).MaxWidth(210)
-			case a.hubMeta != nil && !a.hubMeta.Ready:
-				ui.Text(c, lang.F("未就绪：%s", shorten(cmp.Or(a.hubMeta.Reason, a.hubMeta.Status, "unavailable"), 50))).FontSize(12).TextColor(k.amber).MaxWidth(210)
-			case a.hubMeta != nil:
-				srcLabel := hubSourceLabel(a.hubSource)
-				status := lang.T("已连接")
+		if a.hubDraft != a.currentHubConfig() {
+			ui.Text(c, lang.T("请确认设置后再测试行情或登录。")).FontSize(12).TextColor(t.TextMuted)
+		} else {
+			row(c, "OAuth 登录", func() {
+				hasAuth := a.embeddedHub != nil && a.embeddedHub.HasSavedAuth()
 				switch {
-				case srcLabel != "" && a.hubMeta.AuthMode != "":
-					status = lang.F("已连接 · %s（%s）", srcLabel, a.hubMeta.AuthMode)
-				case srcLabel != "":
-					status = lang.F("已连接 · %s", srcLabel)
-				case a.hubMeta.AuthMode != "":
-					status = lang.F("已连接（%s）", a.hubMeta.AuthMode)
+				case a.hubOAuthLoggingIn:
+					if ui.Button(c.Key("hub-oauth-cancel"), lang.T("取消登录")).Clicked() {
+						a.cancelHubOAuth()
+					}
+					if a.hubOAuthURL != "" && ui.Button(c.Key("hub-oauth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
+						_ = a.openExternal(a.hubOAuthURL)
+					}
+					ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
+				case hasAuth:
+					if ui.Button(c.Key("hub-oauth-login"), lang.T("重新登录")).Clicked() {
+						a.startHubOAuth()
+					}
+					if ui.Button(c.Key("hub-oauth-logout"), lang.T("退出登录")).Clicked() {
+						a.logoutHubOAuth()
+					}
+					ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
+				default:
+					if ui.Button(c.Key("hub-oauth-login"), lang.T("登录 Longbridge OAuth")).Clicked() {
+						a.startHubOAuth()
+					}
+					ui.Text(c, lang.T("未登录（仅在本地/手工服务不可用时使用）")).FontSize(12).TextColor(t.TextMuted).MaxWidth(240)
 				}
-				ui.Text(c, status).FontSize(12).TextColor(k.upInk)
+			})
+			if a.hubOAuthErr != "" {
+				ui.Text(c, lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).FontSize(12).TextColor(k.downInk).MaxWidth(440)
 			}
-		})
-		if a.hubMeta != nil {
-			a.hubMetaCard(c, t, k, a.hubMeta)
-		}
+			row(c, "行情权限", func() {
+				if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() {
+					a.queryHubMeta()
+				}
+				switch {
+				case a.hubTesting:
+					ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
+				case a.hubTestErr != "":
+					ui.Text(c, lang.F("查询失败：%s", shorten(a.hubTestErr, 60))).FontSize(12).TextColor(k.downInk).MaxWidth(210)
+				case a.hubMeta != nil && !a.hubMeta.Ready:
+					ui.Text(c, lang.F("未就绪：%s", shorten(cmp.Or(a.hubMeta.Reason, a.hubMeta.Status, "unavailable"), 50))).FontSize(12).TextColor(k.amber).MaxWidth(210)
+				case a.hubMeta != nil:
+					srcLabel := hubSourceLabel(a.hubSource)
+					status := lang.T("已连接")
+					switch {
+					case srcLabel != "" && a.hubMeta.AuthMode != "":
+						status = lang.F("已连接 · %s（%s）", srcLabel, a.hubMeta.AuthMode)
+					case srcLabel != "":
+						status = lang.F("已连接 · %s", srcLabel)
+					case a.hubMeta.AuthMode != "":
+						status = lang.F("已连接（%s）", a.hubMeta.AuthMode)
+					}
+					ui.Text(c, status).FontSize(12).TextColor(k.upInk)
+				}
+			})
+			if a.hubMeta != nil {
+				a.hubMetaCard(c, t, k, a.hubMeta)
+			}
 		}
 		ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；连接顺序为本地服务（环境变量 / hub.local.env）> 手工配置地址和令牌 > OAuth 登录内嵌服务。关闭总开关后将直接走 Yahoo / 东方财富。")).
 			FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
