@@ -42,7 +42,7 @@ func TestChanAnalysisUsesRawBarsOnRenko(t *testing.T) {
 		t.Fatalf("MA used %d bars; want %d bricks", n, len(display))
 	}
 	tt := newTester(a, true)
-	click(t, tt, "缠论")
+	click(t, tt, "价位")
 	if !tt.HasText("砖形图暂不显示缠论结构线，方案仍按原始K线计算。") {
 		t.Fatal("missing Renko Chan explanation")
 	}

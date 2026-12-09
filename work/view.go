@@ -93,7 +93,9 @@ func (a *application) render(c *ui.Context) {
 					a.watchBandView(c, t, k)
 				}
 			})
-			if a.set.OrderBook {
+			if a.set.ChanPricePane {
+				a.chanPricePanel(c, t, k)
+			} else if a.set.OrderBook {
 				a.orderBookPanel(c, t, k)
 			}
 			if a.set.GEX {
@@ -643,22 +645,17 @@ func (a *application) chart(c *ui.Context, t *ui.Theme, k palette) {
 			}
 			ui.Row(c.Key("chan-plan-toggle")).Absolute().Top(top).Right(axisW + 12).Gap(3).Children(func() {
 				calloutsBtn := ui.ButtonBase(c.Key("chan-callouts-toggle")).Padding(5, 10).Radius(4).Cursor(ui.CursorPointer).
-					Label(lang.T("价位")).Tooltip(lang.T("显示或隐藏图表上的预判和计划价位标注"))
+					Label(lang.T("价位")).Tooltip(lang.T("打开或关闭缠论价位面板"))
 				calloutsColor := k.text
-				if showCallouts {
+				if a.set.ChanPricePane {
 					calloutsBtn.Background(k.accent)
 					calloutsColor = ui.Hex("#ffffff")
 				} else {
 					calloutsBtn.Background(k.field)
 				}
 				if calloutsBtn.Children(func() { ui.Text(c, lang.T("价位")).FontSize(12).TextColor(calloutsColor) }).Clicked() {
-					ind.fix()
-					if showCallouts {
-						ind.Params[7] = 0
-					} else {
-						ind.Params[7] = 1
-					}
-					a.save()
+					a.toggleChanPricePane()
+					c.Invalidate()
 				}
 				if !showCallouts {
 					return
@@ -1267,7 +1264,7 @@ func (a *application) watchMaxWidth() float32 {
 		return watchMaxW
 	}
 	room := a.winW - chartMinW
-	if a.set.OrderBook {
+	if a.set.OrderBook || a.set.ChanPricePane {
 		room -= orderBookWidth
 	}
 	if a.set.GEX {

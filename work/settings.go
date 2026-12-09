@@ -80,6 +80,7 @@ type settings struct {
 	BrushTool    string  `json:",omitempty"`
 	FibTool      string  `json:",omitempty"`
 	OrderBook    bool    `json:",omitempty"`
+	ChanPricePane bool   `json:",omitempty"` // docked Chan outlook and plans
 	GEX          bool    `json:",omitempty"` // the options gamma panel open
 	NotesAll     bool    `json:",omitempty"`
 	AlertsEvery  bool    `json:",omitempty"`
