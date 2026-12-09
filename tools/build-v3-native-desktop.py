@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = runpy.run_path(str(ROOT / "tools/check-v3-native-module.py"))
@@ -79,12 +80,32 @@ def verify(binary, hub, patched):
     return hashlib.sha256(binary.read_bytes()).hexdigest()
 
 
+def verify_update(package, rel, version, slug, sha):
+    archive = package / f"openbar-{version}-{slug}.tar.gz"
+    manifest = package / f"update-{slug}.json"
+    require(archive.is_file() and manifest.is_file(), "missing signed update artifacts")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    require(data.get("version") == version and bool(data.get("signature")),
+            "missing version or signature in update manifest")
+    with tarfile.open(archive, "r:gz") as tar:
+        entries = [item for item in tar if item.isfile() and
+                   (item.name == rel or item.name.endswith("/" + rel))]
+        require(len(entries) == 1, "update payload executable missing or ambiguous")
+        with tar.extractfile(entries[0]) as binary:
+            digest = hashlib.file_digest(binary, "sha256").hexdigest()
+        require(digest == sha, "update payload differs from verified Native executable")
+
+
 def main():
-    require(len(sys.argv) == 4, "usage: build-v3-native-desktop.py PINNED_HUB MYGO OUT")
-    hub, mygo, out = (Path(p).resolve() for p in sys.argv[1:])
-    require(mygo.is_file() and not out.exists(), "missing MyGo or output already exists")
+    signed = len(sys.argv) == 5 and sys.argv[4] == "--signed"
+    require(len(sys.argv) == 4 or signed, "usage: build-v3-native-desktop.py PINNED_HUB MYGO OUT [--signed]")
+    hub, mygo, out = (Path(p).resolve() for p in sys.argv[1:4])
+    require(mygo.is_file() and not any((out / p).exists() for p in
+            ("darwin-arm64", "windows-amd64")), "missing MyGo or platform output already exists")
+    key = os.environ.get("MYGO_UPDATER_PRIVATE_KEY", "")
+    require(not signed or bool(key), "signed build requires updater key")
     original = {p: (ROOT / "work" / p).read_bytes() for p in ("go.mod", "go.sum", "mygo.json")}
-    manifest = {"hub_commit": PIN, "native_build": True, "signed": False,
+    manifest = {"hub_commit": PIN, "native_build": True, "signed": signed,
                 "production_ready": False, "artifacts": {}}
     with tempfile.TemporaryDirectory(prefix="openbar-native-packages-") as tmp:
         temp = Path(tmp)
@@ -101,10 +122,13 @@ def main():
         config = json.loads((work / "mygo.json").read_text(encoding="utf-8"))
         # Unsigned candidates cannot be offered as updater payloads. Disable
         # the updater only in this staged test configuration.
-        config.pop("updates", None)
-        (work / "mygo.json").write_text(json.dumps(config, indent=2) + "\n",
-                                        encoding="utf-8")
+        if not signed:
+            config.pop("updates", None)
+            (work / "mygo.json").write_text(json.dumps(config, indent=2) + "\n",
+                                            encoding="utf-8")
         build_env = dict(ENV, GOFLAGS="-mod=readonly -tags=" + TAGS)
+        if signed:
+            build_env["MYGO_UPDATER_PRIVATE_KEY"] = key
         for target, rel in (
             ("windows/amd64", "OpenBar.exe"),
             ("darwin/arm64", "OpenBar.app/Contents/MacOS/OpenBar"),
@@ -112,11 +136,15 @@ def main():
             slug = target.replace("/", "-")
             tree = temp / slug
             shutil.copytree(stage, tree)
-            run(mygo, "build", "-skip-installer", "-skip-dmg", "-platform", target,
-                cwd=tree / "work", env=build_env)
+            flags = ["build", "-skip-installer", "-platform", target]
+            if not signed or sys.platform != "darwin":
+                flags.append("-skip-dmg")
+            run(mygo, *flags, cwd=tree / "work", env=build_env)
             package = tree / "outputs" / slug
             binary = package / rel
             sha = verify(binary, hub, patched)
+            if signed:
+                verify_update(package, rel, config['version'], slug, sha)
             for f in package.rglob("*"):
                 require(not ((f.is_file() or f.is_symlink()) and
                              f.name.lower() in ("longbridge-hub", "longbridge-hub.exe")),
@@ -129,7 +157,7 @@ def main():
             "Hub checkout changed")
     (out / "native-package-manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print("Unsigned Native desktop package candidate verified; no publication.")
+    print("Native desktop packages verified; no publication by builder.")
 
 
 if __name__ == "__main__":

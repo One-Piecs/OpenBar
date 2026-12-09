@@ -105,7 +105,7 @@ def main():
             "-tags=hub_native_sdk,openbar_v3_native", "./market/...", cwd=ROOT / "work")
         # Windows can execute desktop tests; Linux also cross-compiles the
         # actual Native desktop binary without consuming a macOS runner.
-        if os.name == "nt":
+        if os.name == "nt" or sys.platform == "darwin":
             run("go", "test", "-modfile=" + str(mod), "-mod=mod",
                 "-count=1", "-tags=hub_native_sdk,openbar_v3_native",
                 ".", cwd=ROOT / "work")

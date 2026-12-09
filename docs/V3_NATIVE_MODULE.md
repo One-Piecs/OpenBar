@@ -196,3 +196,10 @@ Settings visibility format baseline f8e9924: six affected Go files checked
 with the selected toolchain, one changed, and formatter idempotence passed.
 The one-shot formatter workflow is removed; ordinary Native CI enforces
 formatting and the actual desktop UI regression.
+
+Release correction: GitHub Release uses the same verified Native builder as
+unsigned candidates, with updater signing enabled. The final binaries and
+full update payloads must match, and macOS release validation runs patched
+Native tests. Linux retains the existing App/zip fallback. V2 action rows
+remain visible during protocol drafts, but clicks require committed config.
+Local release CLI still needs to be migrated; do not publish with it.

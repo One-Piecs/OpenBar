@@ -913,9 +913,11 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		row(c, "内嵌节点", func() {
 			a.dropdown(c, "内嵌节点", hubRegions, a.hubDraft.region, func(v string) { a.hubDraft.region = v }).Width(200)
 		})
-		if a.hubDraft != a.currentHubConfig() {
+		pending := a.hubDraft != a.currentHubConfig()
+		if pending {
 			ui.Text(c, lang.T("请确认设置后再测试行情或登录。")).FontSize(12).TextColor(t.TextMuted)
-		} else {
+		}
+		{
 			row(c, "OAuth 登录", func() {
 				hasAuth := a.embeddedHub != nil && a.embeddedHub.HasSavedAuth()
 				switch {
@@ -928,15 +930,15 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 					}
 					ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
 				case hasAuth:
-					if ui.Button(c.Key("hub-oauth-login"), lang.T("重新登录")).Clicked() {
+					if ui.Button(c.Key("hub-oauth-login"), lang.T("重新登录")).Clicked() && !pending {
 						a.startHubOAuth()
 					}
-					if ui.Button(c.Key("hub-oauth-logout"), lang.T("退出登录")).Clicked() {
+					if ui.Button(c.Key("hub-oauth-logout"), lang.T("退出登录")).Clicked() && !pending {
 						a.logoutHubOAuth()
 					}
 					ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
 				default:
-					if ui.Button(c.Key("hub-oauth-login"), lang.T("登录 Longbridge OAuth")).Clicked() {
+					if ui.Button(c.Key("hub-oauth-login"), lang.T("登录 Longbridge OAuth")).Clicked() && !pending {
 						a.startHubOAuth()
 					}
 					ui.Text(c, lang.T("未登录（仅在本地/手工服务不可用时使用）")).FontSize(12).TextColor(t.TextMuted).MaxWidth(240)
@@ -946,7 +948,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Text(c, lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).FontSize(12).TextColor(k.downInk).MaxWidth(440)
 			}
 			row(c, "行情权限", func() {
-				if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() {
+				if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() && !pending {
 					a.queryHubMeta()
 				}
 				switch {
@@ -970,7 +972,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 					ui.Text(c, status).FontSize(12).TextColor(k.upInk)
 				}
 			})
-			if a.hubMeta != nil {
+			if !pending && a.hubMeta != nil {
 				a.hubMetaCard(c, t, k, a.hubMeta)
 			}
 		}

@@ -423,3 +423,26 @@ func TestV3EmbeddedSettingsActionsVisible(t *testing.T) {
 	}
 	click(t, tt, "取消")
 }
+
+func TestHubProtocolDraftKeepsActionsVisible(t *testing.T) {
+	t.Setenv("OPENBAR_V3_HUB_URL", "")
+	a := testApp()
+	a.set.HubV2 = false
+	a.set.HubOff = false
+	a.set.V3HubURL = ""
+	a.set.V3HubEmbeddedOff = false
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	openSettings(t, tt, "数据源")
+	for _, v2 := range []bool{true, false, true} {
+		a.hubDraft.v2 = v2
+		a.hubDraft.region = "cn"
+		tt.Frame()
+		for _, want := range []string{"OAuth 登录", "行情权限", "测试并查询行情"} {
+			if !tt.HasText(want) {
+				t.Fatalf("protocol v2=%v hides %q", v2, want)
+			}
+		}
+	}
+	click(t, tt, "取消")
+}

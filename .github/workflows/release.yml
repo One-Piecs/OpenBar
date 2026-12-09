@@ -49,6 +49,14 @@ jobs:
         with:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: 4cee1da5eb7a08a0d985be405d3036cac5346a67
+          path: hub-native-source
+          persist-credentials: false
+      - name: Verified Native macOS module and desktop tests
+        run: python3 tools/check-v3-native-module.py hub-native-source
       - name: Native macOS vet and tests
         working-directory: work
         run: |
@@ -76,6 +84,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/longbridge-hub
+          ref: 4cee1da5eb7a08a0d985be405d3036cac5346a67
+          path: hub-native-source
+          persist-credentials: false
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
@@ -295,7 +309,7 @@ jobs:
         if: steps.meta.outputs.skip_tests != 'true'
         run: cd work && go test ./...
 
-      - name: Build signed macOS and Windows bundles in parallel
+      - name: Build verified Native signed macOS and Windows bundles
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -314,7 +328,7 @@ jobs:
             GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
             GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
           )
-          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+          python3 tools/build-v3-native-desktop.py hub-native-source "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs" --signed
 
       - name: Package release assets and validate update manifests
         env:
