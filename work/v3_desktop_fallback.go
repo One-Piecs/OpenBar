@@ -113,7 +113,8 @@ var (
 // V3 endpoint may have independent all-session snapshots; strict readers
 // must not have their requested session rewritten.
 func nativeDesktopSessionUnsupported(v v3ChartFeed, sym, iv string) bool {
-	return v.owner != nil && v.fallback != nil && v.extended && market.IsUSStock(sym) && v3ChartMinutes(iv) > 0
+	interval, ok := market.ParseInterval(iv)
+	return v.owner != nil && v.fallback != nil && v.extended && market.IsUSStock(sym) && ok && interval.Intraday()
 }
 
 // During the ordinary US regular session, nonempty history is not sufficient
