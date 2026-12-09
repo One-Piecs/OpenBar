@@ -457,6 +457,8 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 	switch {
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
+	case a.marketSourceDegraded():
+		text,col=lang.T("备用行情"),k.amber
 	case a.marketHistoryUncertain():
 		text,col=lang.T("行情待补数"),k.amber
 	case a.stream == live && a.delay() > 0:

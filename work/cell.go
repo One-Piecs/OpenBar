@@ -34,6 +34,7 @@ type cell struct {
 	ctx              context.Context
 	stop             context.CancelFunc
 	share            *sharedFeed // the feed bringing its bars
+	marketSource     *marketSourceEpoch // UI-applied provider seed
 	loading          bool        // the first page is on its way
 	older            bool        // a page further back is on its way
 	atStart          bool        // the market's first bar is loaded
@@ -201,6 +202,7 @@ type sharedFeed struct {
 	// Nonzero until an overlapping recovery page reaches this local anchor.
 	recoveryAnchor atomic.Int64
 	integrity marketCandleIntegrity
+	marketSource atomic.Pointer[marketSourceEpoch]
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME
@@ -260,6 +262,7 @@ func (a *application) joinFeed(key string) bool {
 		a.bars, a.atStart, a.err, a.stream = slices.Clone(peer.live()), peer.atStart, peer.err, peer.stream
 		a.funding, a.fundingOf = peer.funding, peer.fundingOf
 		a.loading = false
+		a.cell.marketSource=peer.marketSource
 		break
 	}
 	return true

@@ -257,6 +257,7 @@ var en = map[string]string{
 	"实时":     "Live",
 	"重连中":    "Reconnecting",
 	"行情待补数": "History gap",
+	"备用行情": "Fallback data",
 	"%s的行情免费的都晚 %d 分钟：价格是交易所的真实成交，只是晚到": "Free %s quotes all come %d minutes late: the prices are the exchange's real trades, only late",
 	"K 线没加载上":       "The bars did not load",
 	"正在加载 %s …":     "Loading %s …",

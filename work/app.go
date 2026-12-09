@@ -568,6 +568,7 @@ func (a *application) open(sym, iv string) {
 	}
 	a.park()
 	a.gen++
+	a.cell.marketSource=nil
 	a.ctx, a.stop = context.WithCancel(context.Background())
 	if sym != a.symbol { // undo stays with the market it was done on
 		a.undo, a.redo, a.lastEdit = nil, nil, ""
@@ -645,11 +646,19 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
-	bars, err := feed.Klines(ctx, sym, iv, 0, 1000)
+	var bars []market.Bar
+	var err error
+	var initialSource *marketSourceEpoch
+	if lb,ok:=feed.(market.Longbridge);ok{
+		var source market.ChartSource
+		bars,source,err=lb.ChartSeed(ctx,sym,iv)
+		if err==nil{initialSource=f.beginMarketSource(source)}
+	}else{bars,err=feed.Klines(ctx,sym,iv,0,1000)}
 	if ctx.Err() != nil {
 		return
 	}
 	a.post(func() {
+		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=initialSource{return}
 		if err != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
@@ -659,6 +668,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				a.err = shorten(errText(err), 160)
 				return
 			}
+			a.cell.marketSource=initialSource
 			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
 				a.invalidateWaveInputs(sym, iv)
@@ -680,13 +690,15 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		var heard atomic.Bool
 		onBar := func(bar market.Bar, closed bool, _ int64) {
 			heard.Store(true)
+			sourceEpoch:=f.marketSource.Load()
 			recovery.mark(bar.T)
 			a.post(func() {
-				if ctx.Err() != nil || a.feeds[f.key] != f {
+				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
 					return
 				}
 				var liveBars []market.Bar
 				a.each(f, func() {
+					if a.cell.marketSource!=sourceEpoch{return}
 					a.stream = live
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
@@ -696,30 +708,31 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						a.quotes[sym] = q
 					}
 				})
-				if a.quotes[sym].ExchangeTime == 0 {
-					a.onPrice(sym, bar.C)
-				}
-				if len(liveBars) > 0 {
-					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
+				if len(liveBars)>0 {
+					if a.quotes[sym].ExchangeTime == 0 {a.onPrice(sym,bar.C)}
+					a.checkIndicatorAlerts(sym,iv,liveBars,closed)
 				}
 			})
 		}
 		if lb, ok := feed.(market.Longbridge); ok {
-			lb.StreamWithCorrections(ctx, sym, iv, onBar, func(p market.CandlePricePreview) {
-				a.publishCandlePreview(ctx, f, iv, p)
-			}, func() {
-				if ctx.Err() == nil {
-					select { case f.recoverMarket <- struct{}{}: default: }
-				}
-			},func(rows []market.Bar){
-				a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)
-			},func(n market.CandleIntegrityNotice){
-				if ctx.Err()!=nil {return}
-				f.integrity.note(n)
-				a.post(func(){
-					if ctx.Err()!=nil || a.feeds[f.key]!=f{return}
-					if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
-				})
+			sourceEpoch:=f.marketSource.Load()
+			if sourceEpoch==nil{return}
+			lb.StreamChart(ctx,sym,iv,sourceEpoch.source,market.ChartStreamHooks{
+				Bar:func(source market.ChartSource,b market.Bar,closed bool,at int64){
+					if epoch:=f.marketSource.Load();epoch!=nil && epoch.source==source{onBar(b,closed,at)}
+				},
+				Preview:func(p market.CandlePricePreview){a.publishCandlePreview(ctx,f,iv,p)},
+				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
+				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)},
+				Integrity:func(n market.CandleIntegrityNotice){
+					if ctx.Err()!=nil{return}
+					f.integrity.note(n)
+					a.post(func(){
+						if ctx.Err()!=nil || a.feeds[f.key]!=f{return}
+						if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
+					})
+				},
+				Switch:func(source market.ChartSource,rows []market.Bar){a.replaceMarketSource(ctx,f,sym,iv,source,rows)},
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)
@@ -739,18 +752,22 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		got, err := feed.Klines(ctx, sym, iv, 0, 1000)
-		if lb, ok := feed.(market.Longbridge); ok {
-			if fresh, freshErr := lb.FreshKlines(ctx, sym, iv, 1000); freshErr == nil && len(fresh) > 0 {
-				got, err = fresh, nil
+		sourceEpoch:=f.marketSource.Load()
+		var got []market.Bar
+		var err error
+		if lb,ok:=feed.(market.Longbridge);ok && sourceEpoch!=nil {
+			got,err=lb.ChartKlinesAt(ctx,sym,iv,0,1000,sourceEpoch.source)
+			if sourceEpoch.source==market.ChartHub {
+				if fresh,freshErr:=lb.FreshKlines(ctx,sym,iv,1000);freshErr==nil&&len(fresh)>0{got,err=fresh,nil}
 			}
-		}
+		}else{got,err=feed.Klines(ctx,sym,iv,0,1000)}
 		if err == nil && len(got) > 0 {
 			a.post(func() {
-				if ctx.Err() != nil || a.feeds[f.key] != f {
+				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
 					return
 				}
 				a.each(f, func() {
+					if a.cell.marketSource!=sourceEpoch{return}
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
 					live := a.live()
@@ -901,10 +918,17 @@ func (a *application) loadOlder() {
 	}
 	a.older = true
 	c, ctx, gen, sym, iv, end, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.bars[0].T-1, a.barFeed(a.symbol)
+	f:=a.share
+	var sourceEpoch *marketSourceEpoch
+	if f!=nil{sourceEpoch=f.marketSource.Load()}
 	a.spawn(func() {
-		got, err := feed.Klines(ctx, sym, iv, end, 1000)
+		var got []market.Bar
+		var err error
+		if lb,ok:=feed.(market.Longbridge);ok && sourceEpoch!=nil {
+			got,err=lb.ChartKlinesAt(ctx,sym,iv,end,1000,sourceEpoch.source)
+		}else{got,err=feed.Klines(ctx,sym,iv,end,1000)}
 		a.post(func() {
-			if gen != c.gen {
+			if gen != c.gen || (f!=nil && (f.marketSource.Load()!=sourceEpoch || c.marketSource!=sourceEpoch)) {
 				return
 			}
 			a.on(c, func() { a.olderCame(got, err) })

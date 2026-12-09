@@ -23,3 +23,11 @@ func TestMarketShortGapRequiresExactClosedSnapshot(t *testing.T){
 	s.verify([]market.Bar{bar(120_000)},s.version(),300_000,60_000)
 	if !s.uncertain(){t.Fatal("unknown coverage cleared by recent page")}
 }
+
+func TestMarketSourceEpochNeverReusesGeneration(t *testing.T){
+	f:=&sharedFeed{}
+	a:=f.beginMarketSource(market.ChartHub)
+	b:=f.beginMarketSource(market.ChartFallback)
+	c:=f.beginMarketSource(market.ChartHub)
+	if a==b || a==c || b==c || f.marketSource.Load()!=c{t.Fatal("source generation reused")}
+}

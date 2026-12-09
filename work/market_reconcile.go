@@ -74,6 +74,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		case <-f.previewRecovery:
 			count = 5
 		}
+		sourceEpoch:=f.marketSource.Load()
+		if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub{continue}
 		rev := watermark.version()
 		integrityCut:=f.integrity.version()
 		requestedAt:=time.Now().UnixMilli()
@@ -104,7 +106,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			continue
 		}
 		a.post(func() {
-			if ctx.Err() != nil || a.feeds[f.key] != f {
+			if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
 				return
 			}
 			rows := watermark.safe(got, rev)
@@ -114,6 +116,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			var recovered []market.Bar
 			allConnected := true
 			a.each(f, func() {
+				if a.cell.marketSource!=sourceEpoch{allConnected=false;return}
 				before := a.live()
 				if len(before)>0 && !marketRecoveryOverlaps(before,got) {
 					allConnected=false
@@ -181,21 +184,24 @@ func (f *sharedFeed) requireMarketAnchor(anchor int64){
 }
 
 func (a *application) marketHistoryUncertain()bool{
-	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain())
+	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain() || a.marketSourceDegraded())
 }
 
 // Apply Hub history revisions on the UI thread, never through onPrice or
 // checkIndicatorAlerts. A newer push received before the UI consumes the
 // correction wins, as it does for an in-flight recovery snapshot.
 func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFeed,sym,iv string,rows []market.Bar,w *marketBarWatermark){
+	sourceEpoch:=f.marketSource.Load()
+	if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub{return}
 	for _,row:=range rows {w.mark(row.T)}
 	rev:=w.version()
 	a.post(func(){
-		if ctx.Err()!=nil || a.feeds[f.key]!=f {return}
+		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=sourceEpoch{return}
 		rows:=w.safe(rows,rev)
 		if len(rows)==0{return}
 		var recovered []market.Bar
 		a.each(f,func(){
+			if a.cell.marketSource!=sourceEpoch{return}
 			before:=a.live()
 			if len(before)==0{return}
 			// A correction must fit the retained chart; a disjoint extension

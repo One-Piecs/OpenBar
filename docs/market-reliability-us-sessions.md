@@ -85,3 +85,16 @@ query cannot be cleared by the older response. Unknown or overflow coverage
 is sticky for the feed lifetime; reopening starts a new feed, not proof of
 historical completeness. An ambiguous forming candle may still be displayed,
 but is not deemed verified by this mechanism.
+
+## Main chart provider boundary
+
+The primary chart binds its seed, live stream and history paging to either
+Hub or the original fallback Feed. A provider change requires a nonempty
+replacement seed, not a merge of two price bases. A source-generation token
+invalidates late callbacks and in-flight history/repair queries. Source
+changes reset replay and automation authority; fallback is displayed as
+degraded and is not eligible for automation. Old loaded history is replaced
+only on a successful switch. This is outer-provider isolation, not a claim
+that Yahoo's internal backup providers, compare charts, corporate-action
+factors or auxiliary wave inputs have identical bases. Those need separate
+validation. The public Feed interface is unchanged.
