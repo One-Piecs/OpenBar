@@ -240,6 +240,10 @@ func (a *application) seriesFor(ind *indicator) *series {
 	if k.key == "chan" {
 		bars=a.chanClosedInput()
 	}
+	if k.script != nil && k.script.BacktestOnly {
+		a.syncNativeBacktest(ind, k, s, a.chanClosedInput(), env, key)
+		return s
+	}
 	if k.key == "wave" || k.key == "autofib" {
 		bars = a.splitWaveClosedBars()
 	}

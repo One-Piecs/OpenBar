@@ -96,6 +96,9 @@ func (a *application) render(c *ui.Context) {
 			if a.set.ChanPricePane {
 				a.chanPricePanel(c, t, k)
 			}
+			if a.set.WavePane {
+				a.waveDockPanel(c, t, k)
+			}
 			if a.set.OrderBook {
 				a.orderBookPanel(c, t, k)
 			}
@@ -1280,7 +1283,10 @@ func (a *application) watchMaxWidth() float32 {
 		room -= orderBookWidth
 	}
 	if a.set.ChanPricePane {
-		room -= orderBookWidth
+		room -= a.chanPriceWidth()
+	}
+	if a.set.WavePane {
+		room -= a.waveDockWidth()
 	}
 	if a.set.GEX {
 		room -= gexWidth

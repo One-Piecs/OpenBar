@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"strings"
 	"time"
 
 	"candle/market"
@@ -616,6 +617,25 @@ func (a *application) waveFeedFor(symbol string) market.Feed {
 	return feed
 }
 
+// Only stable, non-secret diagnostics cross the Hub request boundary.
+// Preserve the reason that matters to Wave without showing URLs or tokens.
+func waveHubHistoryDiagnostic(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case strings.Contains(err.Error(), "ambiguous history row"):
+		return "AMBIGUOUS_HISTORY"
+	case strings.Contains(err.Error(), "conflicting longbridge candle timestamp"):
+		return "CONFLICTING_CANDLES"
+	case strings.Contains(err.Error(), "invalid longbridge candle session"):
+		return "INVALID_SESSION"
+	case strings.Contains(err.Error(), "invalid longbridge candle"):
+		return "INVALID_OHLCV"
+	default:
+		return market.HubDiagnostic(err)
+	}
+}
+
 type wavePinnedHub struct{market.Longbridge}
 func(h wavePinnedHub)Klines(ctx context.Context,symbol,interval string,end int64,limit int)([]market.Bar,error){
 	return h.ChartKlinesAt(ctx,symbol,interval,end,limit,market.ChartHub)
@@ -868,11 +888,15 @@ func (m *waveDataManager) fetchAndCacheBars(
 	bars, err := feed.Klines(ctx, key.Symbol, key.Interval, endMs, limit)
 	completed := now.Add(max(time.Duration(0), time.Since(startedWall)))
 	if err != nil {
-		call.entry = waveBarEntry{observedAt: completed, err: err.Error()}
+		msg := err.Error()
+		if _, pinned := feed.(wavePinnedHub); pinned {
+			msg = waveHubHistoryDiagnostic(err)
+		}
+		call.entry = waveBarEntry{observedAt: completed, err: msg}
 		if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			m.mu.Lock()
 			if !m.closed && m.currentEpochLocked(key.Symbol)==call.epoch && m.inflight[key]==call {
-				m.failures.put(key, waveFailure{err: err.Error(), failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
+				m.failures.put(key, waveFailure{err: msg, failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
 			}
 			m.mu.Unlock()
 		}

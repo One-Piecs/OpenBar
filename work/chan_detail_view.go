@@ -154,6 +154,7 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 	})
 
 	ui.Text(c, chanForecastSummary(forecast, fresh)).FontSize(11.5).TextColor(t.TextMuted)
+	ui.Text(c, lang.T("收盘K线自动生成与跟踪；多空切换仅用于查看")).FontSize(10.5).TextColor(t.TextMuted)
 	snapshot := series.forecastSnapshot
 	if series.forecastSnapshotKey != "" {
 		ui.Text(c, lang.T("当前方案（价位已冻结）")).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
@@ -179,10 +180,7 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		}
 		if snapshot.terminal() && fresh {
 			if snapshot.Reason == "history-changed" || snapshot.Reason == "history-unavailable" {
-				if ui.Button(c.Key("chan-forecast-refresh"), lang.T("确认后生成新方案")).Clicked() {
-					series.forecastRefresh = true
-				}
-				ui.Text(c, lang.T("历史数据异常，请确认后继续")).FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c, lang.T("历史数据异常，等待下一根有效收盘K线自动恢复")).FontSize(10.5).TextColor(t.TextMuted)
 			} else {
 				ui.Text(c, lang.T("等待有效的最新预判以生成新方案")).FontSize(10.5).TextColor(t.TextMuted)
 			}
@@ -360,6 +358,11 @@ func (a *application) watchChanPlanCard(c *ui.Context, t *ui.Theme, k palette, s
 		}
 	})
 
+	ui.Text(c, lang.T("历史计划自动跟踪，不表示当前持仓或新的入场信号")).FontSize(10.5).TextColor(t.TextMuted)
+	if !a.chanDataFresh() {
+		ui.Text(c, lang.T("数据待更新 · 暂不提供新预判")).FontSize(11.5).TextColor(t.TextMuted)
+		return
+	}
 	ui.Row(c).FillWidth().Gap(6).Children(func() {
 		for _, choice := range []struct {
 			short bool

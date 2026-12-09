@@ -67,6 +67,7 @@ func init() {
 		}
 		indKinds = append(indKinds, scriptKind(sh.file, s, sh.category, sh.alias))
 	}
+
 }
 
 // sourceNames are pine.Sources as the settings name them.

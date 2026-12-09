@@ -152,6 +152,12 @@ func TestForecastSnapshotRestoreTerminalAndReplayIsolation(t *testing.T) {
 	}
 	s := &series{forecastDraft: snap.Forecast}
 	a.syncChanForecastSnapshot(s, bars, false)
+	if s.forecastSnapshot.Status != "invalidated" || len(s.forecastHistory) != 0 {
+		t.Fatal("same closed bar must not issue a duplicate forecast")
+	}
+	bars = append(bars, market.Bar{T: 2000, O: 100, H: 101, L: 99, C: 100, V: 1})
+	s.forecastDraft.LastClosedTime = bars[1].T
+	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.Status != "waiting" || s.forecastSnapshot.PreviousReason != "stop" || len(s.forecastHistory) != 1 {
 		t.Fatalf("terminal state was not archived and renewed: %+v", s.forecastSnapshot)
 	}
@@ -271,7 +277,8 @@ func TestForecastSnapshotRenewalWaitsForValidDraftAndFreshData(t *testing.T) {
 	if !s.forecastSnapshot.terminal() {
 		t.Fatal("renewed with stale draft")
 	}
-	s.forecastDraft.LastClosedTime = bars[0].T
+	bars = append(bars, market.Bar{T: 2000, O: 100, H: 101, L: 99, C: 100, V: 1})
+	s.forecastDraft.LastClosedTime = bars[1].T
 	a.err = "offline"
 	a.syncChanForecastSnapshot(s, bars, false)
 	if !s.forecastSnapshot.terminal() {
@@ -284,7 +291,7 @@ func TestForecastSnapshotRenewalWaitsForValidDraftAndFreshData(t *testing.T) {
 	}
 }
 
-func TestForecastSnapshotHistoryGapNeedsConfirmation(t *testing.T) {
+func TestForecastSnapshotHistoryGapRecoversAutomatically(t *testing.T) {
 	a := testApp()
 	a.symbol, a.interval = "BTCUSDT", "1m"
 	snap, bars := snapshotFixture(t, "long", "close-above")
@@ -299,10 +306,11 @@ func TestForecastSnapshotHistoryGapNeedsConfirmation(t *testing.T) {
 	if !s.forecastSnapshot.terminal() || len(s.forecastHistory) != 0 {
 		t.Fatal("history gap was silently replaced")
 	}
-	s.forecastRefresh = true
+	bars = append(bars, market.Bar{T: 2000, O: 100, H: 101, L: 99, C: 100, V: 1})
+	s.forecastDraft.LastClosedTime = 2000
 	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.terminal() || len(s.forecastHistory) != 1 || s.forecastHistory[0].Reason != "history-unavailable" {
-		t.Fatal("confirmed recovery failed")
+		t.Fatal("automatic recovery failed")
 	}
 }
 
@@ -367,5 +375,25 @@ func TestForecastSnapshotHistoryInDetailPanel(t *testing.T) {
 	}
 	if !tt.HasText("生成 " + time.UnixMilli(ended.Created).In(a.set.Chart.loc()).Format("01-02 15:04") + " · 已失效 · 触及止损") {
 		t.Fatalf("missing history details: %v", tt.Texts())
+	}
+}
+
+func TestForecastSnapshotViewSelectionDoesNotIssue(t *testing.T) {
+	a := testApp()
+	a.symbol, a.interval = "BTCUSDT", "1m"
+	snap, bars := snapshotFixture(t, "long", "close-above")
+	s := &series{forecastDraft: snap.Forecast}
+	a.chanForecastGen, a.chanForecastPick = a.gen, -1
+	a.syncChanForecastSnapshot(s, bars, false)
+	longKey := chanForecastSnapshotKey(a.symbol, a.interval, false, a.chanRTH(), "long")
+	shortKey := chanForecastSnapshotKey(a.symbol, a.interval, false, a.chanRTH(), "short")
+	if _, ok := a.forecastStore.entries[longKey]; !ok {
+		t.Fatal("primary outlook was not issued automatically")
+	}
+	if _, ok := a.forecastStore.entries[shortKey]; ok {
+		t.Fatal("view selection issued an alternative")
+	}
+	if s.forecastSnapshotKey != "" {
+		t.Fatal("unpublished alternative displayed as frozen")
 	}
 }

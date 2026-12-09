@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,7 @@ type strategyRangeState struct {
 	invalid          string
 	cacheKey         string
 	result           *pine.StrategyResult
+	nativeBusy       bool
 }
 
 // strategyRangeBounds resolves the selected range against the loaded bars.
@@ -77,6 +79,9 @@ func localDay(ms int64) time.Time {
 // keep showing the full loaded range.
 func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) *pine.StrategyResult {
 	bars, _ := a.displayBars()
+	if e.kind != nil && e.kind.script != nil && e.kind.script.BacktestOnly {
+		bars = a.chanClosedInput()
+	}
 	if len(bars) == 0 || e.kind == nil || e.kind.script == nil {
 		return nil
 	}
@@ -84,9 +89,15 @@ func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) 
 	key := fmt.Sprintf("%s|%s|%d|%d|%d|%d|%v|%s|%s|%s", a.symbol, a.interval,
 		len(bars), bars[0].T, bars[len(bars)-1].T, e.ind.ID, e.ind.Params, envKey,
 		from.Format(strategyDateLayout), to.Format(strategyDateLayout))
+	if e.kind.script.BacktestOnly {
+		key += fmt.Sprintf("|%x", chanBarsHash(bars))
+	}
 	r := &a.stratRange
 	if r.cacheKey == key {
 		return r.result
+	}
+	if e.kind.script.BacktestOnly && r.nativeBusy {
+		return nil
 	}
 	subset := make([]market.Bar, 0, len(bars))
 	for _, b := range bars {
@@ -95,6 +106,21 @@ func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) 
 		}
 	}
 	var res *pine.StrategyResult
+	if e.kind.script.BacktestOnly && len(subset) > 0 {
+		r.cacheKey, r.result, r.nativeBusy = key, nil, true
+		script, params := e.kind.script, slices.Clone(e.ind.Params)
+		env.LastClosed = true
+		a.spawn(func() {
+			result := script.Run(nil, subset, params, 0, env).Strategy
+			a.post(func() {
+				r.nativeBusy = false
+				if r.cacheKey == key {
+					r.result = result
+				}
+			})
+		})
+		return r.result
+	}
 	if len(subset) > 0 {
 		res = e.kind.script.Run(nil, subset, e.ind.Params, 0, env).Strategy
 	}
@@ -156,6 +182,9 @@ func (a *application) strategyChoices() []strategyChoice {
 	for i := range indKinds {
 		kinds = append(kinds, &indKinds[i])
 	}
+	for i := range nativeBacktestKinds {
+		kinds = append(kinds, &nativeBacktestKinds[i])
+	}
 	kinds = append(kinds, customList()...)
 	for _, k := range kinds {
 		if !strategyKindUsable(k) || onChart[k.key] {
@@ -185,6 +214,9 @@ func (a *application) strategyEntryByID(id int64) (strategyEntry, bool) {
 // dedupe keys belong to the old script's signals.
 func (a *application) chooseStrategy(ch strategyChoice, live bool) {
 	id := ch.indID
+	if live && ch.kind != nil && ch.kind.script != nil && ch.kind.script.BacktestOnly {
+		return
+	}
 	if id == 0 {
 		if !strategyKindUsable(ch.kind) {
 			return
@@ -240,6 +272,15 @@ func (a *application) strategyPicker(c *ui.Context, t *ui.Theme, k palette, key,
 	}
 	ui.Popover(c, b, open, func() {
 		choices := a.strategyChoices()
+		if live {
+			var eligible []strategyChoice
+			for _, ch := range choices {
+				if !ch.kind.script.BacktestOnly {
+					eligible = append(eligible, ch)
+				}
+			}
+			choices = eligible
+		}
 		ui.Column(c).Width(300).Padding(6).Gap(2).Children(func() {
 			for _, group := range []struct {
 				title   string
@@ -442,14 +483,18 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 					from, to, ok := a.strategyRangeBounds(bars)
 					res := active.res
 					if ok {
-						if ranged := a.strategyRangedResult(active, from, to); ranged != nil {
+						if ranged := a.strategyRangedResult(active, from, to); ranged != nil || active.kind.script.BacktestOnly {
 							res = ranged
 						}
 					}
+					nativePending := active.kind.script.BacktestOnly && res == nil
 					if res == nil {
 						res = &pine.StrategyResult{InitialCapital: active.kind.script.Strategy.InitialCapital, Equity: active.kind.script.Strategy.InitialCapital, Cash: active.kind.script.Strategy.InitialCapital}
 					}
 					cfg := active.kind.script.Strategy
+					if active.kind.script.BacktestOnly {
+						ui.Text(c, lang.T("缠论回测使用当前周期收盘原始K线；不使用实时快照或未来高周期数据，仅模拟撮合。")).FontSize(11.5).TextColor(t.TextMuted).Padding(0, 24)
+					}
 					base, _ := a.names(a.symbol)
 					iv, _ := intervalOf(a.interval)
 					sub := fmt.Sprintf("%s · %s · %s · %s",
@@ -488,6 +533,10 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 					})
 					ui.Box(c).FillWidth().Height(1).Shrink(0).Background(k.line)
 
+					if nativePending {
+						ui.Text(c, lang.T("正在计算缠论历史回测…")).Padding(16, 24).TextColor(t.TextMuted)
+						return
+					}
 					a.strategyKPIs(c, t, k, res)
 
 					ui.Column(c).FillWidth().Shrink(0).Padding(2, 24, 10, 24).Gap(6).Children(func() {
@@ -568,7 +617,7 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 
 			ui.Row(c).FillWidth().Height(54).Shrink(0).Padding(0, 24).Gap(10).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(k.line).Children(func() {
 				indID := active.ind.ID
-				if ui.PrimaryButton(c.Key("strat-auto"), lang.T("应用到实盘")).Clicked() {
+				if !active.kind.script.BacktestOnly && ui.PrimaryButton(c.Key("strat-auto"), lang.T("应用到实盘")).Clicked() {
 					a.set.AutoTrade.IndID = indID
 					a.autoState().Dialog = true
 					a.stratOpen = false
@@ -603,6 +652,9 @@ func (a *application) strategyEmptyState(c *ui.Context, t *ui.Theme, k palette) 
 			}
 			if ui.Button(c.Key("strat-add-st"), lang.T("添加超级趋势策略")).Clicked() {
 				a.afterBuild(func() { a.addBuiltinStrategy("strat_supertrend") })
+			}
+			if ui.Button(c.Key("strat-add-chan"), lang.T("添加缠论预判策略")).Clicked() {
+				a.afterBuild(func() { a.addBuiltinStrategy("strat_chan_forecast") })
 			}
 		})
 	})

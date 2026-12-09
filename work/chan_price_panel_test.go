@@ -121,3 +121,84 @@ func openChanPriceDock(t *testing.T, tt *ui.Tester, a *application, label string
 	if !a.set.ChanPricePane { click(t, tt, label) }
 	if !a.set.ChanPricePane { t.Fatal("levels button did not open Chan dock") }
 }
+
+func TestChanPriceDockResize(t *testing.T) {
+	a := withIndicators("chan")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.WatchDetail = false
+	tt := ui.NewTester(a.render, 2200, 820)
+	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Frame()
+	openChanPriceDock(t, tt, a, "价位")
+	tt.Frame()
+	tt.Frame()
+	drag := func(dx float32) {
+		t.Helper()
+		edge, ok := tt.Find("拖动调整缠论价位面板的宽度")
+		if !ok {
+			t.Fatal("missing Chan resize grip")
+		}
+		x, y := edge.X+edge.W/2, edge.Y+edge.H*3/4
+		tt.Press(x, y)
+		for i := 1; i <= 4; i++ {
+			tt.Move(x+dx*float32(i)/4, y)
+			tt.Frame()
+		}
+		tt.Release(x+dx, y)
+		tt.Frame()
+		tt.Frame()
+	}
+	before := a.area.W
+	drag(-100)
+	want := float64(orderBookWidth + 100)
+	if a.set.ChanPriceW != want || loadSettings(a.file).ChanPriceW != want {
+		t.Fatalf("width not saved: %v", a.set.ChanPriceW)
+	}
+	if math.Abs(float64(before-a.area.W)-100) > 1.5 {
+		t.Fatalf("chart did not resize: before=%v after=%v", before, a.area.W)
+	}
+	click(t, tt, "关闭缠论价位面板")
+	a.toggleChanPricePane()
+	tt.Frame()
+	tt.Frame()
+	if a.chanPriceWidth() != float32(want) {
+		t.Fatal("reopening lost preferred width")
+	}
+	drag(500)
+	if a.chanPriceWidth() != chanPriceMinW {
+		t.Fatalf("minimum width: %v", a.chanPriceWidth())
+	}
+	drag(-800)
+	if a.chanPriceWidth() != chanPriceMaxW {
+		t.Fatalf("maximum width: %v", a.chanPriceWidth())
+	}
+}
+
+func TestChanPriceDockWidthConstraints(t *testing.T) {
+	a := testApp()
+	a.set.DrawTools = false
+	a.set.Chart.Watchlist = ""
+	a.set.Chart.WatchFolded = false
+	a.set.ChanPricePane, a.set.OrderBook, a.set.GEX = true, true, true
+	a.set.ChanPriceW = 500
+	a.winW = chartMinW + watchMinW + orderBookWidth + gexWidth + 400
+	if got := a.chanPriceWidth(); got != 400 {
+		t.Fatalf("constrained width: %v", got)
+	}
+	if got := a.watchMaxWidth(); got != watchMinW {
+		t.Fatalf("watch width did not reserve resized Chan dock: %v", got)
+	}
+	if a.set.ChanPriceW != 500 {
+		t.Fatal("temporary layout overwrote preference")
+	}
+	a.winW += 200
+	if got := a.chanPriceWidth(); got != 500 {
+		t.Fatalf("preferred width not restored: %v", got)
+	}
+	s := parseSettings([]byte(`{"ChanPricePane":true,"ChanPriceW":480,"OrderBook":true}`))
+	if s.ChanPriceW != 480 || !s.ChanPricePane || !s.OrderBook {
+		t.Fatal("width and independent pane states did not round-trip")
+	}
+}

@@ -221,6 +221,11 @@ func kindOf(key string) (*indKind, bool) {
 			return &indKinds[i], true
 		}
 	}
+	for i := range nativeBacktestKinds {
+		if nativeBacktestKinds[i].key == key {
+			return &nativeBacktestKinds[i], true
+		}
+	}
 	if k := customKind(key); k != nil {
 		return k, true
 	}
@@ -561,6 +566,9 @@ type chanForecastCacheKey struct {
 // bars before the newest one it had stay the same, only that one and the
 // ones after it are worked out again.
 type series struct {
+	nativeKey string
+	nativeDone string
+	nativeBusy bool
 	structure                chanChart
 	bias                     chanBias
 	evidence                 chanConfluence
@@ -577,7 +585,6 @@ type series struct {
 	forecastReplay           map[string]chanForecastSnapshot
 	forecastReplayHistory    map[string][]chanForecastSnapshot
 	forecastReplayThrough    int64
-	forecastRefresh          bool
 	forecastHistory          []chanForecastSnapshot
 	forecastHistoryOpen      bool
 	forecastSaveErr          string
