@@ -109,10 +109,43 @@ plot(strategy.closedtrades)
 	if !near(res.NetProfit, 180) || !near(res.Equity, 10180) || !near(res.WinRate, 100) || !math.IsInf(res.ProfitFactor, 1) {
 		t.Fatalf("summary mismatch: %+v", res)
 	}
+	// Every fill also becomes a live-tradable signal, in chronological order.
+	if len(res.Signals) != 4 {
+		t.Fatalf("signals = %d, want 4: %+v", len(res.Signals), res.Signals)
+	}
+	wantKinds := []string{"entry", "exit", "entry", "exit"}
+	wantIDs := []string{"L1", "S1", "S1", "Flat"}
+	for i, sg := range res.Signals {
+		if sg.Kind != wantKinds[i] || sg.ID != wantIDs[i] || sg.Bar != []int{2, 4, 4, 6}[i] {
+			t.Errorf("signal %d = %+v", i, sg)
+		}
+	}
 	// Check strategy.position_size, strategy.position_avg_price, strategy.closedtrades seen by script each bar.
 	checkPlot(t, m, 0, 0, 0, 10, 10, -10, -10, 0)
 	checkPlot(t, m, 1, na, na, 102, 102, 112, 112, na)
 	checkPlot(t, m, 2, 0, 0, 0, 0, 1, 1, 2)
+}
+
+// strategy.entry called on every bar opens once without pyramiding; the
+// refused repeats must not show up as signals, or live trading would buy
+// again on every bar.
+func TestStrategyRefusedEntryEmitsNoSignal(t *testing.T) {
+	var bars []market.Bar
+	for i := range 8 {
+		bars = append(bars, bar(i, 100, 101, 99, 100))
+	}
+	_, m := run(t, `//@version=6
+strategy("Repeat", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 1)
+strategy.entry("L", strategy.long)
+plot(strategy.position_size)
+`, bars)
+	res := m.Strategy
+	if res.PosSize != 1 {
+		t.Fatalf("position = %v, want 1", res.PosSize)
+	}
+	if len(res.Signals) != 1 || res.Signals[0].Kind != "entry" || res.Signals[0].Bar != 1 {
+		t.Fatalf("signals = %+v, want one entry on bar 1", res.Signals)
+	}
 }
 
 func TestStrategyCloseAndCancel(t *testing.T) {

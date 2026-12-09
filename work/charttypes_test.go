@@ -265,7 +265,7 @@ func TestNewChartTypesUI(t *testing.T) {
 	// 5. Settings › Symbol selects Renko and shows Box size input, persisted on 确认.
 	a.set.Chart.Type = "baseline"
 	tt.Frame()
-	openSettings(t, tt, "商品")
+	openSettings(t, tt, "K线")
 	click(t, tt, "基线")
 	click(t, tt, "砖形图")
 	if !tt.HasText("砖块大小") || !tt.HasText("0 为自动 (ATR)") {
@@ -337,7 +337,7 @@ func TestNewChartTypesUI(t *testing.T) {
 	tt.Frame()
 
 	click(t, tt, "Chart settings")
-	click(t, tt, "Symbol")
+	click(t, tt, "Candles")
 	if !tt.HasText("Box size") || !tt.HasText("0 for Auto (ATR)") {
 		t.Fatalf("English Settings › Symbol lacks Box size controls: %v", tt.Texts())
 	}
@@ -434,7 +434,7 @@ func TestRenkoVolumeAndTimestamps(t *testing.T) {
 
 	// Verify mapper.idx, mapper.timeAt, and dragging a drawing across same-bar multi-bricks.
 	v := defaultView()
-	v.clamp(800, len(bricks))
+	v.clamp(800, len(bricks), maxSpacing)
 	m := mapper{
 		v:    v,
 		w:    800,
@@ -486,7 +486,7 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 	midIdx := func() int {
 		b, _ := a.displayBars()
 		v := a.view
-		v.clamp(a.plotW, len(b))
+		v.clamp(a.plotW, len(b), maxSpacing)
 		return min(max(int(v.index(a.plotW/2, a.plotW, len(b))+0.5), 0), len(b)-1)
 	}
 
@@ -587,13 +587,13 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 		aOld.view.offset = -float32(len(bOld) / 2)
 	}
 	vBefore := aOld.view
-	vBefore.clamp(aOld.plotW, len(bOld))
+	vBefore.clamp(aOld.plotW, len(bOld), maxSpacing)
 	edgeBefore := timeAt(bOld, vBefore.right(len(bOld)), aOld.intervalMs())
 	older := fakeBars(len(aOld.bars)+1000, 3_600_000)[:1000]
 	aOld.olderCame(older, nil)
 	bAfter, _ := aOld.displayBars()
 	vAfter := aOld.view
-	vAfter.clamp(aOld.plotW, len(bAfter))
+	vAfter.clamp(aOld.plotW, len(bAfter), maxSpacing)
 	edgeAfter := timeAt(bAfter, vAfter.right(len(bAfter)), aOld.intervalMs())
 	if d := math.Abs(float64(edgeAfter - edgeBefore)); d > float64(aOld.intervalMs()*2) {
 		t.Fatalf("olderCame drifted Renko right edge by %v", time.Duration(d)*time.Millisecond)
@@ -672,9 +672,9 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 		la.syncTime()
 	})
 	v0, v1, v2 := c0.view, c1.view, c2.view
-	v0.clamp(c0.plotW, len(b0))
-	v1.clamp(c1.plotW, len(b1))
-	v2.clamp(c2.plotW, len(b2))
+	v0.clamp(c0.plotW, len(b0), maxSpacing)
+	v1.clamp(c1.plotW, len(b1), maxSpacing)
+	v2.clamp(c2.plotW, len(b2), maxSpacing)
 	edge0 := timeAt(b0, v0.right(len(b0)), 3_600_000)
 	edge1 := timeAt(b1, v1.right(len(b1)), 3_600_000)
 	if d := math.Abs(float64(edge1 - edge0)); d > float64(4*3_600_000) {
@@ -689,12 +689,12 @@ func TestRenkoNavigationAndSyncParity(t *testing.T) {
 	midC2T := b2[len(b2)/2].T
 	la.on(c0, func() {
 		la.view.offset = indexAt(b0, midC2T, 3_600_000) - float32(len(b0)-1)
-		la.view.clamp(la.plotW, len(b0))
+		la.view.clamp(la.plotW, len(b0), maxSpacing)
 		la.syncTime()
 	})
 	v0, v2 = c0.view, c2.view
-	v0.clamp(c0.plotW, len(b0))
-	v2.clamp(c2.plotW, len(b2))
+	v0.clamp(c0.plotW, len(b0), maxSpacing)
+	v2.clamp(c2.plotW, len(b2), maxSpacing)
 	if _, to0 := v0.span(c0.plotW, len(b0)); to0 >= len(b0)-1 {
 		t.Fatalf("test setup expected c0 looking back (to0=%d < %d)", to0, len(b0)-1)
 	}

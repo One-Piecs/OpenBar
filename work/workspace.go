@@ -194,8 +194,8 @@ func (a *application) defaultTemplateName() string {
 // templates, at the top of the list of indicators, are those kept: a
 // click puts one on the chart; 存为模板 names the chart's to keep.
 func (a *application) templates(c *ui.Context, t *ui.Theme, k palette) {
-	ui.Row(c).FillWidth().MinHeight(28).Padding(20, 12, 6, 0).Gap(6).AlignItems(ui.Center).Children(func() { // as section's
-		ui.Text(c, lang.T("指标模板")).FontSize(12).TextColor(t.TextMuted).Grow(1)
+	ui.Row(c).FillWidth().MinHeight(28).Padding(16, 12, 6, 0).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, lang.T("指标模板")).FontSize(13).FontWeight(600).TextColor(t.Text).Grow(1)
 		if !a.tplNaming && len(a.indicators) > 0 && ui.Button(c, lang.T("存为模板")).Label(lang.T("把图上的指标存为模板")).Clicked() {
 			a.tplNaming, a.tplName, a.tplFocus = true, a.defaultTemplateName(), true
 		}
@@ -244,12 +244,14 @@ func (a *application) templates(c *ui.Context, t *ui.Theme, k palette) {
 	}
 }
 
-// workspaces, in the layout menu, are the layouts kept: a click shows one;
-// 保存当前布局 names the one shown to keep.
+// workspaces, in the layout menu, are the layouts kept: a click shows one,
+// the + beside it opens a new tab with it, and 保存当前布局 names the one
+// shown to keep.
 func (a *application) workspaces(c *ui.Context, t *ui.Theme, k palette) {
 	ui.Box(c).FillWidth().Height(1).Margin(6, 0).Background(k.line)
 	ui.Row(c).FillWidth().Padding(0, 6, 4, 6).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, lang.T("保存的布局")).FontSize(12).TextColor(t.TextMuted).Grow(1)
+		ui.Text(c, lang.T("保存的布局")).FontSize(12).TextColor(t.TextMuted)
+		ui.Box(c).Grow(1) // the button at the end, level with each layout's + and ×
 		if !a.wsNaming && ui.Button(c, lang.T("保存当前布局")).Label(lang.T("把现在的布局和每个图表存下来")).Clicked() {
 			// The one opened last, to save it again as it is now; else a new one.
 			name := a.set.Workspace
@@ -288,7 +290,15 @@ func (a *application) workspaces(c *ui.Context, t *ui.Theme, k palette) {
 				col = k.accent
 			}
 			layoutIcon(c, root, col)
-			ui.Text(c, w.Name).FontSize(13).Grow(1).MinWidth(0).MaxWidth(220).SingleLine()
+			ui.Text(c, w.Name).FontSize(13).MinWidth(0).MaxWidth(220).SingleLine()
+			ui.Box(c).Grow(1) // the + and the × sit at the row's end, however long the name
+			// A new tab from this layout, as the strip's + asks; the row itself
+			// opens it here.
+			if legendButton(c, t, k, fmt.Sprintf("ws-new-%d", i), lang.F("用布局 %s 新建", w.Name), plusIcon).Clicked() {
+				saved := w
+				a.layoutMenu = false
+				a.afterBuild(func() { a.tabAddAs(saved) })
+			}
 			if legendButton(c, t, k, fmt.Sprintf("ws-del-%d", i), lang.F("删除布局 %s", w.Name), trashIcon).Clicked() {
 				name := w.Name
 				a.later = append(a.later, func() {

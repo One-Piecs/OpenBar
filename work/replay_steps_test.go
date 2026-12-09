@@ -134,7 +134,7 @@ func TestReplayStepsSmallerBars(t *testing.T) {
 		t.Fatal("stepped back before the buy")
 	}
 	if !r.sim.place(orderLimit, -1, 1, sell, q[1].C, a.replayAt()) {
-		t.Fatal("closing limit order rejected")
+		t.Fatal("no sell limit against the long")
 	}
 	click(t, tt, "步进")
 	if len(r.sim.Trades) != 0 {

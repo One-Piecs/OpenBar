@@ -65,6 +65,8 @@ func machineOwn(s, from settings) settings {
 	s.HubEmbeddedOff, s.HubRegion = from.HubEmbeddedOff, from.HubRegion
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt
+	s.TradeNotify.Webhook = from.TradeNotify.Webhook
+	s.AutoTrade.SignalWebhook = from.AutoTrade.SignalWebhook
 	return s
 }
 
@@ -130,15 +132,19 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 			}
 		}
 	}
-	for _, c := range a.cells[:a.shownCells()] {
+	for _, c := range a.allCells() { // the tabs not shown keep their feeds too
 		a.on(c, a.park)
 	}
 	a.set = machineOwn(s, a.set)
+	// A bundle holds the one chart area: its charts are the one tab.
+	a.set.Tab, a.set.Tabs = 0, nil
+	a.set.Tabs = tabsOf(a.set)
 	applyTheme(a.set.Chart.Theme)
 	a.cells = nil
 	for _, cs := range a.set.Charts {
 		a.cells = append(a.cells, newCell(cs, a.set.Chart))
 	}
+	a.tabs = []*tab{{tabSettings: a.set.Tabs[0], cells: a.cells}}
 	a.active, a.maxed, a.sel, a.creating, a.paper = a.set.Active, -1, 0, nil, paperForm{}
 	a.cell = a.activeCell()
 	a.nextID, a.alertID, a.noteID = maxDrawingID(a.set.Drawings), maxAlertID(a.set.Alerts), maxNoteID(a.set.Notes)
@@ -148,6 +154,9 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 	}
 	for _, c := range a.cells[:a.shownCells()] {
 		a.on(c, func() { a.open(c.symbol, c.interval) })
+	}
+	if a.stopWatch != nil { // following quotes: now the bundle's watchlist's and alerts'
+		a.watchQuotes()
 	}
 	return nil
 }

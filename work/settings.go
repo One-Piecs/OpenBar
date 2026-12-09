@@ -23,7 +23,12 @@ type settings struct {
 	Sync   syncSettings
 	// Splits are the shares of the parts of each layout as dragged, by
 	// layout and its splits' node: nil for alike.
-	Splits     map[string][][]float64 `json:",omitempty"`
+	Splits map[string][][]float64 `json:",omitempty"`
+	// Tabs are the chart area's tabs, each a layout with its charts, and Tab
+	// is the one shown: the fields above are that one's. A file from before
+	// the tabs has none, and the fields above make the one tab.
+	Tabs       []tabSettings `json:",omitempty"`
+	Tab        int           `json:",omitzero"`
 	Watch      []string
 	Chart      style
 	Drawings   map[string][]drawing // by market
@@ -35,6 +40,9 @@ type settings struct {
 	// StocksETH shows US stocks' intraday bars with the pre-market and the
 	// after-hours (ETH), not the regular hours only (RTH).
 	StocksETH bool
+	// Unadjusted shows A shares' and Hong Kong's days, weeks and months as
+	// traded (不复权), not adjusted from the newest back (前复权).
+	Unadjusted bool `json:",omitempty"`
 	// TqUser and TqPass are the 快期 account China's futures come with,
 	// kept as they are typed, as the rest of the file.
 	TqUser, TqPass string `json:",omitempty"`
@@ -62,12 +70,15 @@ type settings struct {
 	Screener                   screenerPrefs `json:",omitzero"`
 	// The choices kept from one run to the next, as last made: the
 	// watchlist's sort and flag filter ("" all, "any" or a flag's key),
-	// drawings hidden, the text tool the column shows, the order book open,
-	// the notes and the alerts of every market, the replay's speed.
+	// drawings hidden, the text, brush and Fibonacci tools the column shows,
+	// the order book open, the notes and the alerts of every market, the
+	// replay's speed.
 	WatchSort    sortBy  `json:",omitzero"`
 	FlagFilter   string  `json:",omitempty"`
 	HideDrawings bool    `json:",omitempty"`
 	TextTool     string  `json:",omitempty"`
+	BrushTool    string  `json:",omitempty"`
+	FibTool      string  `json:",omitempty"`
 	OrderBook    bool    `json:",omitempty"`
 	NotesAll     bool    `json:",omitempty"`
 	AlertsEvery  bool    `json:",omitempty"`
@@ -99,14 +110,11 @@ type settings struct {
 	Templates  []indTemplate `json:",omitempty"`
 	Workspaces []workspace   `json:",omitempty"`
 	Workspace  string        `json:",omitempty"` // the one opened or saved last
-	// FavIntervals are the bar sizes starred as 常用, first in the top
-	// bar's menu of them, in its order; CustomIntervals those of the
+	// FavIntervals are the bar sizes starred in the menu, the ones the top
+	// bar keeps a click away, in its order; CustomIntervals those of the
 	// user's own, typed over the chart, which the menu has too.
 	FavIntervals    []string
 	CustomIntervals []string `json:",omitempty"`
-	// IntervalsOnBar shows the starred bar sizes as buttons on the top bar,
-	// as TradingView's favorites, while the window has room for them.
-	IntervalsOnBar bool `json:",omitempty"`
 	// Alerts are the price alerts, of every market: see alerts.go.
 	Alerts []priceAlert `json:",omitempty"`
 	// Notes are the per-symbol trade journal notes: see notes.go.
@@ -123,8 +131,65 @@ type settings struct {
 	SyncAt  time.Time `json:",omitzero"`
 	// Paper is the live paper trading's: see paper_live.go.
 	Paper paperSettings
+	// RealBarX and RealBarY keep the real-trading toolbar where it was
+	// dragged, as a fraction of the room across and down the chart; the
+	// defaults (0.5, 1) dock it bottom-centre. See real_trading_view.go.
+	RealBarX, RealBarY float64
+	// RealTagsHidden hides the chart's live order/PnL pills while keeping
+	// their price lines. The zero value keeps them visible for old settings.
+	RealTagsHidden bool `json:",omitempty"`
+
+	// AutoTrade mirrors a strategy chart's signals onto the connected live
+	// API account. See strategy_live.go. The webhook is this machine's alone.
+	AutoTrade autoTradeSettings `json:",omitempty"`
+
+	// TradeNotify sends a desktop notification and an optional webhook for
+	// every live order's result. See strategy_live.go.
+	TradeNotify notifySettings `json:",omitempty"`
+
+	// OrderConfirm holds the per-action switches for live trade review
+	// dialogs. They are stored as "skip" flags so a settings file written by
+	// an older build keeps the old behaviour: every order asks first.
+	OrderConfirm orderConfirmSettings `json:",omitempty"`
+
 	// Wave stores Elliott Wave engine defaults & style preferences.
 	Wave wavePrefs `json:",omitzero"`
+}
+
+// orderConfirmSettings: each true skips that action's confirmation and
+// submits at once. The zero value keeps every confirmation on.
+type orderConfirmSettings struct {
+	SkipAll    bool `json:",omitempty"` // master: skip every action below
+	SkipBuy    bool `json:",omitempty"`
+	SkipSell   bool `json:",omitempty"`
+	SkipClose  bool `json:",omitempty"`
+	SkipStop   bool `json:",omitempty"` // set / cancel protection
+	SkipCancel bool `json:",omitempty"`
+}
+
+// notifySettings is the live order notification config, shared by manual and
+// strategy-mirrored orders. The webhook stays on this machine.
+type notifySettings struct {
+	On      bool   `json:",omitempty"` // desktop notification on each result
+	Webhook string `json:",omitempty"` // JSON POST on each result
+}
+
+// autoTradeSettings is the strategy → live bridge's persisted configuration.
+// On stays off until the user arms it for the session: a saved On must never
+// start placing real orders on its own after a restart.
+type autoTradeSettings struct {
+	IndID      int64   `json:",omitempty"` // the strategy's chart indicator id
+	SizeMode   string  `json:",omitempty"` // "percent" or "fixed"
+	SizePct    float64 `json:",omitempty"` // fraction of equity, 0..1
+	Amount     string  `json:",omitempty"` // fixed base quantity
+	SL, TP     string  `json:",omitempty"` // absolute overrides, blank to use the strategy's
+	AllowShort bool    `json:",omitempty"` // mirror short entries too; off unless the user turns it on
+	MaxOrders  int     `json:",omitempty"` // per session, 0 for unlimited
+
+	// SignalHook posts a TradingView-style JSON alert when the armed
+	// strategy produces a signal on a newly closed bar. The URL stays local.
+	SignalHook    bool   `json:",omitempty"`
+	SignalWebhook string `json:",omitempty"`
 }
 
 // wavePrefs stores persisted Elliott Wave parameters and layer preferences.
@@ -281,6 +346,17 @@ type chartSettings struct {
 	CompareAutoPct bool `json:",omitempty"`
 }
 
+// tabSettings are a tab of the chart area: a layout with its charts, the
+// one the toolbar acts on, what they sync and the splits as dragged. It is
+// the settings' own fields, one tab's worth: see tabs.go.
+type tabSettings struct {
+	Layout string `json:",omitempty"`
+	Charts []chartSettings
+	Active int
+	Sync   syncSettings
+	Splits [][]float64 `json:",omitempty"`
+}
+
 // savedSettings are what the file holds: the settings, and the active
 // chart as versions before the layouts kept the one chart.
 type savedSettings struct {
@@ -305,6 +381,11 @@ func defaultSettings() settings {
 		FavY:         0.01,
 		FavIntervals: slices.Clone(defaultFavIntervals),
 		Paper:        paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
+		RealBarX:     0.5,
+		RealBarY:     1,
+		AutoTrade: autoTradeSettings{
+			SizeMode: "percent", SizePct: 0.5,
+		},
 		Wave:         defaultWavePrefs(),
 	}
 }
@@ -361,7 +442,7 @@ func parseSettings(data []byte) settings {
 	for sym, ds := range s.Drawings { // what a damaged file holds that cannot be drawn
 		s.Drawings[sym] = slices.DeleteFunc(ds, func(d drawing) bool {
 			t, ok := toolOf(d.Kind)
-			if t.points == 0 { // a brush's stroke: two samples at least
+			if t.points <= 0 { // a brush's stroke, a path: two points at least
 				return !ok || len(d.Pts) < 2
 			}
 			return !ok || len(d.Pts) != t.points
@@ -375,6 +456,7 @@ func parseSettings(data []byte) settings {
 		return drop
 	})
 	s.FavX, s.FavY = min(max(s.FavX, 0), 1), min(max(s.FavY, 0), 1)
+	s.RealBarX, s.RealBarY = min(max(s.RealBarX, 0), 1), min(max(s.RealBarY, 0), 1)
 	s.CustomIntervals = slices.DeleteFunc(s.CustomIntervals, func(k string) bool {
 		iv, ok := intervalOf(k)
 		return !ok || !iv.custom()
@@ -397,12 +479,13 @@ func parseSettings(data []byte) settings {
 	s.Paper.Acct.fix()
 	s.Wave.fix()
 	fixKept(&s)
+	fixTabs(&s)
 	return s
 }
 
-// favIntervals is keys as the menu's 常用 shows them: bar sizes of
-// intervals or custom, once each, in the menu's order; none starred, the
-// default ones.
+// favIntervals is keys as the top bar shows them: bar sizes of intervals
+// or custom, once each, in the menu's order; none starred, the default
+// ones.
 func favIntervals(keys, custom []string) []string {
 	var out []string
 	for _, iv := range intervalsWith(custom) {

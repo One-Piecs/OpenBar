@@ -104,6 +104,9 @@ type cell struct {
 	// Cached transformed bars (Heikin Ashi / Renko) so displayBars() stays O(1)
 	// across per-bar draw loops and legend readouts within a frame.
 	dispCache displayBarCache
+
+	// The footprint chart's trades, while it shows one.
+	fp *footprint
 }
 
 func newCell(cs chartSettings, st style) *cell {
@@ -200,6 +203,9 @@ func (a *application) feedKey(sym, iv string) string {
 	if market.IsUSStock(sym) && a.set.StocksETH {
 		key += " eth"
 	}
+	if market.IsEastmoney(sym) && a.set.Unadjusted {
+		key += " raw"
+	}
 	return key
 }
 
@@ -252,7 +258,7 @@ func (a *application) joinFeed(key string) bool {
 // everyIndicator calls fn with every chart's indicators, those of the
 // charts the layout hides too.
 func (a *application) everyIndicator(fn func(ind *indicator)) {
-	for _, c := range a.cells {
+	for _, c := range a.allCells() {
 		for i := range c.indicators {
 			fn(&c.indicators[i])
 		}

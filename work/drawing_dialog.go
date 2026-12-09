@@ -64,8 +64,8 @@ func (a *application) openDrawing(id int64) {
 	}
 	before := cloneDrawings(a.set.Drawings[a.symbol])
 	// What showed by default becomes what the dialog edits.
-	if d.Kind == "fib" && len(d.Levels) == 0 {
-		d.Levels, d.OneColor = legacyFib(), true
+	if hasLevels(d.Kind) && len(d.Levels) == 0 {
+		d.Levels, d.OneColor = slices.Clone(fibLevels(d)), true
 	}
 	if isPosition(d.Kind) {
 		d.Account = account(d)
@@ -112,11 +112,13 @@ func (a *application) drawingDialog(c *ui.Context, t *ui.Theme, k palette) {
 	_, wh := c.Size()
 	dialogBase(c.Key("drawing-dialog"), &a.drawDialog, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(540).Height(min(640, wh-48)).Radius(10).Background(k.bg).Border(1, k.line).
+		const headerH, tabsH, footerH = 56, 40, 64
+		height := min(600, wh-48)
+		panel.Width(540).MaxHeight(height).Radius(10).Background(k.bg).Border(1, k.line).
 			Shadow(0, 12, 40, 0, ui.RGBA(0, 0, 0, 0.35)).Label(lang.F("%s 设置", lang.T(tool.label)))
-		ui.Column(c).FillWidth().FillHeight().Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
 			dialogHeader(c, t, k, tool.label, "关闭画线设置", func() { a.closeDrawing(false) })
-			ui.Row(c).FillWidth().Shrink(0).Padding(0, 24, 6, 24).Children(func() {
+			ui.Row(c).FillWidth().Height(tabsH).Shrink(0).Padding(0, 24, 6, 24).Children(func() {
 				shown := make([]string, len(tabs))
 				for i, tab := range tabs {
 					shown[i] = lang.T(tab)
@@ -124,7 +126,7 @@ func (a *application) drawingDialog(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Tabs(c.Key("drawing-tabs"), &a.drawTab, shown...)
 			})
 			tab := tabs[a.drawTab]
-			ui.Scroll(c.Key("drawing-tab-" + tab)).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("drawing-tab-" + tab)).Grow(1).FillWidth().MinHeight(0).MaxHeight(max(0, height-headerH-tabsH-footerH-2)).Children(func() {
 				ui.Column(c).FillWidth().Padding(4, 28, 20, 24).Children(func() {
 					switch tab {
 					case "样式":
@@ -162,8 +164,8 @@ func (a *application) drawDialogButtons(c *ui.Context, k palette, d *drawing, to
 			fresh := a.newDrawing(d.Kind, d.ID, 0)
 			fresh.Pts, fresh.Locked, fresh.Text = d.Pts, d.Locked, d.Text
 			*d = fresh
-			if d.Kind == "fib" && len(d.Levels) == 0 {
-				d.Levels = defaultFibLevels()
+			if hasLevels(d.Kind) && len(d.Levels) == 0 {
+				d.Levels = builtinDrawing(d.Kind).Levels
 			}
 		}
 		ui.Box(c).Grow(1)
@@ -275,8 +277,10 @@ func (a *application) drawStylePage(c *ui.Context, t *ui.Theme, k palette, d *dr
 		}
 		triCheck(c, key("读数"), "显示读数（价格、涨跌、盈亏、盈亏比）", &d.Stats, true)
 		return
-	case d.Kind == "fib":
-		triCheck(c, key("趋势线"), "趋势线（两点之间的虚线）", &d.Trend, true)
+	case hasLevels(d.Kind):
+		if d.Kind == "fib" {
+			triCheck(c, key("趋势线"), "趋势线（两点之间的虚线）", &d.Trend, true)
+		}
 		lineRow("档位线")
 	default:
 		lineRow("线条")
@@ -305,7 +309,7 @@ func (a *application) drawStylePage(c *ui.Context, t *ui.Theme, k palette, d *dr
 		on := backOn(d)
 		ui.Row(c).FillWidth().MinHeight(40).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Checkbox(c.Key(key("背景")), &on, lang.T("背景")).Label(lang.T("背景")).Width(150).Shrink(0)
-			if d.Kind == "fib" || d.Kind == "avwap" {
+			if d.Kind == "fib" || d.Kind == "fib_channel" || d.Kind == "avwap" {
 				o := strconv.FormatFloat(float64(fibOpacity(d)), 'f', -1, 32)
 				a.dropdown(c, "背景不透明度", opacities, o, func(v string) { d.Opacity, _ = strconv.ParseFloat(v, 64) }).Width(96).MinWidth(96).Tooltip(lang.T("不透明度"))
 			} else {
@@ -329,13 +333,13 @@ func (a *application) drawStylePage(c *ui.Context, t *ui.Theme, k palette, d *dr
 	if d.Kind == "trend" || d.Kind == "ray" {
 		triCheck(c, key("统计"), "显示统计（涨跌、K线数、时长、角度）", &d.Stats, false)
 	}
-	if d.Kind == "fib" {
+	if hasLevels(d.Kind) {
 		a.fibSettings(c, t, k, d, key, col)
 	}
 }
 
-// fibSettings are a retracement's: its levels, how they read, and which
-// way they run.
+// fibSettings are a retracement's, a Fibonacci channel's and a Gann box's:
+// their levels, how they read, and which way they run.
 func (a *application) fibSettings(c *ui.Context, t *ui.Theme, k palette, d *drawing, key func(string) string, col ui.Color) {
 	boolCheck(c, key("反转"), "反转（0 和 1 对调）", &d.Reverse)
 	triCheck(c, key("价格"), "显示价格", &d.Stats, true)
@@ -393,7 +397,7 @@ func (a *application) fibSettings(c *ui.Context, t *ui.Theme, k palette, d *draw
 		if ui.Button(c.Key(key("默认档位")), lang.T("恢复默认档位")).Tooltip(lang.T("TradingView 的档位和颜色")).Clicked() {
 			a.later = append(a.later, func() {
 				if dd := a.drawingByID(id); dd != nil {
-					dd.Levels, dd.OneColor = defaultFibLevels(), false
+					dd.Levels, dd.OneColor = builtinDrawing(dd.Kind).Levels, false
 				}
 			})
 		}
@@ -559,18 +563,29 @@ func (a *application) timeInput(c *ui.Context, d *drawing, i int, name string) {
 }
 
 func (a *application) drawVisibilityPage(c *ui.Context, t *ui.Theme, d *drawing) {
-	ui.Text(c, lang.T("在这些周期上显示：")).FontSize(13).Padding(8, 0)
-	for _, iv := range a.allIntervals() {
-		on := !hiddenOn(d, iv.key)
-		ui.Row(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Children(func() {
-			ui.Checkbox(c.Key("画线可见 "+iv.key), &on, iv.name()).Label(lang.F("%s 显示", iv.name()))
+	ui.Text(c, lang.T("在这些周期上显示：")).FontSize(13).FontWeight(600).Padding(8, 0, 10, 0)
+	ivs := a.allIntervals()
+	const cols = 3
+	for start := 0; start < len(ivs); start += cols {
+		ui.Row(c).FillWidth().MinHeight(34).Gap(12).AlignItems(ui.Center).Children(func() {
+			for j := range cols {
+				if start+j >= len(ivs) {
+					ui.Box(c).Grow(1)
+					continue
+				}
+				iv := ivs[start+j]
+				on := !hiddenOn(d, iv.key)
+				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Checkbox(c.Key("画线可见 "+iv.key), &on, iv.name()).Label(lang.F("%s 显示", iv.name()))
+				})
+				switch {
+				case on && hiddenOn(d, iv.key):
+					d.HideOn = slices.DeleteFunc(d.HideOn, func(s string) bool { return s == iv.key })
+				case !on && !hiddenOn(d, iv.key):
+					d.HideOn = append(d.HideOn, iv.key)
+				}
+			}
 		})
-		switch {
-		case on && hiddenOn(d, iv.key):
-			d.HideOn = slices.DeleteFunc(d.HideOn, func(s string) bool { return s == iv.key })
-		case !on && !hiddenOn(d, iv.key):
-			d.HideOn = append(d.HideOn, iv.key)
-		}
 	}
 	if len(d.HideOn) == 0 {
 		d.HideOn = nil

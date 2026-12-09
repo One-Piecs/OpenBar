@@ -185,26 +185,36 @@ func (a *application) findCross(area ui.Element, n int) {
 				}
 				price = a.shown.at(py, a.axis)
 			}
-			a.cross = crossPoint{from: c, t: bars[a.hoverBar(hx, hy, true)].T, price: price}
+			_, t := a.hoverSlot(hx)
+			a.cross = crossPoint{from: c, t: t, price: price}
 		})
 	}
 }
 
-// syncedBar is the bar on this chart at the time of the crosshair on
-// another, when the layout syncs the crosshair.
-func (a *application) syncedBar() (int, bool) {
+// syncedSlot is the bar slot on this chart at the time of the crosshair on
+// another, when the layout syncs the crosshair: the bar holding that time,
+// or before the first bar or after the newest the slot it falls in.
+func (a *application) syncedSlot() (int, bool) {
 	if !a.set.Sync.Crosshair || a.cross.from == nil || a.cross.from == a.cell {
 		return 0, false
 	}
 	bars, _ := a.displayBars()
-	return barAt(bars, a.cross.t, a.intervalMs())
+	if len(bars) == 0 {
+		return 0, false
+	}
+	iv := a.intervalMs()
+	if i, ok := barAt(bars, a.cross.t, iv); ok {
+		return i, true
+	}
+	return int(math.Floor(float64(indexAt(bars, a.cross.t, iv)))), true
 }
 
 // legendBar is the bar the legend reads out: the one under the crosshair,
 // on this chart or, synced, on another, else the newest.
 func (a *application) legendBar(hx, hy float32, over bool) int {
-	if i, ok := a.syncedBar(); ok && !over {
-		return i
+	if i, ok := a.syncedSlot(); ok && !over {
+		bars, _ := a.displayBars()
+		return min(max(i, 0), len(bars)-1)
 	}
 	return a.hoverBar(hx, hy, over)
 }
@@ -258,7 +268,7 @@ func (a *application) syncTime() {
 		return
 	}
 	src, v := a.cell, a.view
-	v.clamp(a.plotW, n)
+	a.clampView(&v, a.plotW, n)
 	_, to := v.span(a.plotW, n)
 	newest := to >= n-1
 	edge := timeAt(srcBars, v.right(n), a.intervalMs())
@@ -285,7 +295,7 @@ func (a *application) syncTime() {
 			default:
 				a.view.offset = indexAt(bars, edge, a.intervalMs()) - float32(m-1)
 			}
-			a.view.clamp(a.plotW, m)
+			a.clampView(&a.view, a.plotW, m)
 		})
 	}
 }
@@ -350,11 +360,14 @@ func (a *application) splitSizes(sp *split) []float64 {
 }
 
 // layoutID is the layout's name, "s" for one chart.
-func (a *application) layoutID() string {
-	if a.set.Layout == "" {
+func (a *application) layoutID() string { return layoutIDOf(a.set.Layout) }
+
+// layoutIDOf is the layout named id, "s" for the one chart.
+func layoutIDOf(id string) string {
+	if id == "" {
 		return "s"
 	}
-	return a.set.Layout
+	return id
 }
 
 // splitter is the line between parts i and i+1 of sp, room DIPs long
@@ -492,11 +505,11 @@ func (a *application) syncCharts(sym, iv bool) {
 	}
 }
 
-// reopenSessions loads the futures and the US stocks on the charts again, for the trading
-// hours as they are set now.
-func (a *application) reopenSessions() {
+// reopen loads the charts of the markets of again, for the settings as they
+// are now: the trading hours, or the prices adjusted or not.
+func (a *application) reopen(of func(sym string) bool) {
 	for _, c := range a.cells[:a.shownCells()] {
-		if strings.HasPrefix(c.symbol, "CME:") || market.IsUSStock(c.symbol) {
+		if of(c.symbol) {
 			if a.waveData != nil {
 				a.waveData.invalidateSymbol(c.symbol)
 			}
@@ -504,6 +517,10 @@ func (a *application) reopenSessions() {
 		}
 	}
 }
+
+// hasSessions is whether sym has ETH and RTH to choose: a CME future or a
+// US stock.
+func hasSessions(sym string) bool { return strings.HasPrefix(sym, "CME:") || market.IsUSStock(sym) }
 
 var (
 	maximizeIcon = svg("<path d='M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10'/>")
@@ -574,6 +591,7 @@ func (a *application) layoutButton(c *ui.Context, t *ui.Theme, k palette) {
 	})
 	if b.Clicked() {
 		a.layoutMenu = !a.layoutMenu
+		a.tabsSub = false // the ways a new tab starts are asked for again
 	}
 	ui.Popover(c, b, &a.layoutMenu, func() { a.layoutChoices(c, t, k) })
 }
@@ -634,6 +652,7 @@ func (a *application) layoutChoices(c *ui.Context, t *ui.Theme, k palette) {
 				}
 			}
 		})
+		a.tabsMenu(c, t, k)
 		a.workspaces(c, t, k)
 	})
 }

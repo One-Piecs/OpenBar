@@ -445,6 +445,7 @@ bgcolor(#0000ff, display = d)
 	if got := ind.paramText(); got != "" {
 		t.Fatalf("legend lists %q, display.none inputs included", got)
 	}
+	tt.Move(1319, 819) // no crosshair over the sampled pixel
 	check := func(shown bool) {
 		t.Helper()
 		tt.Frame()
@@ -453,19 +454,9 @@ bgcolor(#0000ff, display = d)
 			t.Fatalf("show = %v: %d price tags", shown, n)
 		}
 		m := a.mapper()
-		x, y := win(a, m.v.x(len(m.bars)-10, m.w, len(m.bars)), 120)
-		img := tt.Image()
-		blue := 0
-		for dy := -10; dy <= 10; dy++ {
-			for dx := -10; dx <= 10; dx++ {
-				p := img.RGBAAt(int(x)+dx, int(y)+dy)
-				if p.B > 200 && p.R < 60 && p.G < 60 {
-					blue++
-				}
-			}
-		}
-		if (blue > 220) != shown {
-			t.Fatalf("show = %v: %d of 441 background pixels blue", shown, blue)
+		x, y := win(a, m.v.x(len(m.bars)-10, m.w, len(m.bars)), 100) // under the floating drawing toolbar
+		if got := tt.Image().RGBAAt(int(x), int(y)); (got.B > 200 && got.R < 60 && got.G < 60) != shown {
+			t.Fatalf("show = %v: background pixel %v", shown, got)
 		}
 	}
 	check(false)
@@ -628,6 +619,7 @@ bgcolor(bar_index == last_bar_index - 10 ? #0000ff : na, offset = 3)
 	click(t, tt, "指标")
 	click(t, tt, "从剪贴板导入")
 	tt.Key(0, ui.KeyEscape)
+	tt.Move(1319, 819) // no crosshair over the sampled pixels
 	tt.Frame()
 	tt.Frame()
 	if findInd(a, "pine:Show Last Test") == nil {
@@ -645,7 +637,7 @@ bgcolor(bar_index == last_bar_index - 10 ? #0000ff : na, offset = 3)
 		t.Fatalf("show_last = 5: 2 bars back %v, 20 bars back %v", at(2, m.bars[last-2].C*1.02), at(20, m.bars[last-20].C*1.02))
 	}
 	bg := func(back int) color.RGBA {
-		x, y := win(a, m.v.x(last-back, m.w, len(m.bars)), chartTop(a)+20)
+		x, y := win(a, m.v.x(last-back, m.w, len(m.bars)), 100)
 		return img.RGBAAt(int(x), int(y))
 	}
 	blue := func(c color.RGBA) bool { return c.B > 200 && c.R < 60 && c.G < 60 }
@@ -875,4 +867,62 @@ plot(ta.ema(close, fast) - ta.ema(close, slow))
 		}
 	}
 	shot(t, tt, "indicator-inline-wrap")
+}
+
+// A script's switches (input.bool) open from its legend row under it, by
+// their groups: a click there turns a layer off and the script works itself
+// out again, its settings not opened; the row's button folds them away.
+func TestSwitchesUnderLegend(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Layers", overlay = true)
+len = input.int(14, "Length")
+showW = input.bool(true, "1W", group = "Layers")
+showD = input.bool(true, "1D", group = "Layers")
+plot(showW ? ta.sma(close, len) : na, "W")
+plot(showD ? ta.sma(close, len * 2) : na, "D")
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	ind := findInd(a, "pine:Layers")
+	if ind == nil {
+		t.Fatal("Layers was not imported")
+	}
+	if _, ok := tt.Find("开关 Layers 1W"); ok {
+		t.Fatal("the switches show before they are pinned")
+	}
+	row := findBounds(t, tt, "Layers 14")
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "开关：在图例下展开")
+	sw := findBounds(t, tt, "开关 Layers 1W")
+	if sw.Y < row.Y+row.H || sw.Y > row.Y+row.H+60 || sw.X > row.X+row.W {
+		t.Fatalf("the switches at %+v, not under the legend row at %+v", sw, row)
+	}
+	plotted := func() bool {
+		s := a.seriesFor(findInd(a, "pine:Layers"))
+		v := s.out[0][len(a.bars)-1]
+		return v == v // not NaN
+	}
+	if !plotted() {
+		t.Fatal("1W not drawn while on")
+	}
+	click(t, tt, "开关 Layers 1W")
+	if ind := findInd(a, "pine:Layers"); ind.Params[1] != 0 || plotted() || a.indDialog {
+		t.Fatalf("1W after a click: param %v, still drawn %v, settings open %v", ind.Params[1], plotted(), a.indDialog)
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "开关：收起")
+	if _, ok := tt.Find("开关 Layers 1W"); ok {
+		t.Fatal("the switches stay after unpinning")
+	}
 }

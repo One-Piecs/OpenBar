@@ -66,9 +66,10 @@ func TestCurrentSymbolWatchToggle(t *testing.T) {
 		t.Fatal("Alt+W did not add BTC and confirm the change")
 	}
 	name := findBounds(t, tt, "切换品种")
+	plus := findBounds(t, tt, "对比")
 	star := findBounds(t, tt, "将当前品种移出自选")
-	if star.X < name.X+name.W || star.X-name.X-name.W > 16 || star.Y < name.Y || star.Y+star.H > name.Y+name.H {
-		t.Fatalf("watchlist star %v is not next to the current symbol %v", star, name)
+	if star.X < plus.X+plus.W || star.X-plus.X-plus.W > 12 || star.Y < name.Y || star.Y+star.H > name.Y+name.H {
+		t.Fatalf("watch star %v is not beside the compare button %v", star, plus)
 	}
 	click(t, tt, "将当前品种移出自选")
 	if a.watched("BTCUSDT") || a.symSearch || a.symbol != "BTCUSDT" {
@@ -239,7 +240,8 @@ func TestWatchColumn(t *testing.T) {
 	}
 	drag := func(dx float32) {
 		t.Helper()
-		x, y := edge.X+edge.W/2, edge.Y+edge.H/2
+		// By the middle below the fold button, which takes the middle itself.
+		x, y := edge.X+edge.W/2, edge.Y+edge.H*3/4
 		tt.Press(x, y)
 		for i := 1; i <= 4; i++ {
 			tt.Move(x+dx*float32(i)/4, y)
@@ -337,7 +339,12 @@ func TestListedPriceChangesUseDisplayedPrices(t *testing.T) {
 	a.set.Watch = []string{"US:SOXL"}
 	a.set.Chart.WatchDetail = true
 	a.quotes[a.symbol] = market.Ticker{Symbol: a.symbol, Last: 37.96, Open: 47.62}
-	a.bars[len(a.bars)-1].C = 38.17
+	// The bar is the price shown only inside the regular session (see
+	// fresherThanQuote), so pin the newest one there rather than to the
+	// moment the test runs.
+	ny, _ := time.LoadLocation("America/New_York")
+	last := &a.bars[len(a.bars)-1]
+	last.T, last.C = time.Date(2026, 12, 8, 11, 0, 0, 0, ny).UnixMilli(), 38.17
 	tt := newTester(a, false)
 	if !tt.HasText("-19.84%") {
 		t.Fatal("headline does not calculate the move from its displayed price")
