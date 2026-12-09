@@ -148,6 +148,8 @@ func (h *EmbeddedLongbridgeHub) EnsureStarted(ctx context.Context) (base, token 
 	cfg.APIToken = tok
 	cfg.Region = region
 	cfg.Language = language
+	// Share a single US intraday backing series between RTH and ETH.
+	cfg.UnifiedUSSessions = true
 
 	var upstream lbhub.UpstreamQuoteClient
 	if factory != nil {
@@ -225,6 +227,8 @@ func (h *EmbeddedLongbridgeHub) LoginOAuth(ctx context.Context, onOpenURL func(s
 	cfg := lbhub.DefaultConfig(cfgPath)
 	cfg.Region = region
 	cfg.Language = language
+	// Share a single US intraday backing series between RTH and ETH.
+	cfg.UnifiedUSSessions = true
 
 	o, clientID, err := lbhub.AuthorizeOAuth(ctx, cfg, "OpenBar", onOpenURL)
 	if err != nil {
@@ -253,6 +257,8 @@ func (h *EmbeddedLongbridgeHub) LoginOAuth(ctx context.Context, onOpenURL func(s
 	cfg.OAuthClientID = clientID
 	cfg.Region = region
 	cfg.Language = language
+	// Share a single US intraday backing series between RTH and ETH.
+	cfg.UnifiedUSSessions = true
 
 	upstream := lbhub.NewLongbridgeUpstream(cfg)
 	initMeta := upstream.InitWithOAuth(ctx, o)
