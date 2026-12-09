@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.17.0.202612100249 (基于上游 v0.17.0)
 
 - **同步上游 v0.17.0**：合并 `margbug01/OpenBar:main`（`892bbe062c1274bc5d735a041c7a58cdbb030ace`）全部 36 个新增提交，保留真实合并历史。纳入上游新增订单流、衍生品行情、订单簿及相关界面、指标和测试。
 - **保留冻结行情基线**：以上一正式发布 `v0.15.0.202612100222` 为合并基线，保留 Longbridge Hub v2.3.5（内嵌模块提交 `8a4159e`）、OHLCV 实时绘制与校准、RTH/ETH、补数恢复、CHAN/WAVE/Pine 及策略保护机制。仅解决上游接口和同文件修改冲突，不引入新的 Longbridge 行情功能。
