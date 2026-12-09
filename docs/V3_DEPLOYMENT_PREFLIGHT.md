@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 7b9e22815c05ab3e3b4574cdcd10dff742d69586.
+Both deployment and historical wire gates pin Hub daff80628f4f61b9602b7e713722596e070140c3.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -163,3 +163,13 @@ resource ownership is in internal/engine; the existing HTTP adapter borrows
 it. Typed quote/history/minute policies are in internal/config. Existing
 wire fixtures and executable paths remain unchanged. Native owner startup,
 SDK cancellation and the public Engine service interface remain gated.
+
+### P3 shared Engine session
+
+The pinned Hub assembles one transport-independent session for its market,
+entitlement, history resources and workers. Existing HTTP deployment borrows
+this session and reserves its listeners before upstream startup. The shared
+QuoteService owns pull/probe/stream limits and drains calls before resource
+release. No public authorized Native Engine or OpenBar native startup is
+enabled yet; same-directory exclusion, history admission parity, cross-directory
+owner coordination and SDK lifecycle must be addressed before activation.
