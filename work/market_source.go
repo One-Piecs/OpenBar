@@ -12,6 +12,7 @@ import(
 type marketSourceEpoch struct{
 	source market.ChartSource
 	candles marketCandleHealth
+	vendorClosed marketVendorClosed
 	// UI-thread receipt/application timestamps, not exchange event times.
 	lastBarAt,lastPollAt int64
 }

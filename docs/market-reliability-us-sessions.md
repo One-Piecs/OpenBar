@@ -308,3 +308,16 @@ historical correction does not claim current polling progress.
 A historical stream row does not refresh the tail-push timestamp. When a
 stream row resolves overdue missing-bucket evidence, the indicator-alert
 baseline is reseeded instead of evaluating it as a new signal.
+
+## Closed vendor snapshot precedence
+
+A fresh attested recovery row older than the interval plus 15 seconds is
+retained in a bounded, source-generation scoped closed-row fence (2048).
+Later ordinary aggregation frames cannot overwrite it or replay its alerts.
+A conflicting frame requests verification and marks the exact row uncertain;
+identical repeated conflicts do not advance the verification cut indefinitely.
+A new verified vendor pull or an explicit Hub closed-vendor correction may
+replace the fenced row. Forming candles retain the existing live path.
+Initial cache-first chart seeds request recent verification; reconnects use
+the same attested recovery worker instead of merging a possibly stale ring.
+The MUU regression is synthetic, not a captured vendor trace.

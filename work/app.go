@@ -682,6 +682,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	var recovery marketBarWatermark
 	if lb, ok := feed.(market.Longbridge); ok {
 		go a.reconcileMarketBars(ctx, f, lb, sym, iv, &recovery)
+		// Verify the recent closed tail soon after initial cache-first seed.
+		if initialSource!=nil&&initialSource.source==market.ChartHub{
+			select{case f.previewRecovery<-struct{}{}:default:}
+		}
 	}
 	pause := time.Second
 	for {
@@ -693,6 +697,18 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			a.post(func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
 					return
+				}
+				if sourceEpoch!=nil&&sourceEpoch.source==market.ChartHub{
+					// A closed vendor snapshot is stronger than the Hub's
+					// locally assembled trade stream, even when its frame
+					// arrives later. Re-query conflicts; never replay them.
+					if sealed,conflict:=sourceEpoch.vendorClosed.check(bar);sealed{
+						if conflict{
+							if f.integrity.note(market.CandleIntegrityNotice{Times:[]int64{bar.T}})&&a.share==f{a.resetTradingChartContext()}
+							f.requestPreviewRecovery(iv,time.Now().UnixMilli())
+						}
+						return
+					}
 				}
 				if closed && sourceEpoch!=nil && sourceEpoch.source==market.ChartHub{f.closedThrough=max(f.closedThrough,bar.T)}
 				var liveBars []market.Bar
@@ -780,10 +796,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		var got []market.Bar
 		var err error
 		if lb,ok:=feed.(market.Longbridge);ok && sourceEpoch!=nil {
-			got,err=lb.ChartKlinesAt(ctx,sym,iv,0,1000,sourceEpoch.source)
 			if sourceEpoch.source==market.ChartHub {
-				if fresh,freshErr:=lb.FreshKlines(ctx,sym,iv,1000);freshErr==nil&&len(fresh)>0{got,err=fresh,nil}
+				// The existing recovery loop checks both the vendor
+				// attestation and concurrent push watermark. Never merge
+				// a cached Hub ring as reconnect history.
+				select{case f.recoverMarket<-struct{}{}:default:}
+				continue
 			}
+			got,err=lb.ChartKlinesAt(ctx,sym,iv,0,1000,sourceEpoch.source)
 		}else{got,err=feed.Klines(ctx,sym,iv,0,1000)}
 		if err == nil && len(got) > 0 {
 			a.post(func() {

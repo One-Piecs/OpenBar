@@ -169,6 +169,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			}
 			if allConnected {
 				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
+					sourceEpoch.vendorClosed.verify(rows,requestedAt,period.Ms())
 					f.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
 				}
 				if wasUncertain&&!f.integrity.uncertain()&&f.recoveryAnchor.Load()==0&&!sourceEpoch.candles.overdue(time.Now().UnixMilli())&&len(latest)>0{
@@ -237,6 +238,7 @@ func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFe
 			if !marketRecoveryChanges(before,inside){return}
 			if a.cell==a.activeCell(){at:=a.autoState();at.Queue,at.resync,at.SignalT=nil,true,0}
 			a.addBars(inside)
+			sourceEpoch.vendorClosed.correct(inside)
 			recovered=a.live()
 		})
 		if len(recovered)>0 {a.seedIndicatorAlerts(sym,iv,recovered)}
