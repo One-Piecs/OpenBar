@@ -43,14 +43,22 @@ func (q Quote) valid(now int64)bool{
 // obtain authorization and budget it independently of history. No retries,
 // fallback or cache-derived synthetic quote.
 func (c *Client) FetchQuotes(ctx context.Context,symbols []string)([]Quote,error){
+	want,e:=quotePullSet(symbols)
+	if e!=nil{return nil,e}
+	var out []Quote
+	if e:=c.get(ctx,"/v3/quote",url.Values{"symbols":{strings.Join(symbols,",")}},&out);e!=nil{return nil,e}
+	return validateQuotePull(ctx,want,out)
+}
+func quotePullSet(symbols []string)(map[string]bool,error){
 	if len(symbols)<1||len(symbols)>MaxQuoteSymbols{return nil,ErrInvalid}
 	want:=map[string]bool{}
 	for _,s:=range symbols{
 		if !symbolPattern.MatchString(s)||want[s]{return nil,ErrInvalid}
 		want[s]=true
 	}
-	var out []Quote
-	if e:=c.get(ctx,"/v3/quote",url.Values{"symbols":{strings.Join(symbols,",")}},&out);e!=nil{return nil,e}
+	return want,nil
+}
+func validateQuotePull(ctx context.Context,want map[string]bool,out []Quote)([]Quote,error){
 	if out==nil||len(out)>len(want){return nil,ErrInvalid}
 	now:=time.Now().UnixMilli()
 	for _,q:=range out{

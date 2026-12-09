@@ -54,9 +54,7 @@ func syncRangesValid(r []Interval,want Interval)bool{
 // acquisition is intentionally independent of factor availability.
 func(c *Client) Sync(ctx context.Context,d Dataset,i Interval,age int64,priority string)(SyncResult,error){
 	if c==nil||c.ReadOnlyRemote(){return SyncResult{},ErrInvalid}
-	if !d.valid()||d.Basis!="date-v1"||!syncScopeValid(d.Scope)||d.Session!="regular"||
-		(d.Period!="1m"&&d.Period!="1d")||!i.valid()||i.End>time.Now().UnixMilli()||
-		age<0||age>86400||(priority!="interactive"&&priority!="prefetch"){return SyncResult{},ErrInvalid}
+	if !validSyncRequest(d,i,age,priority){return SyncResult{},ErrInvalid}
 	caps,e:=c.Capabilities(ctx)
 	if e!=nil{return SyncResult{},e}
 	if !caps.ExplicitSync||!caps.LocalQuota||!caps.SyncScopeGuard{return SyncResult{},fmt.Errorf("V3 sync requires explicit sync, local quota and scope guard")}
@@ -76,9 +74,7 @@ func(c *Client) Sync(ctx context.Context,d Dataset,i Interval,age int64,priority
 	var v SyncResult
 	// Only structured results for an admitted request are accepted. A
 	// precondition rejection has no dataset/result and stays an HTTP error.
-	if !decodeWire(raw,&v)||v.Dataset!=d||v.Pages<0||v.Pages>1000||v.RetryAfterSeconds!=0||
-		!syncRangesValid(v.Missing,i)||!syncRangesValid(v.RefreshPending,i)||
-		(v.Complete&&(v.Error!=""||len(v.Missing)>0)){
+	if !decodeWire(raw,&v)||!validSyncReceipt(v,d,i)||v.RetryAfterSeconds!=0{
 		return SyncResult{},fmt.Errorf("invalid V3 sync response (HTTP %d): %w",resp.StatusCode,ErrInvalid)
 	}
 	switch resp.StatusCode{
@@ -103,4 +99,11 @@ func(c *Client) Sync(ctx context.Context,d Dataset,i Interval,age int64,priority
 	// equate a successful POST with verified coverage.
 	if v.Error!=""{return v,fmt.Errorf("V3 sync: %s",v.Error)}
 	return v,nil
+}
+
+func validSyncRequest(d Dataset,i Interval,age int64,priority string)bool{
+ return validSyncPlanRequest(d,i,age)&&syncScopeValid(d.Scope)&&(priority=="interactive"||priority=="prefetch")
+}
+func validSyncReceipt(v SyncResult,d Dataset,i Interval)bool{
+ return v.Dataset==d&&v.Pages>=0&&v.Pages<=1000&&syncRangesValid(v.Missing,i)&&syncRangesValid(v.RefreshPending,i)&&(!v.Complete||(v.Error==""&&len(v.Missing)==0))
 }

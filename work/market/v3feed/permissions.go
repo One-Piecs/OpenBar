@@ -116,8 +116,12 @@ func(c *Client) ProbePermission(ctx context.Context,symbol string)(PermissionPro
 	if resp.StatusCode==429{return v,ErrLimit}
 	if resp.StatusCode!=200{return v,ErrInvalid}
 	b,e:=io.ReadAll(io.LimitReader(resp.Body,16385))
-	if e!=nil||len(b)>16384||!decodeWire(b,&v)||v.Symbol!=symbol||!v.ProviderAttempted||v.RealtimeVerified{return PermissionProbeReport{},ErrInvalid}
-	if _,e=time.Parse(time.RFC3339Nano,v.ObservedAt);e!=nil{return PermissionProbeReport{},ErrInvalid}
+	if e!=nil||len(b)>16384||!decodeWire(b,&v){return PermissionProbeReport{},ErrInvalid}
+	return validatePermissionProbe(ctx,symbol,v)
+}
+func validatePermissionProbe(ctx context.Context,symbol string,v PermissionProbeReport)(PermissionProbeReport,error){
+	if v.Symbol!=symbol||!v.ProviderAttempted||v.RealtimeVerified{return PermissionProbeReport{},ErrInvalid}
+	if _,e:=time.Parse(time.RFC3339Nano,v.ObservedAt);e!=nil{return PermissionProbeReport{},ErrInvalid}
 	switch v.State{
 	case "quote_access_observed":if v.QuoteEventAt<=0{return PermissionProbeReport{},ErrInvalid}
 	case "permission_denied","symbol_not_found","unknown":if v.QuoteEventAt!=0{return PermissionProbeReport{},ErrInvalid}

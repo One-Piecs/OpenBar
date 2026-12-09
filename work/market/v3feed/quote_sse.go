@@ -48,10 +48,9 @@ func parseQuotesSSE(ctx context.Context,r io.Reader,symbols []string,fn func(Quo
 	if e!=nil||fn==nil{return ErrInvalid}
 	sc:=bufio.NewScanner(r)
 	sc.Buffer(make([]byte,1024),quoteSSEMaxLine)
-	var id,last uint64
+	var id uint64
 	var data string
-	prev:=map[string]int64{}
-	count:=0
+	state:=quoteStreamValidator{want:want,prev:map[string]int64{}}
 	for sc.Scan(){
 		if e:=ctx.Err();e!=nil{return e}
 		line:=sc.Text()
@@ -59,14 +58,8 @@ func parseQuotesSSE(ctx context.Context,r io.Reader,symbols []string,fn func(Quo
 		case line=="":
 			if id==0&&data==""{continue}
 			var ev quoteEvent
-			if id==0||id<=last||data==""||!decodeWire([]byte(data),&ev)||
-				ev.Type!="quote"||ev.Sequence!=id||!want[ev.Quote.Symbol]||
-				!ev.Quote.valid(time.Now().UnixMilli())||
-				ev.Quote.EventAt<prev[ev.Quote.Symbol]{return ErrInvalid}
-			count++
-			if count>quoteSSEMaxEvents{return ErrLimit}
-			last=id
-			prev[ev.Quote.Symbol]=ev.Quote.EventAt
+			if id==0||data==""||!decodeWire([]byte(data),&ev)||ev.Sequence!=id{return ErrInvalid}
+			if err:=state.accept(ev);err!=nil{return err}
 			id,data=0,""
 			fn(ev.Quote)
 		case line==": heartbeat":
@@ -86,7 +79,7 @@ func parseQuotesSSE(ctx context.Context,r io.Reader,symbols []string,fn func(Quo
 	if e:=ctx.Err();e!=nil{return e}
 	if id!=0||data!=""{return ErrInvalid}
 	if e:=sc.Err();e!=nil{
-		if count>0&&(errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,syscall.ECONNRESET)){return ErrQuoteStreamInterrupted}
+		if state.count>0&&(errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,syscall.ECONNRESET)){return ErrQuoteStreamInterrupted}
 		return ErrInvalid
 	}
 	return ErrQuoteStreamEnded
@@ -124,4 +117,19 @@ func(c *Client) watchQuotesSSE(ctx context.Context,symbols []string,multi bool,f
 	typ,_,e:=mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if e!=nil||typ!="text/event-stream"{return ErrInvalid}
 	return parseQuotesSSE(ctx,resp.Body,symbols,fn)
+}
+
+type quoteStreamValidator struct{
+ want map[string]bool
+ prev map[string]int64
+ last uint64
+ count int
+}
+func(s *quoteStreamValidator)accept(ev quoteEvent)error{
+ if ev.Sequence==0||ev.Sequence<=s.last||ev.Type!="quote"||!s.want[ev.Quote.Symbol]||!ev.Quote.valid(time.Now().UnixMilli())||ev.Quote.EventAt<s.prev[ev.Quote.Symbol]{return ErrInvalid}
+ if s.count>=quoteSSEMaxEvents{return ErrLimit}
+ s.count++
+ s.last=ev.Sequence
+ s.prev[ev.Quote.Symbol]=ev.Quote.EventAt
+ return nil
 }

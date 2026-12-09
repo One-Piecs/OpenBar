@@ -42,3 +42,11 @@ Formatting baseline 5725c51: the selected OpenBar toolchain formatted the
 three affected Go sources and verified idempotence. The native compatibility
 gate now checks them without modifying the checkout. The temporary formatting
 workflow is removed and Go checkouts use LF on Windows as well.
+
+P5.4/P5.5: direct Native sync planning and explicit synchronization use
+shared request/receipt validation, checking actual immutable owner scope via
+cache-only plan before mutation. Typed rate-limit errors preserve retry and
+partial commit receipts. Direct quote pull/subscribe share existing quote
+and event validation; cached permission, explicit refresh and probe map to
+existing reports. Synthetic tests exercise scope rejection, partial receipts,
+quote ordering and symbol rejection. No chart route switch or auto-fill.

@@ -20,12 +20,17 @@ type SyncPlan struct {
 }
 
 func (c *Client) PlanSync(ctx context.Context,d Dataset,i Interval,age int64)(SyncPlan,error){
-	if !d.valid()||d.Basis!="date-v1"||d.Session!="regular"||(d.Period!="1m"&&d.Period!="1d")||
-		!i.valid()||i.End>time.Now().UnixMilli()||age<0||age>86400{return SyncPlan{},ErrInvalid}
+	if !validSyncPlanRequest(d,i,age){return SyncPlan{},ErrInvalid}
 	q:=url.Values{"symbol":{d.Symbol},"period":{d.Period},"session":{d.Session},"adjustment":{d.Adjustment},
 		"from":{strconv.FormatInt(i.Start,10)},"to":{strconv.FormatInt(i.End,10)},"max_age_seconds":{strconv.FormatInt(age,10)}}
 	var v SyncPlan
 	if e:=c.get(ctx,"/v3/sync-plan",q,&v);e!=nil{return SyncPlan{},e}
+	return validateSyncPlan(ctx,d,i,age,v)
+}
+func validSyncPlanRequest(d Dataset,i Interval,age int64)bool{
+	return d.valid()&&d.Basis=="date-v1"&&d.Session=="regular"&&(d.Period=="1m"||d.Period=="1d")&&i.valid()&&i.End<=time.Now().UnixMilli()&&age>=0&&age<=86400
+}
+func validateSyncPlan(ctx context.Context,d Dataset,i Interval,age int64,v SyncPlan)(SyncPlan,error){
 	now:=time.Now().UnixMilli()
 	if v.Dataset!=d||v.Interval!=i||v.MaxAgeSeconds!=age||v.AsOf<i.End||
 		v.AsOf>now+5000||now-v.AsOf>30000||v.Unverified==nil||v.RefreshPending==nil||
