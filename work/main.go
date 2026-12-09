@@ -101,8 +101,9 @@ func main() {
 		return
 	}
 	if err := rejectRetiredNativeLaunch(os.Args[1:]); err != nil {
- fmt.Fprintln(os.Stderr,err);os.Exit(2)
- }
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	childOpts, childErr := parseV3ChildLaunch(os.Args[1:])
 	if childErr != nil {
 		fmt.Fprintln(os.Stderr, childErr)
@@ -128,12 +129,12 @@ func main() {
 	var win *mygo.Window
 	set := loadSettings(file)
 	var nativeOwner *v3feed.LocalOwner
- var nativePrefs nativeDesktopPrefs
- var nativeStartupMessage string
- if v3NativeDesktopSelected(set,childOpts!=nil,os.Getenv("OPENBAR_V3_HUB_URL")){
-  nativePrefs,nativeOwner,nativeStartupMessage=openDesktopNative(file)
-  defer closeV3NativeOwner(nativeOwner)
- }
+	var nativePrefs nativeDesktopPrefs
+	var nativeStartupMessage string
+	if v3NativeDesktopSelected(set, childOpts != nil, os.Getenv("OPENBAR_V3_HUB_URL")) {
+		nativePrefs, nativeOwner, nativeStartupMessage = openDesktopNative(file)
+		defer closeV3NativeOwner(nativeOwner)
+	}
 	var ownedChild *v3child.Child
 	if childOpts != nil {
 		base := strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
@@ -163,8 +164,8 @@ func main() {
 	})
 	a.v3LocalChild = ownedChild != nil
 	a.v3NativeOwner = nativeOwner
- a.nativePrefs=nativePrefs
- a.nativeStartupMessage=nativeStartupMessage
+	a.nativePrefs = nativePrefs
+	a.nativeStartupMessage = nativeStartupMessage
 	a.upd = myGoUpdates()
 	a.icons.dir = iconDir()
 	a.notifyDesktop = func(title, body string) {

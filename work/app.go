@@ -223,30 +223,30 @@ type application struct {
 
 	// The settings dialog: open, and the style and the language as they
 	// were, for 取消, the 快期 account, Longbridge Hub, and local API too.
-	dialog, editing   bool
-	before            style
-	beforeTq          [2]string
-	beforeAPI         bool
-	beforeAPIPort     int
-	apiPortInput      string
-	beforeHub         hubConfig
-	hubTesting        bool
-	hubSource         market.LongbridgeSource
-	hubMeta           *market.LongbridgeMeta
-	hubTestErr        string
-	hubTestGen        int
-	v3PermissionUI    v3PermissionViewState
-	v3LocalChild      bool
-	v3NativeOwner     *v3feed.LocalOwner
- nativePrefs, nativeDraft nativeDesktopPrefs
- nativeStartupMessage string
-	hubTestedFor      hubConfig
-	hubAutoQueried    bool
-	hubAuthChanged    bool
-	hubOAuthLoggingIn bool
-	hubOAuthURL       string
-	hubOAuthErr       string
-	hubOAuthCancel    context.CancelFunc
+	dialog, editing          bool
+	before                   style
+	beforeTq                 [2]string
+	beforeAPI                bool
+	beforeAPIPort            int
+	apiPortInput             string
+	beforeHub                hubConfig
+	hubTesting               bool
+	hubSource                market.LongbridgeSource
+	hubMeta                  *market.LongbridgeMeta
+	hubTestErr               string
+	hubTestGen               int
+	v3PermissionUI           v3PermissionViewState
+	v3LocalChild             bool
+	v3NativeOwner            *v3feed.LocalOwner
+	nativePrefs, nativeDraft nativeDesktopPrefs
+	nativeStartupMessage     string
+	hubTestedFor             hubConfig
+	hubAutoQueried           bool
+	hubAuthChanged           bool
+	hubOAuthLoggingIn        bool
+	hubOAuthURL              string
+	hubOAuthErr              string
+	hubOAuthCancel           context.CancelFunc
 	// Inverted order-confirmation switches and local strategy hook settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
 	signalHookBefore                                                              bool

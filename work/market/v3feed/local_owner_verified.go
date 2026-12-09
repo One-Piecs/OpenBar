@@ -20,11 +20,11 @@ func OpenLocalOwner(startup context.Context, c LocalOwnerConfig) (*LocalOwner, e
 		return nil, err
 	}
 	var h native.HistoryConfig
- if c.RetentionAllowed {
-  h=native.DefaultHistoryConfig(c.Scope)
-  h.RetentionAllowed=true
-  h.FactorSource=c.FactorSource
- }
+	if c.RetentionAllowed {
+		h = native.DefaultHistoryConfig(c.Scope)
+		h.RetentionAllowed = true
+		h.FactorSource = c.FactorSource
+	}
 	e, err := native.New(native.Config{DataDir: c.DataDir, ClientID: c.ClientID, ProxyURL: c.ProxyURL, History: h})
 	if err != nil {
 		return nil, err
