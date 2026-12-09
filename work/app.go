@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -669,18 +668,23 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
 			heard = true
 			a.post(func() {
+				if ctx.Err() != nil || a.feeds[f.key] != f {
+					return
+				}
 				var liveBars []market.Bar
 				a.each(f, func() {
 					a.stream = live
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
 					// The watchlist's quote keeps up with the chart's newest bar.
-					if q, ok := a.quotes[sym]; ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
+					if q, ok := a.quotes[sym]; ok && q.ExchangeTime == 0 && len(liveBars) > 0 && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
 						q.Last = bar.C
 						a.quotes[sym] = q
 					}
 				})
-				a.onPrice(sym, bar.C)
+				if a.quotes[sym].ExchangeTime == 0 {
+					a.onPrice(sym, bar.C)
+				}
 				if len(liveBars) > 0 {
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
@@ -957,17 +961,8 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 		mu.Unlock()
 		if len(batch) > 0 {
 			a.post(func() {
-				maps.Copy(a.quotes, batch)
-				now := time.Now()
-				for _, t := range batch {
-					if t.ExtKnown {
-						if t.Ext != nil {
-							a.ext[t.Symbol] = extState{q: *t.Ext, ok: true, asked: now}
-						} else {
-							a.ext[t.Symbol] = extState{asked: now}
-						}
-					}
-					a.onPrice(t.Symbol, t.Last)
+				if ctx.Err() == nil {
+					a.applyMarketQuotes(batch)
 				}
 			})
 		}
@@ -978,7 +973,9 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 		feed.Watch(ctx, list, func(t market.Ticker) {
 			heard = true
 			mu.Lock()
-			pending[t.Symbol] = t
+			if marketQuoteAccepts(pending[t.Symbol], t) {
+				pending[t.Symbol] = t
+			}
 			if timer == nil {
 				timer = time.AfterFunc(followFlushDelay, send)
 			}

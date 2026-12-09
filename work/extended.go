@@ -73,6 +73,7 @@ func (a *application) askExtended(sym string) {
 	}
 	e.asked = time.Now()
 	a.ext[sym] = e
+	requestedAt := e.asked
 	feed := a.feedOf(sym)
 	a.spawn(func() {
 		ex, ok := feed.(interface {
@@ -89,6 +90,9 @@ func (a *application) askExtended(sym string) {
 		}
 		a.post(func() {
 			e := a.ext[sym]
+			if e.asked != requestedAt {
+				return // a live quote or newer query has already updated the state
+			}
 			e.q, e.ok = q, ok
 			a.ext[sym] = e
 		})

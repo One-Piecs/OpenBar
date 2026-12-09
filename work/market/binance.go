@@ -135,6 +135,9 @@ type Ticker struct {
 	QuoteVolume float64 // in the quote asset
 	Ext         *ExtQuote
 	ExtKnown    bool
+	// ExchangeTime is the latest trade's Unix milliseconds, when supplied.
+	// Zero means unknown, not the time of receipt.
+	ExchangeTime int64
 }
 
 // Change is the move over the 24 hours, as a fraction.

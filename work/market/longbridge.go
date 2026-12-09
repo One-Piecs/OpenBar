@@ -747,7 +747,7 @@ func (q hubQuote) ticker(id string) (Ticker, bool) {
 	if latest.Last == nil || *latest.Last <= 0 {
 		return Ticker{}, false
 	}
-	t := Ticker{Symbol: id, Last: *latest.Last}
+	t := Ticker{Symbol: id, Last: *latest.Last, ExchangeTime: latest.Time * 1000}
 	if q.Prev != nil && *q.Prev > 0 {
 		t.Open = *q.Prev
 	}
@@ -1407,6 +1407,7 @@ func (h Longbridge) Watch(ctx context.Context, symbols []string, fn func(Ticker)
 	}
 }
 func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) error {
+	var lastAt int64
 	hs, ok := hubSymbol(id)
 	if !ok {
 		return h.Fallback.Watch(ctx, []string{id}, fn)
@@ -1428,6 +1429,13 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 			}
 			if v.Type != "quote" && v.Type != "quote_snapshot" {
 				return nil
+			}
+			latest, _ := v.Data.latest()
+			if latest.Time > 0 && latest.Time < lastAt {
+				return nil
+			}
+			if latest.Time > lastAt {
+				lastAt = latest.Time
 			}
 			if v.Type == "quote_snapshot" {
 				prev = 0

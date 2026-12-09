@@ -277,7 +277,7 @@ func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 // its day at 317.18), and its pre-market's and after-hours' bars are not
 // its regular price.
 func (a *application) fresherThanQuote(b market.Bar) bool {
-	if a.rth() {
+	if a.rth() || a.quotes[a.symbol].ExchangeTime > 0 {
 		return false
 	}
 	if !market.IsUSStock(a.symbol) {

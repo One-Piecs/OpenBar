@@ -46,7 +46,7 @@ jobs:
         working-directory: work
         run: |
           go test -count=1 -run '^TestMarket' ./market
-          go test -count=1 -run '^TestMarketPreferredRouteMatrix$' .
+          go test -count=1 -run '^TestMarket(PreferredRouteMatrix|QuoteEventWatermark)$' .
 
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
