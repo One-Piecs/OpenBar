@@ -120,6 +120,8 @@ type application struct {
 	infos           map[string]market.Symbol
 	quotes          map[string]market.Ticker
 	v3DisplayQuotes map[string]v3feed.Quote
+	v3PulledQuotes map[string]v3feed.Quote
+	v3FallbackQuotes map[string]fallbackDisplayQuote
 	v3QuotePreview  v3feed.QuoteMinutePreview            // legacy single-preview test compatibility
 	v3QuotePreviews map[string]v3feed.QuoteMinutePreview // per canonical symbol, UI-thread only
 	v3WatchSymbol   string
@@ -655,10 +657,21 @@ func (a *application) followFunding(ctx context.Context, f *sharedFeed, perp mar
 // feeds. A first page that does not come ends it, and the next cell to
 // show the market starts another.
 func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string, needInfo bool) {
+	var primary v3ChartFeed
+	var primaryErr error
 	if v3, ok := feed.(v3ChartFeed); ok {
-		a.loadV3ChartSnapshot(ctx, f, v3, sym, iv)
-		return
+		primary = v3
+		primaryErr = a.loadV3ChartSnapshot(ctx, f, v3, sym, iv)
+		if primaryErr == nil || ctx.Err() != nil {
+			return
+		}
+		if v3.fallback == nil {
+			a.publishV3Chart(ctx, f, v3, nil, primaryErr)
+			return
+		}
+		feed = v3.fallback
 	}
+	fallback := primaryErr != nil
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
@@ -666,9 +679,38 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if ctx.Err() != nil {
 		return
 	}
+	if fallback && (err != nil || len(bars) == 0) {
+		if err == nil {
+			err = errors.New("fallback returned no candles")
+		}
+		a.publishV3Chart(ctx, f, primary, nil, errors.Join(primaryErr, err))
+		return
+	}
 	a.post(func() {
 		if ctx.Err() != nil || a.feeds[f.key] != f {
 			return
+		}
+		if fallback {
+			// Replace the entire series, never append a backup provider to
+			// the V3 snapshot or retain its provisional display ticket.
+			f.feed, f.v3Fallback = feed, true
+			f.v3Bars, f.v3QuoteBasis = nil, nil
+			f.v3Provisional = v3feed.DisplayTicket{}
+			f.v3ProvisionalRevoked.Store(true)
+			f.yahooTail = yahooHTTPtail{}
+			f.bootstrapChecked = false
+			a.each(f, func() {
+				a.cancelCellWaveRequests()
+				a.resetWaveReplayState()
+				a.gen++
+				clear(a.series)
+				a.replay, a.glide = replayState{}, glide{}
+				a.v3StaleBars = nil
+				a.err, a.older = "", false
+				a.scale = prices{}
+				a.view.offset = a.home()
+				a.streamSource = fallbackSourceLabel(source)
+			})
 		}
 		if err == nil && len(bars) > 0 {
 			f.yahooTail.accept(source, bars[len(bars)-1].T, requestedAt)
@@ -688,7 +730,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			}
 		})
 		if err == nil {
-			a.seedIndicatorAlerts(sym, iv, bars)
+			if !fallback {
+				a.seedIndicatorAlerts(sym, iv, bars)
+			}
 			a.recoverFeedBootstrap(f, feed, sym, iv, bars)
 		}
 	})
@@ -717,12 +761,15 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					if len(before) == 0 || bar.T >= before[len(before)-1].T {
 						a.stream = live
 						a.streamSource = source
+						if fallback {
+							a.streamSource = fallbackSourceLabel(source)
+						}
 						a.streamReceivedAt = time.Now()
 					}
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
 					// The watchlist's quote keeps up with the chart's newest bar.
-					if q, ok := a.quotes[sym]; ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
+					if q, ok := a.quotes[sym]; !fallback && ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
 						q.Last = bar.C
 						a.quotes[sym] = q
 					}
@@ -730,7 +777,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				if previous > 0 && bar.T-previous > a.intervalMs() {
 					a.recoverFeedGap(f, feed, sym, iv, previous, bar.T)
 				}
-				if len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {
+				if !fallback && len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {
 					a.onPrice(sym, bar.C)
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
@@ -912,6 +959,9 @@ func (a *application) loadOlder() {
 	}
 	a.older = true
 	c, ctx, gen, sym, iv, end, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.bars[0].T-1, a.barFeed(a.symbol)
+	if a.share != nil && a.share.v3Fallback {
+		feed = a.share.feed
+	}
 	a.spawn(func() {
 		got, err := feed.Klines(ctx, sym, iv, end, 1000)
 		a.post(func() {
@@ -976,11 +1026,13 @@ func (a *application) watchQuotes() {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	a.stopWatch = stop
+	clear(a.v3FallbackQuotes)
+	clear(a.v3PulledQuotes)
 	list := a.quotedSymbols()
 	a.watchedQuoted = slices.Clone(list)
 	a.v3WatchSymbol = a.activeCell().symbol
 	a.syncQuoteWatch()
-	if !a.set.HubOff && !a.set.HubV2 && !v3QuoteSSEEnabled() {
+	if !a.set.HubOff && !a.set.HubV2 && (!v3QuoteSSEEnabled() || a.nativeQuoteEnabled()) {
 		a.startV3DisplayQuotes(ctx, list)
 	}
 	if len(list) == 0 {
@@ -997,7 +1049,10 @@ func (a *application) watchQuotes() {
 	}
 	for _, group := range byFeed(list) {
 		feed := a.feedOf(group[0])
-		if _, ok := feed.(v3ChartFeed); ok {
+		if v, ok := feed.(v3ChartFeed); ok {
+			if v.fallback != nil {
+				a.spawn(func() { a.followV3FallbackDisplay(ctx, v.fallback, group) })
+			}
 			continue
 		}
 		a.spawn(func() { a.follow(ctx, feed, group) })
@@ -1011,7 +1066,7 @@ func (a *application) syncWatchQuotes() {
 		return
 	}
 	if slices.Equal(a.quotedSymbols(), a.watchedQuoted) {
-		if v3QuoteSSEEnabled() {
+		if v3QuoteSSEEnabled() || a.nativeQuoteEnabled() {
 			a.syncQuoteWatch()
 		}
 		return
@@ -1373,7 +1428,9 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
 	if a.useV3Hub(sym) {
-		return a.chartV3Feed(a.set.StocksETH)
+		v := a.chartV3Feed(a.set.StocksETH)
+		v.fallback = a.v3FallbackFeed(sym)
+		return v
 	}
 	switch {
 	case strings.HasPrefix(sym, "US:"):
@@ -1401,7 +1458,9 @@ func (a *application) feedOf(sym string) market.Feed {
 // settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
 	if a.useV3Hub(sym) {
-		return a.chartV3Feed(a.set.StocksETH)
+		v := a.chartV3Feed(a.set.StocksETH)
+		v.fallback = a.v3FallbackFeed(sym)
+		return v
 	}
 	if market.IsYahoo(sym) {
 		y := a.yahoo

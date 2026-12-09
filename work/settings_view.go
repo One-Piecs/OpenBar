@@ -803,7 +803,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		a.hubTestErr = ""
 	}
 	section(c, t, "Longbridge Hub")
-	ui.Text(c, lang.T("默认 Hub V3：美股/港股及受支持的沪深股票缓存，支持美股延长时段独立分钟缓存、常规时段日线及有明确边界的周月线，非实时行情，缺失时不自动回退。")).
+	ui.Text(c, lang.T("优先使用 Longbridge Hub V3；普通图表加载失败时回退到 Yahoo 或东方财富，历史缓存与实时行情分别显示。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
 	if a.v3LocalChild {
 		ui.Text(c, lang.T("本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
@@ -895,7 +895,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		}
 		a.v3PermissionPanel(c, t, k)
 		if !nativeRequested {
-			ui.Text(c, lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+			ui.Text(c, lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用内嵌引擎。行情失败时使用备用行情源。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 		}
 	}
 	if a.hubDraft.v2 {

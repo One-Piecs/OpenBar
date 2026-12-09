@@ -77,6 +77,11 @@ func (a *application) startV3QuoteSSE(ctx context.Context, key quoteWatchKey, ss
 			a.adoptQuoteBatch(ctx, key, names, b)
 		}, func(offer func(quoteDisplayBatch)) error {
 			policy := quoteSessionPolicy(key.renew)
+			if key.owner != nil {
+				// Engine enforces rolling start and concurrent-stream quotas.
+				// Avoid the old minute-long chart-switch delay.
+				policy = liveSessionPolicy{hourlyStarts: 48, sessions: 32, cooldown: 2 * time.Second, retryPause: 2 * time.Second, waitForSlot: true}
+			}
 			policy.units = len(symbols)
 			runLiveSessionsClassified(ctx, &v3SSEBudget, policy, func() liveSessionEnd {
 				var batch quoteDisplayBatch

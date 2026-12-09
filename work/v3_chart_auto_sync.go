@@ -40,6 +40,7 @@ type autoSyncGate struct {
 	active      *autoSyncFlight
 	key         autoSyncKey
 	seen        map[autoSyncKey]bool
+	datasetLast map[v3feed.Dataset]time.Time
 }
 
 var chartAutoSyncGate autoSyncGate
@@ -77,8 +78,17 @@ func (g *autoSyncGate) run(ctx context.Context, key autoSyncKey, now time.Time, 
 		g.windowStart = now
 		g.attempts = 0
 		g.seen = nil
+		g.datasetLast = nil
 	}
-	if g.active != nil || g.attempts >= autoSyncMaxAttempts || g.seen[key] || (!g.last.IsZero() && now.Sub(g.last) < autoSyncMinInterval) {
+	cooling := !g.last.IsZero() && now.Sub(g.last) < autoSyncMinInterval
+	if g.rolling {
+		// The Engine enforces its own cross-symbol quota. A different
+		// symbol may use the next slot immediately; the same dataset
+		// still cannot refresh repeatedly by changing its range.
+		last := g.datasetLast[key.dataset]
+		cooling = !last.IsZero() && now.Sub(last) < autoSyncMinInterval
+	}
+	if g.active != nil || g.attempts >= autoSyncMaxAttempts || g.seen[key] || cooling {
 		g.mu.Unlock()
 		return errors.New("V3 auto-sync local budget or duplicate request; use explicit sync if needed")
 	}
@@ -86,6 +96,12 @@ func (g *autoSyncGate) run(ctx context.Context, key autoSyncKey, now time.Time, 
 		g.seen = map[autoSyncKey]bool{}
 	}
 	g.seen[key] = true
+	if g.rolling {
+		if g.datasetLast == nil {
+			g.datasetLast = make(map[v3feed.Dataset]time.Time)
+		}
+		g.datasetLast[key.dataset] = now
+	}
 	g.attempts++
 	g.last = now
 	f := &autoSyncFlight{done: make(chan struct{})}

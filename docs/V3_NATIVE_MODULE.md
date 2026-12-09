@@ -234,3 +234,15 @@ charts now explicitly select regular-session history, preserve the global
 preference for other routes, and label the limitation in settings and
 source status. No extended-session history support is claimed. Initial
 format baseline 445fa5c passed; the remaining edits require final CI.
+
+Desktop degradation and switching: ordinary GUI chart routes have V2-style
+Yahoo / Eastmoney backup. An initial or revision failure replaces the whole
+series on successful backup seed; paging and streaming remain pinned to the
+adopted feed until reopen. Strict V3 clients remain fail-closed. Backup
+watchlist data and native quote pulls are separately owned display caches;
+provider quote wins when fresh. Native active-symbol subscriptions and
+bounded watchlist pulls no longer need experimental environment flags.
+Distinct datasets can use successive sync slots without a global one-minute
+cooldown; existing attempt caps and Engine quotas remain. No backup data
+is written to the Hub and no fallback alert/trade price is enabled.
+Live Native candle production remains a separate task.

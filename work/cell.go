@@ -195,6 +195,7 @@ type sharedFeed struct {
 	key              string
 	ctx              context.Context
 	feed             market.Feed
+	v3Fallback       bool // actual adopted feed, UI-thread only
 	stop             context.CancelFunc
 	cells            []*cell
 	recovering       bool

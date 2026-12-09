@@ -44,9 +44,9 @@ func (a *application) displayQuote(sym string) (market.Ticker, bool) {
 		q, ok := a.quotes[sym]
 		return q, ok
 	}
-	q, ok := a.v3DisplayQuotes[sym]
-	if !ok || !v3QuoteVisible(q, time.Now()) {
-		return market.Ticker{}, false
+	q, ok := a.currentV3Quote(sym, time.Now())
+	if !ok {
+		return a.fallbackDisplayTicker(sym, time.Now())
 	}
 	last, _ := strconv.ParseFloat(q.Last, 64)
 	var prev float64
@@ -62,10 +62,11 @@ func v3QuoteLabel(q v3feed.Quote) string {
 
 func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 	// Explicit owner consent is required because /v3/quote calls the provider.
-	if v3QuoteSSEEnabled() {
+	native := a.nativeQuoteEnabled()
+	if v3QuoteSSEEnabled() && !native {
 		return
-	} // separate active-symbol owner
-	if os.Getenv("OPENBAR_V3_ALLOW_QUOTE_PULL") != "1" {
+	}
+	if !native && os.Getenv("OPENBAR_V3_ALLOW_QUOTE_PULL") != "1" {
 		return
 	}
 	names := map[string]string{}
@@ -101,21 +102,25 @@ func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 			if ctx.Err() != nil {
 				return
 			}
-			if reserveV3QuotePull(time.Now()) {
+			if (native && reserveNativeQuotePull(time.Now())) || (!native && reserveV3QuotePull(time.Now())) {
 				quotes, e := c.FetchQuotes(ctx, symbols)
 				a.post(func() {
 					if ctx.Err() != nil || a.set.HubV2 || a.set.HubOff {
 						return
 					}
-					a.v3DisplayQuotes = map[string]v3feed.Quote{}
-					if e != nil {
-						return
+					dst := make(map[string]v3feed.Quote)
+					if e == nil {
+						for _, q := range quotes {
+							dst[names[q.Symbol]] = q
+						}
 					}
-					for _, q := range quotes {
-						a.v3DisplayQuotes[names[q.Symbol]] = q
+					if native {
+						a.v3PulledQuotes = dst
+					} else {
+						a.v3DisplayQuotes = dst
 					}
 				})
-				if e != nil {
+				if e != nil && !native {
 					return
 				}
 			}
@@ -135,13 +140,16 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 		return a.lastPrice()
 	}
 	q, has := a.displayQuote(a.symbol)
+	if a.share != nil && a.share.v3Fallback {
+		q, has = a.fallbackDisplayTicker(a.symbol, time.Now())
+	}
 	if has {
 		if q.Open > 0 {
 			return q.Last, q.Open, q.Last/q.Open - 1, true, true
 		}
 		return q.Last, 0, 0, true, false
 	}
-	if a.v3SnapshotChart() {
+	if a.v3SnapshotChart() || (a.share != nil && a.share.v3Fallback) {
 		if bars := a.live(); len(bars) > 0 {
 			return bars[len(bars)-1].C, 0, 0, true, false
 		}
@@ -150,13 +158,19 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 }
 
 func (a *application) chartDisplayPriceLabel() string {
-	if q, ok := a.v3DisplayQuotes[a.symbol]; ok && a.useV3Hub(a.symbol) && v3QuoteVisible(q, time.Now()) {
+	if a.share != nil && a.share.v3Fallback {
+		return fallbackSourceLabel(market.FeedSource(a.share.feed))
+	}
+	if q, ok := a.currentV3Quote(a.symbol, time.Now()); ok && a.useV3Hub(a.symbol) {
 		label := v3QuoteLabel(q)
 		p := a.quotePreviewFor(a.symbol)
 		if a.v3SnapshotChart() && !a.replay.active && a.interval == "1m" && !a.eth() && a.err == "" && p.Visible(q.Symbol, time.Now()) {
 			label += fmt.Sprintf(" | raw quote samples: %g–%g (%d); not candle OHLCV", p.Low, p.High, p.Samples)
 		}
 		return label
+	}
+	if _, ok := a.fallbackDisplayTicker(a.symbol, time.Now()); ok {
+		return fallbackSourceLabel(a.v3FallbackQuotes[a.symbol].source)
 	}
 	if a.v3SnapshotChart() && v3ChartMinutes(a.interval) > 0 {
 		if f, ok := a.share.feed.(v3ChartFeed); ok && f.intradayAdjustment != "forward" {

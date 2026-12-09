@@ -17,6 +17,7 @@ import (
 // chart loader may invoke explicitly authorized empty-cache auto-fill.
 type v3ChartFeed struct {
 	owner                      *v3feed.LocalOwner
+	fallback                   market.Feed // only ordinary desktop routes set this
 	base, token                string
 	lanCA, lanToken            string
 	expectedScope, expectedPin string // optional owner preconditions; pin used by Doctor only
@@ -343,7 +344,10 @@ func (v v3ChartFeed) Watch(ctx context.Context, _ []string, _ func(market.Ticker
 	<-ctx.Done()
 	return ctx.Err()
 }
-func (v v3ChartFeed) Symbols(ctx context.Context, _ ...string) ([]market.Symbol, error) {
+func (v v3ChartFeed) Symbols(ctx context.Context, symbols ...string) ([]market.Symbol, error) {
+	if v.fallback != nil {
+		return v.fallback.Symbols(ctx, symbols...)
+	}
 	return nil, errors.New("Hub V3 cache does not serve symbol metadata")
 }
 
@@ -427,11 +431,10 @@ func (s *v3ChartSession) quoteBasis() *v3feed.QuotePreviewBasis {
 	return b
 }
 
-func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v v3ChartFeed, sym, iv string) {
+func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v v3ChartFeed, sym, iv string) error {
 	s, e := v.open(ctx, sym, iv, 0, 10000)
 	if e != nil {
-		a.publishV3Chart(ctx, f, v, nil, e)
-		return
+		return e
 	}
 	defer s.client.Close()
 	policy := v.autoSyncPolicy()
@@ -442,17 +445,19 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 	var refreshErr error
 	if len(s.prior.Bars) == 0 {
 		if e = s.fillEmptyCache(ctx, policy, gate); e != nil {
-			a.publishV3Chart(ctx, f, v, nil, e)
-			return
+			return e
 		}
 	} else {
 		refreshErr = s.refreshCachePlan(ctx, policy, gate, v.owner != nil || os.Getenv("OPENBAR_V3_ALLOW_GAP_SYNC") == "1")
 	}
 	bars, e := s.bars(ctx, s.prior)
-	a.publishV3Chart(ctx, f, v, bars, e, s.quoteBasis())
 	if e != nil {
-		return
+		return e
 	}
+	if len(bars) == 0 {
+		return errors.New("Hub V3 has no cached candles")
+	}
+	a.publishV3Chart(ctx, f, v, bars, nil, s.quoteBasis())
 	if refreshErr != nil {
 		a.post(func() {
 			if ctx.Err() != nil || a.feeds[f.key] != f {
@@ -487,7 +492,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 	for k := 0; k < v3ChartMaxPolls; {
 		select {
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		case state, ok := <-provisionalEvents:
 			if !ok {
 				provisionalEvents = nil
@@ -510,7 +515,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		if !s.rawMinute && !s.rawDaily && rollEnabled && v3ShouldRollFactor(s.prior.Dataset.Period, k) {
 			rolled, changed, err := s.rollFactor(ctx)
 			if ctx.Err() != nil {
-				return
+				return ctx.Err()
 			}
 			if err != nil {
 				a.post(func() {
@@ -531,8 +536,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		recoveries := s.rawRecoverySuccesses
 		bars, changed, e := s.poll(ctx)
 		if e != nil {
-			a.publishV3Chart(ctx, f, v, nil, e)
-			return
+			return e
 		}
 		if changed {
 			basis := s.quoteBasis()
@@ -560,6 +564,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		f.v3Provisional = v3feed.DisplayTicket{}
 		a.each(f, func() { a.streamSource += "; refresh budget exhausted, reopen chart" })
 	})
+	return nil
 }
 
 // Parse before any HTTP call. The setting is an elapsed-day upper bound,

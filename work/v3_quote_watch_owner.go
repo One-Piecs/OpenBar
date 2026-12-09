@@ -46,6 +46,7 @@ func (o *quoteWatchOwner) reconcile(key quoteWatchKey) (context.Context, bool) {
 func (a *application) stopQuoteWatch() {
 	a.v3QuoteWatch.stop()
 	clear(a.v3DisplayQuotes)
+	clear(a.v3PulledQuotes)
 	a.v3QuotePreview = v3feed.QuoteMinutePreview{}
 	clear(a.v3QuotePreviews)
 }
@@ -97,7 +98,7 @@ func (a *application) quoteWatchSymbols(multi bool) []string {
 }
 func (a *application) syncQuoteWatch() {
 	multi := multiQuoteEnabled()
-	if !v3QuoteSSEEnabled() {
+	if !v3QuoteSSEEnabled() && !a.nativeQuoteEnabled() {
 		a.stopQuoteWatch()
 		return
 	}
@@ -107,7 +108,7 @@ func (a *application) syncQuoteWatch() {
 		return
 	}
 	v := a.chartV3Feed(false)
-	key := quoteWatchKey{owner: v.owner, symbol: strings.Join(ss, ","), base: v.base, token: v.token, lanCA: v.lanCA, lanToken: v.lanToken, renew: liveRenewalEnabled(), multi: multi}
+	key := quoteWatchKey{owner: v.owner, symbol: strings.Join(ss, ","), base: v.base, token: v.token, lanCA: v.lanCA, lanToken: v.lanToken, renew: liveRenewalEnabled() || a.nativeQuoteEnabled(), multi: multi}
 	ctx, changed := a.v3QuoteWatch.reconcile(key)
 	if !changed {
 		return

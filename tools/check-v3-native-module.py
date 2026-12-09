@@ -57,7 +57,7 @@ def main():
         "v3_permission_view.go", "v3_quote_watch_owner.go",
         "v3_native_launch.go", "v3_native_launch_test.go",
         "v3_native_oauth.go", "v3_native_oauth_test.go", "v3_desktop_route.go",
-        "settings.go", "bundle.go", "listed_app_test.go", "v3_native_start.go", "v3_native_start_test.go", "v3_chart_auto_sync.go", "v3_chart_daily_raw.go", "v3_chart_daily_raw_test.go"))
+        "settings.go", "bundle.go", "listed_app_test.go", "v3_native_start.go", "v3_native_start_test.go", "v3_chart_auto_sync.go", "v3_chart_daily_raw.go", "v3_chart_daily_raw_test.go", "v3_desktop_fallback.go", "v3_desktop_fallback_test.go", "cell.go"))
     sources.append(ROOT / "work/market/longbridge_embedded.go")
     sources.append(ROOT / "work/lang/en_native_desktop.go")
     require(not run("gofmt", "-l", *sources, capture=True).strip(),
