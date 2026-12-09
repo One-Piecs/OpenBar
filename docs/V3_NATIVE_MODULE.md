@@ -253,3 +253,7 @@ retaining a per-dataset 60-second cooldown. Status and watchlist tooltips
 label backup feeds, not Native live bars. Added full chart adoption fixture
 from unavailable Native Owner to independent history/stream. Final format
 and CI required.
+
+Final fallback format baseline 6bb1cf6: formatter checked all changed Go
+sources, including view.go; the one-shot workflow is removed. Initial
+ordinary CI and package candidate passed; final regression remains required.
