@@ -19,6 +19,9 @@ type chanForecastSnapshot struct {
 	Side             string
 	Old, RTH         bool
 	Scope string `json:"scope,omitempty"`
+	InputFirst int64 `json:"inputFirst,omitempty"`
+	InputCount int `json:"inputCount,omitempty"`
+	InputHash uint64 `json:"inputHash,omitempty"`
 	Forecast         chanForecast
 	Status           string // waiting, triggered, invalidated, target
 	Reason           string
@@ -106,6 +109,7 @@ func newChanForecastSnapshot(f chanForecast, side string, bars []market.Bar, old
 func (s *chanForecastSnapshot) setCheckpoint(bars []market.Bar) {
 	last := bars[len(bars)-1]
 	s.Through, s.Last = last.T, savedBarFrom(last)
+	s.InputFirst,s.InputCount,s.InputHash=bars[0].T,len(bars),chanBarsHash(bars)
 	start := max(0, len(bars)-chanPlanTailBars)
 	s.Tail = make([]savedChanBar, 0, len(bars)-start)
 	for _, b := range bars[start:] {
@@ -189,6 +193,12 @@ func (s *chanForecastSnapshot) resume(bars []market.Bar) (changed bool) {
 	at := slices.IndexFunc(bars, func(b market.Bar) bool { return b.T == s.Through })
 	if at < 0 {
 		s.end("history-unavailable", bars[len(bars)-1], "invalidated")
+		return true
+	}
+	if s.Scope!="" && !chanCheckpointMatches(bars,s.InputFirst,s.Through,s.InputCount,s.InputHash){
+		reason:="history-changed"
+		if bars[0].T>s.InputFirst || s.InputCount==0{reason="history-unavailable"}
+		s.end(reason,bars[len(bars)-1],"invalidated")
 		return true
 	}
 	for i, j := at, len(s.Tail)-1; i >= 0 && j >= 0; i, j = i-1, j-1 {

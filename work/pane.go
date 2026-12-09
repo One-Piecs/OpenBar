@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -267,6 +266,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 			previousBars := s.planBars
 			canResume := s.planReady && s.planGen == a.gen && s.planScope==scope && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
 			cell := a.cell
+			indicatorID:=ind.ID
 			generation, replaying := a.gen, a.replay.active
 			rth := a.chanRTH()
 			planPath := a.chanPlansPath()
@@ -298,7 +298,8 @@ func (a *application) seriesFor(ind *indicator) *series {
 					plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
 				}
 				if !resumed && !replaying {
-					if saved, ok := store.get(planPath, symbol, interval, old, rth,scope); ok {
+					if saved, ok := store.get(planPath, symbol, interval, old, rth,scope); ok &&
+						(scope=="" || chanCheckpointMatches(snapshot,saved.InputFirst,saved.Last.T,saved.InputCount,saved.InputHash)) {
 						plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
 					}
 				}
@@ -359,8 +360,8 @@ func (a *application) seriesFor(ind *indicator) *series {
 				a.post(func() {
 					a.on(cell,func(){
 					s.planBusy=false
-					if cell.gen != generation || cell.series[ind.ID]!=s || !a.chanDataFresh() ||
-						!a.chanPlanRequestCurrent(planKey,ind.ID) {
+					if cell.gen != generation || cell.series[indicatorID]!=s || !a.chanDataFresh() ||
+						!a.chanPlanRequestCurrent(planKey,indicatorID) {
 						return
 					}
 					// Persist only the accepted input, not a stale worker's result.

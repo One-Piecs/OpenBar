@@ -131,6 +131,9 @@ type savedChanPlanEntry struct {
 	Old       bool             `json:"old,omitempty"`
 	RTH       bool             `json:"rth,omitempty"`
 	Scope string `json:"scope,omitempty"`
+	InputFirst int64 `json:"inputFirst,omitempty"`
+	InputCount int `json:"inputCount,omitempty"`
+	InputHash uint64 `json:"inputHash,omitempty"`
 	UpdatedAt int64            `json:"updatedAt"`
 	Last      savedChanBar     `json:"last"`
 	Tail      []savedChanBar   `json:"tail"`
@@ -172,6 +175,7 @@ func (e savedChanPlanEntry) sameState(other savedChanPlanEntry) bool {
 		e.Old == other.Old &&
 		e.RTH == other.RTH &&
 		e.Scope == other.Scope &&
+		e.InputFirst==other.InputFirst && e.InputCount==other.InputCount && e.InputHash==other.InputHash &&
 		e.Last == other.Last &&
 		e.Plans == other.Plans &&
 		slices.Equal(e.Tail, other.Tail)
@@ -333,6 +337,7 @@ func (s *chanPlanStore) put(path, symbol, interval string, old, rth bool, plans 
 		return nil
 	}
 	if len(scopes)>0{entry.Scope=scopes[0]}
+	if entry.Scope!=""{entry.InputFirst,entry.InputCount,entry.InputHash=bars[0].T,len(bars),chanBarsHash(bars)}
 	key := chanPlanStoreKey(symbol, interval, old, rth,entry.Scope)
 
 	s.mu.Lock()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"time"
 
 	"candle/market"
@@ -40,4 +41,14 @@ func(a *application)chanPlanRequestCurrent(key string,id int64)bool{
 		}
 	}
 	return false
+}
+
+// A scoped persisted snapshot is usable only when its entire original
+// input window is still verifiable. A short tail cannot prove that a deep
+// historical correction left the prior structure unchanged.
+func chanCheckpointMatches(bars []market.Bar,first,last int64,count int,hash uint64)bool{
+	if count<=0||first<=0||last<first{return false}
+	i:=sort.Search(len(bars),func(i int)bool{return bars[i].T>=first})
+	j:=sort.Search(len(bars),func(i int)bool{return bars[i].T>=last})
+	return i<len(bars)&&j<len(bars)&&bars[i].T==first&&bars[j].T==last&&j-i+1==count&&chanBarsHash(bars[i:j+1])==hash
 }

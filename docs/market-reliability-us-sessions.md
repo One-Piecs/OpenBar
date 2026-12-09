@@ -142,3 +142,11 @@ Replay substeps exclude the forming higher-period bar. Listed higher-period
 Chan analysis remains unavailable until its data coverage is attested.
 The scope identifies logical Hub provider and basis, not vendor endpoint
 identity or a certified corporate-action factor revision.
+
+Scoped Chan persisted checkpoints now retain the first time, count and hash
+of the entire evaluated input window. A deep correction or unavailable old
+prefix forces a plan rebuild or invalidates the frozen forecast, rather
+than relying solely on its short tail. Legacy unscoped data keeps its old
+resume semantics. Accepted plan persistence currently runs on the UI
+commit path (bounded store, existing atomic file replacement); disk latency
+should be included in native UI performance acceptance.
