@@ -2,6 +2,7 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。": "OpenBar manages the V3 child for this session. Quit before switching owners.",
 	"权限刷新限频，请至少间隔 60 秒": "Permission refresh rate limited; wait at least 60 seconds between attempts",
 	"刷新失败，保留此前权限快照": "Refresh failed; previous permission snapshot retained",
 	"刷新会发起一次上游权限查询，至少间隔 60 秒。": "Refresh makes one provider profile query, at least 60 seconds apart.",

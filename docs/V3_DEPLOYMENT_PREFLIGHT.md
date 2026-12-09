@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 2a4c9d3e5dd7307b1990cd4e8cc79c7427546e31.
+Both deployment and historical wire gates pin Hub 1a8bd0a072b87c60f1af744b1a2bcb6184c0f6d8.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -81,3 +81,28 @@ one provider profile request, with the Hub enforcing a 60-second interval.
 No automatic refresh or retry. Failed refresh keeps the previous displayed
 snapshot. A new actual Hub handler transcript tests the read/refresh wire
 contract on Linux and Windows without contacting Longbridge.
+
+### Explicit local V3 child owner (development)
+
+Stop and disable all V2/standalone V3 owners first, including on other
+hosts sharing the account. Use an already installed standard V3 config;
+authorize separately with the standalone owner stopped. This mode does not
+create another config, adopt another database or launch OAuth. LAN settings
+are refused. Select the exact pinned profile-enabled Hub binary and a trusted
+SHA256 (from a trusted build, not an arbitrary manifest):
+
+```sh
+OpenBar --v3-local-hub -binary /absolute/longbridge-hub-v3 \\
+  -sha256 TRUSTED_DIGEST -env-file /absolute/standard/hub.env \\
+  -confirm-owner-stopped
+```
+
+The controller copies and verifies bytes before executing offline version,
+then starts serve-child with a new pipe-only token. Readiness requires the
+child token at fixed loopback 44131; no attachment to other servers, no
+restart or V2 fallback. Parent exit closes the pipe; bounded graceful
+shutdown escalates to termination if needed. Child uses the existing owner
+lock and cache, not a fresh database. Explicit GUI session only; settings
+cannot switch to V2 while the child is selected. Ordinary startup remains
+external Hub mode. This does not yet bundle a binary or provide an installer;
+real OAuth and native lifecycle/crash testing remain release gates.

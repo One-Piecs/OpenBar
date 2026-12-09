@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
+	"candle/market/v3child"
 	_ "time/tzdata" // the zones the settings offer, on machines without Go
 
 	"github.com/egoist/mygo"
@@ -75,6 +77,9 @@ func main() {
 		}
 		return
 	}
+	childOpts,childErr:=parseV3ChildLaunch(os.Args[1:])
+	if childErr!=nil{fmt.Fprintln(os.Stderr,childErr);os.Exit(2)}
+	if childOpts!=nil{os.Args=os.Args[:1]}
 	if reservedResearchArgs(os.Args[1:]) {
 		fmt.Fprintln(os.Stderr, "Unknown or misplaced research mode; use an exact research entry as the first argument. Normal startup not attempted.")
 		os.Exit(2)
@@ -91,12 +96,28 @@ func main() {
 	bin := market.Binance{HTTP: &http.Client{Transport: tr, Timeout: 30 * time.Second}}
 	var win *mygo.Window
 	set := loadSettings(file)
+	var ownedChild *v3child.Child
+	if childOpts!=nil{
+		base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
+		if set.HubV2||set.HubOff||(base!=""&&base!=v3child.Base){
+			fmt.Fprintln(os.Stderr,"V3 child requires enabled V3 settings and default loopback address");os.Exit(2)
+		}
+		ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second)
+		ownedChild,childErr=v3child.Start(ctx,*childOpts);cancel()
+		if childErr!=nil{fmt.Fprintln(os.Stderr,childErr);os.Exit(1)}
+		defer ownedChild.Stop()
+		// The transient token is not saved in settings or passed on argv.
+		if os.Setenv("LB_HUB_TOKEN",ownedChild.Token())!=nil||os.Setenv("OPENBAR_V3_HUB_URL",v3child.Base)!=nil{
+			_ = ownedChild.Stop();os.Exit(1)
+		}
+	}
 	applyTheme(set.Chart.Theme)
 	// Goroutines can post before WhenReady below has made win (seen on
 	// Windows); WhenReady queues them until then and runs them after it.
 	a := newApplication(set, file, bin, func(fn func()) {
 		mygo.App.WhenReady(func() { win.Update(fn) })
 	})
+	a.v3LocalChild=ownedChild!=nil
 	a.upd = myGoUpdates()
 	a.icons.dir = iconDir()
 	a.notifyDesktop = func(title, body string) {
@@ -174,6 +195,7 @@ func main() {
 		a.start()
 	})
 	if err := mygo.App.Run(); err != nil {
+		if ownedChild!=nil{_ = ownedChild.Stop()}
 		os.Exit(1)
 	}
 }

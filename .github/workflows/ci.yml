@@ -41,7 +41,7 @@ jobs:
       - name: Core Package Tests (Linux)
         if: runner.os == 'Linux'
         working-directory: work
-        run: go test -count=1 ./wave ./pine ./lang ./market ./market/v3feed ./signalbot ./cmd/pinecheck
+        run: go test -count=1 ./wave ./pine ./lang ./market ./market/v3feed ./market/v3child ./signalbot ./cmd/pinecheck
 
       - name: V3 executable entry isolation (Windows)
         if: runner.os == 'Windows'
@@ -64,7 +64,7 @@ jobs:
       - name: Race Detector (core packages)
         if: runner.os != 'Windows'
         working-directory: work
-        run: go test -race -count=1 ./wave ./pine ./lang ./market ./market/v3feed ./signalbot ./cmd/pinecheck
+        run: go test -race -count=1 ./wave ./pine ./lang ./market ./market/v3feed ./market/v3child ./signalbot ./cmd/pinecheck
 
   cross-compile:
     name: Cross-compile & Tools
@@ -98,7 +98,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-unified-deployment'
         run: |
           python3 tools/test-v3-candidate-verify.py
-          python3 tools/v3-candidate-verify.py "$RUNNER_TEMP/openbar-v3-candidate" --source "$GITHUB_SHA" --hub 2a4c9d3e5dd7307b1990cd4e8cc79c7427546e31
+          python3 tools/v3-candidate-verify.py "$RUNNER_TEMP/openbar-v3-candidate" --source "$GITHUB_SHA" --hub 1a8bd0a072b87c60f1af744b1a2bcb6184c0f6d8
 
       - name: Upload unsigned V3 candidate executables (not a release)
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/v3-unified-deployment'

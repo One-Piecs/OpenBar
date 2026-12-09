@@ -236,6 +236,7 @@ type application struct {
 	hubTestErr        string
 	hubTestGen        int
 	v3PermissionUI    v3PermissionViewState
+	v3LocalChild      bool
 	hubTestedFor      hubConfig
 	hubAutoQueried    bool
 	hubAuthChanged    bool
@@ -392,6 +393,8 @@ func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
 }
 
 func (a *application) syncHubConfig() {
+	// Do not start V2 or switch owners during an explicit V3 child session.
+	if a.v3LocalChild{a.set.HubV2=false;a.set.HubOff=false}
 	if a.embeddedHub != nil {
 		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
 		if !a.set.HubV2 || a.set.HubOff { _ = a.embeddedHub.Stop() }
