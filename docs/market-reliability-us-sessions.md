@@ -175,3 +175,16 @@ isolation, not proof of an exact forming-candle trade cut.
 When history is known to be unresolved, bar-derived price alert fallback is
 also suppressed. Independent quote-derived price alerts keep their existing
 path. A provisional displayed close is not permission to fire an alert.
+
+## Capacity and endpoint failure isolation
+
+Hub subscription quota, queue saturation, rate limiting and known symbol
+rejections remain scoped to the failed request instead of invalidating a
+healthy resolver endpoint. HTTP 429 also preserves the endpoint. The
+watch worker retries capacity failures no sooner than 30 seconds, using
+fallback in the meantime; one worker returning cannot cancel other
+symbols. This is not yet WebSocket multiplexing: the normal watch path
+still creates one connection per supported symbol, and US reference-price
+lookup remains a synchronous daily history call within that connection.
+Both are known scaling costs, requiring separate acceptance before
+changing the delivery path.

@@ -12,6 +12,7 @@ type hubWireEnvelope struct {
 	Type         string `json:"type"`
 	Action       string `json:"action"`
 	Message      string `json:"message"`
+	Code string `json:"code"`
 	Protocol     string `json:"protocol"`
 	ConnectionID string `json:"connectionId"`
 	StreamEpoch  string `json:"streamEpoch"`
@@ -94,4 +95,26 @@ func hubSubscriptionAcknowledged(request any, e hubWireEnvelope) bool {
 	if !ok { return false }
 	action,ok := m["action"].(string)
 	return ok && (action=="subscribe" || action=="subscribe_candlesticks") && e.Action==action
+}
+
+type hubStreamError struct{code,message string}
+func(e hubStreamError)Error()string{return fmt.Sprintf("longbridge hub: %s: %s",e.code,e.message)}
+
+func hubCapacityError(err error)bool{
+	var e hubStreamError
+	if !errors.As(err,&e){return false}
+	switch e.code{
+	case "SUBSCRIPTION_LIMIT_REACHED","TOO_MANY_SYMBOLS","HUB_QUEUE_FULL","UPSTREAM_RATE_LIMITED","HISTORY_QUOTA_EXCEEDED":
+		return true
+	}
+	return false
+}
+
+// An application-level rejection isn't evidence of a broken endpoint.
+// Only recognized scope-limited errors are exempted; unknown codes retain
+// the existing resolver failover behavior.
+func hubScopedStreamError(err error)bool{
+	if hubCapacityError(err){return true}
+	var e hubStreamError
+	return errors.As(err,&e)&&(e.code=="INVALID_SYMBOL"||e.code=="QUOTE_PERMISSION_DENIED")
 }

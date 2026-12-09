@@ -168,7 +168,7 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 		return err
 	}
 	var se hubStatusError
-	if errors.As(err, &se) && (se.status == http.StatusBadRequest || se.status == http.StatusNotFound || se.status == http.StatusNotImplemented) {
+	if errors.As(err, &se) && (se.status == http.StatusBadRequest || se.status == http.StatusNotFound || se.status == http.StatusNotImplemented || se.status == http.StatusTooManyRequests) {
 		return err
 	}
 	h.Resolver.ReportFailure(ep)
@@ -936,7 +936,7 @@ func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte
 		base, token = ep.Base, ep.Token
 	}
 	err := h.streamOnce(ctx, base, token, request, receive)
-	if err != nil && h.Resolver != nil && ctx.Err() == nil && !errors.Is(err, errHubResync) {
+	if err != nil && h.Resolver != nil && ctx.Err() == nil && !errors.Is(err, errHubResync) && !hubScopedStreamError(err) {
 		h.Resolver.ReportFailure(ep)
 	}
 	return err
@@ -995,7 +995,7 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 			timer.Stop()
 		}
 		if envelope.Type == "error" {
-			return fmt.Errorf("longbridge hub: %s", envelope.Message)
+			return hubStreamError{code:envelope.Code,message:envelope.Message}
 		}
 		if err = receive(msg); err != nil {
 			return err
@@ -1599,28 +1599,31 @@ func (h Longbridge) StreamWithCorrections(ctx context.Context,symbol,interval st
 	return ctx.Err()
 }
 func (h Longbridge) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {
-	// Isolating subscriptions lets one unsupported security fall back without
-	// moving the other securities away from the hub.
-	ctx, cancel := context.WithCancel(ctx)
+	// Keep each worker's failure/retry independent. An unsupported security
+	// or an immediately returning fallback must not cancel healthy peers.
+	if len(symbols)==0{return nil}
+	ctx,cancel:=context.WithCancel(ctx)
 	defer cancel()
-	errch := make(chan error, len(symbols))
-	for _, id := range symbols {
-		go func() { errch <- h.watchOne(ctx, id, fn) }()
+	var workers sync.WaitGroup
+	for _,id:=range symbols{
+		workers.Go(func(){
+			pause:=time.Second
+			for ctx.Err()==nil{
+				_ = h.watchOne(ctx,id,func(t Ticker){if ctx.Err()==nil{fn(t)}})
+				select{case <-ctx.Done():return;case <-time.After(pause):}
+				pause=min(2*pause,30*time.Second)
+			}
+		})
 	}
-	if len(symbols) == 0 {
-		return nil
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case err := <-errch:
-		return err
-	}
+	<-ctx.Done()
+	workers.Wait()
+	return ctx.Err()
 }
 func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) error {
 	var lastAt int64
 	hs, ok := hubSymbol(id)
 	if !ok {
+		if h.Fallback==nil{return fmt.Errorf("unsupported watch symbol %s",id)}
 		return h.Fallback.Watch(ctx, []string{id}, fn)
 	}
 	for ctx.Err() == nil {
@@ -1721,16 +1724,17 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 				continue
 			}
 		}
-		fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
-		_ = h.Fallback.Watch(fallback, []string{id}, fn)
-		cancel()
-		if ctx.Err() != nil {
-			return ctx.Err()
+		retryAt:=time.Now().Add(time.Second)
+		if hubCapacityError(err){retryAt=time.Now().Add(30*time.Second)}
+		if h.Fallback!=nil{
+			fallback,cancel:=context.WithTimeout(ctx,30*time.Second)
+			_ = h.Fallback.Watch(fallback,[]string{id},func(t Ticker){if fallback.Err()==nil{fn(t)}})
+			cancel()
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
+		if ctx.Err()!=nil{return ctx.Err()}
+		select{
+		case <-ctx.Done():return ctx.Err()
+		case <-time.After(max(time.Second,time.Until(retryAt))):
 		}
 	}
 	return ctx.Err()
