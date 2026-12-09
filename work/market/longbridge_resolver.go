@@ -27,6 +27,7 @@ type LongbridgeEndpoint struct {
 	Base   string
 	Token  string
 	Meta   LongbridgeMeta
+	generation uint64
 }
 
 // LongbridgeResolverConfig defines how tiers are discovered and prioritized:
@@ -53,6 +54,8 @@ type LongbridgeResolver struct {
 	probeTTL   time.Duration
 	active     *LongbridgeEndpoint
 	checkedAt  time.Time
+	generation uint64
+	references hubReferenceCache
 }
 
 // NewLongbridgeResolver creates a priority resolver with optional embedded hub fallback.
@@ -71,6 +74,7 @@ func (r *LongbridgeResolver) Configure(cfg LongbridgeResolverConfig) {
 	}
 	r.mu.Lock()
 	r.cfg = cfg
+	r.generation++
 	r.active = nil
 	r.checkedAt = time.Time{}
 	r.mu.Unlock()
@@ -81,6 +85,7 @@ func (r *LongbridgeResolver) Invalidate() {
 		return
 	}
 	r.mu.Lock()
+	r.generation++
 	r.active = nil
 	r.checkedAt = time.Time{}
 	r.mu.Unlock()
@@ -91,7 +96,8 @@ func (r *LongbridgeResolver) ReportFailure(ep LongbridgeEndpoint) {
 		return
 	}
 	r.mu.Lock()
-	if r.active != nil && r.active.Source == ep.Source && r.active.Base == ep.Base {
+	if r.active != nil && hubEndpointScope(*r.active)==hubEndpointScope(ep) {
+		r.generation++
 		r.active = nil
 		r.checkedAt = time.Time{}
 	}
@@ -138,20 +144,28 @@ func (r *LongbridgeResolver) ResolveFresh(ctx context.Context, skip LongbridgeSo
 		r.mu.Unlock()
 	}
 
-	cfg := r.snapshotCfg()
+	r.mu.Lock()
+	cfg, generation := r.cfg, r.generation
+	r.mu.Unlock()
 	ep, err := probeHubPriority(ctx, r.httpClient, cfg, r.embedded, skip)
 	r.mu.Lock()
-	if r.cfg == cfg {
-		if err == nil {
-			cp := ep
-			r.active = &cp
-			r.checkedAt = time.Now()
-		} else {
-			r.active = nil
-			r.checkedAt = time.Time{}
-		}
+	defer r.mu.Unlock()
+	if r.cfg != cfg || r.generation != generation {
+		return LongbridgeEndpoint{}, errHubResync
 	}
-	r.mu.Unlock()
+	if err == nil {
+		if r.active == nil || !sameHubEndpointIdentity(*r.active, ep) {
+			r.generation++
+		}
+		ep.generation = r.generation
+		cp := ep
+		r.active = &cp
+		r.checkedAt = time.Now()
+	} else {
+		if r.active != nil {r.generation++}
+		r.active = nil
+		r.checkedAt = time.Time{}
+	}
 	return ep, err
 }
 

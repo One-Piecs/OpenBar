@@ -89,6 +89,22 @@ type marketSyncState struct {
 	cancel context.CancelFunc
 }
 
+func(s *marketSyncState)advanceWatch(){
+	s.watchEpoch++
+	if s.cancel!=nil{s.cancel()}
+	s.cancel=nil
+	s.recovering=false
+	s.lastRecovery=time.Time{}
+}
+
+// A recovery snapshot must not replace a concurrently applied quote at
+// the same exchange timestamp, or an untimed fallback received after cut.
+func marketRecoveryQuoteAccepts(cut,current,incoming market.Ticker)bool{
+	if incoming.ExchangeTime<=0||!marketQuoteAccepts(current,incoming){return false}
+	if current==cut{return true}
+	return current.ExchangeTime>0&&incoming.ExchangeTime>current.ExchangeTime
+}
+
 // Called on the UI thread on focus/show/restore. Recovery snapshots update
 // display state but are not replayed as real-time alert events.
 func (a *application) resumeMarketQuotes() {
@@ -126,28 +142,40 @@ func (a *application) resumeMarketQuotes() {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	state.cancel = cancel
 	state.recovering, state.lastRecovery = true, time.Now()
-	epoch := state.watchEpoch
-	a.spawn(func() {
+	epoch:=state.watchEpoch
+	cut:=make(map[string]market.Ticker,len(list))
+	for _,symbol:=range list{cut[symbol]=a.quotes[symbol]}
+	a.spawn(func(){
 		defer cancel()
-		got := make(map[string]market.Ticker)
-		for _, req := range requests {
-			if ctx.Err() != nil {
-				break
-			}
-			rows, _ := req.feed.FreshQuotes(ctx, req.symbols)
-			for _, row := range rows {
-				if row.ExchangeTime > 0 {
-					got[row.Symbol] = row
+		var workers sync.WaitGroup
+		jobs:=make(chan request,len(requests))
+		for _,req:=range requests{jobs<-req}
+		close(jobs)
+		for range min(3,len(requests)){
+			workers.Go(func(){
+				for req:=range jobs{
+					if ctx.Err()!=nil{return}
+					rows,_:=req.feed.FreshQuotes(ctx,req.symbols)
+					if len(rows)==0{continue}
+					// Commit partial successes as soon as each batch completes.
+					// Another focus event or watch replacement cannot be
+					// cleared by a stale completion callback.
+					a.post(func(){
+						if epoch!=state.watchEpoch||a.set.HubOff{return}
+						got:=make(map[string]market.Ticker,len(rows))
+						for _,row:=range rows{
+							if marketRecoveryQuoteAccepts(cut[row.Symbol],a.quotes[row.Symbol],row){got[row.Symbol]=row}
+						}
+						a.mergeMarketQuotes(got,false)
+					})
 				}
-			}
+			})
 		}
-		a.post(func() {
-			state.recovering = false
-			state.cancel = nil
-			if epoch != state.watchEpoch || a.set.HubOff {
-				return
-			}
-			a.mergeMarketQuotes(got, false)
+		workers.Wait()
+		a.post(func(){
+			if epoch!=state.watchEpoch{return}
+			state.recovering=false
+			state.cancel=nil
 		})
 	})
 }

@@ -156,27 +156,21 @@ func (e hubStatusError) Error() string {
 }
 
 func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any) error {
-	if h.Resolver == nil {
-		return h.getOnce(ctx, h.Base, h.Token, path, q, out)
-	}
-	ep, err := h.Resolver.Resolve(ctx)
-	if err != nil {
-		return err
-	}
-	err = h.getOnce(ctx, ep.Base, ep.Token, path, q, out)
-	if err == nil || ctx.Err() != nil {
-		return err
-	}
+	_,err:=h.getWithEndpoint(ctx,path,q,out)
+	return err
+}
+
+func(h Longbridge)getWithEndpoint(ctx context.Context,path string,q url.Values,out any)(LongbridgeEndpoint,error){
+	ep,err:=h.resolveEndpoint(ctx)
+	if err!=nil{return ep,err}
+	err=h.getOnce(ctx,ep.Base,ep.Token,path,q,out)
+	if err==nil||ctx.Err()!=nil||h.Resolver==nil{return ep,err}
 	var se hubStatusError
-	if errors.As(err, &se) && (se.status == http.StatusBadRequest || se.status == http.StatusNotFound || se.status == http.StatusNotImplemented || se.status == http.StatusTooManyRequests) {
-		return err
-	}
+	if errors.As(err,&se)&&(se.status==http.StatusBadRequest||se.status==http.StatusNotFound||se.status==http.StatusNotImplemented||se.status==http.StatusTooManyRequests){return ep,err}
 	h.Resolver.ReportFailure(ep)
-	ep2, err2 := h.Resolver.ResolveFresh(ctx, ep.Source)
-	if err2 != nil {
-		return err
-	}
-	return h.getOnce(ctx, ep2.Base, ep2.Token, path, q, out)
+	ep2,err2:=h.Resolver.ResolveFresh(ctx,ep.Source)
+	if err2!=nil{return ep,err}
+	return ep2,h.getOnce(ctx,ep2.Base,ep2.Token,path,q,out)
 }
 
 func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url.Values, out any) error {
@@ -846,7 +840,8 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 		if fresh {
 			params.Set("fresh", "1")
 		}
-		err := h.get(ctx, "/v1/quote", params, &r)
+		ep,err:=h.getWithEndpoint(ctx,"/v1/quote",params,&r)
+		if err==nil&&!h.endpointCurrent(ep){err=errHubResync}
 		if fresh {
 			if err != nil {
 				return nil, err
@@ -872,23 +867,19 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 				}
 			}
 		}
+		refs:=h.referenceCache()
 		var pending sync.WaitGroup
-		slots := make(chan struct{}, 6)
-		for i := range out {
-			if !strings.HasPrefix(out[i].Symbol, "US:") {
+		for i:=range out{
+			if !IsUSStock(out[i].Symbol){continue}
+			out[i].Open=0
+			if fresh{
+				out[i].Open=h.referenceAt(ctx,refs,ep,out[i].Symbol,days[i],true)
 				continue
 			}
-			out[i].Open = 0
-			pending.Go(func() {
-				select {
-				case slots <- struct{}{}:
-					defer func() { <-slots }()
-					out[i].Open, _ = h.usPreviousClose(ctx, out[i].Symbol, days[i])
-				case <-ctx.Done():
-				}
-			})
+			pending.Go(func(){out[i].Open=h.referenceAt(ctx,refs,ep,out[i].Symbol,days[i],false)})
 		}
 		pending.Wait()
+		if len(out)>0&&!h.endpointCurrent(ep){return nil,errHubResync}
 		for _, s := range names {
 			if id, ok := bySymbol[s]; ok {
 				missing = append(missing, id)
@@ -925,18 +916,14 @@ func (h Longbridge) Symbols(ctx context.Context, names ...string) ([]Symbol, err
 // stream opens a dedicated subscription. The deadline applies only until the
 // server supplies the first snapshot, since quiet markets need no updates.
 func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte) error) error {
-	base, token := h.Base, h.Token
-	var ep LongbridgeEndpoint
-	if h.Resolver != nil {
-		var err error
-		ep, err = h.Resolver.Resolve(ctx)
-		if err != nil {
-			return err
-		}
-		base, token = ep.Base, ep.Token
-	}
-	err := h.streamOnce(ctx, base, token, request, receive)
-	if err != nil && h.Resolver != nil && ctx.Err() == nil && !errors.Is(err, errHubResync) && !hubScopedStreamError(err) {
+	ep,err:=h.resolveEndpoint(ctx)
+	if err!=nil{return err}
+	return h.streamAt(ctx,ep,request,receive)
+}
+
+func(h Longbridge)streamAt(ctx context.Context,ep LongbridgeEndpoint,request any,receive func([]byte)error)error{
+	err:=h.streamOnce(ctx,ep.Base,ep.Token,request,receive)
+	if err!=nil&&h.Resolver!=nil&&ctx.Err()==nil&&!errors.Is(err,errHubResync)&&!hubScopedStreamError(err){
 		h.Resolver.ReportFailure(ep)
 	}
 	return err

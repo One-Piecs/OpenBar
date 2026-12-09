@@ -22,13 +22,15 @@ type hubWatchMember struct{
 	mu sync.Mutex
 	quote hubWatchQuoteState
 	active,seen bool
+	endpoint LongbridgeEndpoint
 	stopMissing context.CancelFunc
 }
 
-func(m *hubWatchMember)begin(){
+func(m *hubWatchMember)begin(ep LongbridgeEndpoint){
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.quote.reset()
+	m.endpoint=ep
 	m.active,m.seen=true,false
 	m.stopMissing=nil
 }
@@ -41,17 +43,17 @@ func(m *hubWatchMember)end(){
 func(m *hubWatchMember)consume(ctx context.Context,v hubWatchQuoteFrame,pool *hubWatchReferencePool,fn func(Ticker)){
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.active||ctx.Err()!=nil{return}
+	if !m.active||ctx.Err()!=nil||!pool.h.endpointCurrent(m.endpoint){return}
 	q,ok:=m.quote.accept(m.id,v.Type,v.Data,func(day string)float64{return pool.lookup(m,day)})
 	if !ok{return}
 	m.seen=true
 	if m.stopMissing!=nil{m.stopMissing();m.stopMissing=nil}
 	fn(q)
 }
-func(m *hubWatchMember)referenceReady(ctx context.Context,day string,close float64,fn func(Ticker)){
+func(m *hubWatchMember)referenceReady(ctx context.Context,ep LongbridgeEndpoint,day string,close float64,fn func(Ticker)){
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.active||!m.seen||ctx.Err()!=nil{return}
+	if !m.active||!m.seen||ctx.Err()!=nil||hubEndpointScope(m.endpoint)!=hubEndpointScope(ep){return}
 	if q,ok:=m.quote.enrich(day,close);ok{fn(q)}
 }
 func(m *hubWatchMember)fallback(ctx context.Context,h Longbridge,missing bool,fn func(Ticker)){
@@ -69,20 +71,21 @@ func(m *hubWatchMember)fallback(ctx context.Context,h Longbridge,missing bool,fn
 	}
 }
 
-type hubWatchReferenceJob struct{member *hubWatchMember;day string}
-type hubWatchReferenceEntry struct{day string;close float64;pending bool;retry time.Time}
+type hubWatchReferenceJob struct{member *hubWatchMember;day string;ep LongbridgeEndpoint}
+type hubWatchReferenceEntry struct{key hubReferenceKey;pending bool;retry time.Time}
 type hubWatchReferencePool struct{
 	ctx context.Context
 	h Longbridge
 	fn func(Ticker)
 	mu sync.Mutex
 	entries map[string]hubWatchReferenceEntry
+	cache *hubReferenceCache
 	jobs chan hubWatchReferenceJob
 	workers sync.WaitGroup
 }
 
 func newHubWatchReferencePool(ctx context.Context,h Longbridge,fn func(Ticker))*hubWatchReferencePool{
-	p:=&hubWatchReferencePool{ctx:ctx,h:h,fn:fn,entries:make(map[string]hubWatchReferenceEntry),jobs:make(chan hubWatchReferenceJob,hubWatchReferenceLimit)}
+	p:=&hubWatchReferencePool{ctx:ctx,h:h,fn:fn,entries:make(map[string]hubWatchReferenceEntry),cache:h.referenceCache(),jobs:make(chan hubWatchReferenceJob,hubWatchReferenceLimit)}
 	for range hubWatchReferenceWorkers{p.workers.Go(p.run)}
 	return p
 }
@@ -96,11 +99,13 @@ func(p *hubWatchReferencePool)lookup(m *hubWatchMember,day string)float64{
 	defer p.mu.Unlock()
 	e,exists:=p.entries[m.id]
 	if !exists&&len(p.entries)>=hubWatchReferenceLimit{return 0}
-	if e.day!=day{e=hubWatchReferenceEntry{day:day}}
-	if e.close>0||e.pending||time.Now().Before(e.retry){return e.close}
+	key:=hubReferenceKeyAt(m.endpoint,m.id,day)
+	if price:=p.cache.peek(key);price>0{return price}
+	if e.key!=key{e=hubWatchReferenceEntry{key:key}}
+	if e.pending||time.Now().Before(e.retry){return 0}
 	e.pending=true
 	select{
-	case p.jobs<-hubWatchReferenceJob{m,day}:
+	case p.jobs<-hubWatchReferenceJob{m,day,m.endpoint}:
 	default:e.pending=false;e.retry=time.Now().Add(2*time.Second)
 	}
 	p.entries[m.id]=e
@@ -113,18 +118,18 @@ func(p *hubWatchReferencePool)run(){
 		case job:=<-p.jobs:
 			if p.ctx.Err()!=nil{return}
 			ctx,cancel:=context.WithTimeout(p.ctx,8*time.Second)
-			close,ok:=p.h.usPreviousClose(ctx,job.member.id,job.day)
+			price:=p.h.referenceAt(ctx,p.cache,job.ep,job.member.id,job.day,false)
 			cancel()
 			p.mu.Lock()
 			e:=p.entries[job.member.id]
-			valid:=e.day==job.day
+			valid:=e.key==hubReferenceKeyAt(job.ep,job.member.id,job.day)
 			if valid{
 				e.pending=false
-				if ok{e.close=close}else{e.retry=time.Now().Add(time.Minute)}
+				if price<=0{e.retry=time.Now().Add(time.Minute)}
 				p.entries[job.member.id]=e
 			}
 			p.mu.Unlock()
-			if valid&&ok{job.member.referenceReady(p.ctx,job.day,close,p.fn)}
+			if valid&&price>0&&p.h.endpointCurrent(job.ep){job.member.referenceReady(p.ctx,job.ep,job.day,price,p.fn)}
 		}
 	}
 }
@@ -187,9 +192,20 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 	}
 	request:=map[string]any{"action":"subscribe","symbols":names,"channels":[]string{"quote"}}
 	for ctx.Err()==nil{
-		for _,m:=range members{m.begin()}
 		session,cancel:=context.WithCancel(ctx)
+		ep,resolveErr:=h.resolveEndpoint(session)
+		for _,m:=range members{m.begin(ep)}
 		var missing sync.WaitGroup
+		if resolveErr==nil&&h.Resolver!=nil{
+			missing.Go(func(){
+				t:=time.NewTicker(5*time.Second)
+				defer t.Stop()
+				for{
+					select{case <-session.Done():return;case <-t.C:}
+					if !h.endpointCurrent(ep){cancel();return}
+				}
+			})
+		}
 		missing.Go(func(){
 			if !hubWatchPause(session,seedWait){return}
 			var workers sync.WaitGroup
@@ -204,7 +220,9 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 			}
 			workers.Wait()
 		})
-		err:=h.stream(session,request,func(msg []byte)error{
+		err:=resolveErr
+		if err==nil{err=h.streamAt(session,ep,request,func(msg []byte)error{
+			if !h.endpointCurrent(ep){return errHubResync}
 			v,err:=decodeHubWatchQuote(msg)
 			if err!=nil{return err}
 			if v.Type!="quote"&&v.Type!="quote_snapshot"{return nil}
@@ -214,7 +232,8 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 			if hs==""&&len(names)==1{hs=names[0]} // legacy single-symbol endpoints
 			for _,m:=range bySymbol[hs]{m.consume(session,v,pool,fn)}
 			return nil
-		})
+		})}
+		if resolveErr==nil&&h.Resolver!=nil&&!h.endpointCurrent(ep)&&session.Err()!=nil&&ctx.Err()==nil{err=errHubResync}
 		cancel()
 		for _,m:=range members{m.end()}
 		missing.Wait()

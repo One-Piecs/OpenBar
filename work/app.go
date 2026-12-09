@@ -482,10 +482,7 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
-	a.marketSync.watchEpoch++
-	if a.marketSync.cancel != nil {
-		a.marketSync.cancel()
-	}
+	a.marketSync.advanceWatch()
 	for _, cl := range a.allCells() {
 		a.on(cl, func() {
 			a.stopCompares()
@@ -984,7 +981,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 // restarting when they change: Binance's pairs on its stream, futures and
 // stocks from Yahoo.
 func (a *application) watchQuotes() {
-	a.marketSync.watchEpoch++
+	a.marketSync.advanceWatch()
 	if a.stopWatch != nil {
 		a.stopWatch()
 	}

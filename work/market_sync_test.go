@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"candle/market"
 )
@@ -126,4 +128,22 @@ func TestMarketLongGapRetainsEarliestAnchor(t *testing.T){
 	if f.recoveryAnchor.Load()!=100 || len(f.recoverMarket)!=1 {t.Fatal("gap anchor lost or recovery not coalesced")}
 	if marketRecoveryOverlaps([]market.Bar{{T:100},{T:300}},[]market.Bar{{T:200},{T:400}}) {t.Fatal("disjoint pages accepted")}
 	if !marketRecoveryOverlaps([]market.Bar{{T:100},{T:300}},[]market.Bar{{T:200},{T:300},{T:400}}) {t.Fatal("overlap rejected")}
+}
+
+func TestMarketResumeSnapshotCannotOverwriteConcurrentPush(t *testing.T){
+	cut:=market.Ticker{Symbol:"US:AAPL",Last:100,Open:99,ExchangeTime:1000}
+	current:=cut
+	current.Last=101
+	if marketRecoveryQuoteAccepts(cut,current,cut){t.Fatal("same-time newer UI revision overwritten")}
+	fresh:=current;fresh.ExchangeTime=1001
+	if !marketRecoveryQuoteAccepts(cut,current,fresh){t.Fatal("strictly newer recovery rejected")}
+	current.ExchangeTime=0
+	if marketRecoveryQuoteAccepts(cut,current,fresh){t.Fatal("concurrent untimed fallback overwritten")}
+	if !marketRecoveryQuoteAccepts(cut,cut,fresh){t.Fatal("quiet gap not recovered")}
+}
+func TestMarketWatchReplacementCancelsRecovery(t *testing.T){
+	ctx,cancel:=context.WithCancel(t.Context())
+	s:=marketSyncState{watchEpoch:4,recovering:true,cancel:cancel,lastRecovery:time.Now()}
+	s.advanceWatch()
+	if ctx.Err()==nil||s.watchEpoch!=5||s.recovering||s.cancel!=nil||!s.lastRecovery.IsZero(){t.Fatalf("replacement did not retire old recovery: %+v",s)}
 }

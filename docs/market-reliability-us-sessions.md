@@ -211,3 +211,25 @@ The existing direct single-symbol diagnostic helper retains synchronous
 reference behavior and uses the same decoder. No vendor API quota was
 increased. Mock tests cover 480 symbols/10 sockets, blocked reference I/O,
 missing initial seed, permission-rejection isolation and stale date rejection.
+
+## Reference and resume batch isolation
+
+The resolver owns a bounded in-memory reference cache keyed by endpoint,
+authorization identity, resolver generation, symbol and trading date.
+Watch and normal Quotes share the same in-flight reference fetch and four
+network slots. Reference history is pinned to the endpoint that produced
+the quote, without implicit endpoint fallback. FreshQuotes uses only a
+cached reference, so history quota/latency does not block fresh prices.
+Successful reference entries expire after six hours; failed lookups after
+one minute, cancelled owners do not poison the cache. Direct feeds without
+a resolver keep request/Watch-local caches. No credentials are logged or
+persisted. Watch detects a replaced resolver endpoint on a frame or a
+five-second check; a stale failure cannot invalidate its replacement.
+This does not yet attest chart history across distinct Hub endpoints.
+
+Focus/show/restore recovery uses at most three concurrent quote batches
+within the existing 25-second budget, publishes partial results, and
+rejects same-time or untimed concurrent changes. Watch replacement cancels
+its previous recovery, and stale completion callbacks cannot clear the
+new generation. These are deterministic fault tests, not native OS sleep
+or live-account acceptance.
