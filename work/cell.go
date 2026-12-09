@@ -1,10 +1,10 @@
 package main
 
 import (
-	"sync/atomic"
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -170,7 +170,9 @@ func (a *application) setActive(i int) {
 	}
 	a.active = i
 	a.syncOrderBook()
-	if v3QuoteSSEEnabled(){a.syncWatchQuotes()}
+	if v3QuoteSSEEnabled() {
+		a.syncWatchQuotes()
+	}
 	a.save()
 }
 
@@ -192,20 +194,20 @@ func (a *application) activeCell() *cell { return a.cells[a.active] }
 // A sharedFeed loads a market's bars in an interval and follows them, for
 // every cell showing them: two cells on BTC's hours ask Binance once.
 type sharedFeed struct {
-	key              string
-	ctx              context.Context
-	feed             market.Feed
-	v3Fallback       bool // actual adopted feed, UI-thread only
-	stop             context.CancelFunc
-	cells            []*cell
-	recovering       bool
-	bootstrapChecked bool
-	v3Bars []market.Bar // full bounded projection, main-thread ownership only
-	v3QuoteBasis *v3feed.QuotePreviewBasis // immutable; adopted with v3Bars
-	v3Provisional v3feed.DisplayTicket // display-only, UI thread
-	v3ProvisionalRevoked atomic.Bool // one-way SSE veto; independent of history IO
-	yahooQuoteRange market.YahooQuoteRange // independent sample display
-	yahooTail yahooHTTPtail // most recent accepted source-labelled HTTP tail
+	key                  string
+	ctx                  context.Context
+	feed                 market.Feed
+	v3Fallback           bool // actual adopted feed, UI-thread only
+	stop                 context.CancelFunc
+	cells                []*cell
+	recovering           bool
+	bootstrapChecked     bool
+	v3Bars               []market.Bar              // full bounded projection, main-thread ownership only
+	v3QuoteBasis         *v3feed.QuotePreviewBasis // immutable; adopted with v3Bars
+	v3Provisional        v3feed.DisplayTicket      // display-only, UI thread
+	v3ProvisionalRevoked atomic.Bool               // one-way SSE veto; independent of history IO
+	yahooQuoteRange      market.YahooQuoteRange    // independent sample display
+	yahooTail            yahooHTTPtail             // most recent accepted source-labelled HTTP tail
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

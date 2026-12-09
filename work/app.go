@@ -117,51 +117,51 @@ type application struct {
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
 	// The watchlist and the search.
-	infos           map[string]market.Symbol
-	quotes          map[string]market.Ticker
-	v3DisplayQuotes map[string]v3feed.Quote
-	v3PulledQuotes map[string]v3feed.Quote
+	infos            map[string]market.Symbol
+	quotes           map[string]market.Ticker
+	v3DisplayQuotes  map[string]v3feed.Quote
+	v3PulledQuotes   map[string]v3feed.Quote
 	v3FallbackQuotes map[string]fallbackDisplayQuote
-	v3QuotePreview  v3feed.QuoteMinutePreview            // legacy single-preview test compatibility
-	v3QuotePreviews map[string]v3feed.QuoteMinutePreview // per canonical symbol, UI-thread only
-	v3WatchSymbol   string
-	v3QuoteWatch    quoteWatchOwner // UI-thread owned, separate from legacy watchlist
-	all             []market.Ticker
-	allState        int             // 0 not asked, 1 loading, 2 loaded, 3 failed
-	perps           []market.Ticker // every perpetual, for the search
-	perpState       int             // as allState
-	others          []market.Ticker // the other exchanges' markets, for the search
-	funding         market.Funding  // the perpetual on the chart's, once in
-	fundingOf       string          // whose funding is in funding
-	searchKind      string          // the watchlist search's section shown whole, empty for every one
-	query           string          // what is typed in the search box
-	qb              searchBox       // the box's caret, selection and composition
-	stopWatch       context.CancelFunc
-	watchedQuoted   []string
-	icons           icons                          // the coins' icons
-	usFound         map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
-	usNames         map[string]string              // the stocks' names, from those answers
-	usAsking        string                         // the query being asked
-	zhFound         map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
-	zhNames         map[string]string              // the US stocks' Chinese names, from those answers
-	zhAsking        string                         // the query being asked
-	usList          []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
-	usByID          map[string]int                 // where in usList each ID is
-	usLoading       bool
-	usFailed        time.Time // when the list last did not come
-	usFetch         func(context.Context) ([]byte, error)
-	searchGen       int // grows as what the search looks through changes
-	watchList       ui.ListState
-	found           foundCache
-	priced          map[string]time.Time // when the results' prices were asked for
-	dayOpens        map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
-	ext             map[string]extState  // US stocks' pre-market and after-hours prices, by symbol
-	detailTab       detailTab            // active tab in market detail (quote, news, chan, wave)
-	news            map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
-	newsNow         func() time.Time     // clock for relative news timestamps (time.Now in production)
-	paper           paperForm            // the live paper trading bar's order being made
-	trading         tradingState
-	realTrade       realTradingState
+	v3QuotePreview   v3feed.QuoteMinutePreview            // legacy single-preview test compatibility
+	v3QuotePreviews  map[string]v3feed.QuoteMinutePreview // per canonical symbol, UI-thread only
+	v3WatchSymbol    string
+	v3QuoteWatch     quoteWatchOwner // UI-thread owned, separate from legacy watchlist
+	all              []market.Ticker
+	allState         int             // 0 not asked, 1 loading, 2 loaded, 3 failed
+	perps            []market.Ticker // every perpetual, for the search
+	perpState        int             // as allState
+	others           []market.Ticker // the other exchanges' markets, for the search
+	funding          market.Funding  // the perpetual on the chart's, once in
+	fundingOf        string          // whose funding is in funding
+	searchKind       string          // the watchlist search's section shown whole, empty for every one
+	query            string          // what is typed in the search box
+	qb               searchBox       // the box's caret, selection and composition
+	stopWatch        context.CancelFunc
+	watchedQuoted    []string
+	icons            icons                          // the coins' icons
+	usFound          map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
+	usNames          map[string]string              // the stocks' names, from those answers
+	usAsking         string                         // the query being asked
+	zhFound          map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
+	zhNames          map[string]string              // the US stocks' Chinese names, from those answers
+	zhAsking         string                         // the query being asked
+	usList           []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
+	usByID           map[string]int                 // where in usList each ID is
+	usLoading        bool
+	usFailed         time.Time // when the list last did not come
+	usFetch          func(context.Context) ([]byte, error)
+	searchGen        int // grows as what the search looks through changes
+	watchList        ui.ListState
+	found            foundCache
+	priced           map[string]time.Time // when the results' prices were asked for
+	dayOpens         map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
+	ext              map[string]extState  // US stocks' pre-market and after-hours prices, by symbol
+	detailTab        detailTab            // active tab in market detail (quote, news, chan, wave)
+	news             map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
+	newsNow          func() time.Time     // clock for relative news timestamps (time.Now in production)
+	paper            paperForm            // the live paper trading bar's order being made
+	trading          tradingState
+	realTrade        realTradingState
 
 	searchIdx         int
 	searchReveal      bool
