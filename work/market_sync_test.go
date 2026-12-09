@@ -117,3 +117,13 @@ func TestMarketPreviewRecoveryIsCoalesced(t *testing.T) {
 		t.Fatal("preview recovery did not rearm")
 	}
 }
+
+func TestMarketLongGapRetainsEarliestAnchor(t *testing.T){
+	f:=&sharedFeed{recoverMarket:make(chan struct{},1)}
+	f.requireMarketAnchor(200)
+	f.requireMarketAnchor(300)
+	f.requireMarketAnchor(100)
+	if f.recoveryAnchor.Load()!=100 || len(f.recoverMarket)!=1 {t.Fatal("gap anchor lost or recovery not coalesced")}
+	if marketRecoveryOverlaps([]market.Bar{{T:100},{T:300}},[]market.Bar{{T:200},{T:400}}) {t.Fatal("disjoint pages accepted")}
+	if !marketRecoveryOverlaps([]market.Bar{{T:100},{T:300}},[]market.Bar{{T:200},{T:300},{T:400}}) {t.Fatal("overlap rejected")}
+}

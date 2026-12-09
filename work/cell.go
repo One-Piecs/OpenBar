@@ -198,6 +198,8 @@ type sharedFeed struct {
 	previewPaintPending atomic.Bool
 	previewRecovery chan struct{}
 	lastPreviewPull atomic.Int64
+	// Nonzero until an overlapping recovery page reaches this local anchor.
+	recoveryAnchor atomic.Int64
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

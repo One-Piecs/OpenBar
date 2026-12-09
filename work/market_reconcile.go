@@ -73,8 +73,17 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			count = 5
 		}
 		rev := watermark.version()
-		query, cancel := context.WithTimeout(ctx, 20*time.Second)
-		got, err := lb.FreshKlines(query, sym, iv, count)
+		anchor := f.recoveryAnchor.Load()
+		timeout := 20*time.Second
+		if anchor>0 {timeout=45*time.Second}
+		query, cancel := context.WithTimeout(ctx, timeout)
+		var got []market.Bar
+		var err error
+		if anchor>0 {
+			got,err=lb.FreshKlinesTo(query,sym,iv,anchor)
+		} else {
+			got,err=lb.FreshKlines(query,sym,iv,count)
+		}
 		cancel()
 		if err != nil || len(got) == 0 || ctx.Err() != nil {
 			continue
@@ -88,13 +97,16 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				return
 			}
 			var recovered []market.Bar
+			allConnected := true
 			a.each(f, func() {
 				before := a.live()
-				// Never bridge a disjoint page with fabricated continuity.
-				// The existing reconnect path handles ranges exceeding a page.
-				if len(before) == 0 || rows[0].T > before[len(before)-1].T {
-					if count < 1000 {
-						select { case f.recoverMarket <- struct{}{}: default: }
+				if len(before)>0 && !marketRecoveryOverlaps(before,got) {
+					allConnected=false
+					if count<1000 && anchor==0 {
+						select { case f.recoverMarket<-struct{}{}:default: }
+					} else {
+						f.requireMarketAnchor(before[len(before)-1].T)
+						if a.cell==a.activeCell(){a.resetTradingChartContext()}
 					}
 					return
 				}
@@ -111,6 +123,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			if len(recovered) > 0 {
 				a.seedIndicatorAlerts(sym, iv, recovered)
 			}
+			if anchor>0 && allConnected {
+				f.recoveryAnchor.CompareAndSwap(anchor,0)
+			}
 		})
 	}
 }
@@ -123,4 +138,28 @@ func marketRecoveryChanges(before, got []market.Bar) bool {
 		}
 	}
 	return false
+}
+
+func marketRecoveryOverlaps(before,got []market.Bar)bool{
+	for _,b:=range got {
+		i:=sort.Search(len(before),func(i int)bool{return before[i].T>=b.T})
+		if i<len(before) && before[i].T==b.T {return true}
+	}
+	return false
+}
+
+func (f *sharedFeed) requireMarketAnchor(anchor int64){
+	if anchor<=0{return}
+	for {
+		old:=f.recoveryAnchor.Load()
+		if old!=0 && old<=anchor{return}
+		if f.recoveryAnchor.CompareAndSwap(old,anchor){
+			select {case f.recoverMarket<-struct{}{}:default:}
+			return
+		}
+	}
+}
+
+func (a *application) marketHistoryUncertain()bool{
+	return a.share!=nil && a.share.recoveryAnchor.Load()>0
 }

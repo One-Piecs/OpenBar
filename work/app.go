@@ -744,7 +744,12 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				a.each(f, func() {
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
-					if live := a.live(); len(live) == 0 || got[0].T > live[len(live)-1].T {
+					if live := a.live(); len(live) == 0 || !marketRecoveryOverlaps(live,got) {
+						if _,ok:=feed.(market.Longbridge);ok && len(live)>0 {
+							f.requireMarketAnchor(live[len(live)-1].T)
+							if a.cell==a.activeCell(){a.resetTradingChartContext()}
+							return
+						}
 						a.resetWaveReplayState()
 						a.replay, a.glide = replayState{}, glide{}
 						a.bars, a.atStart, a.view.offset = slices.Clone(got), len(got) < 1000, a.home()

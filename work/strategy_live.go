@@ -75,7 +75,7 @@ func (a *application) autoStrategy() (strategyEntry, bool) {
 // signal can never be sent for another market's account.
 func (a *application) armAutoTrade() {
 	at := a.autoState()
-	if a.replay.active || a.replay.picking {
+	if a.replay.active || a.replay.picking || a.marketHistoryUncertain() {
 		a.resetTradingChartContext()
 		return
 	}
@@ -196,7 +196,7 @@ func newBarSignals(signals []pine.StrategySignal, cursor, closed, prev int64) []
 // reversal closes the old position before it opens the new one.
 func (a *application) pollAutoTrade() {
 	at := a.autoState()
-	if a.replay.active || a.replay.picking {
+	if a.replay.active || a.replay.picking || a.marketHistoryUncertain() {
 		a.resetTradingChartContext()
 		return
 	}
@@ -662,7 +662,7 @@ func (a *application) signalAlertJSON(sig pine.StrategySignal, e strategyEntry, 
 func (a *application) strategySignalHook() {
 	cfg := &a.set.AutoTrade
 	at := a.autoState()
-	if a.replay.active || a.replay.picking {
+	if a.replay.active || a.replay.picking || a.marketHistoryUncertain() {
 		at.SignalT = 0
 		at.SignalSeen = nil
 		return

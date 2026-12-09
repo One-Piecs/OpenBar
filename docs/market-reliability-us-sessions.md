@@ -44,3 +44,16 @@ A matching reliable subscription ACK also stops the startup data watchdog:
 market silence alone is not a transport failure. Periodic pulls and the
 existing data watermark remain active. The Hub audit is currently detection
 and cache invalidation, not an atomic trade-aggregator rebase.
+
+## Bounded long-gap recovery
+
+A disjoint full recent page records the old local tail as a recovery anchor.
+Native Hub periods can retrieve up to five overlapping pages (45-second
+client budget), without using fallback providers. Each earlier page must
+contain the exact boundary of the later page; a missing anchor, duplicate
+or nonprogressing page fails closed. This proves page overlap, not complete
+vendor trade coverage. The old chart remains available, with History gap
+status and automation blocked until a successful overlapping merge. Later
+periodic checks retry. A denied history entitlement, undeclared cursor that
+cannot overlap, custom interval, or larger gap remains unresolved, rather
+than inventing a continuous history or deleting the old chart.
