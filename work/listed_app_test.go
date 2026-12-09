@@ -388,13 +388,13 @@ func TestAdjustButtons(t *testing.T) {
 	if _, ok := tt.Find("前复权"); !ok {
 		t.Fatal("no 前复权 on an A share's days")
 	}
-	if e := a.barFeed("SSE:600795").(market.Eastmoney); e.Raw || strings.HasSuffix(a.share.key, " raw") {
-		t.Fatalf("raw before 不复权 was picked: %v, feed %q", e.Raw, a.share.key)
+	if lb := a.barFeed("SSE:600795").(market.Longbridge); lb.Adjust != "forward" || lb.Fallback.(market.Eastmoney).Raw || strings.HasSuffix(a.share.key, " raw") {
+		t.Fatalf("unexpected forward-adjusted route: %+v, feed %q", lb, a.share.key)
 	}
 	gen := a.gen
 	click(t, tt, "不复权")
-	if e := a.barFeed("SSE:600795").(market.Eastmoney); !a.set.Unadjusted || a.gen == gen || !e.Raw || a.share.key != "SSE:600795 1d raw" {
-		t.Fatalf("不复权: set %v, reloaded %v, raw %v, feed %q", a.set.Unadjusted, a.gen != gen, e.Raw, a.share.key)
+	if lb := a.barFeed("SSE:600795").(market.Longbridge); !a.set.Unadjusted || a.gen == gen || lb.Adjust != "none" || !lb.Fallback.(market.Eastmoney).Raw || a.share.key != "SSE:600795 1d raw" {
+		t.Fatalf("不复权: set %v, reloaded %v, route %+v, feed %q", a.set.Unadjusted, a.gen != gen, lb, a.share.key)
 	}
 
 	a.open("SSE:600795", "1h")

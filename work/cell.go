@@ -161,6 +161,7 @@ func (a *application) setActive(i int) {
 	if i == a.active || i < 0 || i >= len(a.cells) {
 		return
 	}
+	a.resetTradingChartContext()
 	a.on(a.activeCell(), func() { a.creating, a.drag = nil, dragNone })
 	if a.cell == a.activeCell() {
 		a.cell = a.cells[i]

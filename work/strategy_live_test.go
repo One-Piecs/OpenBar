@@ -570,3 +570,21 @@ func TestSkippedConfirmationSubmitsDirectly(t *testing.T) {
 		t.Fatalf("order was not submitted: writing=%v msg=%q", s.Writing, s.Message)
 	}
 }
+
+func TestMarketReplayRevokesAutoTrade(t *testing.T) {
+	a, _ := armedAuto(t)
+	a.replay.active = true
+	a.pollAutoTrade()
+	if a.autoState().On || a.autoState().Dialog || len(a.autoState().Queue) != 0 {
+		t.Fatal("replay retained automation authority")
+	}
+	a.autoState().SignalT = 123
+	a.strategySignalHook()
+	if a.autoState().SignalT != 0 {
+		t.Fatal("replay retained webhook cursor")
+	}
+	a.armAutoTrade()
+	if a.autoState().On {
+		t.Fatal("armed automation during replay")
+	}
+}

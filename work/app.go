@@ -563,6 +563,9 @@ func (a *application) current() settings {
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
+	if len(a.cells) > 0 && a.cell == a.activeCell() && (sym != a.symbol || iv != a.interval) {
+		a.resetTradingChartContext()
+	}
 	a.park()
 	a.gen++
 	a.ctx, a.stop = context.WithCancel(context.Background())

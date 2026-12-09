@@ -114,6 +114,7 @@ func (a *application) showTab(i int) {
 
 // showCaptured shows tab i, the one shown kept already.
 func (a *application) showCaptured(i int) {
+	a.resetTradingChartContext()
 	t := a.tabs[i]
 	a.set.Tab = i
 	a.set.Layout, a.set.Sync, a.active = t.Layout, t.Sync, t.Active

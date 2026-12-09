@@ -79,6 +79,7 @@ func (a *application) startPicking() {
 	if len(a.live()) < 2 {
 		return
 	}
+	a.resetTradingChartContext()
 	a.clearRuler()
 	a.tool, a.creating, a.textMenu, a.brushMenu, a.fibMenu = "", nil, false, false, false
 	r.picking, r.playing, r.menu = true, false, false
@@ -113,6 +114,7 @@ func (a *application) cutAt(i int) {
 		return
 	}
 	if starting {
+		a.resetTradingChartContext()
 		r.sim = newPaperAccount(a.set.Paper.Acct.Initial, a.set.Paper.Acct.Leverage)
 	}
 	r.sub, r.subCut, r.stepping = nil, 0, false

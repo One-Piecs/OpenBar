@@ -75,6 +75,10 @@ func (a *application) autoStrategy() (strategyEntry, bool) {
 // signal can never be sent for another market's account.
 func (a *application) armAutoTrade() {
 	at := a.autoState()
+	if a.replay.active || a.replay.picking {
+		a.resetTradingChartContext()
+		return
+	}
 	cfg := &a.set.AutoTrade
 	e, ok := a.autoStrategy()
 	if !ok || !a.realTrade.On {
@@ -130,6 +134,18 @@ func (a *application) disarmAutoTrade() {
 	a.notify(lang.T("策略自动交易已停止"), "")
 }
 
+// resetTradingChartContext revokes the old chart's automation authority.
+// It never closes positions or disables manual trading.
+func (a *application) resetTradingChartContext() {
+	at := a.autoState()
+	if at.On || at.Dialog {
+		a.disarmAutoTrade()
+	}
+	at.Queue = nil
+	at.SignalT = 0
+	at.SignalSeen = nil
+}
+
 // autoPollGap is how long the 2s poll may go quiet before the bridge stops
 // trusting its cursor: live trading was off, or the machine slept.
 const autoPollGap = 10 * time.Second
@@ -180,6 +196,10 @@ func newBarSignals(signals []pine.StrategySignal, cursor, closed, prev int64) []
 // reversal closes the old position before it opens the new one.
 func (a *application) pollAutoTrade() {
 	at := a.autoState()
+	if a.replay.active || a.replay.picking {
+		a.resetTradingChartContext()
+		return
+	}
 	if !at.On {
 		return
 	}
@@ -642,6 +662,11 @@ func (a *application) signalAlertJSON(sig pine.StrategySignal, e strategyEntry, 
 func (a *application) strategySignalHook() {
 	cfg := &a.set.AutoTrade
 	at := a.autoState()
+	if a.replay.active || a.replay.picking {
+		at.SignalT = 0
+		at.SignalSeen = nil
+		return
+	}
 	hook := strings.TrimSpace(cfg.SignalWebhook)
 	if !cfg.SignalHook || hook == "" {
 		at.SignalT = 0 // re-enabling starts from the bar closed then
