@@ -114,7 +114,7 @@ func (a *application) nativeDesktopChartActive() bool {
 }
 
 const (
-	nativeCandlePushSource = "Longbridge Hub V3 (trade stream)"
+	nativeCandlePushSource = "Longbridge Hub V3 (live stream)"
 	nativeCandlePollSource = "Longbridge Hub V3 (provider polling)"
 )
 
@@ -237,6 +237,8 @@ func nativeDesktopStreamSession(sym, iv string, extended bool) (string, bool) {
 		return "", false
 	}
 	switch iv {
+	case "1d":
+		return "regular", true
 	case "1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h":
 	default:
 		return "", false

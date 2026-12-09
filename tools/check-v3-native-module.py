@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "6ef810fbd88d4aa20b3068820c2c5628dd54f747"
+PIN = "1ec05273dd9667b0c8dd91d7a6c5593c5a8a5969"
 HUB = "github.com/One-Piecs/longbridge-hub/v3"
 SDK = "github.com/longbridge/openapi-go"
 PROTOCOL = "github.com/longbridge/openapi-protocol/go"

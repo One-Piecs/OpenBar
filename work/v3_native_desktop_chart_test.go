@@ -30,7 +30,7 @@ func TestNativeDesktopStreamSessionPreservesETH(t *testing.T) {
 			}
 		}
 	}
-	for _, iv := range []string{"7m", "1d", "1w", "1M"} {
+	for _, iv := range []string{"7m", "1w", "1M"} {
 		if _, ok := nativeDesktopStreamSession("US:AAPL", iv, true); ok {
 			t.Fatal("unsupported live period", iv)
 		}
@@ -46,5 +46,13 @@ func TestNativeGroupedShortPageIsNotHistoryStart(t *testing.T) {
 	}
 	if !nativeDesktopAtStart(nativeDesktopChart{}, "12h", 0) || !nativeDesktopAtStart(nativeDesktopChart{}, "1m", 3) {
 		t.Fatal("empty grouped or short native page did not mark start")
+	}
+}
+
+func TestNativeDailyUsesRegularQuoteStream(t *testing.T) {
+	for _, extended := range []bool{false, true} {
+		if got, ok := nativeDesktopStreamSession("US:AAPL", "1d", extended); !ok || got != "regular" {
+			t.Fatal(extended, got, ok)
+		}
 	}
 }

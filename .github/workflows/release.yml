@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 6ef810fbd88d4aa20b3068820c2c5628dd54f747
+          ref: 1ec05273dd9667b0c8dd91d7a6c5593c5a8a5969
           path: hub-native-source
           persist-credentials: false
       - name: Verified Native macOS module and desktop tests
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 6ef810fbd88d4aa20b3068820c2c5628dd54f747
+          ref: 1ec05273dd9667b0c8dd91d7a6c5593c5a8a5969
           path: hub-native-source
           persist-credentials: false
       - name: Setup Go
