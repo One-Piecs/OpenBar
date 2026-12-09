@@ -1,5 +1,5 @@
 import unittest
-from longbridge_parity import compare, instant
+from longbridge_parity import compare, instant, recent_window, capture
 
 class ParityTest(unittest.TestCase):
     def setUp(self):
@@ -34,6 +34,26 @@ class ParityTest(unittest.TestCase):
     def test_contract_mismatch(self):
         self.hub["adjust"]="forward"
         with self.assertRaises(ValueError): self.run_compare()
+
+    def test_http_envelope(self):
+        http = dict(self.hub, transport="http", candles=self.cli)
+        result = compare(http,self.hub,"MUU.US","1m","intraday","none",self.start,self.start+120)
+        self.assertEqual(result["reference"], "http")
+        self.assertTrue(result["match"])
+        http["transport"]="ws"
+        with self.assertRaises(ValueError):
+            compare(http,self.hub,"MUU.US","1m","intraday","none",self.start,self.start+120)
+    def test_recent_union_keeps_missing_tail(self):
+        right = self.hub["candles"] + [dict(self.hub["candles"][0], time=self.start+60)]
+        start,end = recent_window(self.cli,right,60,self.start+136,2)
+        result = compare(self.cli,dict(self.hub,candles=right),"MUU.US","1m","intraday","none",start,end,2)
+        self.assertEqual(result["differences"][0]["missing"],"cli")
+    def test_recent_excludes_forming(self):
+        self.assertEqual(recent_window(self.cli,[],60,self.start+75,1),(self.start,self.start+1))
+        with self.assertRaises(ValueError): recent_window(self.cli,[],60,self.start+74,1)
+    def test_capture_rejects_nonlocal_origin(self):
+        for url in ("https://example.com","http://user:pass@localhost:44130","http://127.0.0.1:44130/path"):
+            with self.assertRaises(ValueError): capture(url,"MUU.US","1m","intraday","none",20,"token")
 
 if __name__=="__main__":
     unittest.main()

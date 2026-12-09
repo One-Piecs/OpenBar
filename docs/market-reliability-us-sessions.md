@@ -412,3 +412,23 @@ Do not share credentials. A match only covers the requested closed
 window, and cannot prove current candle or consumer-app parity.
 No CLI binary is needed in production. Run synthetic tests with
 python3 -m unittest discover -s tools -p test_longbridge_parity.py.
+
+### Direct two-transport capture (new Hub required)
+
+The Hub reliability branch now exposes /v1/kline/http-diagnostic. Its
+explicit HTTP probe does not modify production candle selection or caches.
+Run on the machine with the authenticated Hub, with its token in the
+HUB_TOKEN environment variable (if required):
+
+```sh
+python3 tools/longbridge_parity.py --hub-url http://127.0.0.1:44130 --symbol MUU.US --period 1m --session intraday --recent 20
+```
+
+Repeat with --session all. Recent mode selects the union of safely closed
+bucket times, so a missing tail on one side is not hidden by intersection.
+The explicit window is reported; both-sides missing rows and consumer App
+parity are not established. Alternatively use --http http.json --hub ws.json
+with a specified window or --recent. The local capture disallows redirects,
+proxies and nonlocal hosts; no token is included in its output. It uses two
+low-priority requests, not continuous polling. Synthetic tests are included
+in the existing Linux cross-compile job.

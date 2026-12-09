@@ -76,6 +76,9 @@ jobs:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
 
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
       - name: Build darwin/arm64, windows/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
