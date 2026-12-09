@@ -67,3 +67,30 @@ func TestV3DoctorReadOnly(t *testing.T){
 	var out bytes.Buffer
 	if e:=runV3Doctor(context.Background(),[]string{"-hub",srv.URL,"-symbol","HKEX:00700","-session","all"},"synthetic-token-123",&out,&out);e==nil||calls.Load()!=0{t.Fatal(e,calls.Load())}
 }
+
+
+func TestV3DoctorPermissionOnly(t *testing.T){
+	token:="synthetic-token-123"
+	var calls atomic.Int32
+	var mode atomic.Int32
+	s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		calls.Add(1)
+		if r.Method!="GET"||r.URL.RequestURI()!="/health?permissions=1"||r.Header.Get("Authorization")!="Bearer "+token{t.Error("unexpected permission request")}
+		body:=`{"status":"running","permissions":{"state":"profile_reported","source":"sdk_raw_profile","observed_at":"2026-12-09T00:00:00Z","quote_level":"fixture","raw_profile_available":true,"packages":[{"key":"US","name":"Fixture US","end_at":"2027-01-01T00:00:00Z"}],"markets":[],"member_id":987654321}}`
+		if mode.Load()==1{body=`{"status":"auth_required","permissions":{"state":"auth_required","source":"none","packages":[],"markets":[]}}`}
+		if mode.Load()==2{body=`{"status":"running","permissions":{"state":"profile_reported","source":"none","packages":[],"markets":[]}}`}
+		w.Write([]byte(body))
+	}))
+	defer s.Close()
+	for i,want:=range []string{"profile_reported","auth_required","permissions_unavailable"}{
+		mode.Store(int32(i));calls.Store(0)
+		var out bytes.Buffer
+		e:=runV3Doctor(context.Background(),[]string{"-hub",s.URL,"-permissions"},token,&out,&out)
+		var report v3DoctorReport
+		if (e==nil)!=(i==0)||json.Unmarshal(out.Bytes(),&report)!=nil||report.Status!=want||report.ProviderRequests!=0||calls.Load()!=1||strings.Contains(out.String(),token)||strings.Contains(out.String(),"987654321"){t.Fatal(e,out.String(),calls.Load())}
+	}
+	calls.Store(0)
+	var out bytes.Buffer
+	if e:=runV3Doctor(context.Background(),[]string{"-hub",s.URL,"-permissions","-symbol","US:AAPL"},token,&out,&out);e==nil||calls.Load()!=0{t.Fatal("combined request admitted")}
+	if e:=runV3Doctor(context.Background(),[]string{"-hub","https://192.168.4.5:44431","-permissions"},token,&out,&out);e==nil{t.Fatal("remote permission probe admitted")}
+}

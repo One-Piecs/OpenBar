@@ -36,6 +36,7 @@ type v3DoctorReport struct {
 	Coverage string `json:"coverage"`
 	MinuteIntegrity *v3feed.MinuteIntegrity `json:"minute_integrity,omitempty"`
 	ProviderRequests int `json:"provider_requests"`
+	Permissions *v3feed.PermissionReport `json:"permissions,omitempty"`
 }
 
 // A diagnostic is a bounded, explicit, read-only operation, never ordinary
@@ -54,7 +55,25 @@ func runV3Doctor(ctx context.Context,args []string,token string,out,stderr io.Wr
 	fs.StringVar(&v.intradayAdjustment,"adjustment",v.intradayAdjustment,"intraday price basis: none (default) or forward")
 	maxAge:=fs.Int64("max-bar-age-seconds",0,"optional maximum elapsed time since last displayed bar open; 0 disables")
 	integrity:=fs.Bool("minute-integrity",false,"optional read-only regular 1m quality and repair diagnostics")
+	permissions:=fs.Bool("permissions",false,"local owner cached permission profile only; no upstream requests")
 	if e:=fs.Parse(args);e!=nil{return e}
+	if *permissions{
+		if fs.NArg()!=0{return v3feed.ErrInvalid}
+		invalid:=false
+		fs.Visit(func(f *flag.Flag){if f.Name!="hub"&&f.Name!="permissions"{invalid=true}})
+		if invalid{return v3feed.ErrInvalid}
+		// Separate path works even when auth_required makes capabilities unavailable.
+		c,e:=v3feed.New(v.base,token,1);if e!=nil{return v3feed.ErrInvalid}
+		defer c.Close()
+		ctx,cancel:=context.WithTimeout(ctx,5*time.Second);defer cancel()
+		report:=v3DoctorReport{Mode:"read_only_permission_diagnostic",Coverage:"unknown",Status:"permissions_unavailable"}
+		if v,e:=c.Permissions(ctx);e==nil{
+			report.Permissions=&v;report.Status=v.Permissions.State
+		}
+		if e:=json.NewEncoder(out).Encode(report);e!=nil{return e}
+		if report.Status!="profile_reported"{return fmt.Errorf("V3 permission diagnostic: %s",report.Status)}
+		return nil
+	}
 	if v.intradayAdjustment!=""&&v.intradayAdjustment!="none"&&v.intradayAdjustment!="forward"{return v3feed.ErrInvalid}
 	if *integrity&&(*symbol==""||*iv!="1m"||*session!="regular"){return v3feed.ErrInvalid}
 	if fs.NArg()!=0||(*session!="regular"&&*session!="all")||(v3ChartMinutes(*iv)==0&&!v3NativeChartPeriod(*iv)){return v3feed.ErrInvalid}

@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub ef3df34f522528960b8139111553d82a84e60519.
+Both deployment and historical wire gates pin Hub 695d09b8ccfd3c05d03d44d13780748b53519cad.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -49,3 +49,20 @@ before any request. Manual sync and research CLI remain loopback-only.
 Populate the Hub cache on the owner host. Existing data-scope, factor pin,
 quota and live-session policies remain unchanged. No remote trade execution.
 This is an opt-in development candidate, not a public Internet endpoint.
+
+### Local owner market permission diagnostic
+
+```sh
+cd work
+go run . --v3-doctor -permissions
+```
+
+Uses only the configured loopback Hub and existing LB_HUB_TOKEN. Reads
+GET /health?permissions=1 once, even in auth_required mode; no capabilities,
+quote/history calls, subscriptions, writes or automatic refresh. The report
+includes cached quote level, package/market metadata, limits and observation
+time if available. Stock SDK builds do not expose full profile details.
+The explicit Hub profile candidate artifact enables original package fields.
+A reported profile is not proof of current individual-symbol access. This
+option is mutually exclusive with other chart diagnostic flags (except -hub).
+LAN requests are refused before any network call.
