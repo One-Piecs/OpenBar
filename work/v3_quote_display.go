@@ -14,16 +14,19 @@ import (
 
 // Independent process-local pull budget. Watchlist/tab changes must not
 // reset it. This is not a claim about the provider's actual quota.
-var v3QuoteBudget struct{
+var v3QuoteBudget struct {
 	sync.Mutex
 	last time.Time
 	used int
 }
-func reserveV3QuotePull(now time.Time)bool{
+
+func reserveV3QuotePull(now time.Time) bool {
 	v3QuoteBudget.Lock()
 	defer v3QuoteBudget.Unlock()
-	if v3QuoteBudget.used>=30||(!v3QuoteBudget.last.IsZero()&&now.Sub(v3QuoteBudget.last)<time.Minute){return false}
-	v3QuoteBudget.last=now
+	if v3QuoteBudget.used >= 30 || (!v3QuoteBudget.last.IsZero() && now.Sub(v3QuoteBudget.last) < time.Minute) {
+		return false
+	}
+	v3QuoteBudget.last = now
 	v3QuoteBudget.used++
 	return true
 }
@@ -31,94 +34,148 @@ func reserveV3QuotePull(now time.Time)bool{
 // Only display provider quotes in watchlist and inactive tab strip. The
 // ordinary a.quotes, chart header, alerts, protection and order paths never
 // receive them. Unknown/extended session has no regular-close change.
-func v3QuoteVisible(q v3feed.Quote,now time.Time)bool{
-	return q.EventAt>0&&q.ReceivedAt>=q.EventAt&&q.ReceivedAt<=now.UnixMilli()&&
-		now.UnixMilli()-q.ReceivedAt<=90_000&&now.UnixMilli()-q.EventAt<=90_000
+func v3QuoteVisible(q v3feed.Quote, now time.Time) bool {
+	return q.EventAt > 0 && q.ReceivedAt >= q.EventAt && q.ReceivedAt <= now.UnixMilli() &&
+		now.UnixMilli()-q.ReceivedAt <= 90_000 && now.UnixMilli()-q.EventAt <= 90_000
 }
 
-func (a *application) displayQuote(sym string)(market.Ticker,bool){
-	if !a.useV3Hub(sym){q,ok:=a.quotes[sym];return q,ok}
-	q,ok:=a.v3DisplayQuotes[sym]
-	if !ok||!v3QuoteVisible(q,time.Now()){return market.Ticker{},false}
-	last,_:=strconv.ParseFloat(q.Last,64)
-	var prev float64
-	if q.Session=="regular"{prev,_=strconv.ParseFloat(q.PrevClose,64)}
-	return market.Ticker{Symbol:sym,Last:last,Open:prev},true
-}
-
-func v3QuoteLabel(q v3feed.Quote)string{
-	return "Hub V3 provider quote | "+q.Quality+" | "+q.Session+" | "+time.UnixMilli(q.EventAt).UTC().Format("2006-01-02 15:04:05 UTC")
-}
-
-func (a *application) startV3DisplayQuotes(ctx context.Context,list []string){
-	// Explicit owner consent is required because /v3/quote calls the provider.
-	if v3QuoteSSEEnabled(){return} // separate active-symbol owner
-	if os.Getenv("OPENBAR_V3_ALLOW_QUOTE_PULL")!="1"{return}
-	names:=map[string]string{}
-	var symbols []string
-	for _,sym:=range list{
-		if !a.useV3Hub(sym){continue}
-		s,e:=v3ChartSymbol(sym)
-		if e!=nil{continue}
-		if _,ok:=names[s];ok{continue}
-		names[s]=sym
-		symbols=append(symbols,s)
-		if len(symbols)==v3feed.MaxQuoteSymbols{break}
+func (a *application) displayQuote(sym string) (market.Ticker, bool) {
+	if !a.useV3Hub(sym) {
+		q, ok := a.quotes[sym]
+		return q, ok
 	}
-	if len(symbols)==0{return}
-	v:=a.chartV3Feed(false)
-	a.spawn(func(){
-		c,e:=v.marketClient(1)
-		if e!=nil{return}
+	q, ok := a.v3DisplayQuotes[sym]
+	if !ok || !v3QuoteVisible(q, time.Now()) {
+		return market.Ticker{}, false
+	}
+	last, _ := strconv.ParseFloat(q.Last, 64)
+	var prev float64
+	if q.Session == "regular" {
+		prev, _ = strconv.ParseFloat(q.PrevClose, 64)
+	}
+	return market.Ticker{Symbol: sym, Last: last, Open: prev}, true
+}
+
+func v3QuoteLabel(q v3feed.Quote) string {
+	return "Hub V3 provider quote | " + q.Quality + " | " + q.Session + " | " + time.UnixMilli(q.EventAt).UTC().Format("2006-01-02 15:04:05 UTC")
+}
+
+func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
+	// Explicit owner consent is required because /v3/quote calls the provider.
+	if v3QuoteSSEEnabled() {
+		return
+	} // separate active-symbol owner
+	if os.Getenv("OPENBAR_V3_ALLOW_QUOTE_PULL") != "1" {
+		return
+	}
+	names := map[string]string{}
+	var symbols []string
+	for _, sym := range list {
+		if !a.useV3Hub(sym) {
+			continue
+		}
+		s, e := v3ChartSymbol(sym)
+		if e != nil {
+			continue
+		}
+		if _, ok := names[s]; ok {
+			continue
+		}
+		names[s] = sym
+		symbols = append(symbols, s)
+		if len(symbols) == v3feed.MaxQuoteSymbols {
+			break
+		}
+	}
+	if len(symbols) == 0 {
+		return
+	}
+	v := a.chartV3Feed(false)
+	a.spawn(func() {
+		c, e := v.marketClient(1)
+		if e != nil {
+			return
+		}
 		defer c.Close()
-		for{
-			if ctx.Err()!=nil{return}
-			if reserveV3QuotePull(time.Now()){
-				quotes,e:=c.FetchQuotes(ctx,symbols)
-				a.post(func(){
-					if ctx.Err()!=nil||a.set.HubV2||a.set.HubOff{return}
-					a.v3DisplayQuotes=map[string]v3feed.Quote{}
-					if e!=nil{return}
-					for _,q:=range quotes{a.v3DisplayQuotes[names[q.Symbol]]=q}
-				})
-				if e!=nil{return}
+		for {
+			if ctx.Err() != nil {
+				return
 			}
-			select{case <-ctx.Done():return;case <-time.After(time.Minute):}
+			if reserveV3QuotePull(time.Now()) {
+				quotes, e := c.FetchQuotes(ctx, symbols)
+				a.post(func() {
+					if ctx.Err() != nil || a.set.HubV2 || a.set.HubOff {
+						return
+					}
+					a.v3DisplayQuotes = map[string]v3feed.Quote{}
+					if e != nil {
+						return
+					}
+					for _, q := range quotes {
+						a.v3DisplayQuotes[names[q.Symbol]] = q
+					}
+				})
+				if e != nil {
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Minute):
+			}
 		}
 	})
 }
 
 // Only presentation paths call this helper. Raw provider prices must never
 // change the legacy execution/alert cache or the adjusted candle values.
-func (a *application) chartDisplayPrice()(last,from,chg float64,ok,moved bool){
-	if !a.v3SnapshotChart()&&!a.useV3Hub(a.symbol){return a.lastPrice()}
-	q,has:=a.displayQuote(a.symbol)
-	if has{
-		if q.Open>0{return q.Last,q.Open,q.Last/q.Open-1,true,true}
-		return q.Last,0,0,true,false
+func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bool) {
+	if !a.v3SnapshotChart() && !a.useV3Hub(a.symbol) {
+		return a.lastPrice()
 	}
-	if a.v3SnapshotChart(){
-		if bars:=a.live();len(bars)>0{return bars[len(bars)-1].C,0,0,true,false}
+	q, has := a.displayQuote(a.symbol)
+	if has {
+		if q.Open > 0 {
+			return q.Last, q.Open, q.Last/q.Open - 1, true, true
+		}
+		return q.Last, 0, 0, true, false
 	}
-	return 0,0,0,false,false
+	if a.v3SnapshotChart() {
+		if bars := a.live(); len(bars) > 0 {
+			return bars[len(bars)-1].C, 0, 0, true, false
+		}
+	}
+	return 0, 0, 0, false, false
 }
 
-func (a *application) chartDisplayPriceLabel()string{
-	if q,ok:=a.v3DisplayQuotes[a.symbol];ok&&a.useV3Hub(a.symbol)&&v3QuoteVisible(q,time.Now()){
-		label:=v3QuoteLabel(q)
-		p:=a.quotePreviewFor(a.symbol)
-		if a.v3SnapshotChart()&&!a.replay.active&&a.interval=="1m"&&!a.eth()&&a.err==""&&p.Visible(q.Symbol,time.Now()){
-			label+=fmt.Sprintf(" | raw quote samples: %g–%g (%d); not candle OHLCV",p.Low,p.High,p.Samples)
+func (a *application) chartDisplayPriceLabel() string {
+	if q, ok := a.v3DisplayQuotes[a.symbol]; ok && a.useV3Hub(a.symbol) && v3QuoteVisible(q, time.Now()) {
+		label := v3QuoteLabel(q)
+		p := a.quotePreviewFor(a.symbol)
+		if a.v3SnapshotChart() && !a.replay.active && a.interval == "1m" && !a.eth() && a.err == "" && p.Visible(q.Symbol, time.Now()) {
+			label += fmt.Sprintf(" | raw quote samples: %g–%g (%d); not candle OHLCV", p.Low, p.High, p.Samples)
 		}
 		return label
 	}
-	if a.v3SnapshotChart()&&v3ChartMinutes(a.interval)>0{if f,ok:=a.share.feed.(v3ChartFeed);ok&&f.intradayAdjustment!="forward"{return "Hub V3 raw cache close (not a provider quote)"}}
+	if a.v3SnapshotChart() && v3ChartMinutes(a.interval) > 0 {
+		if f, ok := a.share.feed.(v3ChartFeed); ok && f.intradayAdjustment != "forward" {
+			return "Hub V3 raw cache close (not a provider quote)"
+		}
+	}
 	return "Hub V3 adjusted cache close (not a provider quote)"
 }
 
-func(a *application) quotePreviewFor(sym string)v3feed.QuoteMinutePreview{
-	s,e:=v3ChartSymbol(sym);if e!=nil{return v3feed.QuoteMinutePreview{}}
-	if a.v3QuotePreviews!=nil{return a.v3QuotePreviews[s]}
-	if a.v3QuotePreview.Symbol==s{return a.v3QuotePreview}
+func (a *application) quotePreviewFor(sym string) v3feed.QuoteMinutePreview {
+	s, e := v3ChartSymbol(sym)
+	if e != nil {
+		return v3feed.QuoteMinutePreview{}
+	}
+	if a.v3QuotePreviews != nil {
+		return a.v3QuotePreviews[s]
+	}
+	if a.v3QuotePreview.Symbol == s {
+		return a.v3QuotePreview
+	}
 	return v3feed.QuoteMinutePreview{}
 }

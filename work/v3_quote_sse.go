@@ -10,68 +10,103 @@ import (
 	"candle/market/v3feed"
 )
 
-func v3QuoteSSEEnabled()bool{return os.Getenv("OPENBAR_V3_ALLOW_QUOTE_SSE")=="1"}
+func v3QuoteSSEEnabled() bool { return os.Getenv("OPENBAR_V3_ALLOW_QUOTE_SSE") == "1" }
+
 var v3SSEBudget liveSessionBudget
 
-type quoteDisplayBatch struct{
-	quotes map[string]v3feed.Quote
+type quoteDisplayBatch struct {
+	quotes   map[string]v3feed.Quote
 	previews map[string]v3feed.QuoteMinutePreview
 }
-func(b *quoteDisplayBatch) observe(q v3feed.Quote,now time.Time){
-	if b.quotes==nil{b.quotes=map[string]v3feed.Quote{};b.previews=map[string]v3feed.QuoteMinutePreview{}}
-	b.quotes[q.Symbol]=q
-	p:=b.previews[q.Symbol]
-	p.Observe(q,now)
-	b.previews[q.Symbol]=p
-}
-func(b quoteDisplayBatch) snapshot()quoteDisplayBatch{return quoteDisplayBatch{maps.Clone(b.quotes),maps.Clone(b.previews)}}
-func(a *application) adoptQuoteBatch(ctx context.Context,key quoteWatchKey,names map[string]string,b quoteDisplayBatch){
-	if ctx.Err()!=nil||a.v3QuoteWatch.key!=key||a.set.HubV2||a.set.HubOff{return}
-	a.v3DisplayQuotes=map[string]v3feed.Quote{}
-	a.v3QuotePreviews=map[string]v3feed.QuoteMinutePreview{}
-	a.v3QuotePreview=v3feed.QuoteMinutePreview{}
-	for s,q:=range b.quotes{
-		if sym,ok:=names[s];ok{a.v3DisplayQuotes[sym]=q}
+
+func (b *quoteDisplayBatch) observe(q v3feed.Quote, now time.Time) {
+	if b.quotes == nil {
+		b.quotes = map[string]v3feed.Quote{}
+		b.previews = map[string]v3feed.QuoteMinutePreview{}
 	}
-	for s,p:=range b.previews{
-		if _,ok:=names[s];ok{a.v3QuotePreviews[s]=p}
+	b.quotes[q.Symbol] = q
+	p := b.previews[q.Symbol]
+	p.Observe(q, now)
+	b.previews[q.Symbol] = p
+}
+func (b quoteDisplayBatch) snapshot() quoteDisplayBatch {
+	return quoteDisplayBatch{maps.Clone(b.quotes), maps.Clone(b.previews)}
+}
+func (a *application) adoptQuoteBatch(ctx context.Context, key quoteWatchKey, names map[string]string, b quoteDisplayBatch) {
+	if ctx.Err() != nil || a.v3QuoteWatch.key != key || a.set.HubV2 || a.set.HubOff {
+		return
+	}
+	a.v3DisplayQuotes = map[string]v3feed.Quote{}
+	a.v3QuotePreviews = map[string]v3feed.QuoteMinutePreview{}
+	a.v3QuotePreview = v3feed.QuoteMinutePreview{}
+	for s, q := range b.quotes {
+		if sym, ok := names[s]; ok {
+			a.v3DisplayQuotes[sym] = q
+		}
+	}
+	for s, p := range b.previews {
+		if _, ok := names[s]; ok {
+			a.v3QuotePreviews[s] = p
+		}
 	}
 }
+
 // One watch owner, one mailbox with immutable per-symbol snapshots.
 // Multi-symbol expansion requires separate explicit authorization.
-func(a *application) startV3QuoteSSE(ctx context.Context,key quoteWatchKey,ss []string){
-	names:=map[string]string{}
+func (a *application) startV3QuoteSSE(ctx context.Context, key quoteWatchKey, ss []string) {
+	names := map[string]string{}
 	var symbols []string
-	for _,sym:=range ss{
-		s,e:=v3ChartSymbol(sym);if e!=nil{return}
-		names[s]=sym;symbols=append(symbols,s)
+	for _, sym := range ss {
+		s, e := v3ChartSymbol(sym)
+		if e != nil {
+			return
+		}
+		names[s] = sym
+		symbols = append(symbols, s)
 	}
-	if len(symbols)==0||len(symbols)>v3feed.MaxQuoteStreamSymbols||len(names)!=len(symbols){return}
-	a.spawn(func(){
-		c,e:=(v3ChartFeed{owner:key.owner,base:key.base,token:key.token,lanCA:key.lanCA,lanToken:key.lanToken}).marketClient(1);if e!=nil{return}
+	if len(symbols) == 0 || len(symbols) > v3feed.MaxQuoteStreamSymbols || len(names) != len(symbols) {
+		return
+	}
+	a.spawn(func() {
+		c, e := (v3ChartFeed{owner: key.owner, base: key.base, token: key.token, lanCA: key.lanCA, lanToken: key.lanToken}).marketClient(1)
+		if e != nil {
+			return
+		}
 		defer c.Close()
-		_ = runQuoteDisplaySampler(ctx,250*time.Millisecond,a.post,func(b quoteDisplayBatch){
-			a.adoptQuoteBatch(ctx,key,names,b)
-		},func(offer func(quoteDisplayBatch))error{
-			policy:=quoteSessionPolicy(key.renew)
-			policy.units=len(symbols)
-			runLiveSessionsClassified(ctx,&v3SSEBudget,policy,func()liveSessionEnd{
+		_ = runQuoteDisplaySampler(ctx, 250*time.Millisecond, a.post, func(b quoteDisplayBatch) {
+			a.adoptQuoteBatch(ctx, key, names, b)
+		}, func(offer func(quoteDisplayBatch)) error {
+			policy := quoteSessionPolicy(key.renew)
+			policy.units = len(symbols)
+			runLiveSessionsClassified(ctx, &v3SSEBudget, policy, func() liveSessionEnd {
 				var batch quoteDisplayBatch
-				heard:=false
-				observe:=func(q v3feed.Quote){
-					now:=time.Now()
-					heard=heard||v3QuoteVisible(q,now)
-					batch.observe(q,now)
+				heard := false
+				observe := func(q v3feed.Quote) {
+					now := time.Now()
+					heard = heard || v3QuoteVisible(q, now)
+					batch.observe(q, now)
 					offer(batch.snapshot())
 				}
 				var e error
-				if h,ok:=c.(*v3feed.Client);ok{
- if key.multi{e=h.WatchQuotesSSE(ctx,symbols,observe)}else{e=h.WatchQuoteSSE(ctx,symbols[0],observe)}
- }else{e=c.WatchQuotes(ctx,symbols,observe)}
+				if h, ok := c.(*v3feed.Client); ok {
+					if key.multi {
+						e = h.WatchQuotesSSE(ctx, symbols, observe)
+					} else {
+						e = h.WatchQuoteSSE(ctx, symbols[0], observe)
+					}
+				} else {
+					e = c.WatchQuotes(ctx, symbols, observe)
+				}
 				offer(quoteDisplayBatch{})
-				if !heard||ctx.Err()!=nil{return liveStop}
-				if errors.Is(e,v3feed.ErrQuoteStreamEnded)||errors.Is(e,context.DeadlineExceeded){return liveRenew}
-				if key.renew&&errors.Is(e,v3feed.ErrQuoteStreamInterrupted){return liveInterrupted}
+				if !heard || ctx.Err() != nil {
+					return liveStop
+				}
+				if errors.Is(e, v3feed.ErrQuoteStreamEnded) || errors.Is(e, context.DeadlineExceeded) {
+					return liveRenew
+				}
+				if key.renew && errors.Is(e, v3feed.ErrQuoteStreamInterrupted) {
+					return liveInterrupted
+				}
 				return liveStop
 			})
 			return nil

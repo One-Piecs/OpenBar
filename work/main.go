@@ -4,6 +4,8 @@
 package main
 
 import (
+	"candle/market/v3child"
+	"candle/market/v3feed"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +15,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"candle/market/v3child"
- "candle/market/v3feed"
 	_ "time/tzdata" // the zones the settings offer, on machines without Go
 
 	"github.com/egoist/mygo"
@@ -27,34 +27,49 @@ import (
 )
 
 func main() {
-	if len(os.Args)>1&&os.Args[1]=="--v3-bundle-info"{
-		if len(os.Args)!=2{os.Exit(2)}
-		digest,ok:=v3child.BundleDigest()
-		if json.NewEncoder(os.Stdout).Encode(map[string]any{"available":ok,"hub_commit":v3ChildHubCommit,"hub_sha256":digest})!=nil{os.Exit(1)}
-		return
-	}
-	if len(os.Args)>1 && os.Args[1]=="--v3-sync" {
-		if err:=runV3Sync(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){
-			fmt.Fprintln(os.Stderr,err);os.Exit(1)
+	if len(os.Args) > 1 && os.Args[1] == "--v3-bundle-info" {
+		if len(os.Args) != 2 {
+			os.Exit(2)
+		}
+		digest, ok := v3child.BundleDigest()
+		if json.NewEncoder(os.Stdout).Encode(map[string]any{"available": ok, "hub_commit": v3ChildHubCommit, "hub_sha256": digest}) != nil {
+			os.Exit(1)
 		}
 		return
 	}
-	if len(os.Args)>1 && os.Args[1]=="--v3-doctor" {
-		if err:=runV3Doctor(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){
-			fmt.Fprintln(os.Stderr,err);os.Exit(1)
+	if len(os.Args) > 1 && os.Args[1] == "--v3-sync" {
+		if err := runV3Sync(context.Background(), os.Args[2:], os.Getenv("LB_HUB_TOKEN"), os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
 		return
 	}
-	if len(os.Args)>1 && os.Args[1]=="--v3-replay-workspace" {
-		if err:=runV3ReplayWindow(os.Args[2:]);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
+	if len(os.Args) > 1 && os.Args[1] == "--v3-doctor" {
+		if err := runV3Doctor(context.Background(), os.Args[2:], os.Getenv("LB_HUB_TOKEN"), os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
-	if len(os.Args)>1 && os.Args[1]=="--v3-journal" {
-		if err:=runV3Journal(context.Background(),os.Args[2:],os.Getenv("LB_HUB_TOKEN"),os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
+	if len(os.Args) > 1 && os.Args[1] == "--v3-replay-workspace" {
+		if err := runV3ReplayWindow(os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
-	if len(os.Args)>1 && os.Args[1]=="--v3-research-replay" {
-		if err:=runV3ResearchReplay(context.Background(),os.Args[2:],os.Stdout,os.Stderr);err!=nil&&!errors.Is(err,flag.ErrHelp){fmt.Fprintln(os.Stderr,err);os.Exit(1)}
+	if len(os.Args) > 1 && os.Args[1] == "--v3-journal" {
+		if err := runV3Journal(context.Background(), os.Args[2:], os.Getenv("LB_HUB_TOKEN"), os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--v3-research-replay" {
+		if err := runV3ResearchReplay(context.Background(), os.Args[2:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--v3-research-workspace" {
@@ -85,12 +100,22 @@ func main() {
 		}
 		return
 	}
-	nativeOpts,nativeErr:=parseV3NativeLaunch(os.Args[1:])
- if nativeErr!=nil{fmt.Fprintln(os.Stderr,nativeErr);os.Exit(2)}
- if nativeOpts!=nil{os.Args=os.Args[:1]}
- childOpts,childErr:=parseV3ChildLaunch(os.Args[1:])
-	if childErr!=nil{fmt.Fprintln(os.Stderr,childErr);os.Exit(2)}
-	if childOpts!=nil{os.Args=os.Args[:1]}
+	nativeOpts, nativeErr := parseV3NativeLaunch(os.Args[1:])
+	if nativeErr != nil {
+		fmt.Fprintln(os.Stderr, nativeErr)
+		os.Exit(2)
+	}
+	if nativeOpts != nil {
+		os.Args = os.Args[:1]
+	}
+	childOpts, childErr := parseV3ChildLaunch(os.Args[1:])
+	if childErr != nil {
+		fmt.Fprintln(os.Stderr, childErr)
+		os.Exit(2)
+	}
+	if childOpts != nil {
+		os.Args = os.Args[:1]
+	}
 	if reservedResearchArgs(os.Args[1:]) {
 		fmt.Fprintln(os.Stderr, "Unknown or misplaced research mode; use an exact research entry as the first argument. Normal startup not attempted.")
 		os.Exit(2)
@@ -108,29 +133,39 @@ func main() {
 	var win *mygo.Window
 	set := loadSettings(file)
 	var nativeOwner *v3feed.LocalOwner
- if nativeOpts!=nil{
-  if set.HubV2||set.HubOff||os.Getenv("OPENBAR_V3_HUB_URL")!=""||os.Getenv("OPENBAR_V3_LAN_CA_FILE")!=""||os.Getenv("OPENBAR_V3_LAN_TOKEN")!=""{
-   fmt.Fprintln(os.Stderr,"Native V3 requires enabled V3 settings and no external Hub/LAN configuration");os.Exit(2)
-  }
-  ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second)
-  nativeOwner,nativeErr=v3feed.OpenLocalOwner(ctx,*nativeOpts)
-  cancel()
-  if nativeErr!=nil{fmt.Fprintln(os.Stderr,nativeErr);os.Exit(1)}
-  defer closeV3NativeOwner(nativeOwner)
- }
- var ownedChild *v3child.Child
-	if childOpts!=nil{
-		base:=strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
-		if set.HubV2||set.HubOff||(base!=""&&base!=v3child.Base){
-			fmt.Fprintln(os.Stderr,"V3 child requires enabled V3 settings and default loopback address");os.Exit(2)
+	if nativeOpts != nil {
+		if set.HubV2 || set.HubOff || os.Getenv("OPENBAR_V3_HUB_URL") != "" || os.Getenv("OPENBAR_V3_LAN_CA_FILE") != "" || os.Getenv("OPENBAR_V3_LAN_TOKEN") != "" {
+			fmt.Fprintln(os.Stderr, "Native V3 requires enabled V3 settings and no external Hub/LAN configuration")
+			os.Exit(2)
 		}
-		ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second)
-		ownedChild,childErr=v3child.Start(ctx,*childOpts);cancel()
-		if childErr!=nil{fmt.Fprintln(os.Stderr,childErr);os.Exit(1)}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		nativeOwner, nativeErr = v3feed.OpenLocalOwner(ctx, *nativeOpts)
+		cancel()
+		if nativeErr != nil {
+			fmt.Fprintln(os.Stderr, nativeErr)
+			os.Exit(1)
+		}
+		defer closeV3NativeOwner(nativeOwner)
+	}
+	var ownedChild *v3child.Child
+	if childOpts != nil {
+		base := strings.TrimSpace(os.Getenv("OPENBAR_V3_HUB_URL"))
+		if set.HubV2 || set.HubOff || (base != "" && base != v3child.Base) {
+			fmt.Fprintln(os.Stderr, "V3 child requires enabled V3 settings and default loopback address")
+			os.Exit(2)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ownedChild, childErr = v3child.Start(ctx, *childOpts)
+		cancel()
+		if childErr != nil {
+			fmt.Fprintln(os.Stderr, childErr)
+			os.Exit(1)
+		}
 		defer ownedChild.Stop()
 		// The transient token is not saved in settings or passed on argv.
-		if os.Setenv("LB_HUB_TOKEN",ownedChild.Token())!=nil||os.Setenv("OPENBAR_V3_HUB_URL",v3child.Base)!=nil{
-			_ = ownedChild.Stop();os.Exit(1)
+		if os.Setenv("LB_HUB_TOKEN", ownedChild.Token()) != nil || os.Setenv("OPENBAR_V3_HUB_URL", v3child.Base) != nil {
+			_ = ownedChild.Stop()
+			os.Exit(1)
 		}
 	}
 	applyTheme(set.Chart.Theme)
@@ -139,8 +174,8 @@ func main() {
 	a := newApplication(set, file, bin, func(fn func()) {
 		mygo.App.WhenReady(func() { win.Update(fn) })
 	})
-	a.v3LocalChild=ownedChild!=nil
- a.v3NativeOwner=nativeOwner
+	a.v3LocalChild = ownedChild != nil
+	a.v3NativeOwner = nativeOwner
 	a.upd = myGoUpdates()
 	a.icons.dir = iconDir()
 	a.notifyDesktop = func(title, body string) {
@@ -218,8 +253,10 @@ func main() {
 		a.start()
 	})
 	if err := mygo.App.Run(); err != nil {
-		if ownedChild!=nil{_ = ownedChild.Stop()}
-        closeV3NativeOwner(nativeOwner)
+		if ownedChild != nil {
+			_ = ownedChild.Stop()
+		}
+		closeV3NativeOwner(nativeOwner)
 		os.Exit(1)
 	}
 }
@@ -247,38 +284,42 @@ func runResearchWindow(args []string) error {
 }
 
 func runV3ResearchWindow(args []string) error {
-	s,err:=openV3Preview(context.Background(),args,os.Getenv("LB_HUB_TOKEN"),os.Stderr,true)
-	if err!=nil{return err}
+	s, err := openV3Preview(context.Background(), args, os.Getenv("LB_HUB_TOKEN"), os.Stderr, true)
+	if err != nil {
+		return err
+	}
 	defer s.close()
-	w:=newV3Workspace(s.refresh,s.replace,s.autoInterval,s.autoBatches)
-	defer func(){w.close();w.wait()}()
-	mygo.App.SetLanguages("en","zh-Hans","zh-Hant")
-	mygo.App.OnLocaleChanged(func(tag string){lang.Set(tag)})
+	w := newV3Workspace(s.refresh, s.replace, s.autoInterval, s.autoBatches)
+	defer func() { w.close(); w.wait() }()
+	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
+	mygo.App.OnLocaleChanged(func(tag string) { lang.Set(tag) })
 	mygo.App.OnQuit(w.close)
-	mygo.App.WhenReady(func(){
+	mygo.App.WhenReady(func() {
 		lang.Set(mygo.App.Locale())
-		win:=mygo.NewWindow(mygo.WindowOptions{
-			Title:"V3 Research Workspace",Width:1120,Height:800,MinWidth:960,MinHeight:560,
-			Content:ui.View(w.render),
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title: "V3 Research Workspace", Width: 1120, Height: 800, MinWidth: 960, MinHeight: 560,
+			Content: ui.View(w.render),
 		})
-		w.notify=func(){win.Update(func(){})}
+		w.notify = func() { win.Update(func() {}) }
 		win.OnClosed(w.close)
 		w.start(1)
 	})
 	return mygo.App.Run()
 }
 
-func runV3ReplayWindow(args []string)error{
-	w,seq,e:=openV3ReplayWorkspace(context.Background(),args,os.Stderr)
-	if e!=nil{return e}
+func runV3ReplayWindow(args []string) error {
+	w, seq, e := openV3ReplayWorkspace(context.Background(), args, os.Stderr)
+	if e != nil {
+		return e
+	}
 	defer w.close()
-	mygo.App.SetLanguages("en","zh-Hans","zh-Hant")
-	mygo.App.OnLocaleChanged(func(tag string){lang.Set(tag)})
+	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
+	mygo.App.OnLocaleChanged(func(tag string) { lang.Set(tag) })
 	mygo.App.OnQuit(w.close)
-	mygo.App.WhenReady(func(){
+	mygo.App.WhenReady(func() {
 		lang.Set(mygo.App.Locale())
-		win:=mygo.NewWindow(mygo.WindowOptions{Title:"V3 Replay Workspace",Width:1120,Height:800,MinWidth:960,MinHeight:650,Content:ui.View(w.render)})
-		w.notify=func(){win.Update(func(){})}
+		win := mygo.NewWindow(mygo.WindowOptions{Title: "V3 Replay Workspace", Width: 1120, Height: 800, MinWidth: 960, MinHeight: 650, Content: ui.View(w.render)})
+		w.notify = func() { win.Update(func() {}) }
 		win.OnClosed(w.close)
 		w.start(seq)
 	})

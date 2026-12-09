@@ -115,49 +115,49 @@ type application struct {
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
 	// The watchlist and the search.
-	infos         map[string]market.Symbol
-	quotes        map[string]market.Ticker
+	infos           map[string]market.Symbol
+	quotes          map[string]market.Ticker
 	v3DisplayQuotes map[string]v3feed.Quote
-	v3QuotePreview v3feed.QuoteMinutePreview // legacy single-preview test compatibility
+	v3QuotePreview  v3feed.QuoteMinutePreview            // legacy single-preview test compatibility
 	v3QuotePreviews map[string]v3feed.QuoteMinutePreview // per canonical symbol, UI-thread only
-	v3WatchSymbol string
-	v3QuoteWatch quoteWatchOwner // UI-thread owned, separate from legacy watchlist
-	all           []market.Ticker
-	allState      int             // 0 not asked, 1 loading, 2 loaded, 3 failed
-	perps         []market.Ticker // every perpetual, for the search
-	perpState     int             // as allState
-	others        []market.Ticker // the other exchanges' markets, for the search
-	funding       market.Funding  // the perpetual on the chart's, once in
-	fundingOf     string          // whose funding is in funding
-	searchKind    string          // the watchlist search's section shown whole, empty for every one
-	query         string          // what is typed in the search box
-	qb            searchBox       // the box's caret, selection and composition
-	stopWatch     context.CancelFunc
-	watchedQuoted []string
-	icons         icons                          // the coins' icons
-	usFound       map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
-	usNames       map[string]string              // the stocks' names, from those answers
-	usAsking      string                         // the query being asked
-	zhFound       map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
-	zhNames       map[string]string              // the US stocks' Chinese names, from those answers
-	zhAsking      string                         // the query being asked
-	usList        []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
-	usByID        map[string]int                 // where in usList each ID is
-	usLoading     bool
-	usFailed      time.Time // when the list last did not come
-	usFetch       func(context.Context) ([]byte, error)
-	searchGen     int // grows as what the search looks through changes
-	watchList     ui.ListState
-	found         foundCache
-	priced        map[string]time.Time // when the results' prices were asked for
-	dayOpens      map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
-	ext           map[string]extState  // US stocks' pre-market and after-hours prices, by symbol
-	detailTab     detailTab            // active tab in market detail (quote, news, chan, wave)
-	news          map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
-	newsNow       func() time.Time     // clock for relative news timestamps (time.Now in production)
-	paper         paperForm            // the live paper trading bar's order being made
-	trading tradingState
-	realTrade realTradingState
+	v3WatchSymbol   string
+	v3QuoteWatch    quoteWatchOwner // UI-thread owned, separate from legacy watchlist
+	all             []market.Ticker
+	allState        int             // 0 not asked, 1 loading, 2 loaded, 3 failed
+	perps           []market.Ticker // every perpetual, for the search
+	perpState       int             // as allState
+	others          []market.Ticker // the other exchanges' markets, for the search
+	funding         market.Funding  // the perpetual on the chart's, once in
+	fundingOf       string          // whose funding is in funding
+	searchKind      string          // the watchlist search's section shown whole, empty for every one
+	query           string          // what is typed in the search box
+	qb              searchBox       // the box's caret, selection and composition
+	stopWatch       context.CancelFunc
+	watchedQuoted   []string
+	icons           icons                          // the coins' icons
+	usFound         map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
+	usNames         map[string]string              // the stocks' names, from those answers
+	usAsking        string                         // the query being asked
+	zhFound         map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
+	zhNames         map[string]string              // the US stocks' Chinese names, from those answers
+	zhAsking        string                         // the query being asked
+	usList          []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
+	usByID          map[string]int                 // where in usList each ID is
+	usLoading       bool
+	usFailed        time.Time // when the list last did not come
+	usFetch         func(context.Context) ([]byte, error)
+	searchGen       int // grows as what the search looks through changes
+	watchList       ui.ListState
+	found           foundCache
+	priced          map[string]time.Time // when the results' prices were asked for
+	dayOpens        map[string]dayOpen   // Binance's markets' prices as the day began, by symbol
+	ext             map[string]extState  // US stocks' pre-market and after-hours prices, by symbol
+	detailTab       detailTab            // active tab in market detail (quote, news, chan, wave)
+	news            map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
+	newsNow         func() time.Time     // clock for relative news timestamps (time.Now in production)
+	paper           paperForm            // the live paper trading bar's order being made
+	trading         tradingState
+	realTrade       realTradingState
 
 	searchIdx         int
 	searchReveal      bool
@@ -237,7 +237,7 @@ type application struct {
 	hubTestGen        int
 	v3PermissionUI    v3PermissionViewState
 	v3LocalChild      bool
- v3NativeOwner *v3feed.LocalOwner
+	v3NativeOwner     *v3feed.LocalOwner
 	hubTestedFor      hubConfig
 	hubAutoQueried    bool
 	hubAuthChanged    bool
@@ -247,13 +247,13 @@ type application struct {
 	hubOAuthCancel    context.CancelFunc
 	// Inverted order-confirmation switches and local strategy hook settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
-	signalHookBefore bool
-	signalWebhookBefore string
-	langBefore        string
-	lang              language
-	page              int
-	picks             map[string]*choice[string]
-	colors            map[string]*choice[ui.Color]
+	signalHookBefore                                                              bool
+	signalWebhookBefore                                                           string
+	langBefore                                                                    string
+	lang                                                                          language
+	page                                                                          int
+	picks                                                                         map[string]*choice[string]
+	colors                                                                        map[string]*choice[ui.Color]
 
 	upd updates
 
@@ -389,16 +389,21 @@ func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
 	return market.LongbridgeResolverConfig{
 		ManualURL:       a.set.HubURL,
 		ManualToken:     a.set.HubToken,
-		EmbeddedEnabled: a.v3NativeOwner==nil && !a.set.HubOff && a.set.HubV2 && !a.set.HubEmbeddedOff,
+		EmbeddedEnabled: a.v3NativeOwner == nil && !a.set.HubOff && a.set.HubV2 && !a.set.HubEmbeddedOff,
 	}
 }
 
 func (a *application) syncHubConfig() {
 	// Do not start V2 or switch owners during an explicit V3 child session.
-	if a.v3LocalChild||a.v3NativeOwner!=nil{a.set.HubV2=false;a.set.HubOff=false}
+	if a.v3LocalChild || a.v3NativeOwner != nil {
+		a.set.HubV2 = false
+		a.set.HubOff = false
+	}
 	if a.embeddedHub != nil {
 		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
-		if !a.set.HubV2 || a.set.HubOff { _ = a.embeddedHub.Stop() }
+		if !a.set.HubV2 || a.set.HubOff {
+			_ = a.embeddedHub.Stop()
+		}
 	}
 	if a.hubResolver != nil {
 		a.hubResolver.Configure(a.hubResolverConfig())
@@ -407,8 +412,8 @@ func (a *application) syncHubConfig() {
 
 func (a *application) close() {
 	a.stopQuoteWatch()
- a.resetV3PermissionView()
- closeV3NativeOwner(a.v3NativeOwner)
+	a.resetV3PermissionView()
+	closeV3NativeOwner(a.v3NativeOwner)
 	a.cancelHubOAuth()
 	if a.waveData != nil {
 		a.waveData.close()
@@ -464,9 +469,11 @@ func (a *application) openTab(t *tab) {
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
 	a.stopQuoteWatch()
- a.resetV3PermissionView()
- closeV3NativeOwner(a.v3NativeOwner)
-	if a.stopWatch!=nil{a.stopWatch()}
+	a.resetV3PermissionView()
+	closeV3NativeOwner(a.v3NativeOwner)
+	if a.stopWatch != nil {
+		a.stopWatch()
+	}
 	for _, cl := range a.allCells() {
 		a.on(cl, func() {
 			a.stopCompares()
@@ -559,7 +566,7 @@ func (a *application) open(sym, iv string) {
 	}
 	a.symbol, a.interval = sym, iv
 	a.bars, a.loading, a.older, a.atStart, a.err, a.stream, a.drag = nil, true, false, false, "", connecting, dragNone
-	a.v3StaleBars=nil
+	a.v3StaleBars = nil
 	a.streamSource = ""
 	a.streamReceivedAt = time.Time{}
 	a.replay, a.ruler, a.glide = replayState{}, ruler{}, glide{} // a replay is of the bars it cut
@@ -590,7 +597,9 @@ func (a *application) open(sym, iv string) {
 	a.feeds[key], a.share = f, f
 	_, known := a.infos[sym]
 	a.spawn(func() { a.feed(ctx, f, feed, sym, iv, !known) })
-	if y,ok:=feed.(market.Yahoo);ok&&iv=="1m"&&market.IsUSStock(sym)&&!y.ETH&&yahooNativeEnabled(){a.startYahooNativeQuote(ctx,f,y,sym)}
+	if y, ok := feed.(market.Yahoo); ok && iv == "1m" && market.IsUSStock(sym) && !y.ETH && yahooNativeEnabled() {
+		a.startYahooNativeQuote(ctx, f, y, sym)
+	}
 	if fu, ok := feed.(market.Funder); ok && market.IsPerp(sym) {
 		a.spawn(func() { a.followFunding(ctx, f, fu, sym) })
 	}
@@ -631,17 +640,24 @@ func (a *application) followFunding(ctx context.Context, f *sharedFeed, perp mar
 // feeds. A first page that does not come ends it, and the next cell to
 // show the market starts another.
 func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string, needInfo bool) {
-	if v3, ok := feed.(v3ChartFeed); ok { a.loadV3ChartSnapshot(ctx, f, v3, sym, iv); return }
+	if v3, ok := feed.(v3ChartFeed); ok {
+		a.loadV3ChartSnapshot(ctx, f, v3, sym, iv)
+		return
+	}
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
-	bars, source, requestedAt, err := chartSeedWithSource(ctx,feed,sym,iv)
+	bars, source, requestedAt, err := chartSeedWithSource(ctx, feed, sym, iv)
 	if ctx.Err() != nil {
 		return
 	}
 	a.post(func() {
-		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
-		if err==nil&&len(bars)>0{f.yahooTail.accept(source,bars[len(bars)-1].T,requestedAt)}
+		if ctx.Err() != nil || a.feeds[f.key] != f {
+			return
+		}
+		if err == nil && len(bars) > 0 {
+			f.yahooTail.accept(source, bars[len(bars)-1].T, requestedAt)
+		}
 		if err != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
@@ -670,8 +686,12 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		onBar := func(bar market.Bar, closed bool, at int64, source string) {
 			heard = true
 			a.post(func() {
-				if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
-				if _,ok:=feed.(market.Yahoo);ok{f.yahooTail.accept(source,bar.T,at)}
+				if ctx.Err() != nil || a.feeds[f.key] != f {
+					return
+				}
+				if _, ok := feed.(market.Yahoo); ok {
+					f.yahooTail.accept(source, bar.T, at)
+				}
 				var liveBars []market.Bar
 				var previous int64
 				a.each(f, func() {
@@ -717,7 +737,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			pause = time.Second
 		}
 		a.post(func() {
-			f.yahooTail=yahooHTTPtail{}
+			f.yahooTail = yahooHTTPtail{}
 			a.each(f, func() { a.stream = reconnecting })
 		})
 		select {
@@ -726,10 +746,12 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		if got, source, at, err := chartSeedWithSource(ctx,feed,sym,iv); err == nil && len(got)>0 {
+		if got, source, at, err := chartSeedWithSource(ctx, feed, sym, iv); err == nil && len(got) > 0 {
 			a.post(func() {
-				if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
-				f.yahooTail.accept(source,got[len(got)-1].T,at)
+				if ctx.Err() != nil || a.feeds[f.key] != f {
+					return
+				}
+				f.yahooTail.accept(source, got[len(got)-1].T, at)
 				a.each(f, func() {
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
@@ -943,8 +965,8 @@ func (a *application) watchQuotes() {
 	a.watchedQuoted = slices.Clone(list)
 	a.v3WatchSymbol = a.activeCell().symbol
 	a.syncQuoteWatch()
-	if !a.set.HubOff&&!a.set.HubV2&&!v3QuoteSSEEnabled(){
-		a.startV3DisplayQuotes(ctx,list)
+	if !a.set.HubOff && !a.set.HubV2 && !v3QuoteSSEEnabled() {
+		a.startV3DisplayQuotes(ctx, list)
 	}
 	if len(list) == 0 {
 		return
@@ -960,7 +982,9 @@ func (a *application) watchQuotes() {
 	}
 	for _, group := range byFeed(list) {
 		feed := a.feedOf(group[0])
-		if _,ok:=feed.(v3ChartFeed);ok{continue}
+		if _, ok := feed.(v3ChartFeed); ok {
+			continue
+		}
 		a.spawn(func() { a.follow(ctx, feed, group) })
 	}
 }
@@ -968,9 +992,13 @@ func (a *application) watchQuotes() {
 // syncWatchQuotes expands live quote subscriptions when the active chart's
 // symbol is outside the existing watchlist or alert set.
 func (a *application) syncWatchQuotes() {
-	if a.stopWatch==nil{return}
-	if slices.Equal(a.quotedSymbols(),a.watchedQuoted){
-		if v3QuoteSSEEnabled(){a.syncQuoteWatch()}
+	if a.stopWatch == nil {
+		return
+	}
+	if slices.Equal(a.quotedSymbols(), a.watchedQuoted) {
+		if v3QuoteSSEEnabled() {
+			a.syncQuoteWatch()
+		}
 		return
 	}
 	a.watchQuotes()
@@ -997,7 +1025,9 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 		mu.Unlock()
 		if len(batch) > 0 {
 			a.post(func() {
-				if ctx.Err() != nil { return }
+				if ctx.Err() != nil {
+					return
+				}
 				maps.Copy(a.quotes, batch)
 				now := time.Now()
 				for _, t := range batch {
@@ -1327,7 +1357,9 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
-	if a.useV3Hub(sym) { return a.chartV3Feed(a.set.StocksETH) }
+	if a.useV3Hub(sym) {
+		return a.chartV3Feed(a.set.StocksETH)
+	}
 	switch {
 	case strings.HasPrefix(sym, "US:"):
 		if a.set.HubOff {
@@ -1353,7 +1385,9 @@ func (a *application) feedOf(sym string) market.Feed {
 // stock's with extended hours when StocksETH is enabled. It reads the
 // settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeed(sym string) market.Feed {
-	if a.useV3Hub(sym) { return a.chartV3Feed(a.set.StocksETH) }
+	if a.useV3Hub(sym) {
+		return a.chartV3Feed(a.set.StocksETH)
+	}
 	if market.IsYahoo(sym) {
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
