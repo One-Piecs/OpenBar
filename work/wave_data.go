@@ -837,7 +837,9 @@ func (m *waveDataManager) fetchAndCacheBars(
 			errMsg := fmt.Sprintf("feed panic: %v", r)
 			call.entry = waveBarEntry{observedAt: completed, err: errMsg}
 			m.mu.Lock()
-			m.failures.put(key, waveFailure{err: errMsg, failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
+			if !m.closed && m.currentEpochLocked(key.Symbol)==call.epoch && m.inflight[key]==call {
+				m.failures.put(key, waveFailure{err: errMsg, failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
+			}
 			m.mu.Unlock()
 		}
 		m.mu.Lock()
@@ -869,7 +871,9 @@ func (m *waveDataManager) fetchAndCacheBars(
 		call.entry = waveBarEntry{observedAt: completed, err: err.Error()}
 		if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			m.mu.Lock()
-			m.failures.put(key, waveFailure{err: err.Error(), failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
+			if !m.closed && m.currentEpochLocked(key.Symbol)==call.epoch && m.inflight[key]==call {
+				m.failures.put(key, waveFailure{err: err.Error(), failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
+			}
 			m.mu.Unlock()
 		}
 		return call.entry
@@ -879,7 +883,7 @@ func (m *waveDataManager) fetchAndCacheBars(
 	call.entry = ent
 
 	m.mu.Lock()
-	if !m.closed && m.currentEpochLocked(key.Symbol) == call.epoch {
+	if !m.closed && m.currentEpochLocked(key.Symbol) == call.epoch && m.inflight[key]==call {
 		m.barsLRU.put(key, ent)
 		m.failures.delete(key)
 	} else {

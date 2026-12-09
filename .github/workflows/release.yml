@@ -97,6 +97,11 @@ jobs:
           print(v)
           '
             )"
+            # A previously published integration branch contains a timestamped
+            # version. Continue from its upstream three-component base.
+            if [ "$BASE_REF" = "release/upstream-v017" ]; then
+              BASE_VERSION="$(printf '%s' "$BASE_VERSION" | cut -d. -f1-3)"
+            fi
             TIMESTAMP="$(TZ=Asia/Shanghai date '+%Y%m%d%H%M')"
             VERSION="${INPUT_VERSION:-${BASE_VERSION}.${TIMESTAMP}}"
             TAG="v${VERSION}"

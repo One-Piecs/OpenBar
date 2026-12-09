@@ -324,6 +324,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		if !ok {
 			chanCard(c, k, func() {
 				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(11.5).TextColor(t.TextMuted)
+				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
+					a.waveRetryButton(c,t,k,s.wave)
+				}
 			})
 			return
 		}
@@ -462,6 +465,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				}
 				ui.Text(c, fmt.Sprintf("%s · %s · %s", srcTag, res.Timezone, res.AsOf)).FontSize(10).TextColor(t.TextMuted)
 				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(10).TextColor(t.TextMuted)
+				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
+					a.waveRetryButton(c,t,k,s.wave)
+				}
 			})
 
 			// Card 3: Auto Fibonacci Summary.
@@ -540,4 +546,16 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		a.watchWaveConfluenceCard(c, t, k, s)
 	})
 	return true
+}
+
+// Retry through the existing data manager; its shared upstream backoff
+// still applies. Never bypass source or closed-bar validation.
+func(a *application)waveRetryButton(c *ui.Context,t *ui.Theme,k palette,s *waveSeriesState){
+	if ui.ButtonBase(c.Key("wave-retry")).Height(24).Padding(0,10).Radius(4).Background(k.field).Cursor(ui.CursorPointer).Label(lang.T("重试")).Children(func(){
+		ui.Text(c,lang.T("重试")).FontSize(11).TextColor(t.TextMuted)
+	}).Clicked(){
+		s.retryKey=""
+		s.syncKey=""
+		c.Invalidate()
+	}
 }

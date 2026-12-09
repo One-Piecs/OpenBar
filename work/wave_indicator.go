@@ -102,6 +102,9 @@ type waveSeriesState struct {
 	hasLocal         bool
 	busy             bool
 	syncKey          string
+	waitReason       string // explicit non-worker state
+	retryKey         string
+	retryAfter       time.Time
 	requestSeq       uint64
 	latestRequestID  uint64
 	activeRequestID  uint64
@@ -265,6 +268,9 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 	if s == nil {
 		return "波浪分析加载中"
 	}
+	if s.waitReason != "" {
+		return s.waitReason
+	}
 	if s.hasResult && s.resultRequestID == s.latestRequestID {
 		return "波浪多周期分析就绪"
 	}
@@ -283,7 +289,7 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 	if s.hasLocal {
 		return "仅有当前周期分析结果"
 	}
-	return "波浪分析加载中"
+	return "波浪分析等待启动"
 }
 
 // acceptWaveAnalysisResult is the single commit gate for asynchronous results.
@@ -306,6 +312,8 @@ func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRe
 	if err != nil {
 		s.wave.err = err.Error()
 		s.wave.resultRequestID = 0
+		s.wave.retryKey = s.wave.syncKey
+		s.wave.retryAfter = time.Now().Add(waveFailureBackoff)
 		s.wave.syncKey = ""
 		return true
 	}
@@ -324,6 +332,8 @@ func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRe
 	s.wave.resultDataSource = request.DataSource
 	s.wave.mtfLoaded = true
 	s.wave.err = ""
+	s.wave.retryKey = ""
+	s.wave.retryAfter = time.Time{}
 	s.wave.updatedAt = updatedAt
 	a.waveData.putCachedAnalysis(key, *result)
 	return true
@@ -1035,7 +1045,14 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	if s.wave.syncKey == syncKey {
 		return
 	}
+	// Do not turn a failed query into a new worker on every repaint.
+	// A changed source, closed input, or configuration may retry immediately.
+	if s.wave.retryKey == syncKey && time.Now().Before(s.wave.retryAfter) {
+		return
+	}
+	s.wave.waitReason = ""
 	if len(rawClosed) == 0 {
+		s.wave.waitReason = "波浪分析等待已闭合K线"
 		s.wave.hasLocal = false
 		s.wave.hasResult = false
 		s.wave.requestSeq++
@@ -1064,11 +1081,16 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		replayAt = asOf.UnixMilli()
 	}
 
+	// Do not carry a local fallback from a previous input or context
+	// when the current interval cannot produce one.
+	s.wave.hasLocal = false
 	if local, ok := waveLocalFallback(rawClosed, a.symbol, a.interval, session, adj, cfg, now, asOf); ok {
 		s.wave.localResult = local
 		s.wave.hasLocal = true
 	}
 	if a.waveHubSourceBlocked(a.symbol){
+		s.wave.waitReason = "波浪分析等待行情源一致"
+		s.wave.err = ""
 		s.wave.requestSeq++
 		s.wave.latestRequestID=s.wave.requestSeq
 		s.wave.resultRequestID=0
@@ -1200,6 +1222,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		var dailyRaw []wave.RawBar
 		var hourlyRaw []wave.RawBar
 		var dailyObs, hourlyObs time.Time
+		var dailyErr string
 
 		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
 		// fetch deeper history unless the snapshot is already deep.
@@ -1213,6 +1236,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 				endMs = replayAt
 			}
 			ent := mgr.fetchBarsWithDedupe(workerCtx, feed, dKey, endMs, 2200, 86_400_000, time.Minute, now)
+			dailyErr = ent.err
 			if ent.err == "" && len(ent.bars) > 0 {
 				dailyRaw = ent.bars
 				dailyObs = ent.observedAt
@@ -1225,6 +1249,12 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			}
 		}
 
+		// Daily history is mandatory. Do not spend the remaining worker
+		// budget on hourly history when daily history has already failed.
+		if len(dailyRaw) == 0 {
+			if dailyErr != "" { analysisErr = fmt.Errorf("wave daily history: %s", dailyErr) } else { analysisErr = fmt.Errorf("wave analysis has no daily bars") }
+			return
+		}
 		if len(existingHourly) > 0 {
 			hourlyRaw = marketBarsToWaveRawForSession(existingHourly, 3_600_000, "sharedFeed", wave.CalendarForSymbol(symbol), session, "1h")
 			hourlyObs = now

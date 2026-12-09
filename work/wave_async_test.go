@@ -306,6 +306,8 @@ func TestWaveRecoveryAfterFetchFailure(t *testing.T) {
 	if s.wave.busy || s.wave.err == "" || s.wave.syncKey != "" {
 		t.Fatalf("fetch failure did not leave a retryable error state: busy=%v err=%q key=%q", s.wave.busy, s.wave.err, s.wave.syncKey)
 	}
+	a.syncWaveSeries(ind, s, bars)
+	if len(jobs)!=1 || s.wave.busy { t.Fatal("failed input restarted on repaint before backoff") }
 	fail.Store(false)
 	a.waveData.invalidateSymbol(a.symbol) // clear failure backoff to exercise immediate retry
 	a.syncWaveSeries(ind, s, bars)
@@ -632,4 +634,21 @@ func TestWaveRefreshingResultRequiresMatchingContext(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWaveNoClosedInputIsNotLoading(t *testing.T){
+	a:=testApp()
+	a.open("US:SOXL","1m")
+	k,_:=kindOf("wave")
+	a.addIndicator(k)
+	ind:=a.findIndicatorByKind("wave")
+	s:=&series{}
+	var jobs []func()
+	a.spawn=func(fn func()){jobs=append(jobs,fn)}
+	a.syncWaveSeries(ind,s,nil)
+	if s.wave.busy||len(jobs)!=0||waveAnalysisStatus(s.wave)!="波浪分析等待已闭合K线"{
+		t.Fatalf("empty input reported loading: %+v",s.wave)
+	}
+	a.syncWaveSeries(ind,s,nil)
+	if len(jobs)!=0{t.Fatal("empty input started worker")}
 }
