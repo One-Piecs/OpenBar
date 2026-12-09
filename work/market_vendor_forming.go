@@ -26,7 +26,13 @@ func marketVendorFormingEligible(last market.Bar,p marketVendorForming,verifiedA
 	default:return false
 	}
 	if b.T>last.T{return b.T==last.T+period}
-	if !strings.EqualFold(b.Session,last.Session)||b.O!=last.O||b.H<last.H||b.L>last.L{return false}
+	if !strings.EqualFold(b.Session,last.Session){return false}
+	// A zero-volume vendor bucket has not established a traded open.
+	// A complete, positive-volume Hub row observed after the vendor cut
+	// may establish its provisional OHLCV, even when the first trade is
+	// outside the placeholder's range. Never synthesize it from a quote.
+	if last.V==0&&b.V>0&&p.at>verifiedAt{return true}
+	if b.O!=last.O||b.H<last.H||b.L>last.L{return false}
 	// Official HTTP and the Hub aggregation do not share a proven trade
 	// cut. Their cumulative volumes are not a safe cross-source clock.
 	// A compatible live frame after the vendor request cut must not be

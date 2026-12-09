@@ -520,3 +520,14 @@ frame received after the changed vendor row's request cut can display even
 if its provisional volume is smaller. Stored OHLCV and signals are not
 changed. Embedded Hub now pins 002281b using Go module hashes captured from
 CI run 48364130206; the one-time checksum job step is removed.
+
+### First trade and pending seed responsiveness
+
+An independently verified zero-volume vendor bucket may be a placeholder,
+not a traded open. A valid same-session, positive-volume Hub forming frame
+received after the changed vendor request cut may replace the whole visual
+row, without requiring the placeholder's open or range. The canonical row
+is unchanged. A pending cache-first bootstrap also permits eligible live
+observations, while its formal data-quality and alert gates remain active.
+Neither path creates a candle from a quote, changes finality, or adds vendor
+requests. Positive-volume vendor rows retain the existing open/range gate.

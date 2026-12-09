@@ -317,7 +317,8 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	if epoch.vendorOHLCV {
 		// The complete Hub aggregate is a display observation; canonical
 		// OHLCV and formal analysis remain on vendor rows.
-		if epoch.vendorSeedPending.Load(){return bars,false}
+		// Pending bootstrap gates formal analysis, not a valid live
+		// observation. It stays visibly provisional until verification.
 		p:=epoch.vendorForming.Load()
 		if p==nil||p.bar.T<=a.share.closedThrough||!marketVendorFormingEligible(last,*p,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth()){return bars,false}
 		out:=slices.Clone(bars)

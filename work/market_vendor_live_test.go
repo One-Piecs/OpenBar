@@ -267,3 +267,46 @@ func TestMarketVendorPublicationDoesNotWaitForUI(t *testing.T){
 	a.publishVendorForming(context.Background(),a.share,e,market.Bar{},0)
 	if e.vendorForming.Load()!=nil{t.Fatal("disconnect did not clear provisional frame")}
 }
+
+func TestMarketVendorFirstTradeReplacesZeroVolumePlaceholder(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	for _,tc:=range []struct{session string;eth bool}{{"Intraday",false},{"Intraday",true},{"Pre",true},{"Post",true},{"Overnight",true}}{
+		a.set.StocksETH=tc.eth
+		e:=a.share.beginMarketSource(market.ChartHub,true)
+		a.cell.marketSource=e
+		last:=market.Bar{T:60_000,O:50.27,H:50.27,L:50.27,C:50.27,V:0,Session:tc.session}
+		a.bars=[]market.Bar{last}
+		e.vendorTailChangedAt=70_000
+		b:=market.Bar{T:last.T,O:50.31,H:50.33,L:50.30,C:50.32,V:100,Session:tc.session}
+		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		visual,ok:=a.marketPreviewBars(a.bars,72_000)
+		if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatalf("session=%s visual=%+v ok=%v canonical=%+v",tc.session,visual,ok,a.bars)}
+		e.vendorTailChangedAt=72_000
+		if _,ok:=a.marketPreviewBars(a.bars,73_000);ok{t.Fatal("pre-cut frame replaced zero-volume vendor row")}
+		e.vendorTailChangedAt=70_000
+		b.V=0
+		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		if _,ok:=a.marketPreviewBars(a.bars,72_000);ok{t.Fatal("untraded frame replaced placeholder")}
+	}
+}
+
+func TestMarketVendorPendingBootstrapAllowsProvisionalDisplayOnly(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	e:=a.share.beginMarketSource(market.ChartHub,true,true)
+	a.cell.marketSource=e
+	last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:100,Session:"Intraday"}
+	a.bars=[]market.Bar{last}
+	b:=last
+	b.C=50.16
+	b.V=120
+	e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+	visual,ok:=a.marketPreviewBars(a.bars,72_000)
+	if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatalf("pending display=%+v ok=%v",visual,ok)}
+	if !e.vendorSeedPending.Load()||!a.marketHistoryUncertain(){t.Fatal("provisional display cleared formal verification gate")}
+}
