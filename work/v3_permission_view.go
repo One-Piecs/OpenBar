@@ -29,16 +29,19 @@ func(a *application) resetV3PermissionView(){
 
 // Called only by an explicit button click. The worker never mutates UI state;
 // closing settings, disabling Hub or switching V2 invalidates the result.
-func(a *application) queryV3PermissionView(probe bool){
+func(a *application) queryV3PermissionView(probe,refresh bool){
 	v:=&a.v3PermissionUI
-	if v.busy||!a.dialog||a.set.HubOff||a.set.HubV2{return}
+	if v.busy||!a.dialog||a.set.HubOff||a.set.HubV2||probe&&refresh{return}
+	if refresh&&(v.report==nil||!v.report.Permissions.RefreshSupported){return}
 	feed:=newV3ChartFeed(false)
 	symbol:=strings.ToUpper(strings.TrimSpace(v.symbol))
 	if probe&&symbol==""{v.message="请输入证券代码";return}
 	v.gen++;gen:=v.gen
-	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+	timeout:=8*time.Second
+	if refresh{timeout=14*time.Second}
+	ctx,cancel:=context.WithTimeout(context.Background(),timeout)
 	v.cancel=cancel;v.busy=true;v.message=""
-	if probe{v.probe=nil}else{v.report=nil}
+	if probe{v.probe=nil}else if !refresh{v.report=nil}
 	a.spawn(func(){
 		defer cancel()
 		var report v3feed.PermissionReport
@@ -46,7 +49,7 @@ func(a *application) queryV3PermissionView(probe bool){
 		c,e:=v3feed.New(feed.base,feed.token,1)
 		if e==nil{
 			defer c.Close()
-			if probe{result,e=c.ProbePermission(ctx,symbol)}else{report,e=c.Permissions(ctx)}
+			if probe{result,e=c.ProbePermission(ctx,symbol)}else if refresh{report,e=c.RefreshPermissions(ctx)}else{report,e=c.Permissions(ctx)}
 		}
 		a.post(func(){
 			v:=&a.v3PermissionUI
@@ -55,6 +58,10 @@ func(a *application) queryV3PermissionView(probe bool){
 			if e!=nil{
 				v.message="V3 权限诊断不可用"
 				if errors.Is(e,v3feed.ErrLimit){v.message="行情请求预算已用尽"}
+				if refresh{
+					v.message="刷新失败，保留此前权限快照"
+					if errors.Is(e,v3feed.ErrLimit){v.message="权限刷新限频，请至少间隔 60 秒"}
+				}
 				return
 			}
 			if probe{v.probe=&result}else{v.report=&report}
@@ -82,7 +89,15 @@ func(a *application) v3PermissionPanel(c *ui.Context,t *ui.Theme,k palette){
 	ui.Text(c,lang.T("读取本机缓存权限不消耗行情配额。账户权限快照不代表实时行情权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	if v.busy{
 		ui.Text(c,lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
-	}else if ui.Button(c.Key("v3-permissions"),lang.T("读取行情权限")).Clicked(){a.queryV3PermissionView(false)}
+	}else{
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func(){
+			if ui.Button(c.Key("v3-permissions"),lang.T("读取行情权限")).Clicked(){a.queryV3PermissionView(false,false)}
+			if !v.busy&&v.report!=nil&&v.report.Permissions.RefreshSupported&&ui.Button(c.Key("v3-permissions-refresh"),lang.T("刷新权限")).Clicked(){a.queryV3PermissionView(false,true)}
+		})
+		if v.report!=nil&&v.report.Permissions.RefreshSupported{
+			ui.Text(c,lang.T("刷新会发起一次上游权限查询，至少间隔 60 秒。")).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(440)
+		}
+	}
 	if v.message!=""{ui.Text(c,lang.T(v.message)).FontSize(12).TextColor(k.amber)}
 	if v.report!=nil{
 		p:=v.report.Permissions
@@ -107,7 +122,7 @@ func(a *application) v3PermissionPanel(c *ui.Context,t *ui.Theme,k palette){
 	ui.Text(c,lang.T("指定证券验证会使用一次行情请求预算，不订阅、不补历史；不能证明实时权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(6,0,0,0)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func(){
 		ui.TextInput(c.Key("v3-permission-symbol"),&v.symbol).Width(160).Height(28).Placeholder("AAPL.US").Label(lang.T("证券代码"))
-		if !v.busy&&ui.Button(c.Key("v3-permission-probe"),lang.T("验证指定证券")).Clicked(){a.queryV3PermissionView(true)}
+		if !v.busy&&ui.Button(c.Key("v3-permission-probe"),lang.T("验证指定证券")).Clicked(){a.queryV3PermissionView(true,false)}
 	})
 	if v.probe!=nil{
 		p:=v.probe

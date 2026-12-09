@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub b60d5aa2aa6c828b5fffe0ba40da61ff121f4ccc.
+Both deployment and historical wire gates pin Hub 2a4c9d3e5dd7307b1990cd4e8cc79c7427546e31.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -61,8 +61,9 @@ Uses only the configured loopback Hub and existing LB_HUB_TOKEN. Reads
 GET /health?permissions=1 once, even in auth_required mode; no capabilities,
 quote/history calls, subscriptions, writes or automatic refresh. The report
 includes cached quote level, package/market metadata, limits and observation
-time if available. Stock SDK builds do not expose full profile details.
-The explicit Hub profile candidate artifact enables original package fields.
+time if available. The normal Hub deployment artifact now includes the
+verified SDK extension for full package details; direct developer go builds
+and older stock binaries still omit these fields.
 A reported profile is not proof of current individual-symbol access. This
 option is mutually exclusive with other chart diagnostic flags (except -hub).
 LAN requests are refused before any network call.
@@ -73,3 +74,10 @@ cached permission profile, or separately enter one canonical stock symbol
 one shared Hub quote pull budget unit on its existing WS context. It does
 not subscribe or request history and cannot establish real-time entitlement.
 No requests are made merely by opening settings. LAN readers are refused.
+
+After reading a snapshot from a Hub advertising refresh_supported, the
+settings panel offers an explicit Refresh permissions button. It performs
+one provider profile request, with the Hub enforcing a 60-second interval.
+No automatic refresh or retry. Failed refresh keeps the previous displayed
+snapshot. A new actual Hub handler transcript tests the read/refresh wire
+contract on Linux and Windows without contacting Longbridge.

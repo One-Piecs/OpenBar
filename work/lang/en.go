@@ -2,6 +2,10 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"权限刷新限频，请至少间隔 60 秒": "Permission refresh rate limited; wait at least 60 seconds between attempts",
+	"刷新失败，保留此前权限快照": "Refresh failed; previous permission snapshot retained",
+	"刷新会发起一次上游权限查询，至少间隔 60 秒。": "Refresh makes one provider profile query, at least 60 seconds apart.",
+	"刷新权限": "Refresh permissions",
 	"未知": "Unknown",
 	"证券代码": "Symbol",
 	"美股期权": "US options",

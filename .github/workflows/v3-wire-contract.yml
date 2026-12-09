@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: b60d5aa2aa6c828b5fffe0ba40da61ff121f4ccc
+          ref: 2a4c9d3e5dd7307b1990cd4e8cc79c7427546e31
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -197,3 +197,17 @@ jobs:
         env:
           HUB_SYNTHETIC_OWNED_EPOCH_OUT: ${{ github.workspace }}/hub-owned-epoch.json
         run: go test -count=1 -run '^TestPinnedHubOwnedEpochSSEContract$' ./market/v3feed
+
+
+      - name: Generate actual Hub permission profile and refresh wire transcript
+        working-directory: hub-contract-source/live
+        shell: bash
+        env:
+          HUB_SYNTHETIC_PERMISSION_OUT: ${{ github.workspace }}/hub-permission-contract.json
+        run: go test -count=1 -run '^TestOpenBarPermissionWireContract$' .
+      - name: Consume pinned Hub permission profile and refresh transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_PERMISSION_OUT: ${{ github.workspace }}/hub-permission-contract.json
+        run: go test -count=1 -run '^TestPinnedHubPermissionWireContract$' ./market/v3feed

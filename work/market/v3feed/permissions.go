@@ -53,8 +53,13 @@ func(c *Client) Permissions(ctx context.Context)(PermissionReport,error){
 	var v PermissionReport
 	if c==nil||c.ReadOnlyRemote(){return v,ErrInvalid}
 	if e:=c.get(ctx,"/health",url.Values{"permissions":{"1"}},&v);e!=nil{return PermissionReport{},e}
+	return validatePermissionReport(v,false)
+}
+
+func validatePermissionReport(v PermissionReport,refreshed bool)(PermissionReport,error){
 	p:=v.Permissions
-	if p.Packages==nil||p.Markets==nil||p.ProviderRequestPerformed||p.MarketDataVerified{return PermissionReport{},ErrInvalid}
+	if p.Packages==nil||p.Markets==nil||p.ProviderRequestPerformed!=refreshed||p.MarketDataVerified{return PermissionReport{},ErrInvalid}
+	if refreshed&&(v.Status!="running"||p.State!="profile_reported"||p.Source!="sdk_raw_profile"||!p.RawProfileAvailable||!p.RefreshSupported){return PermissionReport{},ErrInvalid}
 	switch p.State{
 	case "auth_required":
 		if v.Status!="auth_required"||p.Source!="none"||p.RawProfileAvailable||p.RefreshSupported{return PermissionReport{},ErrInvalid}
@@ -70,6 +75,25 @@ func(c *Client) Permissions(ctx context.Context)(PermissionReport,error){
 	return v,nil
 }
 
+
+// Explicit local-only provider profile refresh. The Hub owns its 60-second
+// budget and 10-second timeout. Never retry or substitute a cached read.
+func(c *Client) RefreshPermissions(ctx context.Context)(PermissionReport,error){
+	var v PermissionReport
+	if c==nil||c.ReadOnlyRemote(){return v,ErrInvalid}
+	req,e:=http.NewRequestWithContext(ctx,http.MethodPost,c.base+"/v3/permissions/refresh",nil)
+	if e!=nil{return v,ErrInvalid}
+	req.Header.Set("Authorization","Bearer "+c.token)
+	client:=*c.http
+	client.Timeout=12*time.Second
+	resp,e:=client.Do(req);if e!=nil{return v,e};defer resp.Body.Close()
+	if resp.StatusCode==429{return v,ErrLimit}
+	if resp.StatusCode!=200{return v,ErrInvalid}
+	b,e:=io.ReadAll(io.LimitReader(resp.Body,262145))
+	if e!=nil||len(b)>262144||!decodeWire(b,&v){return PermissionReport{},ErrInvalid}
+	if e=ctx.Err();e!=nil{return PermissionReport{},e}
+	return validatePermissionReport(v,true)
+}
 
 type PermissionProbeReport struct{
 	Symbol string `json:"symbol"`
