@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"cmp"
 	"context"
 	"math"
@@ -242,8 +241,8 @@ func (a *application) seriesFor(ind *indicator) *series {
 		bars=a.chanClosedInput()
 	}
 	if k.script != nil && k.script.BacktestOnly {
-		bars = a.chanClosedInput()
-		key += fmt.Sprintf("|chan-backtest:%x", chanBarsHash(bars))
+		a.syncNativeBacktest(ind, k, s, a.chanClosedInput(), env, key)
+		return s
 	}
 	if k.key == "wave" || k.key == "autofib" {
 		bars = a.splitWaveClosedBars()

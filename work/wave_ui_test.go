@@ -444,8 +444,12 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 		t.Fatalf("expected detail-content to scroll upward: before=%+v after=%+v ok=%v", rFib0, rFibScrolled, ok)
 	}
 
-	// Trigger a legitimate refresh (preset switch) while keeping the worker in-flight (busy=true).
-	click(t, tt, "精细")
+	// The dock scrolls its controls with its content. Change the same preset
+	// programmatically here to test refresh without altering scroll position;
+	// the actual preset click is covered by TestWaveDetailPanelAndPresetSwitch.
+	switchWaveIndicatorPreset(ind, wavePresetForChoice(1))
+	s.wave.syncKey = ""
+	tt.Frame()
 	if len(jobs) != 2 || !s.wave.busy || s.wave.resultRequestID == s.wave.latestRequestID {
 		t.Fatalf("expected in-flight refresh on preset change: jobs=%d busy=%v req=%d/%d",
 			len(jobs), s.wave.busy, s.wave.resultRequestID, s.wave.latestRequestID)

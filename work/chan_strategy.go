@@ -7,6 +7,13 @@ import (
 	"candle/pine"
 )
 
+// Historical native models belong to the strategy toolbox, not the ordinary
+// indicator catalog. Their causal prefix scans run off the render thread.
+var nativeBacktestKinds = []indKind{
+	chanBacktestKind("strat_chan_forecast", "缠论预判策略", false),
+	chanBacktestKind("strat_chan_plan", "缠论计划策略", true),
+}
+
 func chanBacktestKind(key, title string, historicalPlan bool) indKind {
 	cfg := pine.StrategyConfig{InitialCapital: 10000, DefaultQtyType: "percent_of_equity", DefaultQtyValue: 95,
 		CommissionType: "percent", CommissionValue: 0.05}
@@ -14,7 +21,11 @@ func chanBacktestKind(key, title string, historicalPlan bool) indKind {
 		{Kind: "bool", Title: "老笔", Def: 0, Min: math.NaN(), Max: math.NaN(), Step: math.NaN()},
 		{Kind: "bool", Title: "允许做空", Def: 1, Min: math.NaN(), Max: math.NaN(), Step: math.NaN()},
 	}
-	s := pine.NewNativeBacktest(title, title, cfg, inputs, func(bars []market.Bar, params []float64, env pine.Env) []pine.NativeEntry {
+	shortTitle := "Chan Outlook"
+	if historicalPlan {
+		shortTitle = "Chan Plan"
+	}
+	s := pine.NewNativeBacktest(title, shortTitle, cfg, inputs, func(bars []market.Bar, params []float64, env pine.Env) []pine.NativeEntry {
 		old, short := params[0] != 0, params[1] != 0 && chanMarketOf(env.Ticker) != "cn"
 		if historicalPlan {
 			return chanHistoricalPlanEntries(bars, old, short)

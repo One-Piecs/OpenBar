@@ -36,6 +36,7 @@ var en = map[string]string{
 	"显示类三买卖": "Show third buy/sell candidates", "类三买候选": "Third buy candidate", "类三卖候选": "Third sell candidate",
 	"缠论价位面板": "Chan levels panel",
 	"缠论预判策略": "Chan Outlook Strategy",
+	"正在计算缠论历史回测…": "Calculating historical Chan backtest…",
 	"缠论计划策略": "Chan Plan Strategy",
 	"添加缠论预判策略": "Add Chan Outlook Strategy",
 	"缠论回测使用当前周期收盘原始K线；不使用实时快照或未来高周期数据，仅模拟撮合。": "Chan backtests use closed raw bars at the current timeframe, without live snapshots or future higher-timeframe data; simulated fills only.",

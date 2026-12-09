@@ -27,9 +27,13 @@ func (a *application) activeStrategyResult() (strategyEntry, *pine.StrategyResul
 	res := active.res
 	bars, _ := a.displayBars()
 	if from, to, ok := a.strategyRangeBounds(bars); ok {
-		if ranged := a.strategyRangedResult(active, from, to); ranged != nil {
+		if ranged := a.strategyRangedResult(active, from, to); ranged != nil || active.kind.script.BacktestOnly {
 			res = ranged
 		}
+	}
+	if res == nil && active.kind.script.BacktestOnly {
+		return active, nil
+		
 	}
 	if res == nil {
 		res = &pine.StrategyResult{InitialCapital: active.kind.script.Strategy.InitialCapital, Equity: active.kind.script.Strategy.InitialCapital, Cash: active.kind.script.Strategy.InitialCapital}

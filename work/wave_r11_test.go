@@ -232,7 +232,7 @@ func TestWaveR11ConfluenceValidationAndPaintCache(t *testing.T) {
 	// Paint-frame confluence cache populates on first draw and reuses without recomputing on second frame.
 	a := withIndicators("chan", "wave")
 	a.set.Chart.WatchDetailH = 1200
-	a.detailTab = detailTabWave
+	a.set.WavePane = true
 	tt := newTester(a, true)
 	tt.Frame()
 	waveInd := a.findIndicatorByKind("wave")

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,7 @@ type strategyRangeState struct {
 	invalid          string
 	cacheKey         string
 	result           *pine.StrategyResult
+	nativeBusy       bool
 }
 
 // strategyRangeBounds resolves the selected range against the loaded bars.
@@ -94,6 +96,9 @@ func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) 
 	if r.cacheKey == key {
 		return r.result
 	}
+	if e.kind.script.BacktestOnly && r.nativeBusy {
+		return nil
+	}
 	subset := make([]market.Bar, 0, len(bars))
 	for _, b := range bars {
 		if b.T >= from.UnixMilli() && b.T <= to.UnixMilli() {
@@ -101,6 +106,21 @@ func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) 
 		}
 	}
 	var res *pine.StrategyResult
+	if e.kind.script.BacktestOnly && len(subset) > 0 {
+		r.cacheKey, r.result, r.nativeBusy = key, nil, true
+		script, params := e.kind.script, slices.Clone(e.ind.Params)
+		env.LastClosed = true
+		a.spawn(func() {
+			result := script.Run(nil, subset, params, 0, env).Strategy
+			a.post(func() {
+				r.nativeBusy = false
+				if r.cacheKey == key {
+					r.result = result
+				}
+			})
+		})
+		return r.result
+	}
 	if len(subset) > 0 {
 		res = e.kind.script.Run(nil, subset, e.ind.Params, 0, env).Strategy
 	}
@@ -161,6 +181,9 @@ func (a *application) strategyChoices() []strategyChoice {
 	kinds := make([]*indKind, 0, len(indKinds)+len(customs))
 	for i := range indKinds {
 		kinds = append(kinds, &indKinds[i])
+	}
+	for i := range nativeBacktestKinds {
+		kinds = append(kinds, &nativeBacktestKinds[i])
 	}
 	kinds = append(kinds, customList()...)
 	for _, k := range kinds {
@@ -460,10 +483,11 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 					from, to, ok := a.strategyRangeBounds(bars)
 					res := active.res
 					if ok {
-						if ranged := a.strategyRangedResult(active, from, to); ranged != nil {
+						if ranged := a.strategyRangedResult(active, from, to); ranged != nil || active.kind.script.BacktestOnly {
 							res = ranged
 						}
 					}
+					nativePending := active.kind.script.BacktestOnly && res == nil
 					if res == nil {
 						res = &pine.StrategyResult{InitialCapital: active.kind.script.Strategy.InitialCapital, Equity: active.kind.script.Strategy.InitialCapital, Cash: active.kind.script.Strategy.InitialCapital}
 					}
@@ -509,6 +533,10 @@ func (a *application) strategyDialog(c *ui.Context, t *ui.Theme, k palette) {
 					})
 					ui.Box(c).FillWidth().Height(1).Shrink(0).Background(k.line)
 
+					if nativePending {
+						ui.Text(c, lang.T("正在计算缠论历史回测…")).Padding(16, 24).TextColor(t.TextMuted)
+						return
+					}
 					a.strategyKPIs(c, t, k, res)
 
 					ui.Column(c).FillWidth().Shrink(0).Padding(2, 24, 10, 24).Gap(6).Children(func() {

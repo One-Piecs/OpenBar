@@ -152,6 +152,12 @@ func TestForecastSnapshotRestoreTerminalAndReplayIsolation(t *testing.T) {
 	}
 	s := &series{forecastDraft: snap.Forecast}
 	a.syncChanForecastSnapshot(s, bars, false)
+	if s.forecastSnapshot.Status != "invalidated" || len(s.forecastHistory) != 0 {
+		t.Fatal("same closed bar must not issue a duplicate forecast")
+	}
+	bars = append(bars, market.Bar{T: 2000, O: 100, H: 101, L: 99, C: 100, V: 1})
+	s.forecastDraft.LastClosedTime = bars[1].T
+	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.Status != "waiting" || s.forecastSnapshot.PreviousReason != "stop" || len(s.forecastHistory) != 1 {
 		t.Fatalf("terminal state was not archived and renewed: %+v", s.forecastSnapshot)
 	}

@@ -67,7 +67,7 @@ func init() {
 		}
 		indKinds = append(indKinds, scriptKind(sh.file, s, sh.category, sh.alias))
 	}
-	indKinds = append(indKinds, chanBacktestKind("strat_chan_forecast", "缠论预判策略", false), chanBacktestKind("strat_chan_plan", "缠论计划策略", true))
+
 }
 
 // sourceNames are pine.Sources as the settings name them.
