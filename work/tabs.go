@@ -219,6 +219,23 @@ func (a *application) closeTab(i int) {
 	a.watchQuotes()
 }
 
+// moveTab puts tab from where tab to is, as a tab dragged onto another
+// lands: the tab shown stays shown.
+func (a *application) moveTab(from, to int) {
+	if from == to || min(from, to) < 0 || max(from, to) >= len(a.tabs) {
+		return
+	}
+	shown := a.tabs[a.set.Tab]
+	t, ts := a.tabs[from], a.set.Tabs[from]
+	a.tabs = slices.Insert(slices.Delete(a.tabs, from, from+1), to, t)
+	a.set.Tabs = slices.Insert(slices.Delete(slices.Clone(a.set.Tabs), from, from+1), to, ts)
+	a.set.Tab = slices.Index(a.tabs, shown)
+	a.save()
+}
+
+// tabDrag is tab i being dragged to another place in the strip.
+type tabDrag struct{ i int }
+
 // openSymbolForTab has the symbol search pick the market tab i shows: a click
 // on the tab shown, or the + of a new one.
 func (a *application) openSymbolForTab(i int) {
@@ -266,8 +283,12 @@ var closeIcon = svg("<path d='M4 4l8 8M12 4l-8 8'/>")
 // and drags the window past its tabs.
 func (a *application) tabBar(c *ui.Context, t *ui.Theme, k palette) {
 	bar := c.TitleBar()
+	left := float32(6)
+	if bar.Left > 0 { // past the traffic lights by the room between two of them
+		left = bar.Left + 10
+	}
 	ui.Row(c.Key("tab-bar")).FillWidth().Height(max(bar.Height, tabBarHeight)).Shrink(0).
-		Padding(0, bar.Right, 0, max(bar.Left, 6)).Gap(4).AlignItems(ui.Center).
+		Padding(0, bar.Right, 0, left).Gap(4).AlignItems(ui.Center).
 		Background(k.bg).BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
 		for i := range a.tabs {
 			a.tabButton(c, t, k, i)
@@ -290,33 +311,9 @@ func (a *application) tabSymbol(i int) string {
 	return cs[min(max(a.tabs[i].Active, 0), len(cs)-1)].Symbol
 }
 
-// tabMove is what tab i's market last traded at, as the toolbar's headline
-// shows it for the tab shown, and the move the tab's strip writes beside it.
-// The move is the one since the day began; until that open is in, the 24
-// hours', so a tab never loses the number between two opens.
-func (a *application) tabMove(i int) (last, chg float64, ok, moved bool) {
-	sym := a.symbol
-	if i == a.set.Tab {
-		last, _, chg, ok, moved = a.lastPrice()
-	} else {
-		sym = a.tabSymbol(i)
-		q, hasQ := a.quotes[sym]
-		if sym == "" || !hasQ {
-			return 0, 0, false, false
-		}
-		last, ok = q.Last, true
-		chg, moved = a.change(sym, q)
-	}
-	if ok && !moved {
-		if q, hasQ := a.quotes[sym]; hasQ && q.Open > 0 {
-			chg, moved = q.Change(), true
-		}
-	}
-	return last, chg, ok, moved
-}
-
-// tabSymbols are the markets the tabs show, the ones hidden too: their day's
-// opens are asked for, so that their strips show their move.
+// tabSymbols are the markets the tabs show, the ones hidden too: their
+// quotes and day's opens are followed, so a tab coming up has its price and
+// move at once.
 func (a *application) tabSymbols() []string {
 	syms := make([]string, 0, len(a.tabs))
 	for i := range a.tabs {
@@ -333,7 +330,19 @@ func (a *application) tabButton(c *ui.Context, t *ui.Theme, k palette, i int) {
 	shown := i == a.set.Tab
 	row := ui.Row(c.Key(fmt.Sprintf("tab-%d", i))).Height(26).Padding(2, 9).Gap(6).Radius(5).
 		AlignItems(ui.Center).Shrink(0).MaxWidth(280).ClipX().Cursor(ui.CursorPointer).
-		Label(lang.F("显示标签 %s", label)).Tooltip(lang.T("点击换品种"))
+		Label(lang.F("显示标签 %s", label)).Tooltip(lang.T("点击换品种，拖动调整顺序")).Drag(tabDrag{i})
+	if over, ok := ui.DragOver[tabDrag](row); ok && over.i != i {
+		// A bar on the side the tab dragged lands on.
+		if over.i < i {
+			row.BorderWidth(0, 2, 0, 0)
+		} else {
+			row.BorderWidth(0, 0, 0, 2)
+		}
+		row.BorderColor(k.accent)
+	}
+	if got, ok := ui.Drop[tabDrag](row); ok {
+		a.afterBuild(func() { a.moveTab(got.i, i) })
+	}
 	switch {
 	case shown:
 		row.Background(k.chosen)
@@ -343,9 +352,10 @@ func (a *application) tabButton(c *ui.Context, t *ui.Theme, k palette, i int) {
 	sym := a.tabSymbol(i)
 	closed := false
 	row.Children(func() {
-		// What the tab shows, as TradingView's: the market's icon and name, its
-		// last price and move. The ink is the top bar's below it: the tab shown
-		// is known by its band, not by another colour.
+		// What the tab shows, as a browser's: the market's icon and name, and no
+		// price, whose ticks would change the tab's width. The ink is the top
+		// bar's below it: the tab shown is known by its band, not by another
+		// colour.
 		if sym == "" {
 			layoutIcon(c, root, t.TextMuted)
 		} else {
@@ -355,17 +365,6 @@ func (a *application) tabButton(c *ui.Context, t *ui.Theme, k palette, i int) {
 		fixedText(c, ui.Span{Text: base, Size: 12, Weight: 700, Color: t.Text})
 		// The caret TradingView's tabs have: a click asks for another market.
 		ui.Icon(c, chevronIcon).Size(9, 9).Shrink(0).Rotate(90).TextColor(t.TextMuted)
-		last, chg, ok, moved := a.tabMove(i)
-		if ok {
-			tint := t.Text
-			if moved {
-				tint = k.move(chg)
-			}
-			fixedText(c, ui.Span{Text: a.commaPrice(sym, last), Size: 12, Color: tint})
-			if moved {
-				fixedText(c, ui.Span{Text: fmt.Sprintf("%+.2f%%", chg*100), Size: 12, Color: tint})
-			}
-		}
 		if len(a.tabs) > 1 {
 			if legendButton(c, t, k, fmt.Sprintf("tab-close-%d", i), lang.F("关闭标签 %s", label), closeIcon).Clicked() {
 				closed = true

@@ -167,6 +167,19 @@ type application struct {
 	// tradesOf is where a footprint's trades come from: false for a market
 	// without them. A field, for the tests.
 	tradesOf func(sym string) (tradeFeed, bool)
+	// derivsOf is where a perpetual's open interest comes from: false for a
+	// market without it. A field, for the tests.
+	derivsOf func(sym string) (derivSource, bool)
+	// liqsOf is where a perpetual's liquidations come from, as derivsOf; liqs
+	// are those followed, by market.
+	liqsOf func(sym string) (liqSource, bool)
+	liqs   map[string]*liqFeed
+	// booksOf is where a market's whole order book streams from: false for
+	// one without, whose panel polls. A field, for the tests.
+	booksOf func(sym string) (bookStreamer, bool)
+	// books are the order books streaming, by market: the panel's, and
+	// those of the charts showing an order book kind.
+	books map[string]*bookFeed
 
 	// The drawings: the tool in hand, what is copied and on which market.
 	tool    string
@@ -198,6 +211,7 @@ type application struct {
 	stratRange strategyRangeState // backtest date range and its cached result
 	scr        screenerState
 	ob         orderBookState
+	gex        gexState
 	later      []func()
 
 	// A template or a workspace being named, to keep.
@@ -351,6 +365,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		alertID:        maxAlertID(set.Alerts),
 		noteID:         maxNoteID(set.Notes),
 		alertPrev:      map[string]float64{},
+		liqs:           map[string]*liqFeed{},
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
 		indAlertSeries: map[int64]*series{},
@@ -378,6 +393,23 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		tf, ok := a.feedOf(sym).(tradeFeed)
 		return tf, ok
 	}
+	a.derivsOf = func(sym string) (derivSource, bool) {
+		if !binancePerp(sym) {
+			return nil, false
+		}
+		return market.Perp{HTTP: a.bin.HTTP}, true
+	}
+	a.liqsOf = func(sym string) (liqSource, bool) {
+		if !binancePerp(sym) {
+			return nil, false
+		}
+		return market.Perp{HTTP: a.bin.HTTP}, true
+	}
+	a.booksOf = func(sym string) (bookStreamer, bool) {
+		bs, ok := a.feedOf(sym).(bookStreamer)
+		return bs, ok
+	}
+	a.books = map[string]*bookFeed{}
 	for _, ts := range set.Tabs {
 		t := &tab{tabSettings: ts}
 		if len(ts.Charts) == 0 { // a tab the file left empty
@@ -495,6 +527,7 @@ func (a *application) shutdown() {
 	}
 	a.closeScreener()
 	a.stopOrderBook()
+	a.stopGEX()
 	a.stopLocalAPI()
 	a.stopTrading()
 	a.shutdownRealTrading()
@@ -589,6 +622,7 @@ func (a *application) open(sym, iv string) {
 	a.loadCompares()
 	if a.cell == a.activeCell() {
 		a.syncOrderBook()
+		a.syncGEX()
 	}
 	a.syncWatchQuotes()
 	key := a.feedKey(sym, iv)
@@ -621,8 +655,15 @@ func (a *application) park() {
 // followFunding asks for the perpetual's mark price and funding every half
 // minute while it is on a chart.
 func (a *application) followFunding(ctx context.Context, f *sharedFeed, perp market.Funder, sym string) {
+	var hours float64 // how many hours apart it settles, where the exchange tells it
+	if fh, ok := perp.(interface {
+		FundingHours(context.Context, string) (float64, error)
+	}); ok {
+		hours, _ = fh.FundingHours(ctx, sym)
+	}
 	for {
 		got, err := perp.Funding(ctx, sym)
+		got.Hours = hours
 		if err == nil {
 			a.post(func() {
 				a.each(f, func() { a.funding, a.fundingOf = got, sym })
@@ -1790,7 +1831,7 @@ func (a *application) choose(sym string) {
 	if sym != a.symbol {
 		a.openSynced(sym, a.interval)
 	}
-	if tab >= 0 { // the strip's price comes from the quotes, so follow it
+	if tab >= 0 { // the tab's new market is followed, as tabSymbols says
 		a.watchQuotes()
 	}
 }

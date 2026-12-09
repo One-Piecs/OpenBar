@@ -29,3 +29,4 @@ golang.org/x/text                v0.43.0    golang.org/x/text/
 google.golang.org/protobuf       v1.36.12   google.golang.org/protobuf/
 gopkg.in/yaml.v3                 v3.0.1     gopkg.in/yaml.v3/
 github.com/3YI29/WaveDesk        824e956    WaveDesk/（MIT，work/wave/ 原生移植来源）
+https://github.com/zadescoxp/order-flow-screener d65197f    ported/order-flow-screener/（移植的代码，由 TypeScript 改写为 Go 并有修改）

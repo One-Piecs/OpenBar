@@ -676,6 +676,9 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			i = j + 1
 		}
 		a.drawVPVR(p, plot, bars, from, to, y, px, mid, snap)
+		a.drawGEXBands(p, plot, y, k)
+		a.drawUnderlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true})
+		a.drawLiqMap(p, plot, bars, xAt, v.spacing, y)
 		a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
 		if previewing&&paintEpoch!=nil&&to==n-1{
 			paintEpoch.vendorPaint.record(paintObservation,bars[n-1],time.Now().UnixMilli())
@@ -688,8 +691,12 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 				}
 			}
 		}
-		a.drawOverlays(canvas{p:p,r:plot,x:xAt,xf:xfAt,timeX:timeXAt,y:y,from:from,to:to,bw:bw,px:px,sp:v.spacing,mid:mid,k:k,main:true})
+		a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
+			hx: r.X + hx, hy: r.Y + hy, over: over})
+		a.drawLiqBubbles(p, plot, bars, from, to, xAt, y, k)
 		drawCompares(p, cmps, xAt, y, from, to)
+		a.drawGEXLevels(p, plot, y, mid, px, k)
+		a.drawBookWalls(p, plot, y, k)
 		if showLine {
 			dash(p, plot.X, mid(y(displayPrice)), plot.X+plot.W, mid(y(displayPrice)), px, lastCol, "")
 		}
@@ -1012,7 +1019,7 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 			if f := a.funding; a.fundingOf == a.symbol {
 				left := max(f.Next-time.Now().UnixMilli(), 0) / 1000
 				title = append(title, ui.Span{Text: lang.F("  ·  标记 %s  ·  资金费率 %+.4f%%  %02d:%02d:%02d",
-					a.priceText(a.symbol, f.Mark), f.Rate*100, left/3600, left/60%60, left%60), Size: 12, Color: k.muted})
+					a.priceText(a.symbol, f.Mark), f.Rate*100, left/3600, left/60%60, left%60) + fundingText(f), Size: 12, Color: k.muted})
 			}
 		}
 		if st.Type == "renko" && brickSize > 0 {

@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"image"
+	"io"
 	"math"
+	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,12 +131,23 @@ func (f *fakeTape) page(lo, hi int64) []market.Trade {
 	return out
 }
 
+// pages is how many pages were asked for.
+func (f *fakeTape) pages() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.asked
+}
+
 func (f *fakeTape) TradesBefore(_ context.Context, _ string, before int64) ([]market.Trade, error) {
 	return f.page(before-1000, before), nil
 }
 
 func (f *fakeTape) TradesFrom(_ context.Context, _ string, from int64) ([]market.Trade, error) {
 	return f.page(from, from+1000), nil
+}
+
+func (f *fakeTape) DayTrades(context.Context, string, int64, func(market.Trade)) error {
+	return market.ErrNoArchive
 }
 
 func (f *fakeTape) StreamTrades(ctx context.Context, _ string, fn func(market.Trade)) error {
@@ -221,6 +236,30 @@ func TestStreamTradesFillsDrops(t *testing.T) {
 	}
 }
 
+// Binance answering 429 holds every chart's trade requests for as long as
+// it asks, not the second a failed request waits.
+func TestThrottleHoldsPace(t *testing.T) {
+	b := market.Binance{HTTP: &http.Client{Transport: tradingViewTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 429, Status: "429 Too Many Requests", Header: http.Header{"Retry-After": {"120"}},
+			Body: io.NopCloser(strings.NewReader(`{"code":-1003}`))}, nil
+	})}}
+	_, err := b.TradesBefore(context.Background(), "BTCUSDT", 5000)
+	if err == nil {
+		t.Fatal("no error for a 429")
+	}
+	pace := &pacer{every: time.Millisecond}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	retry := time.Second
+	backoff(ended, err, &retry, pace)
+	pace.mu.Lock()
+	held := time.Until(pace.next)
+	pace.mu.Unlock()
+	if held < 119*time.Second {
+		t.Fatalf("requests held %v after a 429 asking for 120s", held)
+	}
+}
+
 // footprintApp is testApp with its trades on a fake tape, handed to the
 // main thread through posts, which drain runs.
 func footprintApp(t *testing.T) (a *application, tt *ui.Tester, tape *fakeTape, drain func(cond func() bool)) {
@@ -269,17 +308,20 @@ func plotDiff(a *application, x, y *image.RGBA) int {
 	return n
 }
 
-// Picking 足迹图 widens the bars, pages the trades back from the stream's
+// Picking 足迹图 keeps the zoom, pages the trades back from the stream's
 // first, and draws each bar in sight as its footprint once all of its
-// trades are in; narrow bars, or bars missing trades, stay candles.
+// trades are in; bars missing trades stay candles.
 func TestFootprintChart(t *testing.T) {
 	a, tt, _, drain := footprintApp(t)
+	before := a.view.spacing
 	click(t, tt, "图表类型")
 	click(t, tt, "足迹图")
-	if a.set.Chart.Type != "footprint" || a.view.spacing < fpMinSpacing {
-		t.Fatalf("picked: type %q, spacing %v", a.set.Chart.Type, a.view.spacing)
+	if a.set.Chart.Type != "footprint" || a.view.spacing != before {
+		t.Fatalf("picked: type %q, spacing %v from %v", a.set.Chart.Type, a.view.spacing, before)
 	}
-	drain(func() bool { return a.fp != nil && a.fp.since == math.MinInt64 })
+	a.view.spacing = 96
+	tt.Frame()
+	drain(func() bool { return a.fp != nil && a.fp.complete(a.fp.need.Load(), a.intervalMs()) })
 	tt.Frame()
 	if tt.HasText(lang.T("足迹图载入成交中…")) {
 		t.Fatal("still loading with every trade in")
@@ -299,14 +341,61 @@ func TestFootprintChart(t *testing.T) {
 	}
 	a.fp.since = since
 
-	// Too narrow for the numbers: candles, as with the trades missing.
-	a.view.spacing = 40
+	// Wide bars write the quantities: a thousand times them reads otherwise.
+	scaleFootprint(a.fp, 1000)
 	tt.Frame()
+	if d := plotDiff(a, drawn, tt.Image()); d == 0 {
+		t.Fatal("wide bars draw no numbers")
+	}
+	scaleFootprint(a.fp, 0.001)
+}
+
+// scaleFootprint multiplies every quantity in the footprint by f.
+func scaleFootprint(fp *footprint, f float64) {
+	for _, b := range fp.bars {
+		for k, r := range b.rows {
+			b.rows[k] = fpRow{Bid: r.Bid * f, Ask: r.Ask * f}
+		}
+		b.Buy, b.Sell = b.Buy*f, b.Sell*f
+	}
+}
+
+// Bars 12 to 56 DIPs wide draw each price's sold and bought as bars, with
+// no numbers; narrower ones are candles, with word to zoom in.
+func TestFootprintNarrow(t *testing.T) {
+	a, tt, _, drain := footprintApp(t)
+	a.set.Chart.Type = "footprint"
+	a.view.spacing = 30
+	tt.Frame()
+	drain(func() bool { return a.fp != nil && a.fp.complete(a.fp.need.Load(), a.intervalMs()) })
+	tt.Frame()
+	if tt.HasText(lang.T("放大后显示足迹")) || tt.HasText(lang.T("足迹图载入成交中…")) {
+		t.Fatalf("hint at 30 DIPs: %v", tt.Texts())
+	}
+	shot(t, tt, "footprint-narrow")
 	narrow := tt.Image()
+	since := a.fp.since
 	a.fp.since = math.MaxInt64
 	tt.Frame()
+	if d := plotDiff(a, narrow, tt.Image()); d < 500 {
+		t.Fatalf("30 DIP bars differ from candles in %d pixels", d)
+	}
+	a.fp.since = since
+	// Bars only, scaled to the bar's most: a thousand times every quantity
+	// draws the same.
+	scaleFootprint(a.fp, 1000)
+	tt.Frame()
 	if d := plotDiff(a, narrow, tt.Image()); d != 0 {
-		t.Fatalf("narrow bars differ from candles in %d pixels", d)
+		t.Fatalf("numbers drawn at 30 DIPs: %d pixels changed with the quantities", d)
+	}
+
+	a.view.spacing = 8
+	tt.Frame()
+	tiny := tt.Image()
+	a.fp.since = math.MaxInt64
+	tt.Frame()
+	if d := plotDiff(a, tiny, tt.Image()); d != 0 {
+		t.Fatalf("8 DIP bars differ from candles in %d pixels", d)
 	}
 	if !tt.HasText(lang.T("放大后显示足迹")) {
 		t.Fatal("no word to zoom in")
@@ -317,7 +406,6 @@ func TestFootprintLight(t *testing.T) {
 	a, tt, _, drain := footprintApp(t)
 	tt.SetDark(false)
 	a.set.Chart.Type = "footprint"
-	a.fpWiden()
 	a.view.spacing = 150
 	tt.Frame()
 	drain(func() bool { return a.fp != nil && a.fp.complete(a.fp.need.Load(), a.intervalMs()) })
@@ -335,7 +423,7 @@ func TestFootprintBackfillFollowsView(t *testing.T) {
 	a.post = func(f func()) { posts <- f }
 	a.spawn = func(f func()) { go f() }
 	a.set.Chart.Type = "footprint"
-	a.fpWiden()
+	a.view.spacing = 96
 	tt := newTester(a, true)
 	defer func() { a.fp.stop() }()
 	settle := func() {
@@ -387,5 +475,201 @@ func TestFootprintUnsupported(t *testing.T) {
 	tt.Frame()
 	if a.fp != nil || !tt.HasText(lang.T("足迹图目前只支持币安现货和永续")) {
 		t.Fatalf("fp %v, hint shown %v", a.fp, tt.HasText(lang.T("足迹图目前只支持币安现货和永续")))
+	}
+}
+
+// dayTape is a tape whose days have archives, all but noArchive's.
+type dayTape struct {
+	fakeTape
+	noArchive map[int64]bool
+	days      []int64 // the archives asked for
+}
+
+func (f *dayTape) DayTrades(_ context.Context, _ string, day int64, fn func(market.Trade)) error {
+	f.mu.Lock()
+	f.days = append(f.days, day)
+	trades := f.trades
+	f.mu.Unlock()
+	if f.noArchive[day] {
+		return market.ErrNoArchive
+	}
+	for _, t := range trades {
+		if t.T >= day && t.T < day+dayMs {
+			fn(t)
+		}
+	}
+	return nil
+}
+
+const fillDay = 20_000 * dayMs // a UTC day's start: the stream's first trade is 6h into it
+
+// tapeOfDays is a trade every 30s from two days before fillDay to 6h into it.
+func tapeOfDays() *dayTape {
+	f := &dayTape{noArchive: map[int64]bool{}}
+	for i, at := int64(0), fillDay-2*dayMs; at < fillDay+6*3_600_000; i, at = i+1, at+30_000 {
+		f.trades = append(f.trades, market.Trade{ID: i + 1, T: at, Price: 100 + float64(i%17), Qty: 0.5 + float64(i%5), Buy: i%3 == 0})
+	}
+	return f
+}
+
+// fillFrom runs the stream and the backfill on tf until every trade of the
+// hourly bars from need on is in, and returns the footprint they made.
+func fillFrom(t *testing.T, tf tradeFeed, need int64) *footprint {
+	t.Helper()
+	var mu sync.Mutex
+	fp := newFootprint(0, 1)
+	bars := []market.Bar{{T: fillDay - 3*dayMs}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	deliver := func(trades []market.Trade, then func(*footprint)) {
+		mu.Lock()
+		defer mu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+		fp.add(trades, bars, 3_600_000)
+		if then != nil {
+			then(fp)
+		}
+	}
+	fp.need.Store(need)
+	pace := &pacer{}
+	fill := &fpFill{tf: tf, sym: "BTCUSDT", pace: pace, step: 1, ivMs: 3_600_000, dayIv: true, need: &fp.need, wake: fp.wake, deliver: deliver}
+	anchor := make(chan market.Trade, 1)
+	go streamTrades(ctx, tf, "BTCUSDT", pace, anchor, deliver)
+	go fill.run(ctx, anchor)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		done := fp.complete(need, 3_600_000)
+		mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the bars from %d did not fill in: since %d", need, fp.since)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(fpFlushEvery + 50*time.Millisecond) // the stream's batch
+	mu.Lock()
+	defer mu.Unlock()
+	cancel()
+	out := newFootprint(0, 1)
+	out.since, out.bars = fp.since, fp.bars
+	return out
+}
+
+// sameBars fails unless fp's bars from need on are those of every trade.
+func sameBars(t *testing.T, fp *footprint, trades []market.Trade, need int64) {
+	t.Helper()
+	want := newFootprint(0, 1)
+	want.add(trades, []market.Bar{{T: fillDay - 3*dayMs}}, 3_600_000)
+	for open, w := range want.bars {
+		if open < need {
+			continue
+		}
+		g := fp.bars[open]
+		if g == nil || len(g.rows) != len(w.rows) || math.Abs(g.Buy-w.Buy) > 1e-6 || math.Abs(g.Sell-w.Sell) > 1e-6 {
+			t.Fatalf("bar %d: %+v, want %+v", open, g, w)
+		}
+		for k, r := range w.rows {
+			if math.Abs(g.rows[k].Bid-r.Bid) > 1e-6 || math.Abs(g.rows[k].Ask-r.Ask) > 1e-6 {
+				t.Fatalf("bar %d row %d: %+v, want %+v", open, k, g.rows[k], r)
+			}
+		}
+	}
+}
+
+// The days before the stream's come from their archives, the newest first:
+// only the stream's own day is paged, and every trade counts once.
+func TestFootprintArchivesPastDays(t *testing.T) {
+	tape := tapeOfDays()
+	need := fillDay - 2*dayMs + 3*3_600_000
+	fp := fillFrom(t, tape, need)
+	sameBars(t, fp, tape.trades, need)
+	if n := tape.pages(); n > fpPagesAhead { // its 720 trades' page, and those asked for ahead with it
+		t.Fatalf("%d pages asked for, want the stream's day's one and %d ahead", n, fpPagesAhead-1)
+	}
+	tape.mu.Lock()
+	defer tape.mu.Unlock()
+	if len(tape.days) != 2 || tape.days[0] != fillDay-dayMs && tape.days[1] != fillDay-dayMs {
+		t.Fatalf("archives asked for %v", tape.days)
+	}
+}
+
+// A day not archived yet is paged back instead, and the archived day
+// before it follows on.
+func TestFootprintUnarchivedDayIsPaged(t *testing.T) {
+	tape := tapeOfDays()
+	tape.noArchive[fillDay-dayMs] = true
+	need := fillDay - 2*dayMs + 3*3_600_000
+	fp := fillFrom(t, tape, need)
+	sameBars(t, fp, tape.trades, need)
+	if n := tape.pages(); n < 3 { // the day's 2880 trades
+		t.Fatalf("%d pages asked for: the unarchived day not paged", n)
+	}
+}
+
+// An archived day counts as in only once the trades in reach it: one that
+// came before the day between them did leaves that day's bars, and its own,
+// incomplete.
+func TestFootprintIslandsWaitForTheGap(t *testing.T) {
+	const h = 3_600_000
+	bars := []market.Bar{{T: fillDay - 3*dayMs}}
+	day := func(from int64) map[int64]*fpBar {
+		f := newFootprint(0, 1)
+		f.count(market.Trade{T: from + h, Price: 100, Qty: 1, Buy: true}, from+h)
+		return f.bars
+	}
+	fp := newFootprint(0, 1)
+	fp.cover(fillDay + 5*h) // the stream's day paged back to 05:00
+	fp.add([]market.Trade{{T: fillDay - dayMs + h, Price: 100, Qty: 7}}, bars, h)
+	fp.merge(fpIsland{from: fillDay - 2*dayMs, to: fillDay - dayMs}, day(fillDay-2*dayMs))
+	if fp.complete(fillDay-2*dayMs+h, h) || fp.complete(fillDay-dayMs+h, h) || fp.complete(fillDay+h, h) {
+		t.Fatal("bars past the gap complete")
+	}
+	fp.merge(fpIsland{from: fillDay - dayMs, to: fillDay}, day(fillDay-dayMs))
+	if fp.complete(fillDay+h, h) || fp.complete(fillDay-dayMs+h, h) {
+		t.Fatal("the day before the stream's complete before the pages reach it")
+	}
+	if b := fp.bars[fillDay-dayMs+h]; b.Sell != 0 || b.Buy != 1 {
+		t.Fatalf("the archived bar kept the paged trade: %+v", b)
+	}
+	// The pages reach past midnight; their trades from before it are the
+	// archive's already.
+	fp.add([]market.Trade{{T: fillDay - 1, Price: 100, Qty: 3}, {T: fillDay + 1, Price: 100, Qty: 2}}, bars, h)
+	fp.cover(fillDay - 1)
+	if fp.since != fillDay-2*dayMs-1 || !fp.complete(fillDay-2*dayMs, h) {
+		t.Fatalf("since %d: not carried over both days", fp.since)
+	}
+	if fp.bars[fillDay-h] != nil || fp.bars[fillDay].Sell != 2 {
+		t.Fatal("a paged trade counted twice, or the stream's day's lost")
+	}
+}
+
+// slowTape answers each page after a while, counting how many are asked
+// for at once.
+type slowTape struct {
+	fakeTape
+	at, most atomic.Int32
+}
+
+func (f *slowTape) TradesBefore(ctx context.Context, sym string, before int64) ([]market.Trade, error) {
+	f.most.Store(max(f.most.Load(), f.at.Add(1)))
+	defer f.at.Add(-1)
+	time.Sleep(30 * time.Millisecond)
+	return f.fakeTape.TradesBefore(ctx, sym, before)
+}
+
+// The pages are asked for several at once, so a slow answer does not hold
+// up those after it; they are counted in order all the same.
+func TestFootprintPagesAhead(t *testing.T) {
+	slow := &slowTape{}
+	slow.trades = tapeOfDays().trades
+	fp := fillFrom(t, slow, fillDay-2*dayMs) // every day paged: no archives
+	sameBars(t, fp, slow.trades, fillDay-2*dayMs)
+	if m := slow.most.Load(); m < 2 {
+		t.Fatalf("at most %d page asked for at once", m)
 	}
 }

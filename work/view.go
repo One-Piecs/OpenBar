@@ -68,6 +68,7 @@ func (a *application) render(c *ui.Context) {
 	a.pal = k
 	t := &theme
 	a.cell = a.activeCell()
+	a.syncBooks()
 	a.replayShortcuts(c) // window-wide: declared before anything is built in
 	a.drawingShortcuts(c)
 	a.zoomShortcuts(c)
@@ -85,6 +86,7 @@ func (a *application) render(c *ui.Context) {
 			}
 			ui.Column(c).Grow(1).FillHeight().MinWidth(0).Children(func() {
 				a.chartArea(c, t, k)
+				a.syncLiqs()
 				a.strategySignalHook()
 				a.bottomBar(c, t, k)
 				if a.set.Chart.Watchlist == "bottom" {
@@ -93,6 +95,9 @@ func (a *application) render(c *ui.Context) {
 			})
 			if a.set.OrderBook {
 				a.orderBookPanel(c, t, k)
+			}
+			if a.set.GEX {
+				a.gexPanel(c, t, k)
 			}
 			if a.set.Chart.Watchlist == "" {
 				a.watchlist(c, t, k)
@@ -525,6 +530,9 @@ func (a *application) cellBox(c *ui.Context, t *ui.Theme, k palette, i int, box 
 		outside = box.PressedOutside()
 		a.loadOlder()
 		a.syncFootprint()
+		a.syncDerivs()
+		a.syncLiqMap()
+		a.syncSpotPerp()
 	})
 	return outside
 }
@@ -1261,6 +1269,9 @@ func (a *application) watchMaxWidth() float32 {
 	room := a.winW - chartMinW
 	if a.set.OrderBook {
 		room -= orderBookWidth
+	}
+	if a.set.GEX {
+		room -= gexWidth
 	}
 	return min(watchMaxW, max(room, watchMinW))
 }
