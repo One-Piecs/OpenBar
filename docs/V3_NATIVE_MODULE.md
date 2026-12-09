@@ -105,3 +105,9 @@ executables. The candidate generates Windows EXE and macOS app bundles on
 Linux without a native macOS runner. Updater configuration is removed only
 from unsigned staged candidates. Signed DMG, update manifests and release
 pipeline adoption remain gated on OAuth and end-to-end startup acceptance.
+
+Route transition guard: a verified desktop started with explicit V2/off
+cannot fall through to localhost HTTP on a settings change to V3; the
+Native route remains unavailable until normal restart. Changing client ID
+or withdrawing retention closes the active owner immediately. A profile
+switch never starts a second provider in the same session.

@@ -137,13 +137,22 @@ func (a *application) closeSettings(keep bool) {
 	a.hubTestGen++
 	a.cancelHubOAuth()
 	if keep {
+		nativeChanged := false
 		if a.v3NativeOwner != nil && a.nativeDraft != a.nativePrefs {
 			next, err := saveDesktopNativePrefs(a.file, a.nativePrefs, a.nativeDraft)
 			if err != nil {
 				a.notify(lang.T("保存长桥设置失败"), "")
 			} else {
+				if next.ClientID != a.nativePrefs.ClientID || (a.nativePrefs.RetentionAllowed && !next.RetentionAllowed) {
+					// Revoke the old owner's admission immediately. Never
+					// keep writing after consent is withdrawn or identity changes.
+					a.stopQuoteWatch()
+					closeV3NativeOwner(a.v3NativeOwner)
+					nativeChanged = true
+				}
 				a.nativePrefs = next
-				a.notify(lang.T("长桥设置已保存，重新打开 OpenBar 后生效"), "")
+				a.nativeStartupMessage = "长桥设置已保存，重新打开 OpenBar 后生效"
+				a.notify(lang.T(a.nativeStartupMessage), "")
 			}
 		}
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
@@ -177,7 +186,7 @@ func (a *application) closeSettings(keep bool) {
 				}
 			}
 		}
-		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
+		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged || nativeChanged {
 			a.reloadHubCharts()
 		}
 	} else {
@@ -808,7 +817,10 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Checkbox(c.Key("hub-v2"), &a.set.HubV2, lang.T("使用旧版 Hub V2（显式回滚）"))
 		})
 	}
-	if !a.set.HubV2 && a.v3NativeOwner == nil {
+	if !a.set.HubV2 && a.v3NativeOwner == nil && a.v3NativeRestartOwner != nil {
+		ui.Text(c, lang.T("重新打开 OpenBar 后启用内嵌长桥行情引擎。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+	}
+	if !a.set.HubV2 && a.v3NativeOwner == nil && a.v3NativeRestartOwner == nil {
 		ui.Text(c, lang.T("V3: OPENBAR_V3_HUB_URL（默认 http://127.0.0.1:44131）、LB_HUB_TOKEN。旧版地址、令牌与 OAuth 仅在 V2 模式使用。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 	}
 	if !a.set.HubV2 && !a.set.HubOff {

@@ -164,6 +164,11 @@ func main() {
 	})
 	a.v3LocalChild = ownedChild != nil
 	a.v3NativeOwner = nativeOwner
+	if nativeOwner == nil && v3NativeDesktopSelected(settings{}, childOpts != nil, os.Getenv("OPENBAR_V3_HUB_URL")) {
+		// A V2/off session must restart before acquiring a Native owner.
+		// Changing settings must not silently select localhost HTTP.
+		a.v3NativeRestartOwner = v3feed.UnavailableLocalOwner()
+	}
 	a.nativePrefs = nativePrefs
 	a.nativeStartupMessage = nativeStartupMessage
 	a.upd = myGoUpdates()

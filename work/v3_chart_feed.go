@@ -37,8 +37,11 @@ func newV3ChartFeed(extended bool) v3ChartFeed {
 
 func (a *application) chartV3Feed(extended bool) v3ChartFeed {
 	v := newV3ChartFeed(extended)
-	if a.v3NativeOwner != nil {
-		v.owner = a.v3NativeOwner
+	v.owner = a.v3NativeOwner
+	if v.owner == nil {
+		v.owner = a.v3NativeRestartOwner
+	}
+	if v.owner != nil {
 		v.base, v.token, v.lanCA, v.lanToken = "", "", "", ""
 		v.expectedScope = v.owner.Scope()
 	}

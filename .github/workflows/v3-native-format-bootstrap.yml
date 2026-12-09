@@ -1,0 +1,32 @@
+name: Format native desktop transition guard
+on:
+  push:
+    branches: [feat/v3-unified-deployment]
+    paths: ['.github/workflows/v3-native-format-bootstrap.yml']
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache: false
+      - name: Format modified Go sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(work/main.go work/app.go work/v3_chart_feed.go work/settings_view.go)
+          gofmt -w "${files[@]}"
+          test -z "$(gofmt -l "${files[@]}")"
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "${files[@]}"
+          git commit --allow-empty -m 'style: gofmt desktop route transition guard'
+          git push origin "HEAD:refs/heads/format/openbar-${GITHUB_SHA}"
+          git rev-parse HEAD
