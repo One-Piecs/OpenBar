@@ -246,3 +246,10 @@ Distinct datasets can use successive sync slots without a global one-minute
 cooldown; existing attempt caps and Engine quotas remain. No backup data
 is written to the Hub and no fallback alert/trade price is enabled.
 Live Native candle production remains a separate task.
+
+First desktop fallback formatting baseline ec0d10c passed. Follow-up
+aligns Native attempt windows with the Engine's 30-second quota while
+retaining a per-dataset 60-second cooldown. Status and watchlist tooltips
+label backup feeds, not Native live bars. Added full chart adoption fixture
+from unavailable Native Owner to independent history/stream. Final format
+and CI required.

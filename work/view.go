@@ -462,7 +462,12 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
 	case a.v3SnapshotChart() && !a.loading:
-		text, col = "V3 Cache Snapshot", k.amber
+		text, col = lang.T("V3 历史缓存"), k.amber
+	case a.share != nil && a.share.v3Fallback && !a.loading && len(a.bars) > 0:
+		text, col = lang.T("备用行情"), k.amber
+		if a.stream == reconnecting {
+			text = lang.T("备用行情重连中")
+		}
 	case a.stream == live && a.delay() > 0:
 		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
 	case a.stream == live:
@@ -1595,8 +1600,10 @@ func (a *application) quoteRow(c *ui.Context, t *ui.Theme, k palette, sym string
 	in, _ := market.InstrumentOf(sym)
 	row := ui.Row(c.Key("row-"+sym)).FillWidth().Height(38).Shrink(0).Padding(0, 12).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
 	if a.useV3Hub(sym) {
-		if v,ok:=a.v3DisplayQuotes[sym];ok && v3QuoteVisible(v,time.Now()) {
+		if v, ok := a.currentV3Quote(sym, time.Now()); ok {
 			row.Tooltip(v3QuoteLabel(v))
+		} else if _, ok := a.fallbackDisplayTicker(sym, time.Now()); ok {
+			row.Tooltip(fallbackSourceLabel(a.v3FallbackQuotes[sym].source))
 		} else {
 			row.Tooltip("Hub V3: no recent provider quote")
 		}

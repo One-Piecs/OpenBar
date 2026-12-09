@@ -36,10 +36,10 @@ func TestNativeChartGateRenewsBoundedWindow(t *testing.T) {
 	if err := g.run(context.Background(), key, now, fn); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.run(context.Background(), key, now.Add(time.Minute), fn); err == nil {
+	if err := g.run(context.Background(), key, now.Add(30*time.Second), fn); err == nil {
 		t.Fatal("duplicate admitted")
 	}
-	if err := g.run(context.Background(), key, now.Add(5*time.Minute), fn); err != nil {
+	if err := g.run(context.Background(), key, now.Add(time.Minute), fn); err != nil {
 		t.Fatal(err)
 	}
 }

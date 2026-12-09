@@ -676,6 +676,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		go a.lookup(ctx, []string{sym})
 	}
 	bars, source, requestedAt, err := chartSeedWithSource(ctx, feed, sym, iv)
+	if fallback && source == "" {
+		source = market.FeedSource(feed)
+	}
 	if ctx.Err() != nil {
 		return
 	}
@@ -762,6 +765,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						a.stream = live
 						a.streamSource = source
 						if fallback {
+							if source == "" {
+								source = market.FeedSource(feed)
+							}
 							a.streamSource = fallbackSourceLabel(source)
 						}
 						a.streamReceivedAt = time.Now()

@@ -49,6 +49,8 @@ var chartAutoSyncGate autoSyncGate
 // must not permanently exhaust a desktop session after four charts.
 var nativeChartAutoSyncGate = autoSyncGate{rolling: true}
 
+const nativeSyncWindow = 30 * time.Second
+
 func (v v3ChartFeed) autoSyncPolicy() autoSyncPolicy {
 	if v.owner == nil {
 		return chartAutoSyncPolicy()
@@ -74,11 +76,15 @@ func (g *autoSyncGate) run(ctx context.Context, key autoSyncKey, now time.Time, 
 			return f.err
 		}
 	}
-	if g.rolling && g.active == nil && (g.windowStart.IsZero() || now.Sub(g.windowStart) >= 5*time.Minute) {
+	if g.rolling && g.active == nil && (g.windowStart.IsZero() || now.Sub(g.windowStart) >= nativeSyncWindow) {
 		g.windowStart = now
 		g.attempts = 0
 		g.seen = nil
-		g.datasetLast = nil
+		for d, last := range g.datasetLast {
+			if now.Sub(last) >= autoSyncMinInterval {
+				delete(g.datasetLast, d)
+			}
+		}
 	}
 	cooling := !g.last.IsZero() && now.Sub(g.last) < autoSyncMinInterval
 	if g.rolling {

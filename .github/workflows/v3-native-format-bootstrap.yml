@@ -1,4 +1,4 @@
-name: Format desktop fallback and quote defaults
+name: Format desktop fallback final status
 on:
   push:
     branches: [feat/v3-unified-deployment]
@@ -19,7 +19,7 @@ jobs:
       - name: Format and check
         run: |
           set -euo pipefail
-          files=(work/app.go work/cell.go work/v3_chart_feed.go work/v3_chart_auto_sync.go work/v3_quote_display.go work/v3_quote_watch_owner.go work/v3_quote_sse.go work/settings_view.go work/lang/en_native_desktop.go work/v3_desktop_fallback.go work/v3_desktop_fallback_test.go)
+          files=(work/view.go work/v3_chart_daily_raw_test.go work/app.go work/cell.go work/v3_chart_feed.go work/v3_chart_auto_sync.go work/v3_quote_display.go work/v3_quote_watch_owner.go work/v3_quote_sse.go work/settings_view.go work/lang/en_native_desktop.go work/v3_desktop_fallback.go work/v3_desktop_fallback_test.go)
           gofmt -w "${files[@]}"
           test -z "$(gofmt -l "${files[@]}")"
           git diff --check
