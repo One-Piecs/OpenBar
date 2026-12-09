@@ -202,4 +202,4 @@ unsigned candidates, with updater signing enabled. The final binaries and
 full update payloads must match, and macOS release validation runs patched
 Native tests. Linux retains the existing App/zip fallback. V2 action rows
 remain visible during protocol drafts, but clicks require committed config.
-Local release CLI still needs to be migrated; do not publish with it.
+Local release CLI now uses the same builder, fetches the pinned Hub automatically, and refuses uploads without a matching signed Native manifest and verified full update payloads.

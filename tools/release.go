@@ -453,50 +453,33 @@ func cmdBuild(args []string) error {
 
 	mygoBin := findTool("mygo")
 	if mygoBin == "" {
-		fmt.Printf("  tip: run 'go run tools/release.go setup' once to pre-install mygo and save ~5s per build\n")
+		return errors.New("install pinned MyGo first with openbar-release setup")
 	}
-
-	// Build each platform concurrently into its own isolated output dir so
-	// SHA256SUMS and staging directories never collide.
+	mygoBin, err = filepath.Abs(mygoBin)
+	if err != nil {
+		return err
+	}
+	nativeOut, err := os.MkdirTemp(outAbs, ".native-release-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(nativeOut)
+	buildArgs := []string{"tools/build-v3-native-desktop.py", "auto", mygoBin, nativeOut, "--platform", strings.Join(targets, ",")}
+	var extraEnv []string
+	if privKey != "" {
+		buildArgs = append(buildArgs, "--signed")
+		extraEnv = append(extraEnv, "MYGO_UPDATER_PRIVATE_KEY="+privKey)
+	}
+	if err := runCmd(".", extraEnv, "python3", buildArgs...); err != nil {
+		return fmt.Errorf("verified Native build: %w", err)
+	}
 	type buildRes struct {
 		target string
 		dir    string
-		dur    time.Duration
-		err    error
 	}
 	results := make([]buildRes, len(targets))
-	var wg sync.WaitGroup
 	for i, target := range targets {
-		wg.Add(1)
-		go func(i int, target string) {
-			defer wg.Done()
-			tp := time.Now()
-			slug := strings.ReplaceAll(target, "/", "-")
-			platOut := filepath.Join(outAbs, ".plat-"+slug)
-			_ = os.RemoveAll(platOut)
-
-			var extraEnv []string
-			if privKey != "" {
-				extraEnv = append(extraEnv, "MYGO_UPDATER_PRIVATE_KEY="+privKey)
-			}
-			mygoArgs := []string{"build", "-platform", target, "-skip-installer", "-o", platOut}
-			var cmdErr error
-			if mygoBin != "" {
-				cmdErr = runCmd("work", extraEnv, mygoBin, mygoArgs...)
-			} else {
-				full := append([]string{"run", "github.com/egoist/mygo/cmd/mygo@" + mygoCLIVersion}, mygoArgs...)
-				cmdErr = runCmd("work", extraEnv, "go", full...)
-			}
-			results[i] = buildRes{target: target, dir: filepath.Join(platOut, slug), dur: time.Since(tp), err: cmdErr}
-		}(i, target)
-	}
-	wg.Wait()
-
-	for _, r := range results {
-		if r.err != nil {
-			return fmt.Errorf("mygo build %s: %w", r.target, r.err)
-		}
-		fmt.Printf("  built %s in %s\n", r.target, r.dur.Round(time.Millisecond))
+		results[i] = buildRes{target: target, dir: filepath.Join(nativeOut, strings.ReplaceAll(target, "/", "-"))}
 	}
 
 	// Stage release assets concurrently (copy + rename DMG + build Windows ZIP).
@@ -529,7 +512,9 @@ func cmdBuild(args []string) error {
 		if err := os.Rename(r.dir, dst); err != nil {
 			return err
 		}
-		_ = os.RemoveAll(filepath.Dir(r.dir))
+	}
+	if err := copyFile(filepath.Join(nativeOut, "native-package-manifest.json"), filepath.Join(outAbs, "native-package-manifest.json")); err != nil {
+		return err
 	}
 
 	entries, _ := os.ReadDir(stageDir)
@@ -694,6 +679,9 @@ func cmdUpload(args []string) error {
 		return fmt.Errorf("CHANGELOG.md has no ## %s section", ver)
 	}
 
+	if err := runCmd(".", nil, "python3", "tools/verify-native-release.py", *outFlag, ver); err != nil {
+		return fmt.Errorf("refusing unverified Native release assets: %w", err)
+	}
 	stageDir := filepath.Join(*outFlag, "release")
 	entries, err := os.ReadDir(stageDir)
 	if err != nil {

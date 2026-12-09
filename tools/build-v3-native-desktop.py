@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build unsigned ordinary-launch Native desktop packages from a pinned Hub."""
+import argparse
 import hashlib
 import json
 import os
@@ -97,11 +98,22 @@ def verify_update(package, rel, version, slug, sha):
 
 
 def main():
-    signed = len(sys.argv) == 5 and sys.argv[4] == "--signed"
-    require(len(sys.argv) == 4 or signed, "usage: build-v3-native-desktop.py PINNED_HUB MYGO OUT [--signed]")
-    hub, mygo, out = (Path(p).resolve() for p in sys.argv[1:4])
-    require(mygo.is_file() and not any((out / p).exists() for p in
-            ("darwin-arm64", "windows-amd64")), "missing MyGo or platform output already exists")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hub", help="pinned checkout or auto to fetch pinned source")
+    parser.add_argument("mygo", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--signed", action="store_true")
+    parser.add_argument("--platform", default="darwin/arm64,windows/amd64")
+    args = parser.parse_args()
+    mygo, out = args.mygo.resolve(), args.out.resolve()
+    signed = args.signed
+    targets = args.platform.split(",")
+    allowed = {"windows/amd64": "OpenBar.exe",
+               "darwin/arm64": "OpenBar.app/Contents/MacOS/OpenBar"}
+    require(bool(targets) and len(set(targets)) == len(targets) and
+            all(t in allowed for t in targets), "unsupported or duplicate target")
+    require(mygo.is_file() and not any((out / t.replace("/", "-")).exists() for t in targets),
+            "missing MyGo or platform output already exists")
     key = os.environ.get("MYGO_UPDATER_PRIVATE_KEY", "")
     require(not signed or bool(key), "signed build requires updater key")
     original = {p: (ROOT / "work" / p).read_bytes() for p in ("go.mod", "go.sum", "mygo.json")}
@@ -109,6 +121,13 @@ def main():
                 "production_ready": False, "artifacts": {}}
     with tempfile.TemporaryDirectory(prefix="openbar-native-packages-") as tmp:
         temp = Path(tmp)
+        hub = temp / "hub" if args.hub == "auto" else Path(args.hub).resolve()
+        if args.hub == "auto":
+            hub.mkdir()
+            run("git", "init", "--quiet", cwd=hub)
+            run("git", "fetch", "--depth=1",
+                "https://github.com/One-Piecs/longbridge-hub.git", PIN, cwd=hub)
+            run("git", "checkout", "--detach", "FETCH_HEAD", cwd=hub)
         patched = temp / "patched"
         # Each MyGo target gets its own staged work tree: generated source,
         # resource metadata and output never touch the original checkout.
@@ -129,10 +148,9 @@ def main():
         build_env = dict(ENV, GOFLAGS="-mod=readonly -tags=" + TAGS)
         if signed:
             build_env["MYGO_UPDATER_PRIVATE_KEY"] = key
-        for target, rel in (
-            ("windows/amd64", "OpenBar.exe"),
-            ("darwin/arm64", "OpenBar.app/Contents/MacOS/OpenBar"),
-        ):
+        manifest["version"] = config["version"]
+        for target in targets:
+            rel = allowed[target]
             slug = target.replace("/", "-")
             tree = temp / slug
             shutil.copytree(stage, tree)
