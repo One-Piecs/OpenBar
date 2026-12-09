@@ -411,7 +411,9 @@ func (a *application) publishV3Chart(ctx context.Context, f *sharedFeed, v v3Cha
 }
 
 func (s *v3ChartSession) quoteBasis() *v3feed.QuotePreviewBasis {
-	if s.rawDaily {return nil}
+	if s.rawDaily {
+		return nil
+	}
 	if s.rawMinute {
 		b, _ := v3feed.NewRawQuotePreviewBasis(s.prior, time.Now())
 		return b
@@ -429,7 +431,9 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 	defer s.client.Close()
 	policy := v.autoSyncPolicy()
 	gate := &chartAutoSyncGate
-	if v.owner != nil {gate = &nativeChartAutoSyncGate}
+	if v.owner != nil {
+		gate = &nativeChartAutoSyncGate
+	}
 	var refreshErr error
 	if len(s.prior.Bars) == 0 {
 		if e = s.fillEmptyCache(ctx, policy, gate); e != nil {

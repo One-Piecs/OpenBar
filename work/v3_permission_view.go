@@ -202,8 +202,12 @@ func (a *application) v3PermissionPanel(c *ui.Context, t *ui.Theme, k palette) {
 			}
 		})
 	}
-	if v.report == nil {return}
-	if v.report.Permissions.RefreshSupported && !v.busy && ui.Button(c.Key("v3-permissions-refresh"), lang.T("刷新权限")).Clicked() {a.queryV3PermissionView(false,true)}
+	if v.report == nil {
+		return
+	}
+	if v.report.Permissions.RefreshSupported && !v.busy && ui.Button(c.Key("v3-permissions-refresh"), lang.T("刷新权限")).Clicked() {
+		a.queryV3PermissionView(false, true)
+	}
 	ui.Text(c, lang.T("指定证券验证会使用一次行情请求预算，不订阅、不补历史；不能证明实时权限。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(6, 0, 0, 0)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.TextInput(c.Key("v3-permission-symbol"), &v.symbol).Width(160).Height(28).Placeholder("AAPL.US").Label(lang.T("证券代码"))

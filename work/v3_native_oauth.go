@@ -96,7 +96,9 @@ func (a *application) startNativeOAuth() {
 				}
 				a.nativeAuthURL = u
 				if a.openExternal != nil {
-					if err := a.openExternal(u); err != nil {a.nativeStartupMessage = "无法自动打开浏览器，请点击打开授权页"}
+					if err := a.openExternal(u); err != nil {
+						a.nativeStartupMessage = "无法自动打开浏览器，请点击打开授权页"
+					}
 				}
 			})
 		})

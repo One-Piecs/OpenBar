@@ -894,7 +894,9 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 			a.resetV3PermissionView()
 		}
 		a.v3PermissionPanel(c, t, k)
-		if !nativeRequested {ui.Text(c, lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)}
+		if !nativeRequested {
+			ui.Text(c, lang.T("V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+		}
 	}
 	if a.hubDraft.v2 {
 		row(c, "服务地址", func() {
