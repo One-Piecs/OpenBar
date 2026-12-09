@@ -37,12 +37,17 @@ func authorizeDesktopProfile(ctx context.Context, close func(context.Context) er
 }
 
 func (a *application) startNativeOAuth() {
-	if a.v3NativeOwner == nil || a.nativeAuthBusy || !v3feed.NativeDesktopBuild() {
+	if a.v3NativeOwner == nil || a.nativeAuthBusy || a.nativeStart != nil || !v3feed.NativeDesktopBuild() {
 		return
 	}
 	// Remove the previous facade before launching the worker. All new
 	// chart/quote work fails closed, never selecting localhost HTTP.
 	old := a.v3NativeOwner
+	a.stopQuoteWatch()
+	drain, stop:=context.WithTimeout(context.Background(),10*time.Second)
+	err:=old.Close(drain)
+	stop()
+	if err!=nil{a.nativeStartupMessage="长桥行情引擎停止失败，请重新打开 OpenBar";return}
 	a.v3NativeOwner = v3feed.UnavailableLocalOwner()
 	a.nativeDraft = a.nativePrefs
 	a.stopQuoteWatch()
@@ -79,22 +84,25 @@ func (a *application) startNativeOAuth() {
 			a.nativeAuthBusy, a.nativeAuthCancel, a.nativeAuthDone = false, nil, nil
 			a.nativeAuthURL = ""
 			if cancelled {
-				a.nativeStartupMessage = "长桥授权已取消，重新打开 OpenBar 恢复之前的配置"
+				a.nativeStartupMessage = "长桥授权已取消，正在恢复此前配置"
+				a.beginNativeStartup()
 				return
 			}
 			if err != nil {
-				a.nativeStartupMessage = "长桥授权失败，请重试或重新打开 OpenBar"
+				a.nativeStartupMessage = "长桥授权失败，正在恢复此前配置"
+				a.beginNativeStartup()
 				return
 			}
 			// Credential rotation is independent of member-owned history.
 			next, err := saveAuthorizedDesktopPrefs(a.file, a.nativePrefs, id, member)
 			if err != nil {
 				a.nativeStartupMessage = "保存长桥设置失败"
+				a.beginNativeStartup()
 				return
 			}
 			a.nativePrefs, a.nativeDraft = next, next
-			a.nativeStartupMessage = "长桥授权已保存，重新打开 OpenBar 后生效"
-			a.notify(a.nativeStartupMessage, "")
+			a.nativeStartupMessage = "长桥授权已保存，正在启动行情引擎"
+			a.beginNativeStartup()
 		})
 	})
 }

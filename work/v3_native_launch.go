@@ -211,6 +211,12 @@ func desktopNativeConfig(file string, p nativeDesktopPrefs) (v3feed.LocalOwnerCo
 	return v3feed.LocalOwnerConfig{DataDir: filepath.Join(filepath.Dir(file), "hub-v3", profile), Scope: "desktop-" + profile, ClientID: p.ClientID, ExpectedMemberID: p.MemberID, RetentionAllowed: p.RetentionAllowed && p.MemberID != ""}, nil
 }
 func openDesktopNative(file string) (nativeDesktopPrefs, *v3feed.LocalOwner, string) {
+	ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second)
+	defer cancel()
+	return openDesktopNativeContext(ctx,file)
+}
+
+func openDesktopNativeContext(ctx context.Context,file string) (nativeDesktopPrefs, *v3feed.LocalOwner, string) {
 	p, err := readDesktopNativePrefs(file)
 	if err != nil {
 		return p, v3feed.UnavailableLocalOwner(), "长桥本机配置无效，请检查设置"
@@ -219,8 +225,6 @@ func openDesktopNative(file string) (nativeDesktopPrefs, *v3feed.LocalOwner, str
 	if err != nil {
 		return p, v3feed.UnavailableLocalOwner(), "长桥数据目录不可用"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	defer cancel()
 	o, err := v3feed.OpenLocalOwner(ctx, c)
 	if err != nil {
 		return p, v3feed.UnavailableLocalOwner(), "长桥行情引擎启动失败，请检查授权及是否有其他 Hub 正在运行"

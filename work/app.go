@@ -244,6 +244,7 @@ type application struct {
 	v3NativeRestartOwner     *v3feed.LocalOwner
 	nativePrefs, nativeDraft nativeDesktopPrefs
 	nativeStartupMessage     string
+	nativeStart *nativeStartJob
 	nativeAuthBusy           bool
 	nativeAuthCancel         context.CancelFunc
 	nativeAuthDone           chan struct{}
@@ -370,6 +371,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		lang:           ownLanguage(),
 		menuPrice:      math.NaN(),
 	}
+	_ = embeddedHub.SetEnabled(set.HubV2 && !set.HubOff && !set.HubEmbeddedOff)
 	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
 	for _, ts := range set.Tabs {
 		t := &tab{tabSettings: ts}
@@ -411,9 +413,7 @@ func (a *application) syncHubConfig() {
 	}
 	if a.embeddedHub != nil {
 		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
-		if !a.set.HubV2 || a.set.HubOff {
-			_ = a.embeddedHub.Stop()
-		}
+		_ = a.embeddedHub.SetEnabled(a.hubResolverConfig().EmbeddedEnabled)
 	}
 	if a.hubResolver != nil {
 		a.hubResolver.Configure(a.hubResolverConfig())
@@ -421,6 +421,7 @@ func (a *application) syncHubConfig() {
 }
 
 func (a *application) close() {
+	a.stopNativeStartup()
 	a.closeNativeOAuth()
 	a.stopQuoteWatch()
 	a.resetV3PermissionView()
@@ -479,6 +480,7 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+	a.stopNativeStartup()
 	a.cancelNativeOAuth()
 	a.stopQuoteWatch()
 	a.resetV3PermissionView()

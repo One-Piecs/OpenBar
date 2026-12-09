@@ -167,3 +167,13 @@ cover independent credentials, selection and reauthorization after logout.
 Unified settings format baseline 1e454c0: ten affected Go files checked
 using the selected Go toolchain; eight changed. The one-shot formatter
 workflow is removed, and the Native compatibility gate covers them.
+
+Hot-start gate: committed settings and successful OAuth can launch a new
+Native Engine in a bounded worker without reopening OpenBar. The UI adopts
+one result, and abandoned workers close their unclaimed owners. Retention
+changes restart the owner using its original profile. Old V2 embedded
+admission is explicitly disabled before Native startup, including stale
+resolver snapshots; failed V2 drain is sticky until exit. The legacy UI
+regression test now edits drafts, confirms them and tests actual HTTP
+metadata rather than mutating live settings. Regional support remains a
+separate SDK gate. No release or live-account claim.

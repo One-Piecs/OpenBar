@@ -26,4 +26,8 @@ func init() {
 	en["V3 地址和令牌单独保存。显式外部地址优先；未配置外部地址时使用启用的内嵌引擎。连接失败不自动切换。"] = "V3 addresses and tokens are saved separately. Explicit external endpoints take priority; otherwise use the enabled built-in engine. Connection failure does not switch sources."
 	en["长桥行情引擎停止失败，请重新打开 OpenBar"] = "Could not stop the Longbridge engine. Reopen OpenBar."
 	en["已退出本机长桥登录，历史缓存保留"] = "Signed out locally. Historical cache retained."
+	en["长桥授权已取消，正在恢复此前配置"] = "Authorization cancelled; restoring the previous configuration."
+	en["长桥授权失败，正在恢复此前配置"] = "Authorization failed; restoring the previous configuration."
+	en["长桥授权已保存，正在启动行情引擎"] = "Authorization saved; starting the market data engine."
+	en["正在启动内嵌长桥行情引擎"] = "Starting the built-in Longbridge engine"
 }

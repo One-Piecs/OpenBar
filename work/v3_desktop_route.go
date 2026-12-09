@@ -38,7 +38,7 @@ func (a *application) applyHubDraft() error {
 	if a.hubDraft == a.currentHubConfig() {
 		return nil
 	}
-	if a.v3LocalChild || a.nativeAuthBusy || a.hubOAuthLoggingIn {
+	if a.v3LocalChild || a.nativeAuthBusy || a.nativeStart != nil || a.hubOAuthLoggingIn {
 		return v3feed.ErrInvalid
 	}
 	next := applyHubConfig(a.set, a.hubDraft)
@@ -53,9 +53,8 @@ func (a *application) applyHubDraft() error {
 		}
 		a.v3NativeOwner = nil
 	}
-	if wantNative && a.v3NativeOwner == nil {
-		a.v3NativeRestartOwner = v3feed.UnavailableLocalOwner()
-		a.notify(lang.T("重新打开 OpenBar 后启用内嵌长桥行情引擎。"), "")
+	if wantNative && a.v3NativeOwner == nil && a.embeddedHub != nil {
+		if err:=a.embeddedHub.SetEnabled(false);err!=nil{return err}
 	}
 	a.set = next
 	return nil
@@ -84,7 +83,7 @@ func logoutDesktopNativePrefs(file string, old nativeDesktopPrefs) (nativeDeskto
 	return state.nativeDesktopPrefs, nil
 }
 func (a *application) logoutNativeDesktop() {
-	if a.nativeAuthBusy || a.v3NativeOwner == nil {
+	if a.nativeAuthBusy || a.nativeStart != nil || a.v3NativeOwner == nil {
 		return
 	}
 	a.stopQuoteWatch()

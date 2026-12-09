@@ -310,8 +310,10 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 		}
 	}
 
-	a.set.HubURL = srv.URL
-	a.set.HubToken = "bad-token"
+	a.hubDraft.url = srv.URL
+	a.hubDraft.token = "bad-token"
+	click(t, tt, "确认")
+	openSettings(t, tt, "数据源")
 	a.spawn = func(f func()) { f() }
 	click(t, tt, "测试并查询行情")
 	a.spawn = func(func()) {}
@@ -320,7 +322,9 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 		t.Fatal("expected failed Hub metadata query status")
 	}
 
-	a.set.HubToken = "my-token"
+	a.hubDraft.token = "my-token"
+	click(t, tt, "确认")
+	openSettings(t, tt, "数据源")
 	a.spawn = func(f func()) { f() }
 	click(t, tt, "测试并查询行情")
 	a.spawn = func(func()) {}
@@ -342,8 +346,8 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 		}
 	}
 
-	a.set.HubEmbeddedOff = true
-	a.set.HubRegion = "cn"
+	a.hubDraft.embeddedOff = true
+	a.hubDraft.region = "cn"
 	click(t, tt, "确认")
 	s := loadSettings(a.file)
 	if !s.HubV2 || s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" || !s.HubEmbeddedOff || s.HubRegion != "cn" {
@@ -362,7 +366,7 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	}
 
 	openSettings(t, tt, "数据源")
-	a.set.HubOff = true
+	a.hubDraft.off = true
 	click(t, tt, "确认")
 	if !loadSettings(a.file).HubOff {
 		t.Fatal("expected HubOff persisted")
@@ -375,10 +379,10 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 	}
 
 	openSettings(t, tt, "数据源")
-	a.set.HubURL = "http://127.0.0.1:9999"
-	a.set.HubOff = false
-	a.set.HubEmbeddedOff = false
-	a.set.HubRegion = ""
+	a.hubDraft.url = "http://127.0.0.1:9999"
+	a.hubDraft.off = false
+	a.hubDraft.embeddedOff = false
+	a.hubDraft.region = ""
 	click(t, tt, "取消")
 	if a.set.HubURL != srv.URL || !a.set.HubOff || !a.set.HubEmbeddedOff || a.set.HubRegion != "cn" {
 		t.Fatalf("取消 left Hub settings dirty: %+v", a.set)
