@@ -261,18 +261,33 @@ func(c *Client) LoadRawMinute(ctx context.Context,d Dataset,i Interval)(Checkpoi
 	return c.load(ctx,d,i,d.Scope=="")
 }
 func (c *Client) load(ctx context.Context,d Dataset,i Interval,discover bool)(Checkpoint,error) {
+	return loadSnapshotPages(ctx,d,i,discover,c.maxBars,func(ctx context.Context,d Dataset,start,end int64,pin string)(snapshotPage,error){
+		q:=query(d)
+		q.Set("from",strconv.FormatInt(start,10))
+		q.Set("to",strconv.FormatInt(end,10))
+		if pin!=""{q.Set("cursor",pin)}
+		var p snapshotPage
+		err:=c.get(ctx,"/v3/snapshot",q,&p)
+		return p,err
+	})
+}
+
+// Both HTTP and Native readers use the same atomic snapshot assembly and
+// validation. The reader must return one bounded page at the requested pin.
+type snapshotReader func(context.Context,Dataset,int64,int64,string)(snapshotPage,error)
+
+func loadSnapshotPages(ctx context.Context,d Dataset,i Interval,discover bool,maxBars int,read snapshotReader)(Checkpoint,error) {
+	if ctx==nil||read==nil||maxBars<1||maxBars>10000{return Checkpoint{},ErrInvalid}
 	probe:=d
 	if discover{probe.Scope="scope-discovery"}
 	if !probe.valid() || !i.validFor(probe) { return Checkpoint{},ErrInvalid }
 	out := Checkpoint{Dataset:d,Interval:i,Bars:[]Observation{}}
-	q := query(d)
-	q.Set("to",strconv.FormatInt(i.End,10))
 	start := i.Start
 	var pin string
 	for k:=0;k<64;k++ {
-		q.Set("from",strconv.FormatInt(start,10))
-		var p snapshotPage
-		if err:=c.get(ctx,"/v3/snapshot",q,&p);err!=nil{return Checkpoint{},err}
+		if err:=ctx.Err();err!=nil{return Checkpoint{},err}
+		p,err:=read(ctx,d,start,i.End,pin)
+		if err!=nil{return Checkpoint{},err}
 		if discover&&pin==""{
 			candidate:=d;candidate.Scope=p.Dataset.Scope
 			if !candidate.valid()||candidate!=p.Dataset{return Checkpoint{},ErrInvalid}
@@ -282,17 +297,18 @@ func (c *Client) load(ctx context.Context,d Dataset,i Interval,discover bool)(Ch
 		e,eok:=parseCursor(d,p.EventCursor,false)
 		if !ok || !eok || s.db!=e.db || s.event!=e.event || p.Dataset!=d || p.Bars==nil || len(p.Bars)>pageLimit ||
 			(pin!="" && (pin!=p.Cursor || out.Cursor!=p.EventCursor)) {return Checkpoint{},ErrInvalid}
-		if pin=="" {pin=p.Cursor;out.Cursor=p.EventCursor;q.Set("cursor",pin)}
+		if pin=="" {pin=p.Cursor;out.Cursor=p.EventCursor}
 		prev:=start-1
 		for _,o:=range p.Bars {
 			at:=o.Bar.OpenAt
 			commit,_:=number(o.CommitID)
 			if !o.valid() || at<=prev || at<start || at>=i.End || commit>s.commit {return Checkpoint{},ErrInvalid}
 			out.Bars=append(out.Bars,o);prev=at
-			if len(out.Bars)>c.maxBars{return Checkpoint{},ErrLimit}
+			if len(out.Bars)>maxBars{return Checkpoint{},ErrLimit}
 		}
 		if p.NextFrom==nil {
-			if err:=out.validate(c.maxBars);err!=nil{return Checkpoint{},err}
+			if err:=out.validate(maxBars);err!=nil{return Checkpoint{},err}
+			if err:=ctx.Err();err!=nil{return Checkpoint{},err}
 			return out,nil
 		}
 		if len(p.Bars)!=pageLimit || *p.NextFrom<=prev || *p.NextFrom>=i.End {return Checkpoint{},ErrInvalid}

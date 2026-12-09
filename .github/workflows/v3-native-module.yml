@@ -8,6 +8,7 @@ on:
       - 'tools/v3-native-module-smoke.go.txt'
       - 'work/go.mod'
       - 'work/go.sum'
+      - 'work/market/v3feed/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 3c64211be771507e2bb0a6df33d8f36bb382b3c2
+          ref: 404246c273e79a5d5474f432dd67d8da099b59ca
           path: hub-native-source
           persist-credentials: false
       - uses: actions/setup-go@v5

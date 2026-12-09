@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "3c64211be771507e2bb0a6df33d8f36bb382b3c2"
+PIN = "404246c273e79a5d5474f432dd67d8da099b59ca"
 HUB = "github.com/One-Piecs/longbridge-hub/v3"
 SDK = "github.com/longbridge/openapi-go"
 PROTOCOL = "github.com/longbridge/openapi-protocol/go"
@@ -80,10 +80,10 @@ def main():
         shutil.copyfile(probe / "go.mod", mod)
         shutil.copyfile(probe / "go.sum", work / "candidate.sum")
         run("go", "test", "-modfile=" + str(mod), "-mod=mod",
-            "-race", "-count=1", "-tags=hub_native_sdk",
+            "-race", "-count=1", "-tags=hub_native_sdk,openbar_v3_native",
             "./market", "./market/v3feed", "./market/v3child", cwd=ROOT / "work")
         run("go", "vet", "-modfile=" + str(mod), "-mod=mod",
-            "-tags=hub_native_sdk", "./market/...", cwd=ROOT / "work")
+            "-tags=hub_native_sdk,openbar_v3_native", "./market/...", cwd=ROOT / "work")
     require(all((ROOT / "work" / name).read_bytes() == data for name, data in original.items()),
             "tracked application module changed")
     require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),

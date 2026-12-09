@@ -25,3 +25,15 @@ explicit Native Adapter and lifecycle acceptance step.
 Code format policy for new/modified Go files: run the repository's
 selected Go toolchain gofmt before committing, then verify gofmt -l
 is empty on those files. The Hub has a full tracked-source format gate.
+
+## P5.3 direct snapshot candidate
+
+Pin updated to 404246c273e79a5d5474f432dd67d8da099b59ca for the Go checkout formatting fix.
+NativeClient is compiled only under openbar_v3_native and hub_native_sdk,
+borrows a started Engine, and reuses the HTTP client's snapshot assembly and
+revision transition validation. It converts typed IDs into the existing
+checkpoint cursor representation; explicit scope and cursor hash checks
+prevent cross-dataset adoption. A synthetic multipage and correction fixture
+and a real missing-authorization Engine exercise the candidate path.
+The ordinary desktop chart route is unchanged. Sync, quote, factor,
+application lifecycle and final module adoption are subsequent gates.
