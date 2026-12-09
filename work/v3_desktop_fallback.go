@@ -55,7 +55,7 @@ var nativePullGate struct {
 func reserveNativeQuotePull(now time.Time) bool {
 	nativePullGate.Lock()
 	defer nativePullGate.Unlock()
-	if !nativePullGate.last.IsZero() && now.Sub(nativePullGate.last) < time.Minute {
+	if !nativePullGate.last.IsZero() && now.Sub(nativePullGate.last) < nativeQuotePullInterval {
 		return false
 	}
 	nativePullGate.last = now
@@ -174,4 +174,37 @@ func (a *application) v3DisplayQuoteLabel(sym string, now time.Time) string {
 		return fallbackSourceLabel(a.v3FallbackQuotes[sym].source) + " | quote snapshot"
 	}
 	return "Hub V3: no recent provider quote"
+}
+
+
+const (
+	nativeQuotePullInterval     = 20 * time.Second
+	nativeFallbackProbeInterval = 60 * time.Second
+)
+
+var errNativeRecovery = errors.New("native provider history recovered")
+
+// Probe before leaving a functioning backup chart. During the US regular
+// session a stale 1m response is not sufficient evidence of recovery.
+func nativeFallbackReady(ctx context.Context, primary market.Feed, sym, iv string, now time.Time) bool {
+	call, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rows, err := primary.Klines(call, sym, iv, 0, 4)
+	if err != nil || len(rows) == 0 || ctx.Err() != nil {
+		return false
+	}
+	last := rows[len(rows)-1]
+	if last.T <= 0 || last.T > now.UnixMilli() || last.C <= 0 || math.IsNaN(last.C) || math.IsInf(last.C, 0) {
+		return false
+	}
+	if market.IsUSStock(sym) && iv == "1m" && market.USSession(now.UnixMilli()) == market.SessionRegular {
+		at := now.In(newYork)
+		if at.Weekday() >= time.Monday && at.Weekday() <= time.Friday {
+			open := time.Date(at.Year(), at.Month(), at.Day(), 9, 30, 0, 0, newYork)
+			if now.After(open.Add(3*time.Minute)) && now.UnixMilli()-last.T > 3*60_000 {
+				return false
+			}
+		}
+	}
+	return true
 }

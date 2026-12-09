@@ -142,3 +142,39 @@ func TestETHFallbackUsesFreshChartPriceNotDailyQuote(t *testing.T) {
 		t.Fatal("expired stream displayed as fresh")
 	}
 }
+
+
+func TestNativeFallbackProbeRejectsStaleRegularHistory(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 15, 0, 0, newYork)
+	feed := &desktopFallbackFixture{bars: []market.Bar{{T: now.Add(-10*time.Minute).UnixMilli(), C: 100}}}
+	if nativeFallbackReady(context.Background(), feed, "US:AAPL", "1m", now) {
+		t.Fatal("stale history recovered")
+	}
+	feed.bars[0].T = now.Add(-time.Minute).UnixMilli()
+	if !nativeFallbackReady(context.Background(), feed, "US:AAPL", "1m", now) {
+		t.Fatal("fresh history rejected")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if nativeFallbackReady(ctx, feed, "US:AAPL", "1m", now) {
+		t.Fatal("canceled chart recovered")
+	}
+}
+
+func TestNativeQuoteLeaseDoesNotExpireAfter32Renewals(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	runNativeQuoteSessionsWithWait(ctx, func() liveSessionEnd {
+		calls++
+		if calls == 40 {
+			cancel()
+		}
+		return liveRenew
+	}, func(ctx context.Context, _ time.Duration) bool {
+		return ctx.Err() == nil
+	})
+	if calls != 40 {
+		t.Fatal(calls)
+	}
+}

@@ -679,6 +679,21 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 }
 
 func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string, needInfo bool, primary v3ChartFeed, primaryErr error) {
+	for ctx.Err() == nil {
+		err := a.feedOrdinaryAttempt(ctx, f, feed, sym, iv, needInfo, primary, primaryErr)
+		if ctx.Err() != nil || err == nil || primary.fallback == nil {
+			return
+		}
+		needInfo = false
+		if errors.Is(err, errNativeRecovery) {
+			feed, primaryErr = nativeDesktopChart{primary}, nil
+		} else {
+			feed, primaryErr = primary.fallback, err
+		}
+	}
+}
+
+func (a *application) feedOrdinaryAttempt(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string, needInfo bool, primary v3ChartFeed, primaryErr error) error {
 	fallback := primaryErr != nil
 	_, native := feed.(nativeDesktopChart)
 	if needInfo {
@@ -689,21 +704,20 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 		source = market.FeedSource(feed)
 	}
 	if ctx.Err() != nil {
-		return
+		return nil
 	}
 	if native && (err != nil || len(bars) == 0) {
 		if err == nil {
 			err = errors.New("native provider returned no candles")
 		}
-		a.feedOrdinary(ctx, f, primary.fallback, sym, iv, false, primary, err)
-		return
+		return err
 	}
 	if fallback && (err != nil || len(bars) == 0) {
 		if err == nil {
 			err = errors.New("fallback returned no candles")
 		}
 		a.publishV3Chart(ctx, f, primary, nil, errors.Join(primaryErr, err))
-		return
+		return nil
 	}
 	a.post(func() {
 		if ctx.Err() != nil || a.feeds[f.key] != f {
@@ -713,10 +727,10 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 			f.feed = feed
 			a.each(f, func() { a.streamSource = market.FeedSource(feed) })
 		}
-		if fallback {
+		if fallback || (native && f.v3Fallback) {
 			// Replace the entire series, never append a backup provider to
 			// the V3 snapshot or retain its provisional display ticket.
-			f.feed, f.v3Fallback = feed, true
+			f.feed, f.v3Fallback = feed, fallback
 			f.feedEpoch++
 			f.recovering = false
 			f.v3Bars, f.v3QuoteBasis = nil, nil
@@ -734,7 +748,12 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 				a.err, a.older = "", false
 				a.scale = prices{}
 				a.view.offset = a.home()
-				a.streamSource = fallbackSourceLabel(source)
+				a.streamSource = source
+				if fallback {
+					a.streamSource = fallbackSourceLabel(source)
+				}
+				a.stream = reconnecting
+				a.streamReceivedAt = time.Time{}
 			})
 		}
 		if err == nil && len(bars) > 0 {
@@ -762,9 +781,10 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 		}
 	})
 	if err != nil {
-		return
+		return nil
 	}
 	pause := time.Second
+	nextProbe := time.Now().Add(nativeFallbackProbeInterval)
 	for {
 		heard := false
 		onBar := func(bar market.Bar, closed bool, at int64, source string) {
@@ -812,8 +832,13 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 			})
 		}
 		var streamErr error
+		streamCtx := ctx
+		cancelStream := func() {}
+		if fallback && primary.owner != nil {
+			streamCtx, cancelStream = context.WithDeadline(ctx, nextProbe)
+		}
 		if chart, ok := feed.(nativeDesktopChart); ok {
-			streamErr = chart.StreamDisplay(ctx, sym, iv, func(rows []market.Bar, source string) {
+			streamErr = chart.StreamDisplay(streamCtx, sym, iv, func(rows []market.Bar, source string) {
 				a.post(func() {
 					if ctx.Err() != nil || a.feeds[f.key] != f {
 						return
@@ -851,21 +876,27 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 		} else if sourced, ok := feed.(interface {
 			StreamWithSource(context.Context, string, string, func(market.Bar, bool, int64, string)) error
 		}); ok {
-			streamErr = sourced.StreamWithSource(ctx, sym, iv, onBar)
+			streamErr = sourced.StreamWithSource(streamCtx, sym, iv, onBar)
 		} else {
-			streamErr = feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, at int64) {
+			streamErr = feed.Stream(streamCtx, sym, iv, func(bar market.Bar, closed bool, at int64) {
 				onBar(bar, closed, at, market.FeedSource(feed))
 			})
 		}
+		cancelStream()
 		if ctx.Err() != nil {
-			return
+			return nil
+		}
+		if fallback && primary.owner != nil && !time.Now().Before(nextProbe) {
+			nextProbe = time.Now().Add(nativeFallbackProbeInterval)
+			if nativeFallbackReady(ctx, nativeDesktopChart{primary}, sym, iv, time.Now()) {
+				return errNativeRecovery
+			}
 		}
 		if native {
 			if streamErr == nil {
 				streamErr = errors.New("native candle display ended")
 			}
-			a.feedOrdinary(ctx, f, primary.fallback, sym, iv, false, primary, streamErr)
-			return
+			return streamErr
 		}
 		if heard {
 			pause = time.Second
@@ -876,7 +907,7 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 		})
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)

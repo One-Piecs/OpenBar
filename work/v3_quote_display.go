@@ -88,6 +88,9 @@ func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 			continue
 		}
 		s, e := v3ChartSymbol(sym)
+		if native {
+			s, e = nativeDesktopSymbol(sym)
+		}
 		if e != nil {
 			continue
 		}
@@ -96,7 +99,7 @@ func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 		}
 		names[s] = sym
 		symbols = append(symbols, s)
-		if len(symbols) == v3feed.MaxQuoteSymbols {
+		if !native && len(symbols) == v3feed.MaxQuoteSymbols {
 			break
 		}
 	}
@@ -110,12 +113,15 @@ func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 			return
 		}
 		defer c.Close()
+		next := 0
 		for {
 			if ctx.Err() != nil {
 				return
 			}
 			if (native && reserveNativeQuotePull(time.Now())) || (!native && reserveV3QuotePull(time.Now())) {
-				quotes, e := c.FetchQuotes(ctx, symbols)
+				batch := symbols[next:min(next+v3feed.MaxQuoteSymbols, len(symbols))]
+				quotes, e := c.FetchQuotes(ctx, batch)
+				next = (next + len(batch)) % len(symbols)
 				a.post(func() {
 					if ctx.Err() != nil || a.set.HubV2 || a.set.HubOff {
 						return
@@ -127,7 +133,17 @@ func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 						}
 					}
 					if native {
-						a.v3PulledQuotes = dst
+						if a.v3PulledQuotes == nil {
+							a.v3PulledQuotes = make(map[string]v3feed.Quote)
+						}
+						for _, s := range batch {
+							sym := names[s]
+							if q, ok := dst[sym]; ok {
+								a.v3PulledQuotes[sym] = q
+							} else if e == nil {
+								delete(a.v3PulledQuotes, sym)
+							}
+						}
 					} else {
 						a.v3DisplayQuotes = dst
 					}
@@ -136,10 +152,14 @@ func (a *application) startV3DisplayQuotes(ctx context.Context, list []string) {
 					return
 				}
 			}
+			interval := time.Minute
+			if native {
+				interval = nativeQuotePullInterval
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(time.Minute):
+			case <-time.After(interval):
 			}
 		}
 	})
@@ -152,6 +172,11 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 		return a.lastPrice()
 	}
 	q, has := a.displayQuote(a.symbol)
+	if a.nativeDesktopChartActive() && a.share != nil && !a.share.v3Fallback {
+		if _, ok := a.currentV3Quote(a.symbol, time.Now()); !ok {
+			has = false
+		}
+	}
 	if has {
 		if q.Open > 0 {
 			return q.Last, q.Open, q.Last/q.Open - 1, true, true
@@ -182,6 +207,9 @@ func (a *application) chartDisplayPriceLabel() string {
 			label += fmt.Sprintf(" | raw quote samples: %g–%g (%d); not candle OHLCV", p.Low, p.High, p.Samples)
 		}
 		return label
+	}
+	if a.nativeDesktopChartActive() {
+		return a.streamSource + " | latest candle close (not a provider quote)"
 	}
 	if _, ok := a.fallbackDisplayTicker(a.symbol, time.Now()); ok {
 		return fallbackSourceLabel(a.v3FallbackQuotes[a.symbol].source)
