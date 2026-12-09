@@ -22,7 +22,7 @@ type nativeDesktopCandleReader interface {
 }
 
 func (f nativeDesktopChart) FeedSource() string {
-	return "Longbridge Hub V3 (provider candles, polling)"
+	return "Longbridge Hub V3 (provider candles)"
 }
 
 func (f nativeDesktopChart) Klines(ctx context.Context, sym, iv string, end int64, limit int) ([]market.Bar, error) {
@@ -105,4 +105,117 @@ func (a *application) nativeDesktopChartActive() bool {
 	}
 	_, ok := a.share.feed.(nativeDesktopChart)
 	return ok
+}
+
+const (
+	nativeCandlePushSource = "Longbridge Hub V3 (trade stream)"
+	nativeCandlePollSource = "Longbridge Hub V3 (provider polling)"
+)
+
+type nativeDesktopCandleStreamer interface {
+	DesktopCandleStream(context.Context, string, string, string, int, func(v3feed.DesktopCandleEvent) error) error
+}
+
+// StreamDisplay preserves snapshot replacement and reconnect state across the
+// Native boundary. Unsupported basis/period stays on provider-forward polling;
+// other failures propagate to the existing Yahoo/Eastmoney fallback.
+func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, snapshot func([]market.Bar, string), bar func(market.Bar, bool, int64, string), stale func()) error {
+	symbol, err := v3ChartSymbol(sym)
+	if err != nil {
+		return err
+	}
+	if iv != "1m" || f.extended || !market.IsUSStock(sym) {
+		return f.Stream(ctx, sym, iv, func(b market.Bar, closed bool, at int64) { bar(b, closed, at, nativeCandlePollSource) })
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		client, err := f.owner.Client(1000)
+		if err != nil {
+			return err
+		}
+		stream, ok := client.(nativeDesktopCandleStreamer)
+		if ok {
+			err = stream.DesktopCandleStream(ctx, symbol, iv, "regular", 1000, func(event v3feed.DesktopCandleEvent) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				switch event.Kind {
+				case "snapshot":
+					rows, err := desktopProviderBars(event.Bars)
+					if err != nil || len(rows) == 0 {
+						return v3feed.ErrInvalid
+					}
+					snapshot(rows, nativeCandlePushSource)
+				case "bar":
+					if event.Bar == nil {
+						return v3feed.ErrInvalid
+					}
+					rows, err := desktopProviderBars([]v3feed.Bar{*event.Bar})
+					if err != nil {
+						return err
+					}
+					b := rows[0]
+					// LocalClosed is not provider confirmation. Display-only
+					// correction stays separate from the alert price path.
+					b.Finality = market.FinalityProvisional
+					if event.Quality == "provider_corrected" {
+						b.Finality = market.FinalityConfirmed
+					}
+					bar(b, event.Quality == "provider_corrected", time.Now().UnixMilli(), nativeCandlePushSource)
+				case "reconnecting":
+					stale()
+				case "bootstrap", "gap":
+					// Hub owns bounded gap repair; no fabricated bars.
+				default:
+					return v3feed.ErrInvalid
+				}
+				return nil
+			})
+		} else {
+			err = v3feed.ErrNativeCandleStreamUnsupported
+		}
+		client.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !errors.Is(err, v3feed.ErrNativeCandleStreamUnsupported) {
+			if err == nil {
+				return errors.New("native candle stream ended")
+			}
+			return err
+		}
+		// A price-basis guard can reject the first minute or a corporate
+		// action. Replace the entire display with provider-forward rows.
+		stale()
+		rows, err := f.Klines(ctx, sym, iv, 0, 1000)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return errors.New("native candle poll returned no rows")
+		}
+		snapshot(rows, nativeCandlePollSource)
+		for polls := 0; ; polls++ {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(15 * time.Second):
+			}
+			rows, err := f.Klines(ctx, sym, iv, 0, 4)
+			if err != nil {
+				return err
+			}
+			if len(rows) == 0 {
+				return errors.New("native candle poll returned no rows")
+			}
+			for _, b := range rows {
+				bar(b, false, time.Now().UnixMilli(), nativeCandlePollSource)
+			}
+			if polls >= 3 && market.USSession(time.Now().UnixMilli()) == market.SessionRegular {
+				break
+			}
+		}
+	}
 }

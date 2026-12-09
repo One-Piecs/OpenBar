@@ -802,7 +802,7 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 						a.quotes[sym] = q
 					}
 				})
-				if previous > 0 && bar.T-previous > a.intervalMs() {
+				if source != nativeCandlePushSource && previous > 0 && bar.T-previous > a.intervalMs() {
 					a.recoverFeedGap(f, feed, sym, iv, previous, bar.T)
 				}
 				if !fallback && !native && len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {
@@ -812,7 +812,43 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 			})
 		}
 		var streamErr error
-		if sourced, ok := feed.(interface {
+		if chart, ok := feed.(nativeDesktopChart); ok {
+			streamErr = chart.StreamDisplay(ctx, sym, iv, func(rows []market.Bar, source string) {
+				a.post(func() {
+					if ctx.Err() != nil || a.feeds[f.key] != f {
+						return
+					}
+					f.feedEpoch++
+					f.recovering = false
+					f.bootstrapChecked = true
+					a.each(f, func() {
+						a.cancelCellWaveRequests()
+						a.resetWaveReplayState()
+						a.gen++
+						clear(a.series)
+						a.replay, a.glide = replayState{}, glide{}
+						a.bars = slices.Clone(rows)
+						a.atStart = len(rows) < 1000
+						a.stream = reconnecting
+						a.streamSource = source
+						a.streamReceivedAt = time.Time{}
+						a.err = ""
+					})
+				})
+			}, onBar, func() {
+				a.post(func() {
+					if ctx.Err() != nil || a.feeds[f.key] != f {
+						return
+					}
+					f.feedEpoch++
+					f.recovering = false
+					a.each(f, func() {
+						a.stream = reconnecting
+						a.streamReceivedAt = time.Time{}
+					})
+				})
+			})
+		} else if sourced, ok := feed.(interface {
 			StreamWithSource(context.Context, string, string, func(market.Bar, bool, int64, string)) error
 		}); ok {
 			streamErr = sourced.StreamWithSource(ctx, sym, iv, onBar)
@@ -826,7 +862,7 @@ func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed mark
 		}
 		if native {
 			if streamErr == nil {
-				streamErr = errors.New("native candle polling ended")
+				streamErr = errors.New("native candle display ended")
 			}
 			a.feedOrdinary(ctx, f, primary.fallback, sym, iv, false, primary, streamErr)
 			return

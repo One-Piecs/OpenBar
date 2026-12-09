@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "590097cdc5bbf728e4029f9774490b3c4a920228"
+PIN = "0177a6560a01c6bd993c33640ee3e5bd1ecf70d4"
 HUB = "github.com/One-Piecs/longbridge-hub/v3"
 SDK = "github.com/longbridge/openapi-go"
 PROTOCOL = "github.com/longbridge/openapi-protocol/go"
@@ -50,7 +50,7 @@ def main():
         "factor_http.go", "raw_roll.go", "market_client.go",
         "native_projection.go", "native_projection_test.go",
         "local_owner.go", "local_owner_verified.go", "local_owner_stock.go",
-        "local_owner_test.go", "raw_daily.go", "native_desktop_candles.go")]
+        "local_owner_test.go", "raw_daily.go", "native_desktop_candles.go", "desktop_candle_event.go", "desktop_candle_event_test.go")]
     sources.extend(ROOT / "work" / name for name in (
         "v3_chart_feed.go", "main.go", "app.go", "settings_view.go",
         "v3_remote.go", "v3_quote_display.go", "v3_quote_sse.go",
