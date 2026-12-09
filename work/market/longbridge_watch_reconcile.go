@@ -53,7 +53,7 @@ func(p *hubWatchReferencePool)reconcileQuotes(ctx context.Context,ep LongbridgeE
 	query,cancel:=context.WithTimeout(ctx,8*time.Second)
 	defer cancel()
 	var r hubQuoteSnapshotResponse
-	params:=url.Values{"symbols":{strings.Join(names,",")},"fresh":{"1"}}
+	params:=url.Values{"symbols":{strings.Join(names,",")},"fresh":{"1"},"priority":{"low"}}
 	if err:=p.h.getOnce(query,ep.Base,ep.Token,"/v1/quote",params,&r);err!=nil||query.Err()!=nil||!r.verifiedFresh()||!p.h.endpointCurrent(ep){return}
 	for _,row:=range r.Quotes{
 		for _,m:=range bySymbol[row.Symbol]{

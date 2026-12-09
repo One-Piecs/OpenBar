@@ -652,8 +652,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		feed=lb // chart-local copy; Watch/other Feed consumers are unchanged.
 		var source market.ChartSource
 		var verified bool
-		bars,source,verified,err=lb.ChartSeedWithStatus(ctx,sym,iv)
-		if err==nil{initialSource=f.beginMarketSource(source,lb.VendorOHLCV,!verified)}
+		bars,source,verified,err=lb.ChartSeedWithStatus(ctx,sym,iv,func(reason string){f.marketDiagnostic.Store(&reason)})
+		if err==nil{
+			initialSource=f.beginMarketSource(source,lb.VendorOHLCV,!verified)
+			if source==market.ChartHub&&verified{f.marketDiagnostic.Store(nil)}
+		}
 	}else{bars,err=feed.Klines(ctx,sym,iv,0,1000)}
 	if ctx.Err() != nil {
 		return
@@ -678,6 +681,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		if err == nil {
 			if initialSource!=nil&&initialSource.vendorOHLCV&&!initialSource.vendorSeedPending.Load() {
 				initialSource.lastVendorAt=time.Now().UnixMilli()
+				if len(bars)>0{initialSource.vendorTail=bars[len(bars)-1]}
 				if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
 			}
 			a.seedIndicatorAlerts(sym, iv, bars)
@@ -787,7 +791,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
 					})
 				},
-				SwitchSeed:func(source market.ChartSource,rows []market.Bar,verified bool){a.replaceMarketSource(ctx,f,sym,iv,source,rows,lb.VendorOHLCV,!verified)},
+				Diagnostic:func(reason string){f.marketDiagnostic.Store(&reason)},
+				SwitchSeed:func(source market.ChartSource,rows []market.Bar,verified bool){
+					if source==market.ChartHub&&verified{f.marketDiagnostic.Store(nil)}
+					a.replaceMarketSource(ctx,f,sym,iv,source,rows,lb.VendorOHLCV,!verified)
+				},
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

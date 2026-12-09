@@ -37,6 +37,8 @@ type Longbridge struct {
 	// VendorOHLCV is a chart-only policy: raw vendor snapshots own the series.
 	VendorOHLCV bool
 	freshSnapshot bool
+	// Background reconciliation yields quota to user-initiated recovery.
+	LowPriority bool
 }
 
 func normalizeHubBase(raw string) string {
@@ -153,6 +155,8 @@ var errHubUnverifiedCandles=errors.New("longbridge hub: candle recovery returned
 
 type hubStatusError struct {
 	status int
+	code string
+	upstreamCode int
 }
 
 func (e hubStatusError) Error() string {
@@ -203,7 +207,9 @@ func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return hubStatusError{status: res.StatusCode}
+		var envelope struct{Error struct{Code string `json:"code"`; UpstreamCode int `json:"upstreamCode"`} `json:"error"`}
+		_ = json.UnmarshalRead(io.LimitReader(res.Body,4096),&envelope)
+		return hubStatusError{status:res.StatusCode,code:safeHubDiagnosticCode(envelope.Error.Code),upstreamCode:envelope.Error.UpstreamCode}
 	}
 	return json.UnmarshalRead(io.LimitReader(res.Body, 8<<20), out)
 }
@@ -529,6 +535,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	}
 	adjust := h.adjustForPeriod(symbol,interval)
 	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(reqCount)}, "adjust": {adjust}}
+	if h.LowPriority{q.Set("priority","low")}
 	if s := h.usSession(symbol, interval); s != "" {
 		q.Set("session", s)
 	}

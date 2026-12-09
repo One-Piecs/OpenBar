@@ -445,7 +445,9 @@ func (a *application) status(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Text(c, text).FontSize(12).TextColor(t.TextMuted).SingleLine()
 		}
 	})
-	if d := a.delay(); d > 0 {
+	if detail:=a.marketDataDiagnostic();detail!=""&&!a.replay.active{
+		row.Tooltip(text+"\n"+detail)
+	}else if d := a.delay(); d > 0 {
 		row.Tooltip(lang.F("%s的行情免费的都晚 %d 分钟：价格是交易所的真实成交，只是晚到", lateWhat(a.symbol), int(d.Minutes())))
 	}
 }

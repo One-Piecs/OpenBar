@@ -62,8 +62,8 @@ func (h Longbridge) ChartSeed(ctx context.Context,symbol,interval string)([]Bar,
 
 // ChartSeedWithStatus distinguishes a display-only Hub bootstrap from
 // a verified vendor seed. Only the primary chart consumes pending seeds.
-func(h Longbridge)ChartSeedWithStatus(ctx context.Context,symbol,interval string)([]Bar,ChartSource,bool,error){
-	return h.chartSeedFromWithStatus(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary})
+func(h Longbridge)ChartSeedWithStatus(ctx context.Context,symbol,interval string,diagnose ...func(string))([]Bar,ChartSource,bool,error){
+	return h.chartSeedFromWithStatus(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary},diagnose...)
 }
 
 // FreshChartSeed retries smaller official pages within one bounded budget.
@@ -89,7 +89,10 @@ func(h Longbridge)FreshChartSeed(ctx context.Context,symbol,interval string,limi
 	return nil,failures
 }
 
-func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval string,sources []ChartSource)([]Bar,ChartSource,bool,error){
+func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval string,sources []ChartSource,diagnose ...func(string))([]Bar,ChartSource,bool,error){
+	report:=func(err error){
+		if err!=nil&&ctx.Err()==nil&&len(diagnose)>0&&diagnose[0]!=nil{diagnose[0](HubDiagnostic(err))}
+	}
 	var failures error
 	for _,source:=range sources{
 		if ctx.Err()!=nil{return nil,source,false,ctx.Err()}
@@ -97,6 +100,7 @@ func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval st
 			rows,err:=h.FreshChartSeed(ctx,symbol,interval,1000)
 			if err==nil&&len(rows)>0{return rows,source,true,nil}
 			failures=errors.Join(failures,err)
+			report(err)
 			// A valid ordinary Hub seed is still useful for display while
 			// waiting for fresh data. Never call it verified or merge it
 			// into the eventual official replacement.
@@ -105,12 +109,14 @@ func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval st
 			stop()
 			if err==nil&&len(rows)>0{return rows,source,false,nil}
 			failures=errors.Join(failures,err)
+			report(err)
 			continue
 		}
 		rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
 		if err==nil&&len(rows)>0{return rows,source,true,nil}
 		if err==nil{err=fmt.Errorf("empty chart seed")}
 		failures=errors.Join(failures,err)
+		if source==ChartHub{report(err)}
 	}
 	if failures==nil{failures=fmt.Errorf("chart seed unavailable")}
 	return nil,0,false,failures
@@ -179,6 +185,7 @@ type ChartStreamHooks struct {
 	Integrity func(CandleIntegrityNotice)
 	Switch func(ChartSource,[]Bar)
 	SwitchSeed func(ChartSource,[]Bar,bool) // verified flag for the primary chart
+	Diagnostic func(string) // sanitized failure information, not raw credentials
 }
 
 // StreamChart changes provider only after retrieving a replacement seed.
@@ -194,7 +201,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 		var err error
 		verified:=true
 		if hooks.SwitchSeed!=nil{
-			rows,next,verified,err=h.chartSeedFromWithStatus(ctx,symbol,interval,sources)
+			rows,next,verified,err=h.chartSeedFromWithStatus(ctx,symbol,interval,sources,hooks.Diagnostic)
 		}else{
 			rows,next,err=h.chartSeedFrom(ctx,symbol,interval,sources)
 		}
@@ -228,6 +235,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}
 			if err==nil || errors.Is(err,errHubResync){return err}
+			if hooks.Diagnostic!=nil{hooks.Diagnostic(HubDiagnostic(err))}
 			if h.VendorOHLCV {
 				// A broken aggregation socket does not disprove the official
 				// REST data path. Retain the source and let the chart's single
@@ -236,6 +244,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 				rows,probeErr:=h.FreshKlines(probe,symbol,interval,2)
 				cancel()
 				if probeErr==nil&&len(rows)>0{return errHubResync}
+				if hooks.Diagnostic!=nil{hooks.Diagnostic(HubDiagnostic(probeErr))}
 				// A cached Hub read proves the route is still serving this
 				// series, not that its candles are fresh. Keep the current
 				// chart and its stale-data gate; do not replace its OHLCV.

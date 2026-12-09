@@ -350,6 +350,9 @@ func(a *application)requestQuoteCandleRecovery(q market.Ticker,now int64){
 		iv,ok:=market.ParseInterval(c.interval)
 		if !ok||!iv.Intraday(){continue}
 		last:=c.bars[len(c.bars)-1]
+		if epoch.vendorOHLCV&&q.HubSession!=""{
+			epoch.vendorObserveQuote(q.ExchangeTime,now,iv.Ms())
+		}
 		if q.ExchangeTime>=last.T&&(q.Last!=last.C||q.ExchangeTime>=last.T+iv.Ms()){
 			if epoch.vendorOHLCV{epoch.vendorActivity.Store(now)}
 			f.requestPreviewRecovery(c.interval,now)

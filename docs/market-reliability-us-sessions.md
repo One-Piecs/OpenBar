@@ -368,3 +368,47 @@ when the same Hub can still serve the series; the existing verified
 chart is retained and may become stale. If both Hub paths fail,
 normal fallback remains available. A scoped fresh HTTP 5xx does not
 evict the resolver's endpoint; normal readiness checks still apply.
+
+## Vendor tail progress and safe diagnostics
+
+A successful fresh read is not proof that the upstream tail is current.
+An eligible recent Hub quote past the vendor bucket boundary starts a
+15-second divergence grace; repeated stale successful responses do not
+clear it. A vendor row covering the quote time clears it, with no quote
+OHLCV synthesis. The existing stale gate blocks signals and rearms the
+short pull. The status tooltip shows provider, official last OHLCV/time,
+quote timestamp and sanitized HTTP/vendor error code. Routine 60-second
+history audits and Watch refreshes use low scheduler priority; focus,
+short chart recovery and pending seeds retain high priority. This is a
+progress diagnostic, not proof of equality with the broker's App feed.
+
+## Independent official CLI parity check
+
+The official longbridge-terminal CLI command uses HTTP POST
+/quote/candlesticks, while Hub uses the protobuf WebSocket QueryCandlestick.
+The official TUI uses Rust SDK candlesticks and merges by timestamp.
+These are distinct paths; neither is assumed equal to the consumer app
+without actual observations. Source: https://github.com/longbridge/longbridge-terminal
+(src/cli/quote.rs, src/cli/quote_http/mod.rs, src/tui/kline.rs).
+
+Capture both responses close together, using the same account, symbol,
+period, adjustment and session. Example for the most recent US 1m rows:
+
+```sh
+longbridge kline MUU.US --period 1m --count 200 --adjust none --session intraday --format json > cli.json
+curl -fsS -H "Authorization: Bearer $HUB_TOKEN" 'http://127.0.0.1:44130/v1/kline?symbol=MUU.US&period=1m&count=200&adjust=none&session=intraday&fresh=1' > hub.json
+python3 tools/longbridge_parity.py --cli cli.json --hub hub.json --symbol MUU.US --period 1m --adjust none --session intraday --start 2026-12-09T11:00:00-05:00 --end 2026-12-09T11:05:00-05:00 --min-bars 5
+```
+
+The example window is the reported historical incident; use it only if
+both captures cover it, otherwise use a recent common closed window.
+For a historical incident use CLI history and a matching fresh history
+capture with explicitly verified response provenance; the checker
+currently requires the /v1/kline fresh envelope. Repeat with all for ETH.
+The checker compares exact Decimal OHLCV, time and session, rejects
+duplicates, cache/stream responses and invalid input. CLI capture
+parameters are operator-attested because CLI JSON does not echo them.
+Do not share credentials. A match only covers the requested closed
+window, and cannot prove current candle or consumer-app parity.
+No CLI binary is needed in production. Run synthetic tests with
+python3 -m unittest discover -s tools -p test_longbridge_parity.py.

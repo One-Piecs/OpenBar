@@ -67,3 +67,15 @@ func TestMarketVendorPendingSeedCannotClaimFreshness(t *testing.T){
 	e.vendorSeedPending.Store(false)
 	if active,stale:=a.marketVendorStatus(101_000);!active||stale{t.Fatal("verified seed failed freshness gate")}
 }
+
+func TestMarketVendorSuccessfulButLaggedSnapshot(t *testing.T){
+	e:=&marketSourceEpoch{vendorOHLCV:true,lastVendorAt:120_000,vendorTail:market.Bar{T:60_000}}
+	e.vendorObserveQuote(120_000,120_000,60_000)
+	e.vendorObserveQuote(125_000,125_000,60_000)
+	if e.vendorStale(134_999){t.Fatal("grace lost")}
+	e.lastVendorAt=135_000 // another successful HTTP read of the same stale tail
+	if !e.vendorStale(135_000){t.Fatal("successful old OHLCV hid lag")}
+	e.vendorTail=market.Bar{T:120_000}
+	e.vendorCheckLag(136_000,60_000)
+	if e.vendorStale(136_000){t.Fatal("vendor catchup did not clear lag")}
+}

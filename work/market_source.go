@@ -15,6 +15,9 @@ type marketSourceEpoch struct{
 	source market.ChartSource
 	vendorOHLCV bool // immutable for this source generation
 	vendorSeedPending atomic.Bool
+	vendorQuoteAt int64 // UI-thread, latest eligible Hub quote exchange time
+	vendorLagSince int64 // UI-thread, first unresolved quote/tail discrepancy
+	vendorTail market.Bar // last applied official snapshot row, not preview
 	vendorActivity atomic.Int64
 	vendorHealthPending atomic.Bool
 	vendorWasStale bool // UI-thread transition tracking
@@ -51,6 +54,7 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 		f.closedThrough=0
 		if token.vendorOHLCV&&!token.vendorSeedPending.Load() {
 			token.lastVendorAt=time.Now().UnixMilli()
+			if len(rows)>0{token.vendorTail=rows[len(rows)-1]}
 			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){token.vendorAlertClosedThrough=marketVendorElapsedThrough(rows,token.lastVendorAt,p.Ms())}
 		}
 		a.each(f,func(){

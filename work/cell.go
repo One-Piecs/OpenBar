@@ -204,6 +204,7 @@ type sharedFeed struct {
 	recoveryAnchor atomic.Int64
 	integrity marketCandleIntegrity
 	marketSource atomic.Pointer[marketSourceEpoch]
+	marketDiagnostic atomic.Pointer[string] // sanitized, most recent Hub failure
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

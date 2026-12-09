@@ -71,6 +71,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 	var lastPendingAttempt time.Time
 	for {
 		count := 200
+		lowPriority:=true
 		select {
 		case <-ctx.Done():
 			return
@@ -94,6 +95,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 						stale:=epoch.vendorStale(time.Now().UnixMilli())
 						if stale&&!epoch.vendorWasStale&&a.share==f{a.resetTradingChartContext()}
 						epoch.vendorWasStale=stale
+						if epoch.vendorLagging(time.Now().UnixMilli()){f.requestPreviewRecovery(iv,time.Now().UnixMilli())}
 					})
 				}
 				if pending||epoch.vendorSeedPending.Load()||(epoch.vendorOHLCV&&marketVendorRecentlyActive(epoch.vendorActivity.Load(),now)){
@@ -103,8 +105,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			continue
 		case <-f.recoverMarket:
 			count = 1000
+			lowPriority=false
 		case <-f.previewRecovery:
 			count = 5
+			lowPriority=false
 		}
 		sourceEpoch:=f.marketSource.Load()
 		if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub{continue}
@@ -131,17 +135,24 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			lastAnchor=0
 		}
 		query, cancel := context.WithTimeout(ctx, timeout)
+		requestFeed:=lb
+		requestFeed.LowPriority=lowPriority&&!pendingSeed&&anchor==0
 		var got []market.Bar
 		var err error
 		if pendingSeed {
-			got,err=lb.FreshChartSeed(query,sym,iv,200)
+			got,err=requestFeed.FreshChartSeed(query,sym,iv,200)
 		}else if anchor>0 {
-			got,err=lb.FreshKlinesTo(query,sym,iv,anchor)
+			got,err=requestFeed.FreshKlinesTo(query,sym,iv,anchor)
 		} else {
-			got,err=lb.FreshKlines(query,sym,iv,count)
+			got,err=requestFeed.FreshKlines(query,sym,iv,count)
 		}
 		cancel()
 		if err != nil || len(got) == 0 || ctx.Err() != nil {
+			if ctx.Err()==nil&&f.marketSource.Load()==sourceEpoch{
+				reason:=market.HubDiagnostic(err)
+				if err==nil{reason="EMPTY_CANDLES"}
+				f.marketDiagnostic.Store(&reason)
+			}
 			continue
 		}
 		a.post(func() {
@@ -168,7 +179,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				if !applied{return}
 				now:=time.Now().UnixMilli()
 				sourceEpoch.lastVendorAt=now
+				sourceEpoch.vendorTail=got[len(got)-1]
+				f.marketDiagnostic.Store(nil)
 				if period,ok:=market.ParseInterval(iv);ok&&period.Intraday(){
+					sourceEpoch.vendorCheckLag(now,period.Ms())
 					sourceEpoch.vendorAlertClosedThrough=marketVendorElapsedThrough(got,requestedAt,period.Ms())
 					sourceEpoch.vendorClosed.verify(got,requestedAt,period.Ms())
 				}
@@ -236,7 +250,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					// not change. Market silence is not a stale HTTP path.
 					previousVendorAt:=sourceEpoch.lastVendorAt
 					sourceEpoch.lastVendorAt=time.Now().UnixMilli()
-					continuous:=!wasUncertain&&!historicalVendorChange&&!f.integrity.uncertain()&&!sourceEpoch.candles.overdue(sourceEpoch.lastVendorAt)&&f.recoveryAnchor.Load()==0&&count==5&&anchor==0&&marketVendorContinuous(previousVendorAt,requestedAt)&&vendorPeriod>0
+					if tail:=got[len(got)-1];tail.T>=sourceEpoch.vendorTail.T{sourceEpoch.vendorTail=tail}
+					sourceEpoch.vendorCheckLag(sourceEpoch.lastVendorAt,vendorPeriod)
+					f.marketDiagnostic.Store(nil)
+					continuous:=!wasUncertain&&!sourceEpoch.vendorStale(sourceEpoch.lastVendorAt)&&!historicalVendorChange&&!f.integrity.uncertain()&&!sourceEpoch.candles.overdue(sourceEpoch.lastVendorAt)&&f.recoveryAnchor.Load()==0&&count==5&&anchor==0&&marketVendorContinuous(previousVendorAt,requestedAt)&&vendorPeriod>0
 					if continuous {
 						// Evaluate a newly verified close before the forming
 						// tail. The close-specific path cannot rewind numeric

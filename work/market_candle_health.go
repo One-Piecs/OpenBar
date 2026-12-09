@@ -103,8 +103,25 @@ func(a *application)marketVendorStatus(now int64)(active,stale bool){
 
 func(e *marketSourceEpoch)vendorStale(now int64)bool{
 	if !e.vendorOHLCV{return false}
-	if e.vendorSeedPending.Load(){return true}
+	if e.vendorSeedPending.Load()||e.vendorLagging(now){return true}
 	maxAge:=int64(90_000)
 	if marketVendorRecentlyActive(e.vendorActivity.Load(),now){maxAge=35_000}
 	return e.lastVendorAt==0||now<e.lastVendorAt||now-e.lastVendorAt>maxAge
+}
+
+// A successful upstream request can still return an older tail. A quote
+// is evidence of divergence, not authority to fabricate a missing candle.
+func(e *marketSourceEpoch)vendorObserveQuote(at,now,period int64){
+	if at<=0||period<=0||at<now-120_000||at>now+2_000{return}
+	if at>e.vendorQuoteAt{e.vendorQuoteAt=at}
+	e.vendorCheckLag(now,period)
+}
+func(e *marketSourceEpoch)vendorCheckLag(now,period int64){
+	if period<=0||e.vendorTail.T<=0{return}
+	if e.vendorQuoteAt>=e.vendorTail.T+period{
+		if e.vendorLagSince==0{e.vendorLagSince=now}
+	}else{e.vendorLagSince=0}
+}
+func(e *marketSourceEpoch)vendorLagging(now int64)bool{
+	return e.vendorLagSince>0&&now>=e.vendorLagSince&&now-e.vendorLagSince>=marketCandleGraceMs
 }
