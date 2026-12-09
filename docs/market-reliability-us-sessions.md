@@ -531,3 +531,13 @@ is unchanged. A pending cache-first bootstrap also permits eligible live
 observations, while its formal data-quality and alert gates remain active.
 Neither path creates a candle from a quote, changes finality, or adds vendor
 requests. Positive-volume vendor rows retain the existing open/range gate.
+
+### Forming frame rejection diagnostics
+
+The copied chart diagnostic now reports the actual last received Hub
+forming OHLCV, local receipt age, vendor request cut and the same rejection
+reason used by the painter (no frame, wrong/closed/missing bucket, session,
+open/range conflict, or vendor cut). This is local receipt age, not measured
+exchange-to-screen latency. The compact tooltip is unchanged. Only flat
+zero-volume vendor placeholders permit a first-trade open/range reset;
+non-flat vendor rows retain their normal protection. No polling changes.

@@ -14,31 +14,45 @@ type marketVendorForming struct {
 
 // Display only: an actual Hub forming row may replace the current bucket
 // or occupy the immediately following bucket. Never invent a gap or trade.
- // Compare cumulative contents before local receipt time.
 func marketVendorFormingEligible(last market.Bar,p marketVendorForming,verifiedAt,period,now int64,eth bool)bool{
+	return marketVendorFormingRejection(last,p,verifiedAt,period,now,eth)==""
+}
+
+// Keep the rejection reason in the same predicate used by the painter,
+// so copied diagnostics cannot accidentally report a different policy.
+func marketVendorFormingRejection(last market.Bar,p marketVendorForming,verifiedAt,period,now int64,eth bool)string{
 	b:=p.bar
-	if period<=0||b.T<last.T||b.T>last.T+period||now<b.T||now>=b.T+period||
-		p.at<b.T||p.at>=b.T+period||p.at>now+2_000||
-		!validVendorClosed(b){return false}
+	switch {
+	case period<=0 || !validVendorClosed(b):return "INVALID_OHLCV"
+	case b.T<last.T:return "OLDER_BUCKET"
+	case b.T>last.T+period:return "MISSING_BUCKET"
+	case now<b.T||now>=b.T+period:return "BUCKET_NOT_FORMING"
+	case p.at<b.T||p.at>=b.T+period||p.at>now+2_000:return "RECEIPT_OUTSIDE_BUCKET"
+	}
 	switch strings.ToLower(b.Session){
 	case "intraday":
-	case "pre","post","overnight":if !eth{return false}
-	default:return false
+	case "pre","post","overnight":if !eth{return "SESSION_FILTER"}
+	default:return "UNKNOWN_SESSION"
 	}
-	if b.T>last.T{return b.T==last.T+period}
-	if !strings.EqualFold(b.Session,last.Session){return false}
-	// A zero-volume vendor bucket has not established a traded open.
-	// A complete, positive-volume Hub row observed after the vendor cut
-	// may establish its provisional OHLCV, even when the first trade is
-	// outside the placeholder's range. Never synthesize it from a quote.
-	if last.V==0&&b.V>0&&p.at>verifiedAt{return true}
-	if b.O!=last.O||b.H<last.H||b.L>last.L{return false}
-	// Official HTTP and the Hub aggregation do not share a proven trade
-	// cut. Their cumulative volumes are not a safe cross-source clock.
-	// A compatible live frame after the vendor request cut must not be
-	// held back by a smaller provisional V (including price-only trades).
-	// Older observations still require positive cumulative progress.
-	return p.at>verifiedAt||b.V>last.V
+	if b.T>last.T{
+		if b.T==last.T+period{return ""}
+		return "UNALIGNED_BUCKET"
+	}
+	if !strings.EqualFold(b.Session,last.Session){return "SESSION_MISMATCH"}
+	// Only a flat zero-volume seed is a possible carry-forward placeholder.
+	// Keep non-flat vendor ranges protected even if volume happens to be zero.
+	if last.V==0&&last.O==last.H&&last.O==last.L&&last.O==last.C&&b.V>0&&p.at>verifiedAt{return ""}
+	if b.O!=last.O{return "OPEN_MISMATCH"}
+	if b.H<last.H||b.L>last.L{return "RANGE_SHRINK"}
+	// HTTP and aggregation volumes have no proven common trade cut.
+	if p.at>verifiedAt||b.V>last.V{return ""}
+	return "VENDOR_CUT"
+}
+
+func marketVendorFormingDisplayRejection(last market.Bar,p *marketVendorForming,closedThrough,verifiedAt,period,now int64,eth bool)string{
+	if p==nil{return "NO_LIVE_CANDLE"}
+	if p.bar.T<=closedThrough{return "CLOSED_BUCKET"}
+	return marketVendorFormingRejection(last,*p,verifiedAt,period,now,eth)
 }
 
 // Keep only one provisional row per provider generation, and coalesce

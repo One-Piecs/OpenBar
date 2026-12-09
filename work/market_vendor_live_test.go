@@ -310,3 +310,26 @@ func TestMarketVendorPendingBootstrapAllowsProvisionalDisplayOnly(t *testing.T){
 	if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatalf("pending display=%+v ok=%v",visual,ok)}
 	if !e.vendorSeedPending.Load()||!a.marketHistoryUncertain(){t.Fatal("provisional display cleared formal verification gate")}
 }
+
+func TestMarketVendorFormingRejectionReasons(t *testing.T){
+	last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:1000,Session:"Intraday"}
+	p:=marketVendorForming{bar:last,at:72_000}
+	check:=func(want string){
+		t.Helper()
+		if got:=marketVendorFormingDisplayRejection(last,&p,0,70_000,60_000,73_000,false);got!=want{t.Fatalf("got %q want %q",got,want)}
+	}
+	check("")
+	p.bar.O=50.20
+	check("OPEN_MISMATCH")
+	last.V=0 // non-flat zero volume is not a carry-forward placeholder
+	check("OPEN_MISMATCH")
+	last.O,last.H,last.L,last.C=50.21,50.21,50.21,50.21
+	check("")
+	p.bar=last
+	p.bar.Session="Pre"
+	check("SESSION_FILTER")
+	p.bar=last
+	p.bar.T=180_000
+	check("MISSING_BUCKET")
+	if got:=marketVendorFormingDisplayRejection(last,nil,0,70_000,60_000,73_000,false);got!="NO_LIVE_CANDLE"{t.Fatal(got)}
+}

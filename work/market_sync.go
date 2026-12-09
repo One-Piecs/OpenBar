@@ -320,7 +320,7 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		// Pending bootstrap gates formal analysis, not a valid live
 		// observation. It stays visibly provisional until verification.
 		p:=epoch.vendorForming.Load()
-		if p==nil||p.bar.T<=a.share.closedThrough||!marketVendorFormingEligible(last,*p,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth()){return bars,false}
+		if marketVendorFormingDisplayRejection(last,p,a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth())!=""{return bars,false}
 		out:=slices.Clone(bars)
 		if p.bar.T>last.T{return append(out,p.bar),true}
 		out[len(out)-1]=p.bar
