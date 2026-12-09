@@ -775,3 +775,19 @@ func TestWaveManagerCloseAndIndicatorDeleteCleanup(t *testing.T) {
 		t.Fatal("closed waveDataManager accepted new fetch")
 	}
 }
+
+func TestMarketWaveHubAuxiliaryBasisPinned(t *testing.T){
+	a:=testApp()
+	a.waveFeed=nil
+	a.set.HubOff=false
+	a.symbol,a.interval="US:AAPL","1h"
+	feed,ok:=a.waveFeedFor(a.symbol).(wavePinnedHub)
+	if !ok||feed.Adjust!="none"{t.Fatalf("intraday wave feed=%+v",feed)}
+	if waveAdjustmentFor(a,a.symbol,"1d")!="forward"{t.Fatal("daily chart basis changed")}
+	if _,ok:=a.existingBarsSnapshot(a.symbol,"1d",0);ok{t.Fatal("mixed basis peer accepted")}
+	a.interval="1d"
+	feed,ok=a.waveFeedFor(a.symbol).(wavePinnedHub)
+	if !ok||feed.Adjust!="forward"{t.Fatalf("daily wave feed=%+v",feed)}
+	a.cell.marketSource=&marketSourceEpoch{source:market.ChartSecondary}
+	if a.waveFeedFor(a.symbol)!=nil{t.Fatal("unverified fallback used for full wave")}
+}

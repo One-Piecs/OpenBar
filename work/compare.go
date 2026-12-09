@@ -41,6 +41,7 @@ type compareSeries struct {
 	Interval    string
 	ctx         context.Context
 	stop        context.CancelFunc
+	marketSource *marketSourceEpoch // UI thread only
 }
 
 func (cs *compareSeries) color() ui.Color {
@@ -308,6 +309,7 @@ func (a *application) fetchCompare(cs *compareSeries) {
 		cs.OlderFailed = time.Time{}
 	}
 	cs.Interval = a.interval
+	cs.marketSource=nil
 	c, sym, iv, feed := a.cell, cs.Symbol, a.interval, a.compareBarFeed(cs.Symbol)
 	_, known := a.infos[sym]
 	if !known {
@@ -315,6 +317,10 @@ func (a *application) fetchCompare(cs *compareSeries) {
 	}
 	alive := func() bool {
 		return ctx.Err() == nil && cs.stop != nil && cs.ctx == ctx && slices.Contains(c.compares, cs) && c.interval == iv
+	}
+	if lb,ok:=feed.(market.Longbridge);ok{
+		a.spawn(func(){a.followPinnedCompare(ctx,lb,sym,iv,cs,alive,stop)})
+		return
 	}
 	a.spawn(func() {
 		bars, err := feed.Klines(ctx, sym, iv, 0, 1000)
@@ -414,17 +420,22 @@ func (a *application) loadOlderCompares() {
 		}
 		cs.Older = true
 		ctx, sym, end, feed := cs.ctx, cs.Symbol, cs.Bars[0].T-1, a.compareBarFeed(cs.Symbol)
+		sourceEpoch:=cs.marketSource
 		cs := cs
 		alive := func() bool {
 			return ctx.Err() == nil && cs.stop != nil && cs.ctx == ctx && slices.Contains(c.compares, cs) && c.interval == iv
 		}
 		a.spawn(func() {
-			got, err := feed.Klines(ctx, sym, iv, end, 1000)
+			var got []market.Bar
+			var err error
+			if lb,ok:=feed.(market.Longbridge);ok{
+				if sourceEpoch==nil{err=context.Canceled}else{got,err=lb.ChartKlinesAt(ctx,sym,iv,end,1000,sourceEpoch.source)}
+			}else{got,err=feed.Klines(ctx,sym,iv,end,1000)}
 			if ctx.Err() != nil {
 				return
 			}
 			a.post(func() {
-				if !alive() {
+				if !alive() || cs.marketSource!=sourceEpoch {
 					return
 				}
 				cs.Older = false
@@ -539,6 +550,7 @@ func compareTags(cmps []projectedCompare, from, to int, y func(float64) float32,
 func (a *application) compareLegendRow(c *ui.Context, t *ui.Theme, k palette, cs *compareSeries, i int) {
 	sym := cs.Symbol
 	name := a.compareDisplayName(sym)
+	if cs.marketSource!=nil && cs.marketSource.source!=market.ChartHub{name+=" · "+lang.T("备用行情")}
 	row := ui.Row(c.Key("cmp-"+sym)).Height(22).Padding(0, 4).Gap(4).AlignItems(ui.Center).Radius(4).
 		Label(lang.F("对比 %s", name))
 	if cs.Err != "" {

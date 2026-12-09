@@ -110,3 +110,16 @@ generation boundary. The normal unwrapped Feed APIs are unchanged.
 This does not establish equivalence of each provider's session coverage,
 corporate-action factors, or volume. The secondary source may have fewer
 historical bars or unsupported intervals; these are not fabricated.
+
+## Compare and Wave data boundaries
+
+Hub-decorated compare charts use the same independent seed/source transition
+contract as main charts. Older pages and Hub repair results are fenced by
+source generation; fallback legends are labelled. This is display-only.
+Wave auxiliary requests pin the Hub instead of using implicit provider
+fallback, with the current chart's adjustment basis for both daily and
+hourly data. Shared peer data must have a matching basis and applied Hub
+source. Known fallback charts cannot use an unverified multi-timeframe feed;
+local analysis remains available. Source changes invalidate symbol caches.
+Full Wave alert evaluation fails closed for an unverified chart source.
+Injected test feeds and non-Hub routes retain their existing behavior.

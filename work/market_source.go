@@ -43,6 +43,7 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 			a.view.offset=a.home()
 			if (iv=="1h"||iv=="1d")&&a.waveData!=nil{a.invalidateWaveInputs(sym,iv)}
 		})
+		if a.waveData!=nil{a.waveData.invalidateSymbol(sym)}
 		a.seedIndicatorAlerts(sym,iv,rows)
 		if source==market.ChartHub{select{case f.recoverMarket<-struct{}{}:default:}}
 	})

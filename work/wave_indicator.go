@@ -1358,7 +1358,7 @@ func (a *application) waveFullEnvMeta(sym, ivKey string, bars []market.Bar, env 
 	if session == "" {
 		session = waveMarketSessionTag(a, sym)
 	}
-	adj := waveAdjustmentTag(a, sym)
+	adj := waveAdjustmentFor(a, sym,ivKey)
 	dataSource := waveSourceTag(a, sym)
 	var replayAt int64
 	if a.replay.active && a.symbol == sym && len(bars) > 0 {
@@ -1462,8 +1462,8 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 	if deg == "" || (!slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt) {
 		return env, envKey + "|full=unsupported"
 	}
-	reqKey := fmt.Sprintf("%d|%s|%s|%s|%s|%d|%t|%d|%s",
-		a.gen, a.symbol, a.interval, fullKey.Session, fullKey.ConfigHash, fullKey.ReplayAt, fullKey.LastClosed, len(bars), fullKey.DataRev)
+	reqKey := fmt.Sprintf("%d|%s|%s|%s|%s|%d|%t|%d|%s|%s|%s",
+		a.gen, a.symbol, a.interval, fullKey.Session, fullKey.ConfigHash, fullKey.ReplayAt, fullKey.LastClosed, len(bars), fullKey.DataRev,fullKey.DataSource,fullKey.Adjustment)
 
 	if ent, ok := a.waveData.getCachedFullSeries(fullKey); ok {
 		if ent.err == "" && waveFullTimesAlign(ent.times, bars) {
@@ -1487,6 +1487,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 	existingHourly, _ := a.existingBarsSnapshot(a.symbol, "1h", fullKey.ReplayAt)
 	feed := a.waveFeedFor(a.symbol)
 	mgr := a.waveData
+	inputEpoch:=mgr.symbolEpoch(fullKey.Symbol)
 	cell := a.cell
 	gen := a.gen
 	rGen := a.waveReplayGen
@@ -1528,7 +1529,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 		}
 
 		ent := evaluateWaveFullEntry(cfg, deg, fullKey, chartRaw, dailyRaw, hourlyRaw, now, fullKey.LastClosed)
-		mgr.putCachedFullSeries(fullKey, ent)
+		if workerCtx.Err()==nil && mgr.symbolEpoch(fullKey.Symbol)==inputEpoch{mgr.putCachedFullSeries(fullKey, ent)}
 		a.post(func() {
 			a.on(cell, func() {
 				if cell.gen == gen && cell.waveReplayGen == rGen && s.pineWaveKey == reqKey {
@@ -1549,6 +1550,12 @@ func (a *application) attachWaveAlertFullEnv(sym, ivKey string, bars []market.Ba
 	env.WaveStateTimes = nil
 	if len(bars) == 0 || a.waveData == nil {
 		return env, envKey + "|full=unavailable"
+	}
+	if a.waveFeed==nil {
+		if _,ok:=a.barFeed(sym).(market.Longbridge);ok{
+			source,known:=a.waveAppliedSource(sym,ivKey)
+			if !known||source!=market.ChartHub||a.symbol!=sym||a.interval!=ivKey||a.marketHistoryUncertain(){return env,envKey+"|full=source_unverified"}
+		}
 	}
 	cfg, deg, fullKey, chartRaw := a.waveFullEnvMeta(sym, ivKey, bars, env)
 	if deg == "" || (!slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt) {

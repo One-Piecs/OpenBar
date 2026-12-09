@@ -566,6 +566,17 @@ func waveMarketSessionTag(a *application, symbol string) string {
 }
 
 func waveAdjustmentTag(a *application, symbol string) string {
+	return waveAdjustmentFor(a,symbol,a.interval)
+}
+
+func waveAdjustmentFor(a *application,symbol,interval string)string{
+	if a!=nil && a.waveFeed==nil {
+		if lb,ok:=a.barFeed(symbol).(market.Longbridge);ok {
+			if lb.Adjust!=""{return lb.Adjust}
+			if market.IsUSStock(symbol){if iv,ok:=market.ParseInterval(interval);ok&&iv.Intraday(){return "none"}}
+			return "forward"
+		}
+	}
 	switch {
 	case market.IsUSStock(symbol) && a.set.HubOff:
 		return "split"
@@ -583,7 +594,31 @@ func (a *application) waveFeedFor(symbol string) market.Feed {
 	if a.waveFeed != nil {
 		return a.waveFeed(symbol)
 	}
-	return a.barFeed(symbol)
+	feed:=a.barFeed(symbol)
+	if lb,ok:=feed.(market.Longbridge);ok{
+		// The main chart's applied source is authoritative. A fallback's
+		// corporate-action basis is not attested; do not build full MTF on it.
+		source,known:=a.waveAppliedSource(symbol,a.interval)
+		if known&&source!=market.ChartHub{return nil}
+		lb.Adjust=waveAdjustmentFor(a,symbol,a.interval)
+		return wavePinnedHub{Longbridge:lb}
+	}
+	return feed
+}
+
+type wavePinnedHub struct{market.Longbridge}
+func(h wavePinnedHub)Klines(ctx context.Context,symbol,interval string,end int64,limit int)([]market.Bar,error){
+	return h.ChartKlinesAt(ctx,symbol,interval,end,limit,market.ChartHub)
+}
+
+func(a *application)waveAppliedSource(symbol,interval string)(market.ChartSource,bool){
+	if a.symbol==symbol&&a.interval==interval&&a.cell!=nil&&a.cell.marketSource!=nil{
+		return a.cell.marketSource.source,true
+	}
+	if f:=a.feeds[a.feedKey(symbol,interval)];f!=nil{
+		for _,c:=range f.cells{if c!=nil&&c.marketSource!=nil{return c.marketSource.source,true}}
+	}
+	return 0,false
 }
 
 func waveSourceTag(a *application, symbol string) string {
@@ -595,6 +630,8 @@ func waveSourceTag(a *application, symbol string) string {
 	if market.IsUSStock(symbol) || market.IsEastmoney(symbol) {
 		cfg := a.currentHubConfig()
 		tag += fmt.Sprintf("|hub=%t|embOff=%t|reg=%s|url=%s", !cfg.off, cfg.embeddedOff, cfg.region, cfg.url)
+		if source,known:=a.waveAppliedSource(symbol,a.interval);known{tag+=fmt.Sprintf("|source=%d",source)}
+		tag+="|basis="+waveAdjustmentFor(a,symbol,a.interval)
 	}
 	return tag
 }
@@ -602,6 +639,12 @@ func waveSourceTag(a *application, symbol string) string {
 // existingBarsSnapshot checks active shared feeds on the main thread before fetching remotely,
 // guaranteeing zero redundant REST calls or duplicate WebSocket streams.
 func (a *application) existingBarsSnapshot(symbol, interval string, replayAt int64) ([]market.Bar, bool) {
+	if a.waveFeed==nil {
+		if _,ok:=a.barFeed(symbol).(market.Longbridge);ok{
+			if waveAdjustmentFor(a,symbol,interval)!=waveAdjustmentFor(a,symbol,a.interval){return nil,false}
+			if source,known:=a.waveAppliedSource(symbol,interval);!known||source!=market.ChartHub{return nil,false}
+		}
+	}
 	if a.symbol == symbol && a.interval == interval && len(a.bars) > 0 && !a.replay.active {
 		if replayAt <= 0 || a.bars[0].T <= replayAt {
 			return append([]market.Bar(nil), a.bars...), true
