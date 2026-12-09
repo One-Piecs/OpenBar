@@ -22,3 +22,20 @@ func TestMarketHubClosedRepairValidation(t *testing.T){
 	row.Revision=0
 	if _,ok:=hubRepairBar(row,in,"1m","all",row.Time,row.Time,now);ok{t.Fatal("unversioned repair accepted")}
 }
+
+func TestMarketRepairFenceRejectsLatePushAndBoundsMemory(t *testing.T){
+	var f hubRepairFence
+	if ok,_:=f.live(1000,0);!ok{t.Fatal("initial live row rejected")}
+	if ok,_:=f.repair(1000,2);!ok{t.Fatal("repair rejected")}
+	for _,rev:=range []int64{0,1,2}{
+		if ok,_:=f.live(1000,rev);ok{t.Fatalf("old live revision %d accepted",rev)}
+	}
+	if !f.sealed(1000){t.Fatal("bridge fence missing")}
+	if ok,_:=f.repair(1000,2);ok{t.Fatal("duplicate repair accepted")}
+	if ok,_:=f.repair(1000,3);!ok{t.Fatal("new correction rejected")}
+	for i:=int64(1);i<hubRepairFenceLimit;i++ {
+		if ok,_:=f.live(1000+i,1);!ok{t.Fatal("fence filled early")}
+	}
+	if ok,overflow:=f.repair(9999,1);ok||!overflow{t.Fatal("overflow did not require resync")}
+	if ok,_:=f.live(1000,0);ok{t.Fatal("overflow forgot old repair")}
+}

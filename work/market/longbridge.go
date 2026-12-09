@@ -1353,6 +1353,10 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 		return fmt.Errorf("unsupported stream")
 	}
 	var emitMu sync.Mutex
+	// All callbacks that can publish a bar or a correction serialize here.
+	// Keep sealed repair revisions for the whole connection; never evict one
+	// just to make room for a newer timestamp.
+	var repairFence hubRepairFence
 	emit := func(b Bar, closed bool, at int64) {
 		if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
 			return
@@ -1400,31 +1404,15 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 		bridgeWG.Go(func() {
 			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, func(b Bar, closed bool, at int64) {
 				if !hubManaged.Load() {
-					emit(b,closed,at)
+					repairFence.mu.Lock()
+					defer repairFence.mu.Unlock()
+					if !repairFence.sealed(b.T) {emit(b,closed,at)}
 				}
 			})
 		})
 	}
 	var hasPreviewCapability, hasRepairCapability bool
 	var lastPreviewAt,lastPreviewT int64
-	revisions:=make(map[int64]int64)
-	acceptRevision:=func(c hubCandle)bool {
-		if revisions[c.Time]>c.Revision {return false}
-		if c.Revision>0 {
-			if len(revisions)>=2048 {
-				for t:=range revisions {
-					if t<c.Time-30*86400 {delete(revisions,t)}
-				}
-				// A bounded map must not forget a revision and accept an old
-				// row. Request a resync instead of growing without limit.
-				if len(revisions)>=2048 {
-					if _,ok:=revisions[c.Time];!ok {return false}
-				}
-			}
-			revisions[c.Time]=c.Revision
-		}
-		return true
-	}
 	clearPreview := func(t int64) {
 		if lastPreviewT != 0 && t >= lastPreviewT && len(preview) != 0 && preview[0] != nil {
 			lastPreviewT = 0
@@ -1462,10 +1450,14 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 				// because it may contain unresolved rows as well.
 				if corrected!=nil && h.adjustForPeriod(symbol,interval)=="none" {
 					var rows []Bar
+					repairFence.mu.Lock()
+					defer repairFence.mu.Unlock()
 					for _,c:=range v.Repaired {
-						if b,ok:=hubRepairBar(c,in,interval,h.Session,v.From,v.To,nowMs);ok && acceptRevision(c) {
-							rows=append(rows,b)
-						}
+						b,ok:=hubRepairBar(c,in,interval,h.Session,v.From,v.To,nowMs)
+						if !ok {continue}
+						accepted,overflow:=repairFence.repair(b.T,c.Revision)
+						if overflow {return errHubResync}
+						if accepted {rows=append(rows,b)}
 					}
 					if len(rows)>0 {corrected(rows)}
 				}
@@ -1483,9 +1475,14 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 			}
 			return nil
 		}
-		if v.Type == "candlestick" && v.Candle.Time > 0 && acceptRevision(v.Candle) {
+		if v.Type == "candlestick" && v.Candle.Time > 0 {
 			b := v.Candle.bar(in, interval)
 			if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 && !isUSClosedFlatBar(symbol, interval, b) {
+				repairFence.mu.Lock()
+				defer repairFence.mu.Unlock()
+				accepted,overflow:=repairFence.live(b.T,v.Candle.Revision)
+				if overflow {return errHubResync}
+				if !accepted {return nil}
 				state.lastNativePush.Store(hubNow().Unix())
 				state.mu.Lock()
 				if !state.hasCurBar || b.T >= state.curBar.T {
@@ -1500,10 +1497,12 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 		}
 		if v.Type == "candlesticks_snapshot" {
 			var toEmit []Bar
+			repairFence.mu.Lock()
+			defer repairFence.mu.Unlock()
 			state.mu.Lock()
 			for _, row := range v.Candles[max(0, len(v.Candles)-2):] {
 				c := row.barData()
-				if c.Time <= 0 || !acceptRevision(c) {
+				if c.Time <= 0 {
 					continue
 				}
 				b := c.bar(in, interval)
@@ -1513,6 +1512,9 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 				if state.hasCurBar && b.T < state.curBar.T {
 					continue
 				}
+				accepted,overflow:=repairFence.live(b.T,c.Revision)
+				if overflow {state.mu.Unlock();return errHubResync}
+				if !accepted {continue}
 				state.curBar = b
 				state.hasCurBar = true
 				state.curQuoteTime = 0

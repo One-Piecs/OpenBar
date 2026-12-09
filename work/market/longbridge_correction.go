@@ -3,6 +3,7 @@ package market
 import (
 	"math"
 	"strings"
+	"sync"
 )
 
 // Validate the repaired row at the wire boundary; only raw, closed rows
@@ -28,4 +29,41 @@ func hubRepairBar(c hubCandle,in Instrument,interval,session string,from,to,nowM
 	b:=c.bar(in,interval)
 	if isUSClosedFlatBar(in.ID,interval,b){return Bar{},false}
 	return b,true
+}
+
+// The caller holds mu across the fence check and publication callback, so
+// a compatibility bridge cannot publish an old row behind a correction.
+type hubRepairFence struct {
+	mu sync.Mutex
+	rows map[int64]hubRepairRevision
+}
+
+type hubRepairRevision struct {
+	revision int64
+	repaired bool
+}
+
+const hubRepairFenceLimit=2048
+
+func (f *hubRepairFence) sealed(t int64)bool{return f.rows[t].repaired}
+
+func (f *hubRepairFence) live(t,revision int64)(accepted,overflow bool){
+	if revision<0{return false,false}
+	old:=f.rows[t]
+	if old.revision>revision || (old.repaired && revision<=old.revision){return false,false}
+	if revision==0{return true,false}
+	return f.store(t,hubRepairRevision{revision:revision})
+}
+
+func (f *hubRepairFence) repair(t,revision int64)(accepted,overflow bool){
+	old:=f.rows[t]
+	if revision<=0 || revision<old.revision || (old.repaired && revision==old.revision){return false,false}
+	return f.store(t,hubRepairRevision{revision:revision,repaired:true})
+}
+
+func (f *hubRepairFence) store(t int64,row hubRepairRevision)(bool,bool){
+	if f.rows==nil{f.rows=make(map[int64]hubRepairRevision)}
+	if _,ok:=f.rows[t];!ok && len(f.rows)>=hubRepairFenceLimit{return false,true}
+	f.rows[t]=row
+	return true,false
 }
