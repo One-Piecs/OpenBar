@@ -124,7 +124,8 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 	if err != nil {
 		return err
 	}
-	if iv != "1m" || f.extended || !market.IsUSStock(sym) {
+	session, supported := nativeDesktopStreamSession(sym, iv, f.extended)
+	if !supported {
 		return f.Stream(ctx, sym, iv, func(b market.Bar, closed bool, at int64) { bar(b, closed, at, nativeCandlePollSource) })
 	}
 	for {
@@ -137,7 +138,7 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 		}
 		stream, ok := client.(nativeDesktopCandleStreamer)
 		if ok {
-			err = stream.DesktopCandleStream(ctx, symbol, iv, "regular", 1000, func(event v3feed.DesktopCandleEvent) error {
+			err = stream.DesktopCandleStream(ctx, symbol, iv, session, 1000, func(event v3feed.DesktopCandleEvent) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -213,9 +214,36 @@ func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, s
 			for _, b := range rows {
 				bar(b, false, time.Now().UnixMilli(), nativeCandlePollSource)
 			}
-			if polls >= 3 && market.USSession(time.Now().UnixMilli()) == market.SessionRegular {
+			if polls >= 3 && nativeDesktopRetrySession(session, time.Now()) {
 				break
 			}
 		}
 	}
+}
+
+func nativeDesktopStreamSession(sym, iv string, extended bool) (string, bool) {
+	if !market.IsUSStock(sym) {
+		return "", false
+	}
+	switch iv {
+	case "1m", "5m", "15m", "30m", "1h":
+	default:
+		return "", false
+	}
+	if extended {
+		return "all", true
+	}
+	return "regular", true
+}
+
+func nativeDesktopRetrySession(session string, now time.Time) bool {
+	if session == "regular" {
+		return market.USSession(now.UnixMilli()) == market.SessionRegular
+	}
+	local := now.In(newYork)
+	if market.IsUSOvernightTime(local) {
+		return true
+	}
+	wd, hour := local.Weekday(), local.Hour()
+	return wd >= time.Monday && wd <= time.Friday && hour >= 4 && hour < 20 && !market.IsUSMaintenancePause(local)
 }
