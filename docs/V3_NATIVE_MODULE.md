@@ -191,3 +191,8 @@ route. A stock build displays the missing embedded capability instead of
 hiding login. Initial authorization can create a fail-closed facade after
 legacy admission is disabled even when no Native Owner exists. The UI test
 covers nil Owner, failed startup and dirty draft in both desktop builds.
+
+Settings visibility format baseline f8e9924: six affected Go files checked
+with the selected toolchain, one changed, and formatter idempotence passed.
+The one-shot formatter workflow is removed; ordinary Native CI enforces
+formatting and the actual desktop UI regression.
