@@ -325,6 +325,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			chanCard(c, k, func() {
 				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(11.5).TextColor(t.TextMuted)
 				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
+					if detail := waveDiagnosticDetail(s.wave.err); detail != "" {
+						ui.Text(c, detail).FontSize(10.5).TextColor(t.TextMuted)
+					}
 					a.waveRetryButton(c,t,k,s.wave)
 				}
 			})
@@ -466,6 +469,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				ui.Text(c, fmt.Sprintf("%s · %s · %s", srcTag, res.Timezone, res.AsOf)).FontSize(10).TextColor(t.TextMuted)
 				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(10).TextColor(t.TextMuted)
 				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
+					if detail := waveDiagnosticDetail(s.wave.err); detail != "" {
+						ui.Text(c, detail).FontSize(10.5).TextColor(t.TextMuted)
+					}
 					a.waveRetryButton(c,t,k,s.wave)
 				}
 			})
@@ -546,6 +552,26 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		a.watchWaveConfluenceCard(c, t, k, s)
 	})
 	return true
+}
+
+// Display only known diagnostic codes, never a raw transport/server error.
+func waveDiagnosticDetail(raw string) string {
+	prefix := "wave daily history: "
+	if strings.HasPrefix(raw, prefix) {
+		code := strings.TrimPrefix(raw, prefix)
+		switch code {
+		case "AMBIGUOUS_HISTORY", "CONFLICTING_CANDLES", "INVALID_SESSION", "INVALID_OHLCV", "UNVERIFIED_CANDLES", "EMPTY_CANDLES", "HUB_REQUEST_FAILED", "TIMEOUT", "CANCELLED":
+			return lang.F("日线历史数据失败：%s", code)
+		}
+		if strings.HasPrefix(code, "HTTP ") && len(code) >= 8 && code[5] >= '1' && code[5] <= '5' && code[6] >= '0' && code[6] <= '9' && code[7] >= '0' && code[7] <= '9' {
+			return lang.F("日线历史数据失败：%s", code[:8])
+		}
+		return lang.T("日线历史数据请求失败")
+	}
+	if raw == "wave analysis has no daily bars" {
+		return lang.T("缺少有效日线历史数据")
+	}
+	return ""
 }
 
 // Retry through the existing data manager; its shared upstream backoff

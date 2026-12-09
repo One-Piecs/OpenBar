@@ -802,3 +802,20 @@ func TestMarketWaveOldGenerationCannotRepopulateFullCache(t *testing.T){
 	if _,ok:=m.getCachedFullSeries(k);ok{t.Fatal("stale cache entry exists")}
 	if !m.putFullSeriesAtEpoch(k,waveFullSeriesEntry{},m.symbolEpoch(k.Symbol)){t.Fatal("current cache write rejected")}
 }
+
+func TestWaveHubHistoryDiagnostic(t *testing.T) {
+	for raw, want := range map[string]string{
+		"longbridge hub: ambiguous history row": "AMBIGUOUS_HISTORY",
+		"conflicting longbridge candle timestamp": "CONFLICTING_CANDLES",
+		"invalid longbridge candle session": "INVALID_SESSION",
+		"invalid longbridge candle": "INVALID_OHLCV",
+		"request https://private.example/?token=secret": "HUB_REQUEST_FAILED",
+	} {
+		if got := waveHubHistoryDiagnostic(errors.New(raw)); got != want {
+			t.Fatalf("diagnostic=%q want=%q", got, want)
+		}
+	}
+	if got := waveHubHistoryDiagnostic(context.DeadlineExceeded); got != "TIMEOUT" {
+		t.Fatalf("timeout diagnostic=%q", got)
+	}
+}
