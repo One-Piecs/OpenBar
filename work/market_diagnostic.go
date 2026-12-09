@@ -6,33 +6,60 @@ import (
 	"strings"
 
 	"candle/market"
+	"candle/lang"
 )
 
 func(a *application)marketDataDiagnostic()string{
 	if a.share==nil{return ""}
 	e:=a.share.marketSource.Load()
-	if e==nil{return ""}
-	if a.cell.marketSource!=e{return "Source transition pending"}
+	if e==nil{
+		if market.IsYahoo(a.symbol){return lang.T("行情源")+": Yahoo Finance"}
+		if market.IsEastmoney(a.symbol){return lang.T("行情源")+": "+lang.T("东方财富")+" / "+lang.T("腾讯")}
+		return ""
+	}
+	if a.cell.marketSource!=e{return lang.T("行情源切换中")}
 	session:="RTH"
 	if a.eth(){session="ETH"}
 	parts:=[]string{a.symbol+" "+a.interval+" "+session}
 	switch e.source{
-	case market.ChartHub:parts=append(parts,"Longbridge Hub")
-	case market.ChartFallback:parts=append(parts,"Fallback feed")
-	case market.ChartSecondary:parts=append(parts,"Secondary fallback feed")
+	case market.ChartHub:
+		parts=append(parts,lang.T("行情源")+": Longbridge Hub")
+		switch a.hubResolver.SelectedSource(){
+		case market.LongbridgeSourceLocal:parts=append(parts,lang.T("当前路由")+": "+lang.T("本地服务"))
+		case market.LongbridgeSourceManual:parts=append(parts,lang.T("当前路由")+": "+lang.T("手工配置"))
+		case market.LongbridgeSourceEmbedded:parts=append(parts,lang.T("当前路由")+": OAuth "+lang.T("内嵌服务"))
+		}
+	case market.ChartFallback:
+		name:=lang.T("备用行情")
+		if market.IsYahoo(a.symbol){name="Yahoo Finance"}else if market.IsEastmoney(a.symbol){name=lang.T("东方财富")}
+		parts=append(parts,lang.T("行情源")+": "+name)
+	case market.ChartSecondary:
+		name:=lang.T("备用行情")
+		if market.IsEastmoney(a.symbol){name=lang.T("腾讯")}
+		parts=append(parts,lang.T("行情源")+": "+name)
 	}
 	if e.vendorOHLCV{
-		if e.vendorSeedPending.Load(){parts=append(parts,"Unverified bootstrap")}
+		parts=append(parts,lang.T("K线更新")+": "+lang.T("权威K线轮询")+" + "+lang.T("Hub 暂定蜡烛推送"))
+		if e.vendorSeedPending.Load(){parts=append(parts,lang.T("缓存待校验"))}
+		if e.vendorStale(time.Now().UnixMilli()){parts=append(parts,lang.T("权威K线待更新"))}
 		if b:=e.vendorTail;b.T>0{
 			parts=append(parts,fmt.Sprintf("Vendor %s %s O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",time.UnixMilli(b.T).UTC().Format("2006-01-02 15:04:05 UTC"),b.Session,b.O,b.H,b.L,b.C,b.V))
 		}
 		if e.lastVendorAt>0{parts=append(parts,"Received "+time.UnixMilli(e.lastVendorAt).UTC().Format("15:04:05 UTC"))}
 		if e.vendorQuoteAt>0{parts=append(parts,"Quote "+time.UnixMilli(e.vendorQuoteAt).UTC().Format("15:04:05 UTC"))}
 		if e.vendorLagging(time.Now().UnixMilli()){parts=append(parts,"Quote ahead of vendor candle; not verified current")}
+	}else if e.source==market.ChartHub{
+		mode:=lang.T("Hub K线推送")
+		if a.marketPollingCandles(time.Now().UnixMilli()){mode=lang.T("已连接，轮询更新")}
+		parts=append(parts,lang.T("K线更新")+": "+mode)
 	}
 	if bars:=a.live();len(bars)>0{
 		b:=bars[len(bars)-1]
 		parts=append(parts,fmt.Sprintf("Chart %s %s O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",time.UnixMilli(b.T).UTC().Format("2006-01-02 15:04:05 UTC"),b.Session,b.O,b.H,b.L,b.C,b.V))
+		if visual,ok:=a.marketPreviewBars(bars,time.Now().UnixMilli());ok{
+			p:=visual[len(visual)-1]
+			parts=append(parts,fmt.Sprintf("~ O=%.8g H=%.8g L=%.8g C=%.8g",p.O,p.H,p.L,p.C))
+		}
 	}
 	if reason:=a.share.marketDiagnostic.Load();reason!=nil&&*reason!=""{parts=append(parts,*reason)}
 	return strings.Join(parts,"\n")

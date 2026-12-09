@@ -286,3 +286,14 @@ func probeHubPriority(ctx context.Context, httpCli *http.Client, cfg LongbridgeR
 		return LongbridgeEndpoint{}, errors.New("longbridge hub: unavailable")
 	}
 }
+
+// SelectedSource returns the resolver's currently selected tier, without
+// network I/O or exposing the URL, token, or account details to the UI.
+// It is a routing diagnostic, not attestation of a specific candle.
+func(r *LongbridgeResolver)SelectedSource()LongbridgeSource{
+	if r==nil{return LongbridgeSourceNone}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active==nil{return LongbridgeSourceNone}
+	return r.active.Source
+}

@@ -448,3 +448,16 @@ No quote-generated body, cached subscription snapshot or fabricated missing
 bucket is used. Native vendor short-tail pull admission is reduced from
 5s to 2s for 1m (longer periods remain bounded); Hub quota still applies.
 This reduces display lag but is not proof of tick-level official parity.
+
+## OHLCV ingress review and compact market status
+
+OpenBar validates finite positive OHLC, coherent high/low and nonnegative
+volume on Hub history and stream ingress. Exact duplicate rows are collapsed;
+conflicting rows at the same normalized timestamp are rejected because Bar
+cannot represent two sessions at one timestamp. Native US vendor mode also
+validates the explicit session, including historical paging. Normal connected
+healthy charts show Live, regardless of push/poll strategy; real reconnect,
+provider fallback, delayed entitlement and uncertain data keep their warnings.
+Tooltip contains the chart provider, resolver-selected tier (not per-row
+endpoint attestation), update mode, canonical and provisional OHLCV and safe
+failure detail. No credentials or network requests are made for the tooltip.

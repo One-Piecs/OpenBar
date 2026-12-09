@@ -2,6 +2,10 @@ package main
 
 import (
 	"testing"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"candle/lang"
 	"time"
 
 	"candle/market"
@@ -111,4 +115,29 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		if _,preview:=a.marketPreviewBars(a.bars,120_000);preview{t.Fatal("closed candle previewed")}
 		if _,preview:=a.marketPreviewBars(a.bars,82_000);preview{t.Fatal("expired stream preview")}
 	}
+}
+
+func TestMarketVendorCompactLiveStatusAndTooltip(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	e:=a.share.beginMarketSource(market.ChartHub,true)
+	a.cell.marketSource=e
+	e.lastVendorAt=time.Now().UnixMilli()
+	a.err=""
+	a.stream=subscribed
+	theme:=&ui.Theme{}
+	k:=paletteFor(false)
+	got,_:=a.streamState(theme,k)
+	if a.delay()==0&&got!=lang.T("实时"){t.Fatalf("healthy status %q",got)}
+	detail:=a.marketDataDiagnostic()
+	if !strings.Contains(detail,"Longbridge Hub")||!strings.Contains(detail,lang.T("权威K线轮询")){t.Fatalf("tooltip %q",detail)}
+	e.vendorSeedPending.Store(true)
+	if got,_:=a.streamState(theme,k);got!=lang.T("权威K线待更新"){t.Fatalf("pending seed hidden: %q",got)}
+	e.vendorSeedPending.Store(false)
+	a.stream=reconnecting
+	if got,_:=a.streamState(theme,k);got!=lang.T("重连中"){t.Fatalf("reconnect hidden: %q",got)}
+	a.cell.marketSource=a.share.beginMarketSource(market.ChartFallback)
+	if got,_:=a.streamState(theme,k);got!=lang.T("备用行情"){t.Fatalf("fallback hidden: %q",got)}
+	if !strings.Contains(a.marketDataDiagnostic(),"Yahoo Finance"){t.Fatal("fallback provider absent")}
 }

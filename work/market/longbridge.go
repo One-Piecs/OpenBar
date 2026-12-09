@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -402,6 +403,23 @@ type hubCandle struct {
 	Ambiguous bool `json:"ambiguous"`
 }
 
+func validHubBar(b Bar)bool{
+	if b.T<=0||b.O<=0||b.H<=0||b.L<=0||b.C<=0||b.V<0||b.L>min(b.O,b.C)||b.H<max(b.O,b.C){return false}
+	for _,v:=range []float64{b.O,b.H,b.L,b.C,b.V}{
+		if math.IsNaN(v)||math.IsInf(v,0){return false}
+	}
+	return true
+}
+
+func validNativeHubSession(session,mode string)bool{
+	if mode==""{return true}
+	switch strings.ToLower(session){
+	case "intraday":return true
+	case "pre","post","overnight":return mode=="all"
+	default:return false
+	}
+}
+
 func (c hubCandle) bar(in Instrument, interval string) Bar {
 	t := time.Unix(c.Time, 0).In(in.clock())
 	if iv, ok := ParseInterval(interval); ok && !iv.Intraday() {
@@ -568,8 +586,11 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	for _, c := range response.Candles {
 		b := c.bar(in, interval)
 		if c.Ambiguous {return nil,fmt.Errorf("longbridge hub: ambiguous history row")}
-		if c.Time <= 0 || b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 {
+		if c.Time <= 0 || !validHubBar(b) {
 			return nil, fmt.Errorf("invalid longbridge candle")
+		}
+		if h.VendorOHLCV && !validNativeHubSession(b.Session,h.usSession(symbol,interval)){
+			return nil,fmt.Errorf("invalid longbridge candle session")
 		}
 		if end == 0 || b.T <= end {
 			if earliestT == 0 || b.T < earliestT {
@@ -600,6 +621,19 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 		}
 		return 0
 	})
+	// OpenBar's Bar identity is the timestamp. Identical duplicates can
+	// collapse, but conflicting session/OHLCV rows must never be silently
+	// chosen by an unstable sort or overwritten in merge().
+	n:=0
+	for _,b:=range bars{
+		if n>0&&bars[n-1].T==b.T{
+			if bars[n-1]!=b{return nil,fmt.Errorf("conflicting longbridge candle timestamp")}
+			continue
+		}
+		bars[n]=b
+		n++
+	}
+	bars=bars[:n]
 	// A full history page can include the candle just beyond end, or filtered
 	// maintenance bars may shrink a page below limit. Fetch earlier bars up to
 	// a bounded depth so callers do not mistake a partial page for the start.
@@ -1385,7 +1419,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 	// just to make room for a newer timestamp.
 	var repairFence hubRepairFence
 	emit := func(b Bar, closed bool, at int64) {
-		if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
+		if !validHubBar(b) || isUSClosedFlatBar(symbol, interval, b) {
 			return
 		}
 		emitMu.Lock()
@@ -1523,7 +1557,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 		}
 		if v.Type == "candlestick" && v.Candle.Time > 0 {
 			b := v.Candle.bar(in, interval)
-			if b.O > 0 && b.H > 0 && b.L > 0 && b.C > 0 && !isUSClosedFlatBar(symbol, interval, b) {
+			if validHubBar(b) && !isUSClosedFlatBar(symbol, interval, b) && (!h.VendorOHLCV||validNativeHubSession(b.Session,h.usSession(symbol,interval))) {
 				repairFence.mu.Lock()
 				defer repairFence.mu.Unlock()
 				accepted,overflow:=repairFence.live(b.T,v.Candle.Revision)
@@ -1559,7 +1593,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 					continue
 				}
 				b := c.bar(in, interval)
-				if b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || isUSClosedFlatBar(symbol, interval, b) {
+				if !validHubBar(b) || isUSClosedFlatBar(symbol, interval, b) || (h.VendorOHLCV&&!validNativeHubSession(b.Session,h.usSession(symbol,interval))) {
 					continue
 				}
 				if state.hasCurBar && b.T < state.curBar.T {

@@ -468,18 +468,14 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 		text,col=lang.T("K线待同步"),k.amber
 	case vendorStale:
 		text,col=lang.T("权威K线待更新"),k.amber
-	case vendorActive:
-		text,col=lang.T("权威K线轮询"),k.muted
-	case (a.stream==subscribed||a.stream==live)&&a.marketPollingCandles(time.Now().UnixMilli()):
-		text,col=lang.T("已连接，轮询更新"),k.amber
-	case a.stream == live && a.delay() > 0:
+	case a.stream == reconnecting:
+		text, col = lang.T("重连中"), k.amber
+	case (a.stream==live||a.stream==subscribed) && a.delay()>0:
 		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
-	case a.stream == live:
+	case a.stream==live || (a.stream==subscribed&&(vendorActive||a.marketPollingCandles(time.Now().UnixMilli()))):
 		text, col = lang.T("实时"), paletteFor(t.Dark).up // green whichever way the bars are colored
 	case a.stream == subscribed:
 		text, col = lang.T("已连接，等待K线"), k.muted
-	case a.stream == reconnecting:
-		text, col = lang.T("重连中"), k.amber
 	}
 	return text, col
 }

@@ -997,6 +997,7 @@ func (a *application) loadOlder() {
 		var got []market.Bar
 		var err error
 		if lb,ok:=feed.(market.Longbridge);ok && sourceEpoch!=nil {
+			lb.VendorOHLCV=sourceEpoch.vendorOHLCV
 			got,err=lb.ChartKlinesAt(ctx,sym,iv,end,1000,sourceEpoch.source)
 		}else{got,err=feed.Klines(ctx,sym,iv,end,1000)}
 		a.post(func() {
