@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: f517a46fdcf901eda6006230959017c9b3bf1f6d
+          ref: 06a5c1646f623312976dfdbcd2bdeeb1649b3162
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -204,7 +204,7 @@ jobs:
         shell: bash
         env:
           HUB_SYNTHETIC_PERMISSION_OUT: ${{ github.workspace }}/hub-permission-contract.json
-        run: go test -count=1 -run '^TestOpenBarPermissionWireContract$' .
+        run: go test -count=1 -run '^TestOpenBarPermissionWireContract$' ./runtime
       - name: Consume pinned Hub permission profile and refresh transcript
         working-directory: work
         shell: bash

@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub f517a46fdcf901eda6006230959017c9b3bf1f6d.
+Both deployment and historical wire gates pin Hub 06a5c1646f623312976dfdbcd2bdeeb1649b3162.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -121,3 +121,12 @@ OpenBar --v3-local-hub -env-file /absolute/standard/hub.env -confirm-owner-stopp
 Use `OpenBar --v3-bundle-info` to check the embedded payload without launching
 any service. Existing installed configuration, stopped/disabled competing
 owners and authorization are still prerequisites. No automatic child startup.
+
+### Native embedding refactor
+
+The Hub live module now exposes an importable `live/runtime` package. The
+child-controller experiment is frozen; its bundled candidate workflow is
+manual-only. Normal external Hub and wire contracts remain the default.
+The authorized native SDK factory and OpenBar integration are separate gates;
+do not advertise native embedding as available yet. Hub live contract tests
+moved from the module root to ./runtime.

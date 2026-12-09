@@ -1,7 +1,6 @@
 name: V3 bundled child candidate
 on:
-  push:
-    branches: [feat/v3-unified-deployment]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -13,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: f517a46fdcf901eda6006230959017c9b3bf1f6d
+          ref: 06a5c1646f623312976dfdbcd2bdeeb1649b3162
           path: pinned-hub-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -46,7 +45,7 @@ jobs:
           $m=Get-Content -Raw (Join-Path $dir 'manifest.json') | ConvertFrom-Json
           $entry=$m.executables | Where-Object { $_.target -ceq 'windows/amd64' }
           $exe=Join-Path $dir 'OpenBar-windows-amd64.exe'
-          if ($m.source_commit -cne $env:GITHUB_SHA -or $m.hub_commit -cne 'f517a46fdcf901eda6006230959017c9b3bf1f6d' -or $m.signed -ne $false) { throw 'Unexpected manifest' }
+          if ($m.source_commit -cne $env:GITHUB_SHA -or $m.hub_commit -cne '06a5c1646f623312976dfdbcd2bdeeb1649b3162' -or $m.signed -ne $false) { throw 'Unexpected manifest' }
           if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $entry.sha256) { throw 'Candidate checksum mismatch' }
           # GUI-subsystem executable stdout is captured through Python.
           $raw=python -c "import subprocess,sys; print(subprocess.check_output([sys.argv[1],'--v3-bundle-info'],timeout=10,text=True))" $exe
