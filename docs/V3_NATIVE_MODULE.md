@@ -177,3 +177,9 @@ resolver snapshots; failed V2 drain is sticky until exit. The legacy UI
 regression test now edits drafts, confirms them and tests actual HTTP
 metadata rather than mutating live settings. Regional support remains a
 separate SDK gate. No release or live-account claim.
+
+Hot-start gofmt baseline 4cdb74d: ten affected Go files checked, eight
+changed, formatter CI passed. Remove the one-shot workflow. Final guards
+prevent queued OAuth completions from restarting Native during shutdown and
+ensure legacy V2 restart never ignores a failed drain. Final strict format
+and desktop CI remain mandatory.

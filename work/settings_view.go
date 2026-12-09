@@ -161,7 +161,6 @@ func (a *application) closeSettings(keep bool) {
 				} else {
 					a.v3NativeOwner = nil
 				}
-
 			}
 		}
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)

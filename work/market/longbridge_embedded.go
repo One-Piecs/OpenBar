@@ -137,9 +137,13 @@ func (h *EmbeddedLongbridgeHub) EnsureStarted(ctx context.Context) (base, token 
 		if checkErr == nil && m.Ready {
 			return curBase, curToken, m, nil
 		}
-		_ = h.stopLocked()
+		if err = h.stopLocked(); err != nil {
+			return "", "", LongbridgeMeta{}, err
+		}
 	} else if running {
-		_ = h.stopLocked()
+		if err = h.stopLocked(); err != nil {
+			return "", "", LongbridgeMeta{}, err
+		}
 	}
 
 	if factory == nil && (cfgPath == "" || !lbhub.HasSavedOAuthToken(cfgPath)) {

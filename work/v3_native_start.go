@@ -51,7 +51,7 @@ func (j *nativeStartJob) abandon() {
 }
 
 func (a *application) beginNativeStartup() {
-	if a.nativeStart != nil || a.nativeAuthBusy || !v3NativeDesktopSelected(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) {
+	if a.nativeClosing || a.nativeStart != nil || a.nativeAuthBusy || !v3NativeDesktopSelected(a.set, a.v3LocalChild, os.Getenv("OPENBAR_V3_HUB_URL")) {
 		return
 	}
 	// The old facade must have drained; callers replace it only after a
@@ -91,6 +91,7 @@ func (a *application) beginNativeStartup() {
 	})
 }
 func (a *application) stopNativeStartup() {
+	a.nativeClosing = true
 	j := a.nativeStart
 	if j == nil {
 		return

@@ -245,6 +245,7 @@ type application struct {
 	nativePrefs, nativeDraft nativeDesktopPrefs
 	nativeStartupMessage     string
 	nativeStart              *nativeStartJob
+	nativeClosing            bool
 	nativeAuthBusy           bool
 	nativeAuthCancel         context.CancelFunc
 	nativeAuthDone           chan struct{}
