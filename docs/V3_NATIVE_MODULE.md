@@ -137,7 +137,7 @@ OAuth format baseline 272ef97: seven affected Go files checked and
 formatted with the selected Go toolchain (three files required changes).
 The one-shot formatter workflow is removed; read-only CI enforces gofmt.
 
-Credential/data separation candidate (688b86a3b1adb5f6efc7c7b7ac34418d55f9b001): authenticated quote-profile
+Credential/data separation candidate (3f0837982899a7168618a130f61a089706a9da6d): authenticated quote-profile
 MemberId binds a stable local Profile and retention choice independently of
 OAuth ClientID. Same-member reauthorization and switching back reuse the
 original database directory and scope. Different members get separate profiles.
@@ -147,3 +147,7 @@ no file deletion or history migration occurs. Retention toggles preserve the
 profile; disabling stops persistence. Member identity probe and refresh tests
 are offline; actual cross-authorization identity stability remains a release
 gate. A normal app reopen still applies the selected credential.
+
+Account identity format baseline 0e6c672: eight affected Go sources checked
+with the selected gofmt (three required changes). The one-shot formatter
+workflow is removed; the Hub pin includes the formatting-only correction.
