@@ -72,3 +72,65 @@ func TestMarketHubManagedPreviewStopsCompatibilityBridge(t *testing.T) {
 		t.Fatalf("preview duplicated legacy bridge or mutated bars: subscriptions=%d bars=%d",quoteSubscriptions.Load(),barCalls.Load())
 	}
 }
+
+func TestMarketHubAuditHintTriggersRecoveryWithoutBarOrDisconnect(t *testing.T) {
+	at:=time.Now()
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		c,err:=websocket.Accept(w,r,nil)
+		if err!=nil{return}
+		defer c.CloseNow()
+		var req map[string]any
+		if wsjson.Read(r.Context(),c,&req)!=nil{return}
+		frames:=[]map[string]any{
+			{"type":"capabilities","protocol":"reliable-v1","sequenceScope":"connection","features":[]string{"candle_reconcile_hint"}},
+			{"type":"ack","action":"subscribe_candlesticks"},
+			{"type":"candle_reconcile_needed","symbol":"MSFT.US","period":"1m","reason":"closed_bar_mismatch","from":at.Unix()-120,"to":at.Unix()-120},
+			{"type":"candle_reconcile_needed","symbol":"AAPL.US","period":"1m","reason":"closed_bar_mismatch","from":at.Unix()-120,"to":at.Unix()-120},
+		}
+		for i, frame:=range frames {
+			frame["connectionId"],frame["streamEpoch"],frame["sequence"]="c","e",string(rune('1'+i))
+			if wsjson.Write(r.Context(),c,frame)!=nil{return}
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:"intraday"}
+	ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second)
+	defer cancel()
+	var bars atomic.Int32
+	var repairs atomic.Int32
+	got:=make(chan struct{},1)
+	done:=make(chan error,1)
+	go func(){done<-h.hubStreamWithRecovery(ctx,"US:AAPL","1m",func(Bar,bool,int64){bars.Add(1)},func(){
+		repairs.Add(1)
+		select {case got<-struct{}{}:default:}
+	})}()
+	defer func(){cancel();<-done}()
+	select {
+	case <-got:
+	case <-ctx.Done():t.Fatal("no matching repair hint")
+	}
+	if repairs.Load()!=1 || bars.Load()!=0 {
+		t.Fatalf("repairs=%d bars=%d",repairs.Load(),bars.Load())
+	}
+	select {
+	case err:=<-done:
+		done<-err
+		t.Fatalf("repair hint disconnected stream: %v",err)
+	default:
+	}
+}
+
+func TestMarketSubscriptionAckIsNotADataTimeout(t *testing.T) {
+	req:=map[string]any{"action":"subscribe_candlesticks"}
+	for _,tc:=range []struct{typ,action string;want bool}{
+		{"ack","subscribe_candlesticks",true},
+		{"ack","subscribe",false},
+		{"error","subscribe_candlesticks",false},
+		{"welcome","subscribe_candlesticks",false},
+	}{
+		if got:=hubSubscriptionAcknowledged(req,hubWireEnvelope{Type:tc.typ,Action:tc.action});got!=tc.want {
+			t.Fatalf("ack %+v: got %v",tc,got)
+		}
+	}
+}

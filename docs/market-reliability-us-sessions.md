@@ -32,3 +32,15 @@ Validation:
 - Live acceptance still requires pre/regular/post/overnight price and candle
   checks, a silent trade stream with a live quote stream, session transition,
   sleep/restore, and a multi-client quota test.
+
+## Hub closed-candle audit
+
+The embedded Hub checks shared US intraday closed bars against a bounded
+vendor page. A negotiated candle_reconcile_hint feature permits
+candle_reconcile_needed frames, which OpenBar validates by symbol, period,
+reason and range before coalescing a full recent recovery request. The frame
+is not a price or trading signal and does not disconnect the stream.
+A matching reliable subscription ACK also stops the startup data watchdog:
+market silence alone is not a transport failure. Periodic pulls and the
+existing data watermark remain active. The Hub audit is currently detection
+and cache invalidation, not an atomic trade-aggregator rebase.

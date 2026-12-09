@@ -979,7 +979,10 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		if err = wire.accept(envelope); err != nil {
 			return err
 		}
-		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" {
+		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" ||
+			(wire.reliable && hubSubscriptionAcknowledged(request, envelope)) {
+			// An accepted subscription is not a guarantee of fresh data, but
+			// market silence is not a transport failure. Recovery runs separately.
 			timer.Stop()
 		}
 		if envelope.Type == "error" {
@@ -1330,6 +1333,10 @@ func (h Longbridge) runUSOvernightBridge(
 }
 
 func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview ...func(CandlePricePreview)) error {
+	return h.hubStreamWithRecovery(ctx,symbol,interval,fn,nil,preview...)
+}
+
+func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), preview ...func(CandlePricePreview)) error {
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1387,7 +1394,7 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 			})
 		})
 	}
-	var hasPreviewCapability bool
+	var hasPreviewCapability, hasRepairCapability bool
 	var lastPreviewAt,lastPreviewT int64
 	clearPreview := func(t int64) {
 		if lastPreviewT != 0 && t >= lastPreviewT && len(preview) != 0 && preview[0] != nil {
@@ -1403,6 +1410,11 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 			Confirmed bool        `json:"isConfirmed"`
 			Preview hubPricePreview `json:"preview"`
 			Features []string `json:"features"`
+			Symbol string `json:"symbol"`
+			Period string `json:"period"`
+			Reason string `json:"reason"`
+			From int64 `json:"from"`
+			To int64 `json:"to"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
@@ -1410,6 +1422,14 @@ func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn f
 		nowMs := hubNow().UnixMilli()
 		if v.Type == "capabilities" {
 			hasPreviewCapability = slices.Contains(v.Features, "candle_price_preview")
+			hasRepairCapability = slices.Contains(v.Features, "candle_reconcile_hint")
+		}
+		if v.Type == "candle_reconcile_needed" {
+			if hasRepairCapability && repair != nil && v.Symbol == hs && v.Period == interval &&
+				v.Reason == "closed_bar_mismatch" && v.From > 0 && v.To >= v.From && v.To <= nowMs/1000 {
+				repair()
+			}
+			return nil
 		}
 		if v.Type == "candle_price_preview" && hasPreviewCapability && len(preview) != 0 && preview[0] != nil {
 			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok && p.At >= lastPreviewAt {
@@ -1471,9 +1491,11 @@ func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func
 
 // StreamWithPreview preserves Feed.Stream. Preview messages are display-only
 // and must never enter the Bar callback used by indicators and strategies.
-func (h Longbridge) StreamWithPreview(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview func(CandlePricePreview)) error {
+func (h Longbridge) StreamWithPreview(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview func(CandlePricePreview), repair ...func()) error {
+	var onRepair func()
+	if len(repair)>0 { onRepair=repair[0] }
 	for ctx.Err() == nil {
-		err := h.hubStream(ctx, symbol, interval, fn, preview)
+		err := h.hubStreamWithRecovery(ctx, symbol, interval, fn, onRepair, preview)
 		if preview != nil {
 			preview(CandlePricePreview{})
 		}

@@ -707,6 +707,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		if lb, ok := feed.(market.Longbridge); ok {
 			lb.StreamWithPreview(ctx, sym, iv, onBar, func(p market.CandlePricePreview) {
 				a.publishCandlePreview(ctx, f, iv, p)
+			}, func() {
+				if ctx.Err() == nil {
+					select { case f.recoverMarket <- struct{}{}: default: }
+				}
 			})
 		} else {
 			feed.Stream(ctx, sym, iv, onBar)

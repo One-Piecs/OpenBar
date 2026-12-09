@@ -10,6 +10,7 @@ var errHubResync = errors.New("longbridge hub: resync required")
 
 type hubWireEnvelope struct {
 	Type         string `json:"type"`
+	Action       string `json:"action"`
 	Message      string `json:"message"`
 	Protocol     string `json:"protocol"`
 	ConnectionID string `json:"connectionId"`
@@ -83,4 +84,14 @@ func (r hubSnapshotCandle) barData() hubCandle {
 		return *r.Candle
 	}
 	return r.hubCandle
+}
+
+// One request is issued per socket. Only the matching positive subscription
+// acknowledgement stops the initial-data watchdog on a reliable connection.
+func hubSubscriptionAcknowledged(request any, e hubWireEnvelope) bool {
+	if e.Type != "ack" { return false }
+	m,ok := request.(map[string]any)
+	if !ok { return false }
+	action,ok := m["action"].(string)
+	return ok && (action=="subscribe" || action=="subscribe_candlesticks") && e.Action==action
 }
