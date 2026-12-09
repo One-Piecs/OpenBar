@@ -699,3 +699,25 @@ func TestSettingsPagesGroupTheirSettings(t *testing.T) {
 		click(t, tt, "取消")
 	}
 }
+
+func TestHubProductionDefaultAndExplicitV3RoundTrip(t *testing.T) {
+	for _, raw := range []string{"", "{}", "{\"HubV2\":true}"} {
+		if !parseSettings([]byte(raw)).HubV2 {
+			t.Fatalf("expected V2 for settings %q", raw)
+		}
+	}
+	s := parseSettings([]byte(`{"HubV2":false,"HubOff":true,"V3HubURL":"http://127.0.0.1:44131","StocksETH":false}`))
+	if s.HubV2 || !s.HubOff || s.V3HubURL == "" || s.StocksETH {
+		t.Fatal("explicit configuration not preserved")
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"HubV2":false`) {
+		t.Fatal("explicit V3 selection omitted from saved settings")
+	}
+	if got := parseSettings(data); got.HubV2 || !got.HubOff || got.V3HubURL != s.V3HubURL || got.StocksETH {
+		t.Fatal("explicit configuration lost on reload")
+	}
+}

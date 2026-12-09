@@ -33,7 +33,7 @@ var en = map[string]string{
 	"V3 延长时段：仅显示已登记的美股 all 时段缓存，盘前、盘后及夜盘覆盖未知；不自动回退。": "V3 extended hours: registered US all-session cache only; pre-market, after-hours and overnight coverage is unknown. No automatic fallback.",
 	"默认 Hub V3：美股/港股及受支持的沪深股票缓存，支持美股延长时段独立分钟缓存、常规时段日线及有明确边界的周月线，非实时行情，缺失时不自动回退。": "Default Hub V3: cached US/HK and supported Shanghai/Shenzhen stocks; separate US extended-session minute cache, regular daily and boundary-validated weekly/monthly cache. No real-time quotes or automatic fallback.",
 	"协议": "Protocol",
-	"使用旧版 Hub V2（显式回滚）": "Use legacy Hub V2 (explicit rollback)",
+	"使用 Hub V2（推荐；关闭后测试 V3）": "Use Hub V2 (recommended; turn off to test V3)",
 	"V3: OPENBAR_V3_HUB_URL（默认 http://127.0.0.1:44131）、LB_HUB_TOKEN。旧版地址、令牌与 OAuth 仅在 V2 模式使用。": "V3: OPENBAR_V3_HUB_URL (default http://127.0.0.1:44131), LB_HUB_TOKEN. Legacy URL, token and OAuth apply only to V2.",
 
 	"审计计划 %s / %s · 已完整重算": "Audit plan %s / %s · Fully recomputed",

@@ -11,8 +11,11 @@ import (
 )
 
 func TestDesktopNativeSelection(t *testing.T) {
-	if v3NativeDesktopSelected(settings{}, false, "") != v3feed.NativeDesktopBuild() {
-		t.Fatal("default route")
+	if v3NativeDesktopSelected(defaultSettings(), false, "") {
+		t.Fatal("production default must not start V3")
+	}
+	if v3NativeDesktopSelected(settings{HubV2: false}, false, "") != v3feed.NativeDesktopBuild() {
+		t.Fatal("explicit V3 route")
 	}
 	for _, s := range []settings{{HubOff: true}, {HubV2: true}, {V3HubEmbeddedOff: true}, {V3HubURL: "http://127.0.0.1:44131"}} {
 		if v3NativeDesktopSelected(s, false, "") {

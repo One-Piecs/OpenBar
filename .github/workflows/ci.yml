@@ -128,6 +128,9 @@ jobs:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
 
+      - name: Install pinned release tools
+        run: go run tools/release.go setup
+
       - name: Build unsigned preview
         run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
 

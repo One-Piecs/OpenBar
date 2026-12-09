@@ -44,3 +44,37 @@ acquisition lifecycle and prove its correction/finality semantics. Custom
 periods, unsupported instruments, metadata and quote parity remain
 separate decisions. Do not change the default route or release based on
 this document alone.
+
+## Production correction — release blocker
+
+V2 is the ordinary desktop default until every applicable V2 market-data
+capability passes parity on V3. Missing HubV2 settings (including old files
+that omitted false) select V2; explicit false is persisted for V3 testing.
+Keep existing credentials, user ETH intent and local cache files untouched.
+V2 embedded mode is used when enabled and no external configuration overrides it.
+
+Required release evidence (all pending until demonstrated):
+
+- [ ] V2 versus V3 instrument, interval, historical paging and adjustment
+  capability inventory, including unsupported instruments and metadata.
+- [ ] Real provider WS lifecycle: subscribe, unsubscribe, switch symbol,
+  reconnect, resubscribe, backfill missing intervals, merge corrections.
+- [ ] Live in-progress candles with event-time ordering, duplicate rejection,
+  volume semantics, session boundaries and finality; no synthetic fill.
+- [ ] RTH/ETH and supported overnight sessions independently verified with
+  entitled provider data; unavailable sessions explicitly labelled.
+- [ ] Watchlist, chart, header and detail use consistent source/session/as-of
+  semantics; candle close is not misrepresented as an execution quote.
+- [ ] Automatic source fallback on errors or stale data with whole-series
+  replacement when bases differ; recover without corrupting or mixing series.
+- [ ] Cache is optional acceleration; empty, stale and offline states cannot
+  masquerade as live connectivity. Auth renewal preserves authorized data.
+- [ ] V2 live consumers (alerts, indicators, strategies and existing execution
+  paths) retain their behavior without bypassing authorization/safety gates.
+- [ ] Real desktop acceptance with authorized data and market-session evidence;
+  CI, synthetic transcripts and package smoke tests alone are insufficient.
+  macOS validation remains mandatory for formal release.
+
+Do not promote V3 or change the production default until the above evidence
+is recorded. This document is a release policy, not an automated release gate
+or a claim that parity has been implemented.

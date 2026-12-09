@@ -803,7 +803,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 		a.hubTestErr = ""
 	}
 	section(c, t, "Longbridge Hub")
-	ui.Text(c, lang.T("优先使用 Longbridge Hub V3；普通图表加载失败时回退到 Yahoo 或东方财富，历史缓存与实时行情分别显示。")).
+	ui.Text(c, lang.T("默认使用 Longbridge Hub V2；V3 尚未完成实时行情功能对等验收，仅供主动选择测试。")).
 		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
 	if a.v3LocalChild {
 		ui.Text(c, lang.T("本次由 OpenBar 管理 V3 子进程，退出后才能切换行情所有者。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
@@ -814,7 +814,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 			a.hubDraft.off = !on
 		})
 		row(c, "协议", func() {
-			ui.Checkbox(c.Key("hub-v2"), &a.hubDraft.v2, lang.T("使用旧版 Hub V2（显式回滚）")).Disabled(a.nativeAuthBusy || a.nativeStart != nil)
+			ui.Checkbox(c.Key("hub-v2"), &a.hubDraft.v2, lang.T("使用 Hub V2（推荐；关闭后测试 V3）")).Disabled(a.nativeAuthBusy || a.nativeStart != nil)
 		})
 	}
 	if !a.hubDraft.v2 {
