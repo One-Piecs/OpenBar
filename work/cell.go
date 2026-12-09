@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync/atomic"
 	"context"
 	"slices"
 	"strings"
@@ -201,6 +202,7 @@ type sharedFeed struct {
 	v3Bars []market.Bar // full bounded projection, main-thread ownership only
 	v3QuoteBasis *v3feed.QuotePreviewBasis // immutable; adopted with v3Bars
 	v3Provisional v3feed.DisplayTicket // display-only, UI thread
+	v3ProvisionalRevoked atomic.Bool // one-way SSE veto; independent of history IO
 	yahooQuoteRange market.YahooQuoteRange // independent sample display
 	yahooTail yahooHTTPtail // most recent accepted source-labelled HTTP tail
 }

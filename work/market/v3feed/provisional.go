@@ -73,6 +73,9 @@ type ProvisionalState struct{
 	current ProvisionalEnvelope
 	admitted,blocked bool
 }
+// Terminal reports revocation or the zero state delivered at stream exit.
+// A valid waiting frame is not terminal.
+func(s ProvisionalState) Terminal()bool{return s.blocked||!s.admitted}
 func(s *ProvisionalState) Revoke(){s.blocked=true;s.current.Candles=nil}
 func(s *ProvisionalState) Adopt(v ProvisionalEnvelope,ref Dataset,now time.Time)error{
 	if s.blocked{return ErrResync}

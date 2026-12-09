@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: 6f6c7a482a4a15d1e1f83556879a69d6fd9b983c
+          ref: 17503e467e65fc39100b179e2c27be7405ebd940
           path: hub-contract-source
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -184,3 +184,16 @@ jobs:
         env:
           HUB_SYNTHETIC_MULTI_QUOTE_OUT: ${{ github.workspace }}/hub-multi-quote.json
         run: go test -count=1 -run '^TestPinnedHubMultiQuoteWireContract$' ./market/v3feed
+
+      - name: Generate actual owner-bound Hub epoch SSE transcript
+        working-directory: hub-contract-source
+        shell: bash
+        env:
+          HUB_SYNTHETIC_OWNED_EPOCH_OUT: ${{ github.workspace }}/hub-owned-epoch.json
+        run: go test -count=1 -run '^TestOpenBarOwnedEpochSSEContract$' ./realtime
+      - name: Consume and isolate owner-bound epoch SSE transcript
+        working-directory: work
+        shell: bash
+        env:
+          HUB_SYNTHETIC_OWNED_EPOCH_OUT: ${{ github.workspace }}/hub-owned-epoch.json
+        run: go test -count=1 -run '^TestPinnedHubOwnedEpochSSEContract$' ./market/v3feed

@@ -21,6 +21,7 @@ func(s *v3ChartSession)readProvisionalTicket(ctx context.Context,state *v3feed.P
 func(a *application)publishProvisionalTicket(ctx context.Context,f *sharedFeed,t v3feed.DisplayTicket){
 	a.post(func(){
 		if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+		if f.v3ProvisionalRevoked.Load(){f.v3Provisional=v3feed.DisplayTicket{};return}
 		f.v3Provisional=t
 	})
 }
@@ -30,7 +31,7 @@ func(a *application)provisionalForDraw(bars []market.Bar,now time.Time)(v3feed.P
 	var zero v3feed.ProvisionalCandle
 	if !a.v3SnapshotChart()||!a.liveOverlayAllowed(bars){return zero,false}
 	f:=a.share
-	if f.ctx.Err()!=nil||a.feeds[f.key]!=f||len(f.v3Bars)==0||!a.useV3Hub(a.symbol){return zero,false}
+	if f.ctx.Err()!=nil||f.v3ProvisionalRevoked.Load()||a.feeds[f.key]!=f||len(f.v3Bars)==0||!a.useV3Hub(a.symbol){return zero,false}
 	v:=f.feed.(v3ChartFeed)
 	if v.intradayAdjustment=="forward"{return zero,false}
 	t:=f.v3Provisional
@@ -41,6 +42,7 @@ func(a *application)provisionalForDraw(bars []market.Bar,now time.Time)(v3feed.P
 	c:=t.Candle
 	last:=f.v3Bars[len(f.v3Bars)-1].T
 	if t.ExpiresAt<=ms||c.ReceivedAt>ms||ms-c.ReceivedAt>15000||c.OpenAt!=ms/60000*60000||c.OpenAt!=last+60000||bars[len(bars)-1].T!=last{return zero,false}
+	if f.v3ProvisionalRevoked.Load(){return zero,false}
 	return c,true
 }
 
