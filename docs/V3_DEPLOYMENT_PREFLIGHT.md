@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 7477e7eece13ce26d19ed76c8b345840c118a3a8.
+Both deployment and historical wire gates pin Hub 3f63c278378b4d9a76d3eef37e9180a0c442b85c.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -138,3 +138,12 @@ native factory: reconnect cancellation, SDK shutdown and dependency
 integration in the host remain required. OpenBar still uses external V3
 by default. Verified Hub builds no longer auto-load .env on SDK import;
 use managed hub.env or explicit exported environment variables.
+
+### Architecture consolidation P1
+
+Hub now has a single root Go module. The /live command and existing package
+import paths remain compatible, as do the current wire fixtures and schemas.
+Cross-repository fixtures still run in their existing package directories;
+Go resolves the unified root go.mod. OpenBar's own dependency and native
+owner selection are unchanged until the native Engine and SDK lifecycle
+contracts are ready. No tracked Hub submodule replace is required.

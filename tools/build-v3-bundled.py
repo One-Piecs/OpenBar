@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = "7477e7eece13ce26d19ed76c8b345840c118a3a8"
+PIN = "3f63c278378b4d9a76d3eef37e9180a0c442b85c"
 MODULE = "github.com/One-Piecs/longbridge-hub/v3/live"
 TARGETS = ("darwin/arm64", "windows/amd64")
 

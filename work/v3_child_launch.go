@@ -10,7 +10,7 @@ import (
 	"candle/market/v3child"
 )
 
-const v3ChildHubCommit = "7477e7eece13ce26d19ed76c8b345840c118a3a8"
+const v3ChildHubCommit = "3f63c278378b4d9a76d3eef37e9180a0c442b85c"
 
 // Only the exact first argument can activate the child. No ordinary
 // startup, diagnostic or research command implicitly creates an owner.
