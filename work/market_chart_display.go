@@ -16,7 +16,7 @@ type marketChartFrame struct{
 // the upstream canonical/transform contract for analysis and order signals.
 func(a *application)chartDisplayBars()([]market.Bar,float64,bool){
 	if f:=a.chartFrame;f!=nil{return f.bars,f.brick,f.provisional}
-	return a.chartDisplayBarsAt(time.Now().UnixMilli())
+	return a.chartDisplayBarsAt(time.Now().UnixMilli()+a.clock)
 }
 func(a *application)chartDisplayBarsAt(now int64)([]market.Bar,float64,bool){
 	bars,brick:=a.displayBars()

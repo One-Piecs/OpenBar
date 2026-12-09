@@ -179,7 +179,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				if !applied{return}
 				now:=time.Now().UnixMilli()
 				sourceEpoch.lastVendorAt=now
-				sourceEpoch.vendorTailChangedAt=now
+				sourceEpoch.vendorTailChangedAt=requestedAt
 				sourceEpoch.vendorTail=got[len(got)-1]
 				f.marketDiagnostic.Store(nil)
 				if period,ok:=market.ParseInterval(iv);ok&&period.Intraday(){
@@ -253,7 +253,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					sourceEpoch.lastVendorAt=time.Now().UnixMilli()
 					if tail:=got[len(got)-1];tail.T>=sourceEpoch.vendorTail.T&&tail!=sourceEpoch.vendorTail{
 						sourceEpoch.vendorTail=tail
-						sourceEpoch.vendorTailChangedAt=sourceEpoch.lastVendorAt
+						sourceEpoch.vendorTailChangedAt=requestedAt
 					}
 					sourceEpoch.vendorCheckLag(sourceEpoch.lastVendorAt,vendorPeriod)
 					f.marketDiagnostic.Store(nil)

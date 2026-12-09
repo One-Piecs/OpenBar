@@ -505,3 +505,18 @@ without repeated copies. Cross-chart time synchronization uses the visual
 source edge but persists canonical view offsets. The synthetic gate covers
 zero right margin, crosshair, mapper, volume pane isolation and historical
 viewport preservation.
+
+## Realtime regression correction
+
+The unified visual reader again uses the chart clock (as the old painter
+ did); the Windows offscreen legacy and native Hub tests exercise actual
+candle pixels in every US session. The socket publishes immutable forming
+rows before the UI queue runs; a painter still pins a single display frame.
+The forming row is held for its own bucket, until a compatible newer
+observation, official correction, disconnect or bucket close, rather than
+arbitrarily dropping it after ten quiet seconds. Independent HTTP and Hub
+volume totals are not a cross-source sequence number: a compatible price
+frame received after the changed vendor row's request cut can display even
+if its provisional volume is smaller. Stored OHLCV and signals are not
+changed. Embedded Hub now pins 002281b using Go module hashes captured from
+CI run 48364130206; the one-time checksum job step is removed.

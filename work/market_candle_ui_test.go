@@ -9,7 +9,10 @@ import (
 
 // Real rendering regression: without a dedicated preview the candle body
 // must move with the price, rather than only the horizontal price marker.
-func TestQuoteCandleOffscreen(t *testing.T){
+func TestQuoteCandleOffscreen(t *testing.T){testLiveCandleOffscreen(t,false)}
+func TestVendorCandleOffscreen(t *testing.T){testLiveCandleOffscreen(t,true)}
+
+func testLiveCandleOffscreen(t *testing.T,vendor bool){
 	loc,err:=time.LoadLocation("America/New_York")
 	if err!=nil{t.Fatal(err)}
 	for _,tc:=range []struct{hour int;session string;eth bool}{{10,"Intraday",false},{10,"Intraday",true},{8,"Pre",true},{17,"Post",true},{21,"Overnight",true}}{
@@ -23,7 +26,7 @@ func TestQuoteCandleOffscreen(t *testing.T){
 			a.clock=at+15_000-time.Now().UnixMilli()
 			a.loading=false
 			a.stream=live
-			a.cell.marketSource=a.share.beginMarketSource(market.ChartHub)
+			a.cell.marketSource=a.share.beginMarketSource(market.ChartHub,vendor)
 			a.bars=[]market.Bar{{T:at-60_000,O:101,H:102,L:100,C:101,V:20,Session:tc.session},{T:at,O:101,H:102,L:100,C:101,V:20,Session:tc.session}}
 			a.view.offset=a.home()
 			a.view.spacing=24
@@ -35,6 +38,14 @@ func TestQuoteCandleOffscreen(t *testing.T){
 			bounds:=before.Bounds()
 			pixels:=append([]byte(nil),before.Pix...)
 			a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:104,ExchangeTime:at+11_000,HubSession:tc.session}
+			if vendor{
+				e:=a.cell.marketSource
+				e.vendorTailChangedAt=at+10_000
+				e.lastVendorAt=at+14_000
+				b:=a.bars[1]
+				b.H,b.C,b.V=104,104,10 // vendor/Hub volume cut is independent
+				e.vendorForming.Store(&marketVendorForming{bar:b,at:at+11_000})
+			}
 			tt.Frame()
 			after:=tt.Image()
 			changedRows:=0

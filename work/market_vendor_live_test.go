@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"context"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -122,7 +123,7 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		}
 		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
 		if _,preview:=a.marketPreviewBars(a.bars,120_000);preview{t.Fatal("closed candle previewed")}
-		if _,preview:=a.marketPreviewBars(a.bars,82_000);preview{t.Fatal("expired stream preview")}
+		if _,preview:=a.marketPreviewBars(a.bars,82_000);!preview{t.Fatal("quiet current bucket lost its last observation")}
 	}
 }
 
@@ -223,4 +224,46 @@ func TestMarketUnifiedChartSequenceAndZeroMargin(t *testing.T){
 	a.clampView(&before,a.plotW,len(a.bars))
 	after:=a.chartDisplayView(len(a.bars)+1,a.plotW)
 	if after.right(len(a.bars)+1)!=before.right(len(a.bars)){t.Fatal("preview shifted historical viewport")}
+}
+
+func TestMarketVendorRealtimeNotBlockedByIndependentVolume(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	for _,session:=range []struct{name string;eth bool}{{"Intraday",false},{"Intraday",true},{"Pre",true},{"Post",true},{"Overnight",true}}{
+		a.set.StocksETH=session.eth
+		e:=a.share.beginMarketSource(market.ChartHub,true)
+		a.cell.marketSource=e
+		last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:3000,Session:session.name}
+		a.bars=[]market.Bar{last}
+		e.vendorTailChangedAt=70_000
+		e.lastVendorAt=75_000 // response arrived after the live frame
+		b:=last
+		b.C=50.15
+		b.V=1000
+		e.vendorForming.Store(&marketVendorForming{bar:b,at:72_000})
+		got,ok:=a.marketPreviewBars(a.bars,76_000)
+		if !ok||got[0]!=b||a.bars[0]!=last{t.Fatalf("session=%s display=%+v ok=%v canonical=%+v",session.name,got,ok,a.bars)}
+		e.vendorTailChangedAt=73_000
+		if _,ok:=a.marketPreviewBars(a.bars,76_000);ok{t.Fatal("older smaller frame overwrote a newer request cut")}
+	}
+}
+
+func TestMarketVendorPublicationDoesNotWaitForUI(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	e:=a.share.beginMarketSource(market.ChartHub,true)
+	a.cell.marketSource=e
+	var queued []func()
+	a.post=func(fn func()){queued=append(queued,fn)}
+	b:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:100,Session:"Intraday"}
+	a.publishVendorForming(context.Background(),a.share,e,b,71_000)
+	b.C=50.15
+	a.publishVendorForming(context.Background(),a.share,e,b,72_000)
+	if p:=e.vendorForming.Load();p==nil||p.bar!=b||len(queued)!=1{t.Fatalf("publication=%+v queued=%d",p,len(queued))}
+	queued[0]()
+	a.publishVendorForming(context.Background(),a.share,e,market.Bar{},0)
+	if e.vendorForming.Load()!=nil{t.Fatal("disconnect did not clear provisional frame")}
 }
