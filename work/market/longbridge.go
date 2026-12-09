@@ -1403,11 +1403,9 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 	if iv, hasIV := ParseInterval(interval); IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
 		bridgeWG.Go(func() {
 			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, func(b Bar, closed bool, at int64) {
-				if !hubManaged.Load() {
-					repairFence.mu.Lock()
-					defer repairFence.mu.Unlock()
-					if !repairFence.sealed(b.T) {emit(b,closed,at)}
-				}
+				repairFence.mu.Lock()
+				defer repairFence.mu.Unlock()
+				if !hubManaged.Load() && !repairFence.sealed(b.T) {emit(b,closed,at)}
 			})
 		})
 	}
@@ -1477,10 +1475,14 @@ func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string
 		if v.Type == "candle_price_preview" && hasPreviewCapability && len(preview) != 0 && preview[0] != nil {
 			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok && p.At >= lastPreviewAt {
 				lastPreviewAt, lastPreviewT = p.At,p.T
+				// Serialize the ownership transition with legacy publication.
+				// Cancel does not join the bridge while holding this lock.
+				repairFence.mu.Lock()
 				if !hubManaged.Swap(true) {
 					stopBridge()
 				}
 				preview[0](p)
+				repairFence.mu.Unlock()
 			}
 			return nil
 		}

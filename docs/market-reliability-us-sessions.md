@@ -150,3 +150,9 @@ than relying solely on its short tail. Legacy unscoped data keeps its old
 resume semantics. Accepted plan persistence currently runs on the UI
 commit path (bounded store, existing atomic file replacement); disk latency
 should be included in native UI performance acceptance.
+
+ETH compatibility publication and Hub preview takeover now share the repair
+fence lock, so a bridge callback waiting at the transition cannot publish
+behind the first managed preview. The bridge is retained for older Hub
+endpoints and unavailable calendar/preview coverage; removal requires
+real-session acceptance and a verified upstream history/trade contract.
