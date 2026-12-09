@@ -744,8 +744,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				a.each(f, func() {
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
-					if live := a.live(); len(live) == 0 || !marketRecoveryOverlaps(live,got) {
-						if _,ok:=feed.(market.Longbridge);ok && len(live)>0 {
+					live := a.live()
+					_, isHub := feed.(market.Longbridge)
+					disjoint := len(live)==0 || got[0].T>live[len(live)-1].T
+					if isHub && len(live)>0 {
+						disjoint = !marketRecoveryOverlaps(live,got)
+					}
+					if disjoint {
+						if isHub && len(live)>0 {
 							f.requireMarketAnchor(live[len(live)-1].T)
 							if a.cell==a.activeCell(){a.resetTradingChartContext()}
 							return

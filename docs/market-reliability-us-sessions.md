@@ -57,3 +57,7 @@ status and automation blocked until a successful overlapping merge. Later
 periodic checks retry. A denied history entitlement, undeclared cursor that
 cannot overlap, custom interval, or larger gap remains unresolved, rather
 than inventing a continuous history or deleting the old chart.
+
+The same unresolved anchor is retried at most once per minute per shared
+series, even if previews arrive every second. Non-Hub feeds retain the
+original reconnect behavior.

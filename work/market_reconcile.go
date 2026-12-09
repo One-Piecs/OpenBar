@@ -61,6 +61,8 @@ func (w *marketBarWatermark) safe(got []market.Bar, since uint64) []market.Bar {
 func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb market.Longbridge, sym, iv string, watermark *marketBarWatermark) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
+	var lastAnchor int64
+	var lastAnchorAttempt time.Time
 	for {
 		count := 200
 		select {
@@ -75,7 +77,18 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		rev := watermark.version()
 		anchor := f.recoveryAnchor.Load()
 		timeout := 20*time.Second
-		if anchor>0 {timeout=45*time.Second}
+		if anchor>0 {
+			now:=time.Now()
+			// Rapid preview events must not turn an unavailable history
+			// entitlement into a five-page retry every few seconds.
+			if lastAnchor==anchor && now.Sub(lastAnchorAttempt)<time.Minute {
+				continue
+			}
+			lastAnchor,lastAnchorAttempt=anchor,now
+			timeout=45*time.Second
+		} else {
+			lastAnchor=0
+		}
 		query, cancel := context.WithTimeout(ctx, timeout)
 		var got []market.Bar
 		var err error
