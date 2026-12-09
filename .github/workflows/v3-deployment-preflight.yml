@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: One-Piecs/longbridge-hub
-          ref: cf1b21cab6757dbfc61c81e28e6f79281698bd2c
+          ref: 61da48fe187a2c61ae83f1dbd920b1b19aa7a3ea
           path: hub-capability-source
           persist-credentials: false
       - uses: actions/setup-go@v5
