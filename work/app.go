@@ -661,6 +661,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	var primaryErr error
 	if v3, ok := feed.(v3ChartFeed); ok {
 		primary = v3
+		if v3.owner != nil && v3.fallback != nil {
+			a.feedOrdinary(ctx, f, nativeDesktopChart{v3}, sym, iv, needInfo, primary, nil)
+			return
+		}
 		primaryErr = a.loadV3ChartSnapshot(ctx, f, v3, sym, iv)
 		if primaryErr == nil || ctx.Err() != nil {
 			return
@@ -671,7 +675,12 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		}
 		feed = v3.fallback
 	}
+	a.feedOrdinary(ctx, f, feed, sym, iv, needInfo, primary, primaryErr)
+}
+
+func (a *application) feedOrdinary(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string, needInfo bool, primary v3ChartFeed, primaryErr error) {
 	fallback := primaryErr != nil
+	_, native := feed.(nativeDesktopChart)
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
@@ -680,6 +689,13 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		source = market.FeedSource(feed)
 	}
 	if ctx.Err() != nil {
+		return
+	}
+	if native && (err != nil || len(bars) == 0) {
+		if err == nil {
+			err = errors.New("native provider returned no candles")
+		}
+		a.feedOrdinary(ctx, f, primary.fallback, sym, iv, false, primary, err)
 		return
 	}
 	if fallback && (err != nil || len(bars) == 0) {
@@ -692,6 +708,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	a.post(func() {
 		if ctx.Err() != nil || a.feeds[f.key] != f {
 			return
+		}
+		if native {
+			f.feed = feed
+			a.each(f, func() { a.streamSource = market.FeedSource(feed) })
 		}
 		if fallback {
 			// Replace the entire series, never append a backup provider to
@@ -733,7 +753,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			}
 		})
 		if err == nil {
-			if !fallback {
+			if !fallback && !native {
 				a.seedIndicatorAlerts(sym, iv, bars)
 			}
 			a.recoverFeedBootstrap(f, feed, sym, iv, bars)
@@ -775,7 +795,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
 					// The watchlist's quote keeps up with the chart's newest bar.
-					if q, ok := a.quotes[sym]; !fallback && ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
+					if q, ok := a.quotes[sym]; !fallback && !native && ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
 						q.Last = bar.C
 						a.quotes[sym] = q
 					}
@@ -783,22 +803,30 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				if previous > 0 && bar.T-previous > a.intervalMs() {
 					a.recoverFeedGap(f, feed, sym, iv, previous, bar.T)
 				}
-				if !fallback && len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {
+				if !fallback && !native && len(liveBars) > 0 && liveBars[len(liveBars)-1].T == bar.T {
 					a.onPrice(sym, bar.C)
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
 			})
 		}
+		var streamErr error
 		if sourced, ok := feed.(interface {
 			StreamWithSource(context.Context, string, string, func(market.Bar, bool, int64, string)) error
 		}); ok {
-			_ = sourced.StreamWithSource(ctx, sym, iv, onBar)
+			streamErr = sourced.StreamWithSource(ctx, sym, iv, onBar)
 		} else {
-			_ = feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, at int64) {
+			streamErr = feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, at int64) {
 				onBar(bar, closed, at, market.FeedSource(feed))
 			})
 		}
 		if ctx.Err() != nil {
+			return
+		}
+		if native {
+			if streamErr == nil {
+				streamErr = errors.New("native candle polling ended")
+			}
+			a.feedOrdinary(ctx, f, primary.fallback, sym, iv, false, primary, streamErr)
 			return
 		}
 		if heard {
@@ -965,7 +993,7 @@ func (a *application) loadOlder() {
 	}
 	a.older = true
 	c, ctx, gen, sym, iv, end, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.bars[0].T-1, a.barFeed(a.symbol)
-	if a.share != nil && a.share.v3Fallback {
+	if a.share != nil && (a.share.v3Fallback || a.nativeDesktopChartActive()) {
 		feed = a.share.feed
 	}
 	a.spawn(func() {

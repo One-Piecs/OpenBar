@@ -45,6 +45,11 @@ func (a *application) displayQuote(sym string) (market.Ticker, bool) {
 		return q, ok
 	}
 	now := time.Now()
+	if a.symbol == sym && a.nativeDesktopChartActive() {
+		if q, ok := a.fallbackChartDisplay(sym, now); ok {
+			return q, true
+		}
+	}
 	if a.symbol == sym && a.share != nil && a.share.v3Fallback {
 		if q, ok := a.fallbackChartDisplay(sym, now); ok {
 			return q, true
@@ -153,7 +158,7 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 		}
 		return q.Last, 0, 0, true, false
 	}
-	if a.v3SnapshotChart() || (a.share != nil && a.share.v3Fallback) {
+	if a.v3SnapshotChart() || a.nativeDesktopChartActive() || (a.share != nil && a.share.v3Fallback) {
 		if bars := a.live(); len(bars) > 0 {
 			return bars[len(bars)-1].C, 0, 0, true, false
 		}
@@ -162,6 +167,11 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 }
 
 func (a *application) chartDisplayPriceLabel() string {
+	if a.nativeDesktopChartActive() {
+		if _, ok := a.fallbackChartDisplay(a.symbol, time.Now()); ok {
+			return a.streamSource + " | latest candle close (not a provider quote)"
+		}
+	}
 	if a.share != nil && a.share.v3Fallback {
 		return a.v3DisplayQuoteLabel(a.symbol, time.Now())
 	}

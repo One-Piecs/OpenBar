@@ -465,6 +465,8 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 		text, col = "V3 Stale Snapshot", k.amber
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
+	case a.nativeDesktopChartActive() && !a.loading:
+		text, col = lang.T("长桥行情轮询"), k.amber
 	case a.v3SnapshotChart() && !a.loading:
 		text, col = lang.T("V3 历史缓存"), k.amber
 	case a.share != nil && a.share.v3Fallback && !a.loading && len(a.bars) > 0:

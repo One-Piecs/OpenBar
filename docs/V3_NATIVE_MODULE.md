@@ -277,3 +277,10 @@ heuristic is not calendar certification. Active ETH fallback price uses a
 fresh actual chart candle close, labelled as such, instead of the daily
 spark quote. Other securities retain their independently sourced quotes.
 This is mitigation, not completion of Native ETH or trade-driven candles.
+
+Ordinary Native desktop charts now use nonpersistent provider forward-adjusted
+candles with explicit ETH/RTH, independently of the history-retention switch.
+The initial series, 15-second provider polling, paging and gap repair use
+the same Native owner. Failure transfers the entire chart to Yahoo/Eastmoney;
+strict snapshot/research routes remain unchanged. This is polling, not
+trade-driven realtime. Unsupported custom intervals may use the backup.

@@ -143,7 +143,7 @@ func nativeDesktopMinuteStale(v v3ChartFeed, sym string, s *v3ChartSession, now 
 // consistent display value, explicitly labelled as such. Do not fabricate
 // a previous close, execution quote, or candle from this display value.
 func (a *application) fallbackChartDisplay(sym string, now time.Time) (market.Ticker, bool) {
-	if a.symbol != sym || a.share == nil || !a.share.v3Fallback || !a.eth() || a.loading || a.err != "" || a.stream != live {
+	if a.symbol != sym || a.share == nil || (!a.share.v3Fallback && !a.nativeDesktopChartActive()) || !a.eth() || a.loading || a.err != "" || a.stream != live {
 		return market.Ticker{}, false
 	}
 	bars := a.live()

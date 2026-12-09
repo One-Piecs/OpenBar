@@ -46,4 +46,6 @@ func init() {
 	en["备用行情"] = "Backup feed"
 	en["备用行情重连中"] = "Backup reconnecting"
 	en["V3 内嵌尚不支持延长时段实时 K 线；ETH 图表使用备用行情。"] = "V3 built-in does not yet support extended-session live candles; ETH charts use a backup feed."
+	en["长桥行情轮询"] = "Longbridge polling"
+	en["内嵌图表直接查询长桥前复权行情；盘中轮询，失败后使用备用行情。历史缓存可选。"] = "Built-in charts query adjusted provider candles, poll during use and fall back on failure. History caching is optional."
 }
