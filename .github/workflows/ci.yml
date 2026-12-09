@@ -45,7 +45,7 @@ jobs:
       - name: Market Data Correctness Gate
         working-directory: work
         run: |
-          go test -count=1 -run '^TestMarket' ./market
+          go test -count=1 -run '^TestMarket|^TestSeriesUpdatesOnlyTheTail$' ./market
           go test -count=1 -run '^TestMarket' .
 
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)

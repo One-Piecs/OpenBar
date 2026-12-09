@@ -556,6 +556,7 @@ type series struct {
 	planKey                  string
 	planScope                string
 	chanInputHash            uint64
+	chanPrefixHash           uint64
 	planBusy                 bool
 	planReady                bool
 	planLast                 market.Bar
@@ -583,9 +584,12 @@ type series struct {
 func (s *series) update(k *indKind, params []float64, src string, bars []market.Bar, gen int, env pine.Env, envKey string) {
 	n := len(bars)
 	from := 0
-	if k.key=="chan" {
-		hash:=chanBarsHash(bars)
-		if hash!=s.chanInputHash{s.n=0;s.chanInputHash=hash}
+	if k.key == "chan" && s.kind == "chan" && s.n > 0 && n >= s.n {
+		// The prior newest bar may legitimately change or become closed.
+		// Only a changed prefix invalidates the normal tail-update contract.
+		if chanBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
+			s.n = 0
+		}
 	}
 	if s.kind == k.key && s.src == src && slices.Equal(s.params, params) && s.gen == gen && s.n > 0 && n >= s.n &&
 		s.script == k.script && (k.script == nil || s.env == envKey) &&
@@ -596,6 +600,8 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 		from = s.n - 1
 	}
 	if k.key == "chan" {
+		s.chanInputHash = chanBarsHash(bars)
+		s.chanPrefixHash = chanBarsHash(bars[:max(0,n-1)])
 		s.structure = analyzeChan(bars, params[0] != 0)
 		s.bias = assessChan(bars, s.structure)
 		s.remember(k, params, src, bars, gen, from)

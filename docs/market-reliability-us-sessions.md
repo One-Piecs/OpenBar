@@ -156,3 +156,8 @@ fence lock, so a bridge callback waiting at the transition cannot publish
 behind the first managed preview. The bridge is retained for older Hub
 endpoints and unavailable calendar/preview coverage; removal requires
 real-session acceptance and a verified upstream history/trade contract.
+
+The Chan prefix hash distinguishes an interior correction from ordinary
+newest-bar changes/appends. The original tail-update regression test also
+runs in the cross-platform Market Data Correctness Gate, rather than only
+in native UI suites.
