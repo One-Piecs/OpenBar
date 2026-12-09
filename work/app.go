@@ -696,18 +696,32 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				}
 				if closed && sourceEpoch!=nil && sourceEpoch.source==market.ChartHub{f.closedThrough=max(f.closedThrough,bar.T)}
 				var liveBars []market.Bar
+				now:=time.Now().UnixMilli()
+				wasCandleMissing:=sourceEpoch!=nil&&sourceEpoch.candles.overdue(now)
 				a.each(f, func() {
 					if a.cell.marketSource!=sourceEpoch{return}
 					a.stream = live
 					a.addBars([]market.Bar{bar})
 					liveBars = a.live()
+					if sourceEpoch!=nil&&sourceEpoch.source==market.ChartHub{
+						if len(liveBars)>0&&bar.T==liveBars[len(liveBars)-1].T{
+							sourceEpoch.lastBarAt=now
+						}
+						sourceEpoch.candles.cover(liveBars)
+					}
 					// The watchlist's quote keeps up with the chart's newest bar.
 					if q, ok := a.quotes[sym]; ok && q.ExchangeTime == 0 && len(liveBars) > 0 && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
 						q.Last = bar.C
 						a.quotes[sym] = q
 					}
 				})
-				if len(liveBars)>0 && !f.integrity.uncertain() && f.recoveryAnchor.Load()==0 {
+				if len(liveBars)>0 && !f.integrity.uncertain() && f.recoveryAnchor.Load()==0 && (sourceEpoch==nil||!sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
+					if wasCandleMissing{
+						// The row that resolves missing history is a recovery
+						// boundary, not a newly discovered trading signal.
+						a.seedIndicatorAlerts(sym,iv,liveBars)
+						return
+					}
 					if a.quotes[sym].ExchangeTime == 0 {a.onPrice(sym,bar.C)}
 					a.checkIndicatorAlerts(sym,iv,liveBars,closed)
 				}

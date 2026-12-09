@@ -61,6 +61,9 @@ func (w *marketBarWatermark) safe(got []market.Bar, since uint64) []market.Bar {
 func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb market.Longbridge, sym, iv string, watermark *marketBarWatermark) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
+	// Keep repairing even when the final preview was the last push.
+	healthTick:=time.NewTicker(5*time.Second)
+	defer healthTick.Stop()
 	var lastAnchor int64
 	var lastAnchorAttempt time.Time
 	for {
@@ -69,6 +72,19 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-healthTick.C:
+			if epoch:=f.marketSource.Load();epoch!=nil&&epoch.source==market.ChartHub{
+				now:=time.Now().UnixMilli()
+				pending,notify:=epoch.candles.retry(now)
+				if notify{
+					a.post(func(){
+						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
+						if a.share==f&&a.marketCandleMissing(){a.resetTradingChartContext()}
+					})
+				}
+				if pending{f.requestPreviewRecovery(iv,now)}
+			}
+			continue
 		case <-f.recoverMarket:
 			count = 1000
 		case <-f.previewRecovery:
@@ -114,7 +130,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				return
 			}
 			var recovered,latest []market.Bar
-			wasUncertain:=f.integrity.uncertain()||f.recoveryAnchor.Load()>0
+			wasUncertain:=f.integrity.uncertain()||f.recoveryAnchor.Load()>0||sourceEpoch.candles.overdue(time.Now().UnixMilli())
 			allConnected := true
 			a.each(f, func() {
 				if a.cell.marketSource!=sourceEpoch{allConnected=false;return}
@@ -131,8 +147,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				}
 				latest=before
 				if !marketRecoveryChanges(before, rows) {
+					sourceEpoch.candles.cover(before)
 					return
 				}
+				tailUpdated:=marketRecoveryUpdatesTail(before,rows)
 				if a.cell == a.activeCell() {
 					at := a.autoState()
 					at.Queue, at.resync, at.SignalT = nil, true, 0
@@ -140,6 +158,8 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				a.addBars(rows)
 				recovered = a.live()
 				latest=recovered
+				sourceEpoch.candles.cover(recovered)
+				if tailUpdated{sourceEpoch.lastPollAt=time.Now().UnixMilli()}
 			})
 			if len(recovered) > 0 {
 				a.seedIndicatorAlerts(sym, iv, recovered)
@@ -151,7 +171,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
 					f.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
 				}
-				if wasUncertain&&!f.integrity.uncertain()&&f.recoveryAnchor.Load()==0&&len(latest)>0{
+				if wasUncertain&&!f.integrity.uncertain()&&f.recoveryAnchor.Load()==0&&!sourceEpoch.candles.overdue(time.Now().UnixMilli())&&len(latest)>0{
 					a.seedIndicatorAlerts(sym,iv,latest)
 				}
 			}
@@ -190,7 +210,7 @@ func (f *sharedFeed) requireMarketAnchor(anchor int64){
 }
 
 func (a *application) marketHistoryUncertain()bool{
-	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain() || a.marketSourceDegraded())
+	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain() || a.marketSourceDegraded() || a.marketCandleMissing())
 }
 
 // Apply Hub history revisions on the UI thread, never through onPrice or

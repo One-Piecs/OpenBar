@@ -238,10 +238,22 @@ func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, i
 				break
 			}
 		}
-		f.requestPreviewRecovery(interval,time.Now().UnixMilli())
+		now:=time.Now().UnixMilli()
+		if epoch:=f.marketSource.Load();epoch!=nil&&epoch.source==market.ChartHub{
+			epoch.candles.observe(p,now)
+		}
+		f.requestPreviewRecovery(interval,now)
 	}
 	if f.previewPaintPending.CompareAndSwap(false,true) {
-		a.post(func() { f.previewPaintPending.Store(false) })
+		a.post(func() {
+			f.previewPaintPending.Store(false)
+			if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
+			if epoch:=f.marketSource.Load();epoch!=nil&&epoch.source==market.ChartHub{
+				a.each(f,func(){
+					if a.cell.marketSource==epoch{epoch.candles.cover(a.live())}
+				})
+			}
+		})
 	}
 }
 

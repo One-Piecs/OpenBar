@@ -459,8 +459,12 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 		text, col = lang.T("加载失败"), k.down
 	case a.marketSourceDegraded():
 		text,col=lang.T("备用行情"),k.amber
-	case a.marketHistoryUncertain():
+	case a.share!=nil&&(a.share.integrity.uncertain()||a.share.recoveryAnchor.Load()>0):
 		text,col=lang.T("行情待补数"),k.amber
+	case a.marketCandleMissing():
+		text,col=lang.T("K线待同步"),k.amber
+	case (a.stream==subscribed||a.stream==live)&&a.marketPollingCandles(time.Now().UnixMilli()):
+		text,col=lang.T("已连接，轮询更新"),k.amber
 	case a.stream == live && a.delay() > 0:
 		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
 	case a.stream == live:

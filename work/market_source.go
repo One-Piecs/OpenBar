@@ -9,7 +9,12 @@ import(
 
 // Identity is a generation token, not just the provider enum: Hub -> fallback
 // -> Hub must still reject callbacks from the first Hub generation.
-type marketSourceEpoch struct{source market.ChartSource}
+type marketSourceEpoch struct{
+	source market.ChartSource
+	candles marketCandleHealth
+	// UI-thread receipt/application timestamps, not exchange event times.
+	lastBarAt,lastPollAt int64
+}
 
 func(f *sharedFeed)beginMarketSource(source market.ChartSource)*marketSourceEpoch{
 	token:= &marketSourceEpoch{source:source}

@@ -285,3 +285,26 @@ existing Live state, and stream exit reports Reconnecting. Provider and
 source generation fences still apply. Quote-only previews do not create
 bars, clear history integrity gates, or assert canonical data freshness.
 This path is shared by local HTTP/WS and embedded Hub.
+
+## Evidence-driven missing candle recovery and polling status
+
+A chart source generation owns a bounded set of missing-bucket observations
+from negotiated Hub previews carrying trade activity. These are not OHLCV
+or evidence of a complete trade tape. An exact matching time/session row
+removes an observation; a later bucket cannot clear an earlier one. After
+a 15-second grace, Candles pending sync is shown and the existing history
+uncertainty gate blocks automated chart signals. The shared recovery worker
+re-arms its existing throttled pull on five-second checks while evidence is
+pending, including after the last push. No elapsed-time-only inference of
+missing bars is made during silence. The set is capped at 128; overflow is
+conservative until a new source generation. Legacy quote-only observations
+do not assert a missing trade bucket. This is not a full completeness audit.
+
+An applied fresh tail change may display Connected, polling candles when
+a native stream callback has not recently updated the chart. Integrity,
+missing-bucket and provider-degraded labels take precedence. An old
+historical correction does not claim current polling progress.
+
+A historical stream row does not refresh the tail-push timestamp. When a
+stream row resolves overdue missing-bucket evidence, the indicator-alert
+baseline is reseeded instead of evaluating it as a new signal.
