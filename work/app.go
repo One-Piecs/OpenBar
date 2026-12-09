@@ -708,11 +708,9 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 						a.quotes[sym] = q
 					}
 				})
-				if len(liveBars)>0 {
+				if len(liveBars)>0 && !f.integrity.uncertain() && f.recoveryAnchor.Load()==0 {
 					if a.quotes[sym].ExchangeTime == 0 {a.onPrice(sym,bar.C)}
-					if !f.integrity.uncertain()&&f.recoveryAnchor.Load()==0{
-						a.checkIndicatorAlerts(sym,iv,liveBars,closed)
-					}
+					a.checkIndicatorAlerts(sym,iv,liveBars,closed)
 				}
 			})
 		}

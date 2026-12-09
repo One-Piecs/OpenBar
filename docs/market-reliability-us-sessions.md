@@ -171,3 +171,7 @@ alerts pause for known unresolved history; price alerts remain on their
 existing quote path. A verified recovery reseeds indicator state even
 when the authoritative OHLCV is unchanged. This is conservative integrity
 isolation, not proof of an exact forming-candle trade cut.
+
+When history is known to be unresolved, bar-derived price alert fallback is
+also suppressed. Independent quote-derived price alerts keep their existing
+path. A provisional displayed close is not permission to fire an alert.
