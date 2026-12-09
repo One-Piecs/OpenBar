@@ -1068,6 +1068,17 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		s.wave.localResult = local
 		s.wave.hasLocal = true
 	}
+	if a.waveHubSourceBlocked(a.symbol){
+		s.wave.requestSeq++
+		s.wave.latestRequestID=s.wave.requestSeq
+		s.wave.resultRequestID=0
+		s.wave.hasResult=false
+		s.wave.mtfLoaded=false
+		s.wave.pendingRequest=nil
+		if s.wave.cancel!=nil{s.wave.cancel();s.wave.cancel=nil}
+		s.wave.syncKey=syncKey
+		return
+	}
 
 	s.wave.requestSeq++
 	dataRevision := s.wave.localResult.DataRevision
@@ -1458,6 +1469,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 	if len(bars) == 0 {
 		return env, envKey + "|full=empty"
 	}
+	if a.waveHubSourceBlocked(a.symbol){return env,envKey+"|full=source_unverified"}
 	cfg, deg, fullKey, chartRaw := a.waveFullEnvMeta(a.symbol, a.interval, bars, env)
 	if deg == "" || (!slices.Contains(wave.StandardDegrees, deg) && !cfg.EnableIntradayExt) {
 		return env, envKey + "|full=unsupported"
@@ -1529,7 +1541,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 		}
 
 		ent := evaluateWaveFullEntry(cfg, deg, fullKey, chartRaw, dailyRaw, hourlyRaw, now, fullKey.LastClosed)
-		if workerCtx.Err()==nil && mgr.symbolEpoch(fullKey.Symbol)==inputEpoch{mgr.putCachedFullSeries(fullKey, ent)}
+		if workerCtx.Err()==nil{mgr.putFullSeriesAtEpoch(fullKey,ent,inputEpoch)}
 		a.post(func() {
 			a.on(cell, func() {
 				if cell.gen == gen && cell.waveReplayGen == rGen && s.pineWaveKey == reqKey {

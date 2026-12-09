@@ -123,3 +123,8 @@ source. Known fallback charts cannot use an unverified multi-timeframe feed;
 local analysis remains available. Source changes invalidate symbol caches.
 Full Wave alert evaluation fails closed for an unverified chart source.
 Injected test feeds and non-Hub routes retain their existing behavior.
+
+Full Wave cache writes now check the input generation atomically with the
+cache insertion. Known fallback and pending chart source transitions block
+full Wave evaluation; peer snapshots are checked per cell, not merely per
+symbol. A failed or empty replacement seed must never start a fallback stream.

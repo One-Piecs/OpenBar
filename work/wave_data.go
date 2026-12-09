@@ -475,6 +475,17 @@ func (m *waveDataManager) putCachedFullSeries(k waveFullSeriesKey, ent waveFullS
 	m.fullSeriesLRU.put(k, ent)
 }
 
+// Check the generation and commit under the same lock: a source switch
+// cannot invalidate the cache between validation and publication.
+func (m *waveDataManager) putFullSeriesAtEpoch(k waveFullSeriesKey,ent waveFullSeriesEntry,epoch uint64)bool{
+	if m==nil{return false}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed||m.currentEpochLocked(k.Symbol)!=epoch{return false}
+	m.fullSeriesLRU.put(k,ent)
+	return true
+}
+
 func liveAnalysisBoundaryMs(calName string, dailyRaw, hourlyRaw []wave.RawBar, asOf time.Time) int64 {
 	asOfUTC := asOf.UTC()
 	asOfMs := asOfUTC.UnixMilli()
@@ -598,8 +609,7 @@ func (a *application) waveFeedFor(symbol string) market.Feed {
 	if lb,ok:=feed.(market.Longbridge);ok{
 		// The main chart's applied source is authoritative. A fallback's
 		// corporate-action basis is not attested; do not build full MTF on it.
-		source,known:=a.waveAppliedSource(symbol,a.interval)
-		if known&&source!=market.ChartHub{return nil}
+		if a.waveHubSourceBlocked(symbol){return nil}
 		lb.Adjust=waveAdjustmentFor(a,symbol,a.interval)
 		return wavePinnedHub{Longbridge:lb}
 	}
@@ -609,6 +619,19 @@ func (a *application) waveFeedFor(symbol string) market.Feed {
 type wavePinnedHub struct{market.Longbridge}
 func(h wavePinnedHub)Klines(ctx context.Context,symbol,interval string,end int64,limit int)([]market.Bar,error){
 	return h.ChartKlinesAt(ctx,symbol,interval,end,limit,market.ChartHub)
+}
+
+// A known fallback or an in-flight source transition cannot establish
+// the primary chart's corporate-action basis for full Wave evaluation.
+func(a *application)waveHubSourceBlocked(symbol string)bool{
+	if a.waveFeed!=nil{return false}
+	if _,ok:=a.barFeed(symbol).(market.Longbridge);!ok{return false}
+	if a.symbol==symbol&&a.cell!=nil&&a.cell.share!=nil{
+		next:=a.cell.share.marketSource.Load()
+		if next!=nil&&next!=a.cell.marketSource{return true}
+	}
+	source,known:=a.waveAppliedSource(symbol,a.interval)
+	return known&&source!=market.ChartHub
 }
 
 func(a *application)waveAppliedSource(symbol,interval string)(market.ChartSource,bool){
@@ -639,12 +662,20 @@ func waveSourceTag(a *application, symbol string) string {
 // existingBarsSnapshot checks active shared feeds on the main thread before fetching remotely,
 // guaranteeing zero redundant REST calls or duplicate WebSocket streams.
 func (a *application) existingBarsSnapshot(symbol, interval string, replayAt int64) ([]market.Bar, bool) {
+	strict:=false
 	if a.waveFeed==nil {
 		if _,ok:=a.barFeed(symbol).(market.Longbridge);ok{
+			strict=true
+			if a.waveHubSourceBlocked(symbol){return nil,false}
 			if waveAdjustmentFor(a,symbol,interval)!=waveAdjustmentFor(a,symbol,a.interval){return nil,false}
-			if source,known:=a.waveAppliedSource(symbol,interval);!known||source!=market.ChartHub{return nil,false}
 		}
 	}
+	usable:=func(c *cell)bool{
+		if !strict{return true}
+		return c!=nil&&c.marketSource!=nil&&c.marketSource.source==market.ChartHub&&
+			(c.share==nil||c.share.marketSource.Load()==c.marketSource)
+	}
+	if a.symbol==symbol&&a.interval==interval&&!usable(a.cell){return nil,false}
 	if a.symbol == symbol && a.interval == interval && len(a.bars) > 0 && !a.replay.active {
 		if replayAt <= 0 || a.bars[0].T <= replayAt {
 			return append([]market.Bar(nil), a.bars...), true
@@ -656,7 +687,7 @@ func (a *application) existingBarsSnapshot(symbol, interval string, replayAt int
 	key := a.feedKey(symbol, interval)
 	if f := a.feeds[key]; f != nil {
 		for _, peer := range f.cells {
-			if peer != nil && !peer.loading && len(peer.bars) > 0 && !peer.replay.active {
+			if peer != nil && !peer.loading && len(peer.bars) > 0 && !peer.replay.active && usable(peer) {
 				if replayAt <= 0 || peer.bars[0].T <= replayAt {
 					return append([]market.Bar(nil), peer.bars...), true
 				}

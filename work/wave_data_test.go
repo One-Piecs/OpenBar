@@ -791,3 +791,14 @@ func TestMarketWaveHubAuxiliaryBasisPinned(t *testing.T){
 	a.cell.marketSource=&marketSourceEpoch{source:market.ChartSecondary}
 	if a.waveFeedFor(a.symbol)!=nil{t.Fatal("unverified fallback used for full wave")}
 }
+
+func TestMarketWaveOldGenerationCannotRepopulateFullCache(t *testing.T){
+	m:=newWaveDataManager()
+	defer m.close()
+	k:=waveFullSeriesKey{Symbol:"US:AAPL",Interval:"1h"}
+	epoch:=m.symbolEpoch(k.Symbol)
+	m.invalidateSymbol(k.Symbol)
+	if m.putFullSeriesAtEpoch(k,waveFullSeriesEntry{},epoch){t.Fatal("stale full cache write accepted")}
+	if _,ok:=m.getCachedFullSeries(k);ok{t.Fatal("stale cache entry exists")}
+	if !m.putFullSeriesAtEpoch(k,waveFullSeriesEntry{},m.symbolEpoch(k.Symbol)){t.Fatal("current cache write rejected")}
+}

@@ -69,3 +69,25 @@ func TestMarketEastmoneyStrictChartDisablesTencent(t *testing.T){
 	e.chartNoTencent=true
 	if bars,prices:=e.tencent();bars!=""||prices!=""{t.Fatal("strict primary source still uses Tencent")}
 }
+
+type failedSeedFallback struct{hubFallback; empty bool}
+func(f *failedSeedFallback)Klines(context.Context,string,string,int64,int)([]Bar,error){
+	if f.empty{return nil,nil}
+	return nil,fmt.Errorf("fallback history unavailable")
+}
+func(f *failedSeedFallback)Stream(ctx context.Context,_ string,_ string,fn func(Bar,bool,int64))error{
+	fn(Bar{T:1000,O:42,H:42,L:42,C:42},false,1000)
+	return ctx.Err()
+}
+func TestMarketChartFailedOrEmptySeedDoesNotSwitch(t *testing.T){
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.WriteHeader(503)}))
+	defer srv.Close()
+	for _,empty:=range []bool{false,true}{
+		h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&failedSeedFallback{empty:empty},Session:"intraday"}
+		err:=h.StreamChart(t.Context(),"US:AAPL","1m",ChartHub,ChartStreamHooks{
+			Switch:func(ChartSource,[]Bar){t.Error("failed seed switched provider")},
+			Bar:func(ChartSource,Bar,bool,int64){t.Error("unseeded bar published")},
+		})
+		if err==nil{t.Fatal("failed seed reported success")}
+	}
+}
