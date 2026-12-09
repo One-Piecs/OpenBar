@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestExplicitRemoteTLS(t *testing.T){
@@ -29,6 +31,15 @@ func TestExplicitRemoteTLS(t *testing.T){
 	s:=httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		calls.Add(1)
 		if r.Header.Get("Authorization")!="Bearer "+token{t.Error("missing independent LAN token")}
+		if r.URL.Path=="/v3/revision-ws"{
+			conn,e:=websocket.Accept(w,r,&websocket.AcceptOptions{Subprotocols:[]string{revisionProtocol}})
+			if e!=nil{t.Error("TLS WebSocket acceptance",e);return}
+			defer conn.CloseNow()
+			ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+			_,_,_ = conn.Read(ctx)
+			return
+		}
+		if r.URL.Path=="/redirect"{http.Redirect(w,r,"http://127.0.0.1:1/health",http.StatusFound);return}
 		w.Header().Set("Content-Type","application/json")
 		w.Write([]byte("{}"))
 	}))
@@ -51,4 +62,9 @@ func TestExplicitRemoteTLS(t *testing.T){
 	bad,e:=NewRemoteTLS("https://192.168.4.6:44431",token,pemBytes,10);if e!=nil{t.Fatal(e)};defer bad.Close()
 	bad.http.Transport.(*http.Transport).DialContext=dial
 	if e=bad.get(context.Background(),"/health",nil,&out);e==nil||calls.Load()!=1{t.Fatal("wrong TLS identity admitted")}
+	conn,e:=c.dialRevision(context.Background(),Checkpoint{})
+	if e!=nil{t.Fatal("remote WSS handshake failed",e)}
+	conn.close()
+	if calls.Load()!=2{t.Fatal("missing WSS request")}
+	if e=c.get(context.Background(),"/redirect",nil,&out);e==nil||calls.Load()!=3{t.Fatal("unexpected redirect result")}
 }

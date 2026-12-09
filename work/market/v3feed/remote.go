@@ -8,9 +8,11 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
-	"strings"
+	"regexp"
 	"time"
 )
+
+var remoteTokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]{32,256}$`)
 
 var privateLAN = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"),netip.MustParsePrefix("172.16.0.0/12"),netip.MustParsePrefix("192.168.0.0/16")}
 
@@ -28,7 +30,7 @@ func NewRemoteTLS(base,token string,caPEM []byte,maxBars int)(*Client,error){
 	u,e:=url.Parse(base)
 	if e!=nil||u.Scheme!="https"||u.User!=nil||(u.Path!=""&&u.Path!="/")||
 		u.RawQuery!=""||u.ForceQuery||u.Fragment!=""||u.RawPath!=""||
-		len(token)<32||len(token)>256||strings.TrimSpace(token)!=token||strings.ContainsAny(token,"\r\n\x00")||
+		!remoteTokenPattern.MatchString(token)||
 		maxBars<1||maxBars>10000||len(caPEM)==0||len(caPEM)>1<<20{return nil,ErrInvalid}
 	ip,e:=netip.ParseAddr(u.Hostname());if e!=nil||!isPrivateLAN(ip){return nil,ErrInvalid}
 	port,e:=strconv.Atoi(u.Port());if e!=nil||port<1024||port>65535{return nil,ErrInvalid}
