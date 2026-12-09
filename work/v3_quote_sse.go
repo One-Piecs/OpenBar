@@ -103,18 +103,25 @@ func (a *application) startV3QuoteSSE(ctx context.Context, key quoteWatchKey, ss
 					e = c.WatchQuotes(ctx, symbols, observe)
 				}
 				offer(quoteDisplayBatch{})
-				if !heard || ctx.Err() != nil {
-					return liveStop
-				}
-				if errors.Is(e, v3feed.ErrQuoteStreamEnded) || errors.Is(e, context.DeadlineExceeded) {
-					return liveRenew
-				}
-				if key.renew && errors.Is(e, v3feed.ErrQuoteStreamInterrupted) {
-					return liveInterrupted
-				}
-				return liveStop
+				return classifyQuoteSession(ctx, e, heard, key.renew, key.owner != nil)
 			})
 			return nil
 		})
 	})
+}
+
+func classifyQuoteSession(ctx context.Context, err error, heard, renew, native bool) liveSessionEnd {
+	if ctx.Err() != nil {
+		return liveStop
+	}
+	if !heard && !native {
+		return liveStop
+	}
+	if errors.Is(err, v3feed.ErrQuoteStreamEnded) || errors.Is(err, context.DeadlineExceeded) {
+		return liveRenew
+	}
+	if renew && (errors.Is(err, v3feed.ErrQuoteStreamInterrupted) || (native && errors.Is(err, v3feed.ErrLimit))) {
+		return liveInterrupted
+	}
+	return liveStop
 }

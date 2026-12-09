@@ -257,3 +257,13 @@ and CI required.
 Final fallback format baseline 6bb1cf6: formatter checked all changed Go
 sources, including view.go; the one-shot workflow is removed. Initial
 ordinary CI and package candidate passed; final regression remains required.
+
+Native minute reconciliation: ordinary retained raw-minute charts call the
+pinned Hub RefreshMinute API once per minute, under the same desktop gate
+and persistent Engine quota. The 30-second cache/revision poll remains;
+Native raw chart workers no longer stop after 120 local reads. Closed or
+unknown calendar dates skip upstream work. No quote-to-OHLCV synthesis or
+native candle push is claimed. The bundled calendar covers 2026 only and
+requires maintenance. Quiet Native quote sessions and temporary capacity
+failures can renew within existing bounded stream policies. Live provider
+acceptance remains outstanding.

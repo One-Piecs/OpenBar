@@ -101,3 +101,19 @@ func (c *NativeClient) Sync(ctx context.Context, d Dataset, i Interval, age int6
 	}
 	return v, ctx.Err()
 }
+
+// RefreshRegularMinute is an optional Native desktop capability. The Hub
+// chooses the elapsed session interval, owner scope and guarded priority.
+func (c *NativeClient) RefreshRegularMinute(ctx context.Context, d Dataset, version string) (bool, error) {
+	if ctx == nil || !c.accepts(d) || d.Source != "longbridge" || d.Period != "1m" || d.Session != "regular" || d.Adjustment != "none" {
+		return false, ErrInvalid
+	}
+	r, ok := c.reader.(interface {
+		RefreshMinute(context.Context, string, string) (native.MinuteRefreshResult, error)
+	})
+	if !ok {
+		return false, ErrInvalid
+	}
+	out, err := r.RefreshMinute(ctx, d.Symbol, version)
+	return out.Attempted, nativeReadError(err)
+}

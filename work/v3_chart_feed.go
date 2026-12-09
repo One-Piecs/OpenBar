@@ -489,7 +489,9 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		}
 	}
 	defer a.publishProvisionalTicket(ctx, f, v3feed.DisplayTicket{})
-	for k := 0; k < v3ChartMaxPolls; {
+	nativeRefresh := v.owner != nil && s.rawMinute && policy.allowed && s.prior.Dataset.Session == "regular"
+	nextRefresh := time.Now().Add(time.Minute)
+	for k := 0; nativeRefresh || k < v3ChartMaxPolls; {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -530,6 +532,16 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 				// The replacement snapshot includes all events up to its
 				// cursor; resume the normal drain on the next tick.
 				continue
+			}
+		}
+		now := time.Now()
+		if nativeRefresh && !now.Before(nextRefresh) {
+			nextRefresh = now.Add(time.Minute)
+			// Refresh failures are independent of cache validity. Keep
+			// the last validated chart and retry on the next bounded tick.
+			_ = refreshNativeMinute(ctx, s, gate, now)
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 		}
 		before := s.prior
