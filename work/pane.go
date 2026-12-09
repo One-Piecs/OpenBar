@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"cmp"
 	"context"
 	"math"
@@ -239,6 +240,10 @@ func (a *application) seriesFor(ind *indicator) *series {
 	env, key := a.pineEnv()
 	if k.key == "chan" {
 		bars=a.chanClosedInput()
+	}
+	if k.script != nil && k.script.BacktestOnly {
+		bars = a.chanClosedInput()
+		key += fmt.Sprintf("|chan-backtest:%x", chanBarsHash(bars))
 	}
 	if k.key == "wave" || k.key == "autofib" {
 		bars = a.splitWaveClosedBars()

@@ -40,6 +40,8 @@ type Script struct {
 	MaxBoxes     int
 	MaxPolylines int
 	IsStrategy   bool
+	BacktestOnly bool // native historical strategy, never a live order source
+	nativeEntries func([]market.Bar, []float64, Env) []NativeEntry
 	UsesWave     bool
 	Strategy     StrategyConfig
 	Warnings     []*Error // what OpenBar skips
@@ -299,6 +301,9 @@ func (m *Machine) loop(n int) {
 // the bars before it must be those m ran on last. A nil machine, or one of
 // another script, starts again from the first bar.
 func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, env Env) (out *Machine) {
+	if s.nativeEntries != nil {
+		return s.runNativeEntries(bars, inputs, env)
+	}
 	if m == nil || m.s != s || m.Err != nil || from < 0 || from > m.n {
 		m, from = &Machine{s: s}, 0
 	}

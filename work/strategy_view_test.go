@@ -450,3 +450,23 @@ func TestStrategyPickerSwitchBacktest(t *testing.T) {
 		t.Fatalf("switching added a duplicate: %+v", a.indicators)
 	}
 }
+
+func TestChanStrategiesUseStrategyToolbox(t *testing.T) {
+	a := testApp()
+	a.bars = readmeBars(100, 3_600_000)
+	for _, key := range []string{"strat_chan_forecast", "strat_chan_plan"} {
+		kind, ok := kindOf(key)
+		if !ok || !strategyKindUsable(kind) || !kind.script.BacktestOnly {
+			t.Fatalf("missing native strategy %s", key)
+		}
+		a.chooseStrategy(strategyChoice{kind: kind}, false)
+		entry, ok := a.strategyEntryByID(a.stratID)
+		if !ok || entry.res == nil {
+			t.Fatalf("no automatic report for %s", key)
+		}
+		a.set.AutoTrade.IndID = a.stratID
+		if _, ok := a.autoStrategy(); ok {
+			t.Fatal("historical model exposed as live trading")
+		}
+	}
+}

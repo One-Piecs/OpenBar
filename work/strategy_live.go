@@ -63,7 +63,7 @@ func (a *application) autoStrategy() (strategyEntry, bool) {
 		return strategyEntry{}, false
 	}
 	for _, e := range a.strategyEntries() {
-		if e.ind.ID == cfg.IndID && e.kind != nil && e.kind.script != nil {
+		if e.ind.ID == cfg.IndID && e.kind != nil && e.kind.script != nil && !e.kind.script.BacktestOnly {
 			return e, true
 		}
 	}
@@ -589,7 +589,7 @@ func (a *application) webhookStrategyEntry() (strategyEntry, bool) {
 		return e, true
 	}
 	for _, e := range a.strategyEntries() {
-		if e.kind != nil && e.kind.script != nil && e.kind.script.IsStrategy {
+		if e.kind != nil && e.kind.script != nil && e.kind.script.IsStrategy && !e.kind.script.BacktestOnly {
 			return e, true
 		}
 	}
