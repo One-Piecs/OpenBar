@@ -34,6 +34,7 @@ type Longbridge struct {
 	Session string
 	// Adjust selects the chart price basis. Empty preserves the legacy default.
 	Adjust string
+	freshSnapshot bool
 }
 
 func normalizeHubBase(raw string) string {
@@ -444,6 +445,13 @@ func isUSClosedFlatBar(symbol, interval string, b Bar) bool {
 	return wd == time.Saturday || (wd == time.Friday && h >= 20) || (wd == time.Sunday && h < 20)
 }
 
+// FreshKlines bypasses the Hub's live/TTL caches for the newest page.
+// It deliberately does not fall back to an unverifiable or different source.
+func (h Longbridge) FreshKlines(ctx context.Context, symbol, interval string, limit int) ([]Bar, error) {
+	h.freshSnapshot = true
+	return h.hubKlines(ctx, symbol, interval, 0, limit)
+}
+
 func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
 	return h.hubKlinesDepth(ctx, symbol, interval, end, limit, 0)
 }
@@ -515,6 +523,9 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 		q.Set("session", s)
 	}
 	path := "/v1/kline"
+	if h.freshSnapshot && end == 0 {
+		q.Set("fresh", "1")
+	}
 	if end > 0 {
 		path = "/v1/kline/history"
 		q.Set("mode", "offset")
@@ -525,9 +536,14 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	}
 	var response struct {
 		Candles []hubCandle `json:"candles"`
+		Fresh bool `json:"fresh"`
+		Source string `json:"source"`
 	}
 	if err := h.get(ctx, path, q, &response); err != nil {
 		return nil, err
+	}
+	if h.freshSnapshot && end == 0 && (!response.Fresh || response.Source != "upstream") {
+		return nil, fmt.Errorf("longbridge hub: candle recovery returned unverifiable data")
 	}
 	bars := make([]Bar, 0, len(response.Candles))
 	var earliestT int64
@@ -815,6 +831,7 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 			Quotes []hubQuote `json:"quotes"`
 			CacheHits *int `json:"cacheHitCount"`
 			StreamHits *int `json:"streamHitCount"`
+			Fresh bool `json:"fresh"`
 		}
 		params := url.Values{"symbols": {strings.Join(names, ",")}}
 		if fresh {
@@ -825,7 +842,7 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 			if err != nil {
 				return nil, err
 			}
-			if r.CacheHits == nil || r.StreamHits == nil || *r.CacheHits != 0 || *r.StreamHits != 0 {
+			if !r.Fresh || r.CacheHits == nil || r.StreamHits == nil || *r.CacheHits != 0 || *r.StreamHits != 0 {
 				return nil, fmt.Errorf("longbridge hub: quote recovery returned cached or unverifiable data")
 			}
 		}
@@ -983,12 +1000,7 @@ type usOvernightState struct {
 }
 
 func isUSOvernightLiveWindow(t time.Time) bool {
-	local := t.In(newYork)
-	wd, h := local.Weekday(), local.Hour()
-	if wd == time.Saturday || (wd == time.Friday && h >= 20) || (wd == time.Sunday && h < 20) {
-		return false
-	}
-	return h < 4 || h >= 20
+	return IsUSOvernightTime(t)
 }
 
 func hubOvernightPollInterval(interval string) time.Duration {

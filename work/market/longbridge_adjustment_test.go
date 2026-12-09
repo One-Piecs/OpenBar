@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestMarketHubAdjustmentContract(t *testing.T) {
@@ -32,9 +33,9 @@ func TestMarketHubFreshQuoteRejectsCache(t *testing.T) {
 		body string
 		ok bool
 	}{
-		{"fresh", `{"quotes":[{"symbol":"700.HK","lastDone":11,"prevClose":10,"time":1796282940}],"cacheHitCount":0,"streamHitCount":0}`, true},
+		{"fresh", `{"quotes":[{"symbol":"700.HK","lastDone":11,"prevClose":10,"time":1796282940}],"fresh":true,"cacheHitCount":0,"streamHitCount":0}`, true},
 		{"cached", `{"quotes":[{"symbol":"700.HK","lastDone":11,"time":1796282940}],"cacheHitCount":0,"streamHitCount":1}`, false},
-		{"legacy", `{"quotes":[{"symbol":"700.HK","lastDone":11,"time":1796282940}]}`, false},
+		{"legacy", `{"quotes":[{"symbol":"700.HK","lastDone":11,"time":1796282940}],"cacheHitCount":0,"streamHitCount":0}`, false},
 	}{
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,5 +51,37 @@ func TestMarketHubFreshQuoteRejectsCache(t *testing.T) {
 				t.Fatalf("unverified snapshot accepted: %+v, %v", quotes, err)
 			}
 		})
+	}
+}
+
+func TestMarketHubFreshKlineContract(t *testing.T) {
+	for _, fresh := range []bool{true, false} {
+		t.Run(fmt.Sprint(fresh), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("fresh") != "1" || r.URL.Query().Get("adjust") != "none" {
+					t.Errorf("unexpected query: %s", r.URL.RawQuery)
+				}
+				fmt.Fprintf(w, `{"fresh":%t,"source":"upstream","candles":[{"time":1796227200,"open":10,"high":12,"low":9,"close":11,"volume":3}]}`, fresh)
+			}))
+			defer srv.Close()
+			fb := &hubFallback{}
+			h := Longbridge{Base:srv.URL, HTTP:srv.Client(), Fallback:fb, Adjust:"none"}
+			bars, err := h.FreshKlines(t.Context(), "SSE:600519", "1d", 1)
+			if fresh && (err != nil || len(bars) != 1) || !fresh && err == nil {
+				t.Fatalf("fresh=%v bars=%+v err=%v", fresh, bars, err)
+			}
+			if fb.calls.Load() != 0 {
+				t.Fatal("recovery used fallback")
+			}
+		})
+	}
+}
+
+func TestMarketOvernightBridgeMaintenanceWindow(t *testing.T) {
+	if isUSOvernightLiveWindow(time.Date(2026, 12, 6, 20, 30, 0, 0, newYork)) {
+		t.Fatal("overnight bridge active during maintenance")
+	}
+	if !isUSOvernightLiveWindow(time.Date(2026, 12, 6, 21, 0, 0, 0, newYork)) {
+		t.Fatal("overnight bridge inactive at 23/5 open")
 	}
 }

@@ -597,7 +597,7 @@ func (a *application) open(sym, iv string) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}}
+	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}, recoverMarket: make(chan struct{}, 1)}
 	a.feeds[key], a.share = f, f
 	feed := a.barFeed(sym)
 	_, known := a.infos[sym]
@@ -671,11 +671,16 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if err != nil {
 		return
 	}
+	var recovery marketBarWatermark
+	if lb, ok := feed.(market.Longbridge); ok {
+		go a.reconcileMarketBars(ctx, f, lb, sym, iv, &recovery)
+	}
 	pause := time.Second
 	for {
-		heard := false
+		var heard atomic.Bool
 		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
-			heard = true
+			heard.Store(true)
+			recovery.mark(bar.T)
 			a.post(func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f {
 					return
@@ -702,7 +707,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		if ctx.Err() != nil {
 			return
 		}
-		if heard {
+		if heard.Load() {
 			pause = time.Second
 		}
 		a.post(func() {
@@ -714,8 +719,17 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		if got, err := feed.Klines(ctx, sym, iv, 0, 1000); err == nil && len(got) > 0 {
+		got, err := feed.Klines(ctx, sym, iv, 0, 1000)
+		if lb, ok := feed.(market.Longbridge); ok {
+			if fresh, freshErr := lb.FreshKlines(ctx, sym, iv, 1000); freshErr == nil && len(fresh) > 0 {
+				got, err = fresh, nil
+			}
+		}
+		if err == nil && len(got) > 0 {
 			a.post(func() {
+				if ctx.Err() != nil || a.feeds[f.key] != f {
+					return
+				}
 				a.each(f, func() {
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.

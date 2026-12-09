@@ -192,6 +192,7 @@ type sharedFeed struct {
 	key   string
 	stop  context.CancelFunc
 	cells []*cell
+	recoverMarket chan struct{} // coalesces recovery requests per shared feed
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME

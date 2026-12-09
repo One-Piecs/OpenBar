@@ -43,3 +43,20 @@ func TestMarketQuoteMailboxCoalescesUntilUIConsumes(t *testing.T) {
 		t.Fatal("new UI task not scheduled after drain")
 	}
 }
+
+func TestMarketBarRecoveryWatermark(t *testing.T) {
+	var w marketBarWatermark
+	w.mark(1)
+	rev := w.version()
+	w.mark(3)
+	rows := w.safe([]market.Bar{{T:1,C:10},{T:2,C:11},{T:3,C:12}}, rev)
+	if len(rows) != 2 || rows[0].T != 1 || rows[1].T != 2 {
+		t.Fatalf("overwrote concurrent push: %+v", rows)
+	}
+	if !marketRecoveryChanges([]market.Bar{{T:1,C:10},{T:3,C:12}}, rows) {
+		t.Fatal("missing bar not detected")
+	}
+	if marketRecoveryChanges(rows, rows) {
+		t.Fatal("identical recovery marked changed")
+	}
+}

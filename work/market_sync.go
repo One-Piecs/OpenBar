@@ -92,6 +92,12 @@ func (a *application) resumeMarketQuotes() {
 	if a.set.HubOff || state.recovering || time.Since(state.lastRecovery) < 3*time.Second {
 		return
 	}
+	for _, f := range a.feeds {
+		select {
+		case f.recoverMarket <- struct{}{}:
+		default:
+		}
+	}
 	type request struct {
 		feed market.Longbridge
 		symbols []string
