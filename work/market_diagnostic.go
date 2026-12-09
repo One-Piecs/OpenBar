@@ -99,14 +99,14 @@ func(a *application)marketDataDiagnostic()string{
 			if q.Last>0{parts=append(parts,fmt.Sprintf("Quote last=%.8g / Candle close=%.8g",q.Last,b.C))}
 			p:=e.vendorForming.Load()
 			now:=time.Now().UnixMilli()
-			reason:=marketVendorFormingDisplayRejection(b,p,a.share.closedThrough,e.vendorTailChangedAt,a.intervalMs(),now+a.clock,a.eth())
+			_,_,reason:=marketVendorVisualBars(bars,p,a.share.closedThrough,e.vendorTailChangedAt,a.intervalMs(),now+a.clock,a.eth())
 			if a.replay.active||a.replay.picking||a.set.Chart.Type=="renko"||a.set.Chart.Type=="heikin"{reason="DISPLAY_MODE"}
 			if reason==""{reason="ELIGIBLE"}
 			parts=append(parts,"Hub forming: "+reason)
 			if p!=nil{
 				r:=p.bar
 				parts=append(parts,fmt.Sprintf("Hub frame %s %s O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",time.UnixMilli(r.T).UTC().Format("2006-01-02 15:04:05 UTC"),r.Session,r.O,r.H,r.L,r.C,r.V))
-				parts=append(parts,fmt.Sprintf("Hub receipt age=%dms; vendor request cut=%s",now-p.at,time.UnixMilli(e.vendorTailChangedAt).UTC().Format("15:04:05.000 UTC")))
+				parts=append(parts,fmt.Sprintf("Hub receipt age=%dms; retained frames=%d; vendor request cut=%s",now-p.at,len(p.previous)+1,time.UnixMilli(e.vendorTailChangedAt).UTC().Format("15:04:05.000 UTC")))
 			}
 		}
 		if visual,_,ok:=a.chartDisplayBars();ok{

@@ -6,7 +6,7 @@ Go 标准库                        go1.27.4   go/
 github.com/Allenxuxu/ringbuffer  v0.0.11    github.com/Allenxuxu/ringbuffer/
 github.com/BurntSushi/toml       v1.3.2     github.com/BurntSushi/toml/
 github.com/Netflix/go-env        v0.0.0-20220526054621-78278af1949d github.com/Netflix/go-env/
-github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209173221-002281b864df     github.com/One-Piecs/longbridge-hub/v2/
+github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209175554-8a4159e3b3bf     github.com/One-Piecs/longbridge-hub/v2/
 github.com/coder/websocket       v1.8.15    github.com/coder/websocket/
 github.com/ebitengine/purego     v0.11.1    github.com/ebitengine/purego/
 github.com/egoist/mygo           v0.11.1    github.com/egoist/mygo/

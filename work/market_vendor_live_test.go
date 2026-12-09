@@ -333,3 +333,56 @@ func TestMarketVendorFormingRejectionReasons(t *testing.T){
 	check("MISSING_BUCKET")
 	if got:=marketVendorFormingDisplayRejection(last,nil,0,70_000,60_000,73_000,false);got!="NO_LIVE_CANDLE"{t.Fatal(got)}
 }
+
+func TestMarketVendorVisualChainDoesNotInventMissingRows(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	for _,tc:=range []struct{session string;eth bool}{{"Intraday",false},{"Intraday",true},{"Pre",true},{"Post",true},{"Overnight",true}}{
+		a.set.StocksETH=tc.eth
+		e:=a.share.beginMarketSource(market.ChartHub,true)
+		a.cell.marketSource=e
+		base:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:1000,Session:tc.session}
+		a.bars=[]market.Bar{base}
+		a.share.closedThrough=base.T
+		one:=base;one.T=120_000;one.C=50.15;one.V=100
+		two:=one;two.T=180_000;two.C=50.23;two.V=200
+		three:=two;three.T=240_000;three.C=50.24
+		p:=nextVendorForming(nil,one,121_000)
+		e.vendorForming.Store(p)
+		got,ok:=a.marketPreviewBars(a.bars,180_500)
+		if !ok||len(got)!=2||got[1]!=one{t.Fatal("actual elapsed missing row disappeared at rollover")}
+		p=nextVendorForming(p,two,181_000)
+		p=nextVendorForming(p,three,241_000)
+		e.vendorForming.Store(p)
+		got,ok=a.marketPreviewBars(a.bars,242_000)
+		if !ok||len(got)!=4||got[1]!=one||got[2]!=two||got[3]!=three||len(a.bars)!=1{t.Fatalf("session=%s got=%+v ok=%v",tc.session,got,ok)}
+		official:=one;official.C=50.24;official.V=150
+		a.bars=append(a.bars,official)
+		a.share.closedThrough=official.T
+		got,ok=a.marketPreviewBars(a.bars,242_000)
+		if !ok||len(got)!=4||got[1]!=official||got[2]!=two||got[3]!=three{t.Fatal("official closed row not preferred")}
+		gap:=three;gap.T=300_000
+		e.vendorForming.Store(nextVendorForming(nextVendorForming(nil,two,181_000),gap,301_000))
+		got,ok=a.marketPreviewBars(a.bars,302_000)
+		if !ok||len(got)!=3||got[2]!=two{t.Fatalf("gap prefix=%+v",got)}
+		e.vendorForming.Store(nil)
+		if got,ok=a.marketPreviewBars(a.bars,302_000);ok||len(got)!=2{t.Fatal("disconnect retained provisional rows")}
+	}
+}
+
+func TestMarketVendorVisualChainBoundedAndImmutable(t *testing.T){
+	b:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:100,Session:"Intraday"}
+	p:=nextVendorForming(nil,b,b.T+1000)
+	first:=p
+	for range 20{
+		b.T+=60_000
+		p=nextVendorForming(p,b,b.T+1000)
+	}
+	if len(p.previous)!=maxVendorVisualBuckets-1||first.bar.T!=60_000||len(first.previous)!=0{t.Fatal("unbounded or mutated snapshot")}
+	if nextVendorForming(p,first.bar,first.at)!=nil{t.Fatal("old frame rewound chain")}
+	b.C=50.24
+	q:=nextVendorForming(p,b,b.T+2000)
+	if q==nil||len(q.previous)!=len(p.previous)||q.bar.C!=50.24||p.bar.C==q.bar.C{t.Fatal("same-bucket update mutated prior frame")}
+}

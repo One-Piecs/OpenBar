@@ -319,12 +319,8 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		// OHLCV and formal analysis remain on vendor rows.
 		// Pending bootstrap gates formal analysis, not a valid live
 		// observation. It stays visibly provisional until verification.
-		p:=epoch.vendorForming.Load()
-		if marketVendorFormingDisplayRejection(last,p,a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth())!=""{return bars,false}
-		out:=slices.Clone(bars)
-		if p.bar.T>last.T{return append(out,p.bar),true}
-		out[len(out)-1]=p.bar
-		return out,out[len(out)-1]!=last
+		out,changed,_:=marketVendorVisualBars(bars,epoch.vendorForming.Load(),a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth())
+		return out,changed
 	}
 	if last.T<=a.share.closedThrough{return bars,false}
 	q:=a.quotes[a.symbol]

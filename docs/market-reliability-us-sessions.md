@@ -541,3 +541,16 @@ open/range conflict, or vendor cut). This is local receipt age, not measured
 exchange-to-screen latency. The compact tooltip is unchanged. Only flat
 zero-volume vendor placeholders permit a first-trade open/range reset;
 non-flat vendor rows retain their normal protection. No polling changes.
+
+### Bounded consecutive provisional display
+
+A provider generation retains at most eight actual Hub forming bucket
+observations, using immutable publication. Display appends only the
+contiguous validated prefix after the official tail; it can retain elapsed
+missing rows for a bounded eight-period window while vendor history is
+behind. It never overwrites an elapsed canonical row, fabricates missing
+buckets or bypasses the existing recovery/alert gates. Every displayed
+unverified row has a tilde; the legend uses the same per-row comparison.
+Disconnect/provider replacement clears the chain. The ring does not add
+requests or alter canonical history. Embedded Hub is pinned to 8a4159e
+with module sums captured in CI 48367870324, license manifest updated.
