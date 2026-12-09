@@ -33,6 +33,9 @@ func (a *application) chanPriceMaxWidth() float32 {
 	if a.set.GEX {
 		room -= gexWidth
 	}
+	if a.set.WavePane {
+		room -= waveDockMinW
+	}
 	if a.set.Chart.Watchlist == "" {
 		if a.set.Chart.WatchFolded {
 			room -= watchFoldW

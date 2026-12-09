@@ -195,6 +195,9 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	}
 
 	click(t, tt, "波浪")
+	if !a.set.WavePane || a.detailTab != detailTabQuote {
+		t.Fatal("Wave launcher must open the independent dock without selecting a detail tab")
+	}
 	for _, want := range []string{"多周期串联", "自动斐波那契", "条件走势方案"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected right detail panel text %q", want)
@@ -252,21 +255,21 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 	// 1. Dark theme: EW + AutoFib + dedicated Wave tab.
 	a1 := withIndicators("wave", "autofib")
 	a1.set.Chart.WatchDetailH = 600
-	a1.detailTab = detailTabWave
+	a1.set.WavePane = true
 	tt1 := newSizedTester(a1, true)
 	shot(t, tt1, "wave_dark_overlay")
 
 	// 2. Light theme: EW + AutoFib + dedicated Wave tab.
 	a2 := withIndicators("wave", "autofib")
 	a2.set.Chart.WatchDetailH = 600
-	a2.detailTab = detailTabWave
+	a2.set.WavePane = true
 	tt2 := newSizedTester(a2, false)
 	shot(t, tt2, "wave_light_overlay")
 
 	// 3. Dark theme: Chan + Wave coexistence, independent tabs & Confluence card.
 	a3 := withIndicators("chan", "wave")
 	a3.set.Chart.WatchDetailH = 740
-	a3.detailTab = detailTabWave
+	a3.set.WavePane = true
 	tt3 := newSizedTester(a3, true)
 	for range 4 {
 		tt3.Scroll(1320, 650, 0, 320)
@@ -278,7 +281,7 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 	lang.Set("en")
 	a4 := withIndicators("wave", "autofib")
 	a4.set.Chart.WatchDetailH = 600
-	a4.detailTab = detailTabWave
+	a4.set.WavePane = true
 	tt4 := newSizedTester(a4, true)
 	shot(t, tt4, "wave_english_ui")
 	lang.Set("")
@@ -286,7 +289,7 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 	// 5. Replay + frozen Wave snapshot isolation on Wave tab.
 	a5 := withIndicators("wave")
 	a5.set.Chart.WatchDetailH = 680
-	a5.detailTab = detailTabWave
+	a5.set.WavePane = true
 	a5.cutAt(420)
 	a5.replayStep(2)
 	tt5 := newSizedTester(a5, true)
@@ -310,7 +313,7 @@ func TestWaveMultiDegreeHoverNoLayoutJitter(t *testing.T) {
 	a.addIndicator(wk)
 	a.bars = makeClosedMarketBars(240, 3_600_000, 0)
 	a.set.Chart.WatchDetailH = 720
-	a.detailTab = detailTabWave
+	a.set.WavePane = true
 
 	tt := newTester(a, true)
 	tt.Move(0, 0)
@@ -399,14 +402,14 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	}
 	a.bars = bars
 	a.set.Chart.WatchDetailH = 520
-	a.detailTab = detailTabWave
+	a.set.WavePane = true
 
 	tt := newTester(a, true)
 	var jobs []func()
 	a.spawn = func(fn func()) { jobs = append(jobs, fn) }
 	wk, _ := kindOf("wave")
 	a.addIndicator(wk)
-	a.detailTab = detailTabWave
+	a.set.WavePane = true
 	tt.Frame()
 	if len(jobs) != 1 {
 		t.Fatalf("expected 1 initial wave worker, got %d", len(jobs))

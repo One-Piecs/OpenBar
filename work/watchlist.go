@@ -896,6 +896,9 @@ func (a *application) watchDetailTabs(c *ui.Context, t *ui.Theme, k palette, tab
 		BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
 		for _, tab := range tabs {
 			selected := a.detailTab == tab.tab
+			if tab.tab == detailTabWave {
+				selected = a.set.WavePane
+			}
 			col, weight := t.TextMuted, 500
 			if selected {
 				col, weight = k.text, 600
@@ -912,7 +915,12 @@ func (a *application) watchDetailTabs(c *ui.Context, t *ui.Theme, k palette, tab
 					bar.Background(k.accent)
 				}
 			}).Clicked() {
-				a.detailTab = tab.tab
+				if tab.tab == detailTabWave {
+					a.toggleWavePane()
+					c.Invalidate()
+				} else {
+					a.detailTab = tab.tab
+				}
 			}
 		}
 		ui.Box(c).Grow(1)
@@ -1003,7 +1011,7 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				tabs := a.watchDetailTabList()
 				activeTab := detailTabQuote
 				for _, tab := range tabs {
-					if tab.tab == a.detailTab {
+					if tab.tab != detailTabWave && tab.tab == a.detailTab {
 						activeTab = tab.tab
 						break
 					}
@@ -1015,8 +1023,6 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				switch activeTab {
 				case detailTabNews:
 					a.watchNewsDetail(c, t, k)
-				case detailTabWave:
-					a.watchWaveDetail(c, t, k, false)
 				default:
 					stats := a.detailStats(from, moved)
 					if len(stats) > 0 {

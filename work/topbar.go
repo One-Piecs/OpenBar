@@ -150,6 +150,7 @@ func (a *application) toolsButton(c *ui.Context, t *ui.Theme, k palette) {
 		}
 		items := []toolItem{
 			{key: "tool-orderbook", label: "盘口深度", shortcut: "Alt+D", icon: orderBookIcon, active: a.set.OrderBook, do: a.toggleOrderBook},
+			{key: "tool-wave", label: "波浪面板", icon: fxIcon, active: a.set.WavePane, do: a.toggleWavePane},
 			{key: "tool-gex", label: "期权 Gamma（GEX）", icon: gexIcon, active: a.set.GEX, do: a.toggleGEX},
 			{key: "tool-screener", label: "技术扫描器", shortcut: "Alt+S", icon: screenerIcon, active: a.scr.Open, do: a.openScreener},
 			{key: "tool-strategy", label: "策略回测", shortcut: "Alt+B", icon: strategyIcon, active: a.stratOpen, do: func() { a.openStrategyTester(0) }},
