@@ -66,3 +66,23 @@ func TestNativeCalendarAndAsianRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeDesktopIndexMappingDoesNotWidenResearch(t *testing.T) {
+	for _, c := range []struct{ sym, want string }{
+		{"SSE:000001", "000001.SH"},
+		{"SSE:000300", "000300.SH"},
+		{"SZSE:399001", "399001.SZ"},
+		{"SZSE:399006", "399006.SZ"},
+	} {
+		got, err := nativeDesktopSymbol(c.sym)
+		if err != nil || got != c.want {
+			t.Fatal(c, got, err)
+		}
+		if _, err := v3ChartSymbol(c.sym); err == nil {
+			t.Fatal("research index mapping unexpectedly widened", c)
+		}
+		if session, ok := nativeDesktopStreamSession(c.sym, "1m", true); !ok || session != "regular" {
+			t.Fatal("index route", c, session, ok)
+		}
+	}
+}

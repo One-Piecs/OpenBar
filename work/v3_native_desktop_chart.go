@@ -27,7 +27,7 @@ func (f nativeDesktopChart) FeedSource() string {
 }
 
 func (f nativeDesktopChart) Klines(ctx context.Context, sym, iv string, end int64, limit int) ([]market.Bar, error) {
-	symbol, err := v3ChartSymbol(sym)
+	symbol, err := nativeDesktopSymbol(sym)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ type nativeDesktopCandleStreamer interface {
 // Native boundary. Unsupported basis/period stays on provider-forward polling;
 // other failures propagate to the existing Yahoo/Eastmoney fallback.
 func (f nativeDesktopChart) StreamDisplay(ctx context.Context, sym, iv string, snapshot func([]market.Bar, string), bar func(market.Bar, bool, int64, string), stale func()) error {
-	symbol, err := v3ChartSymbol(sym)
+	symbol, err := nativeDesktopSymbol(sym)
 	if err != nil {
 		return err
 	}
@@ -242,7 +242,7 @@ func nativeDesktopStreamSession(sym, iv string, extended bool) (string, bool) {
 	if !market.HubSupportsSymbol(sym) {
 		return "", false
 	}
-	if _, err := v3ChartSymbol(sym); err != nil {
+	if _, err := nativeDesktopSymbol(sym); err != nil {
 		return "", false
 	}
 	switch iv {
@@ -308,4 +308,22 @@ func nativeDesktopRetryMarket(sym, session string, now time.Time) bool {
 	}
 	minute := at.Hour()*60 + at.Minute()
 	return minute >= 9*60+30 && minute < end
+}
+
+// Desktop may display provider-authorized index candles without relaxing
+// research stock/factor symbol admission. Only listed numeric mainland
+// indices already known to OpenBar are added here. Hub still validates
+// the provider board before using quote-driven aggregation.
+func nativeDesktopSymbol(sym string) (string, error) {
+	in, ok := market.InstrumentOf(sym)
+	if ok && in.Index {
+		ex, code, _ := strings.Cut(sym, ":")
+		if (ex == "SSE" || ex == "SZSE") && len(code) == 6 && strings.Trim(code, "0123456789") == "" {
+			if ex == "SSE" {
+				return code + ".SH", nil
+			}
+			return code + ".SZ", nil
+		}
+	}
+	return v3ChartSymbol(sym)
 }
