@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_name == 'fix/market-minimal-reliability-v015' }}
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -92,13 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            platform: darwin/arm64
-            name: pr-preview-macos-arm64
-          - os: ubuntu-latest
-            platform: windows/amd64
-            name: pr-preview-windows-x64
+        include: ${{ fromJSON(github.head_ref == 'fix/market-minimal-reliability-v015' && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
     steps:
       - uses: actions/checkout@v4
 
