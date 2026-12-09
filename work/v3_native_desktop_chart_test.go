@@ -19,7 +19,7 @@ func TestDesktopProviderBarsPreserveOHLCV(t *testing.T) {
 }
 
 func TestNativeDesktopStreamSessionPreservesETH(t *testing.T) {
-	for _, iv := range []string{"1m", "5m", "15m", "30m", "1h"} {
+	for _, iv := range []string{"1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h"} {
 		for _, extended := range []bool{false, true} {
 			want := "regular"
 			if extended {
@@ -30,7 +30,7 @@ func TestNativeDesktopStreamSessionPreservesETH(t *testing.T) {
 			}
 		}
 	}
-	for _, iv := range []string{"2m", "1d", "1w", "1M"} {
+	for _, iv := range []string{"7m", "1d", "1w", "1M"} {
 		if _, ok := nativeDesktopStreamSession("US:AAPL", iv, true); ok {
 			t.Fatal("unsupported live period", iv)
 		}

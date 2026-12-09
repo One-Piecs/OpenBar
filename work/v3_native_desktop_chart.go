@@ -32,7 +32,7 @@ func (f nativeDesktopChart) Klines(ctx context.Context, sym, iv string, end int6
 	}
 	period := iv
 	switch period {
-	case "1m", "5m", "15m", "30m", "1h", "1d", "1w", "1M":
+	case "1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h", "1d", "1w", "1M":
 	default:
 		return nil, v3feed.ErrInvalid
 	}
@@ -226,7 +226,7 @@ func nativeDesktopStreamSession(sym, iv string, extended bool) (string, bool) {
 		return "", false
 	}
 	switch iv {
-	case "1m", "5m", "15m", "30m", "1h":
+	case "1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "45m", "1h", "2h", "3h", "4h":
 	default:
 		return "", false
 	}
