@@ -203,3 +203,8 @@ full update payloads must match, and macOS release validation runs patched
 Native tests. Linux retains the existing App/zip fallback. V2 action rows
 remain visible during protocol drafts, but clicks require committed config.
 Local release CLI now uses the same builder, fetches the pinned Hub automatically, and refuses uploads without a matching signed Native manifest and verified full update payloads.
+
+Release correction format baseline b051856: three modified Go files
+are gofmt clean; release CLI compiles and both Python build/verification
+scripts pass syntax compilation. Remove temporary formatting workflow.
+Signed publishing and native installation acceptance are still pending.
