@@ -165,8 +165,8 @@ func TestNativeDesktopEffectiveSession(t *testing.T) {
 	a.set.V3HubURL = ""
 	a.set.V3HubEmbeddedOff = false
 	v := a.chartV3Feed(true)
-	if v3feed.NativeDesktopBuild() && (v.owner == nil || v.extended) {
-		t.Fatal("native default route must use the supported regular-session sync contract")
+	if v3feed.NativeDesktopBuild() && (v.owner == nil || !v.extended) {
+		t.Fatal("native route must preserve the requested session")
 	}
 	if !a.set.StocksETH {
 		t.Fatal("global extended-session preference was changed")

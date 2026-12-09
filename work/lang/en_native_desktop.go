@@ -45,4 +45,5 @@ func init() {
 	en["V3 历史缓存"] = "V3 history cache"
 	en["备用行情"] = "Backup feed"
 	en["备用行情重连中"] = "Backup reconnecting"
+	en["V3 内嵌尚不支持延长时段实时 K 线；ETH 图表使用备用行情。"] = "V3 built-in does not yet support extended-session live candles; ETH charts use a backup feed."
 }

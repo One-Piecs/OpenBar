@@ -44,7 +44,14 @@ func (a *application) displayQuote(sym string) (market.Ticker, bool) {
 		q, ok := a.quotes[sym]
 		return q, ok
 	}
-	q, ok := a.currentV3Quote(sym, time.Now())
+	now := time.Now()
+	if a.symbol == sym && a.share != nil && a.share.v3Fallback {
+		if q, ok := a.fallbackChartDisplay(sym, now); ok {
+			return q, true
+		}
+		return a.fallbackDisplayTicker(sym, now)
+	}
+	q, ok := a.currentV3Quote(sym, now)
 	if !ok {
 		return a.fallbackDisplayTicker(sym, time.Now())
 	}
@@ -140,9 +147,6 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 		return a.lastPrice()
 	}
 	q, has := a.displayQuote(a.symbol)
-	if a.share != nil && a.share.v3Fallback {
-		q, has = a.fallbackDisplayTicker(a.symbol, time.Now())
-	}
 	if has {
 		if q.Open > 0 {
 			return q.Last, q.Open, q.Last/q.Open - 1, true, true
@@ -159,7 +163,7 @@ func (a *application) chartDisplayPrice() (last, from, chg float64, ok, moved bo
 
 func (a *application) chartDisplayPriceLabel() string {
 	if a.share != nil && a.share.v3Fallback {
-		return fallbackSourceLabel(market.FeedSource(a.share.feed))
+		return a.v3DisplayQuoteLabel(a.symbol, time.Now())
 	}
 	if q, ok := a.currentV3Quote(a.symbol, time.Now()); ok && a.useV3Hub(a.symbol) {
 		label := v3QuoteLabel(q)

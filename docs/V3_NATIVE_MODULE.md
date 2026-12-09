@@ -267,3 +267,13 @@ native candle push is claimed. The bundled calendar covers 2026 only and
 requires maintenance. Quiet Native quote sessions and temporary capacity
 failures can renew within existing bounded stream policies. Live provider
 acceptance remains outstanding.
+
+Corrective desktop session routing: preserve ETH intent instead of forcing
+regular snapshots. Ordinary Native US intraday ETH charts now select the
+existing backup chart path before touching the Native cache. During weekday
+US regular hours a minute cache older than three minutes is not sufficient
+for an ordinary live chart and triggers whole-series fallback; the freshness
+heuristic is not calendar certification. Active ETH fallback price uses a
+fresh actual chart candle close, labelled as such, instead of the daily
+spark quote. Other securities retain their independently sourced quotes.
+This is mitigation, not completion of Native ETH or trade-driven candles.

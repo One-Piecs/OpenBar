@@ -51,9 +51,8 @@ func (a *application) chartV3Feed(extended bool) v3ChartFeed {
 	if v.owner != nil {
 		v.base, v.token, v.lanCA, v.lanToken = "", "", "", ""
 		v.expectedScope = v.owner.Scope()
-		// The Native sync contract currently admits regular sessions only.
-		// Keep the user's global ETH preference for V2/external feeds.
-		v.extended = false
+		// Preserve the requested session. The ordinary chart loader must
+		// reject unsupported Native ETH rather than substitute RTH rows.
 	}
 	return v
 }
@@ -432,6 +431,9 @@ func (s *v3ChartSession) quoteBasis() *v3feed.QuotePreviewBasis {
 }
 
 func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v v3ChartFeed, sym, iv string) error {
+	if nativeDesktopSessionUnsupported(v, sym, iv) {
+		return errNativeDesktopETH
+	}
 	s, e := v.open(ctx, sym, iv, 0, 10000)
 	if e != nil {
 		return e
@@ -456,6 +458,9 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 	}
 	if len(bars) == 0 {
 		return errors.New("Hub V3 has no cached candles")
+	}
+	if nativeDesktopMinuteStale(v, sym, s, time.Now()) {
+		return errNativeDesktopStale
 	}
 	a.publishV3Chart(ctx, f, v, bars, nil, s.quoteBasis())
 	if refreshErr != nil {
@@ -549,6 +554,9 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context, f *sharedFeed, v 
 		bars, changed, e := s.poll(ctx)
 		if e != nil {
 			return e
+		}
+		if nativeDesktopMinuteStale(v, sym, s, time.Now()) {
+			return errNativeDesktopStale
 		}
 		if changed {
 			basis := s.quoteBasis()

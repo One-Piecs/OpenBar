@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os"
 	"sync"
@@ -101,4 +102,75 @@ func (a *application) followV3FallbackDisplay(ctx context.Context, feed market.F
 		}
 		pause = min(pause*2, 30*time.Second)
 	}
+}
+
+var (
+	errNativeDesktopETH   = errors.New("Hub V3 Native does not yet provide extended-session chart updates")
+	errNativeDesktopStale = errors.New("Hub V3 Native minute cache is stale during the regular session")
+)
+
+// Only ordinary desktop Native routes have this fallback policy. An external
+// V3 endpoint may have independent all-session snapshots; strict readers
+// must not have their requested session rewritten.
+func nativeDesktopSessionUnsupported(v v3ChartFeed, sym, iv string) bool {
+	return v.owner != nil && v.fallback != nil && v.extended && market.IsUSStock(sym) && v3ChartMinutes(iv) > 0
+}
+
+// During the ordinary US regular session, nonempty history is not sufficient
+// for a live desktop chart. Inspect the underlying minute rows, not a
+// potentially much older aggregate bucket. This is a conservative freshness
+// check, not a trading-calendar or completeness assertion.
+func nativeDesktopMinuteStale(v v3ChartFeed, sym string, s *v3ChartSession, now time.Time) bool {
+	if v.owner == nil || v.fallback == nil || !s.rawMinute || !market.IsUSStock(sym) || v.extended {
+		return false
+	}
+	at := now.In(newYork)
+	if at.Weekday() == time.Saturday || at.Weekday() == time.Sunday || market.USSession(now.UnixMilli()) != market.SessionRegular {
+		return false
+	}
+	open := time.Date(at.Year(), at.Month(), at.Day(), 9, 30, 0, 0, newYork)
+	const grace = 3 * time.Minute
+	if now.Before(open.Add(grace)) {
+		return false
+	}
+	rows := s.prior.Bars
+	return len(rows) == 0 || now.UnixMilli()-rows[len(rows)-1].Bar.OpenAt > grace.Milliseconds()
+}
+
+// A Yahoo spark daily quote is not an extended-session quote. For the
+// displayed fallback intraday chart, a fresh provider bar close is the
+// consistent display value, explicitly labelled as such. Do not fabricate
+// a previous close, execution quote, or candle from this display value.
+func (a *application) fallbackChartDisplay(sym string, now time.Time) (market.Ticker, bool) {
+	if a.symbol != sym || a.share == nil || !a.share.v3Fallback || !a.eth() || a.loading || a.err != "" || a.stream != live {
+		return market.Ticker{}, false
+	}
+	bars := a.live()
+	if len(bars) == 0 || a.intervalMs() <= 0 || a.streamReceivedAt.IsZero() || now.Sub(a.streamReceivedAt) > 30*time.Second || a.streamReceivedAt.After(now) {
+		return market.Ticker{}, false
+	}
+	b := bars[len(bars)-1]
+	if b.T > now.UnixMilli() || now.UnixMilli()-b.T > a.intervalMs()+120000 || b.C <= 0 || math.IsNaN(b.C) || math.IsInf(b.C, 0) {
+		return market.Ticker{}, false
+	}
+	return market.Ticker{Symbol: sym, Last: b.C}, true
+}
+
+func (a *application) v3DisplayQuoteLabel(sym string, now time.Time) string {
+	if _, ok := a.fallbackChartDisplay(sym, now); ok {
+		return a.streamSource + " | latest candle close (not a provider quote)"
+	}
+	if a.symbol == sym && a.share != nil && a.share.v3Fallback {
+		if _, ok := a.fallbackDisplayTicker(sym, now); ok {
+			return fallbackSourceLabel(a.v3FallbackQuotes[sym].source) + " | quote snapshot"
+		}
+		return a.streamSource + " | candle close (not a provider quote)"
+	}
+	if q, ok := a.currentV3Quote(sym, now); ok {
+		return v3QuoteLabel(q)
+	}
+	if _, ok := a.fallbackDisplayTicker(sym, now); ok {
+		return fallbackSourceLabel(a.v3FallbackQuotes[sym].source) + " | quote snapshot"
+	}
+	return "Hub V3: no recent provider quote"
 }

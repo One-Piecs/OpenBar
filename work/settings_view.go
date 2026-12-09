@@ -887,7 +887,7 @@ func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
 				})
 			}
 			if a.nativePrefs.MemberID != "" {
-				ui.Text(c, lang.T("内嵌暂支持常规时段、不复权分钟线和日线。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
+				ui.Text(c, lang.T("V3 内嵌尚不支持延长时段实时 K 线；ETH 图表使用备用行情。")).FontSize(12).TextColor(t.TextMuted).MaxWidth(440)
 			}
 		}
 		if (pending || draft.HubOff || (nativeRequested && (a.nativeStart != nil || a.nativeAuthBusy))) && (a.v3PermissionUI.busy || a.v3PermissionUI.report != nil || a.v3PermissionUI.probe != nil) {

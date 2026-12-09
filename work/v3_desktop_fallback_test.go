@@ -88,3 +88,57 @@ func TestV3ChartFailureAdoptsWholeBackupSeries(t *testing.T) {
 		t.Fatalf("fallback did not replace chart: %v %v %v", f.v3Fallback, a.err, a.bars)
 	}
 }
+
+func TestNativeETHDoesNotLoadRegularCache(t *testing.T) {
+	v := v3ChartFeed{owner: v3feed.UnavailableLocalOwner(), extended: true, fallback: market.Yahoo{}}
+	for _, iv := range []string{"1m", "5m", "4h"} {
+		if !nativeDesktopSessionUnsupported(v, "US:SOXS", iv) {
+			t.Fatal("ETH chart admitted regular cache", iv)
+		}
+	}
+	if nativeDesktopSessionUnsupported(v, "US:SOXS", "1d") || nativeDesktopSessionUnsupported(v, "HKEX:00700", "1m") {
+		t.Fatal("unrelated route rejected")
+	}
+	a := testApp()
+	if err := a.loadV3ChartSnapshot(context.Background(), nil, v, "US:SOXS", "1m"); err != errNativeDesktopETH {
+		t.Fatal("unsupported session did not fail before touching owner", err)
+	}
+}
+
+func TestNativeNonemptyMinuteCacheCanBeStale(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, newYork)
+	v := v3ChartFeed{owner: v3feed.UnavailableLocalOwner(), fallback: market.Yahoo{}}
+	s := &v3ChartSession{rawMinute: true, prior: v3feed.Checkpoint{Bars: []v3feed.Observation{{Bar: v3feed.Bar{OpenAt: now.Add(-10 * time.Minute).UnixMilli()}}}}}
+	if !nativeDesktopMinuteStale(v, "US:SOXS", s, now) {
+		t.Fatal("nonempty but stale cache admitted")
+	}
+	if nativeDesktopMinuteStale(v, "US:SOXS", s, now.Add(8*time.Hour)) {
+		t.Fatal("closed session rejected")
+	}
+	s.prior.Bars[0].Bar.OpenAt = now.Add(-time.Minute).UnixMilli()
+	if nativeDesktopMinuteStale(v, "US:SOXS", s, now) {
+		t.Fatal("fresh cache rejected")
+	}
+}
+
+func TestETHFallbackUsesFreshChartPriceNotDailyQuote(t *testing.T) {
+	a := testApp()
+	a.set.HubOff, a.set.HubV2, a.set.StocksETH = false, false, true
+	a.open("US:TSLL", "1m")
+	now := time.Now()
+	a.share.v3Fallback = true
+	a.share.feed = market.Yahoo{}
+	a.stream = live
+	a.loading = false
+	a.err = ""
+	a.streamReceivedAt = now
+	a.streamSource = fallbackSourceLabel("Yahoo Finance")
+	a.bars = []market.Bar{{T: now.Truncate(time.Minute).UnixMilli(), C: 8.51}}
+	a.v3FallbackQuotes = map[string]fallbackDisplayQuote{"US:TSLL": {ticker: market.Ticker{Symbol: "US:TSLL", Last: 8.66, Open: 8.84}, received: now, source: "Yahoo Finance"}}
+	if q, ok := a.displayQuote("US:TSLL"); !ok || q.Last != 8.51 || q.Open != 0 {
+		t.Fatal(q, ok)
+	}
+	if _, ok := a.fallbackChartDisplay("US:TSLL", now.Add(time.Minute)); ok {
+		t.Fatal("expired stream displayed as fresh")
+	}
+}

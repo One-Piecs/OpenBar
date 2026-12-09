@@ -1614,13 +1614,7 @@ func (a *application) quoteRow(c *ui.Context, t *ui.Theme, k palette, sym string
 	in, _ := market.InstrumentOf(sym)
 	row := ui.Row(c.Key("row-"+sym)).FillWidth().Height(38).Shrink(0).Padding(0, 12).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
 	if a.useV3Hub(sym) {
-		if v, ok := a.currentV3Quote(sym, time.Now()); ok {
-			row.Tooltip(v3QuoteLabel(v))
-		} else if _, ok := a.fallbackDisplayTicker(sym, time.Now()); ok {
-			row.Tooltip(fallbackSourceLabel(a.v3FallbackQuotes[sym].source))
-		} else {
-			row.Tooltip("Hub V3: no recent provider quote")
-		}
+		row.Tooltip(a.v3DisplayQuoteLabel(sym, time.Now()))
 	}
 	hovered := row.Hovered()
 	selected := kind != rowWatched && len(a.visibleSearchHits) > a.searchIdx && a.visibleSearchHits[a.searchIdx].Symbol == sym
