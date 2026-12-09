@@ -1,7 +1,7 @@
 # Unified V3 deployment preflight (development only)
 
 The integration branch combines ef722017ad9cb09bd7d31b55816f0ff1d60f174f and b6b463e5a338a1f47c9d210e2818d41f4716d5e5.
-Both deployment and historical wire gates pin Hub 8c813b33f0151e6b0c3bc00d1bc96048dc826ce7.
+Both deployment and historical wire gates pin Hub 7477e7eece13ce26d19ed76c8b345840c118a3a8.
 
 Run from work, with an owner-provided ordinary reader token in the environment:
 
@@ -130,3 +130,11 @@ manual-only. Normal external Hub and wire contracts remain the default.
 The authorized native SDK factory and OpenBar integration are separate gates;
 do not advertise native embedding as available yet. Hub live contract tests
 moved from the module root to ./runtime.
+
+The pinned native runtime candidate includes audited, checksum-pinned
+OAuth and WS instance transport extensions (SDK v0.33.0 and Protocol
+ go/v0.5.0). These are foundations for native embedding, not a production
+native factory: reconnect cancellation, SDK shutdown and dependency
+integration in the host remain required. OpenBar still uses external V3
+by default. Verified Hub builds no longer auto-load .env on SDK import;
+use managed hub.env or explicit exported environment variables.
