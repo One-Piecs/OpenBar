@@ -171,10 +171,12 @@ def main():
                         "unexpected external Hub executable in package: " + str(f))
             shutil.copytree(package, out / slug, symlinks=True)
             manifest["artifacts"][slug] = {"executable": rel, "sha256": sha}
+        # The auto checkout is owned by this TemporaryDirectory.
+        # Verify it before cleanup, including the external-checkout path.
+        require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
+                "Hub checkout changed")
     require(all((ROOT / "work" / p).read_bytes() == b for p, b in original.items()),
             "tracked desktop configuration changed")
-    require(not run("git", "status", "--porcelain", cwd=hub, capture=True).strip(),
-            "Hub checkout changed")
     (out / "native-package-manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print("Native desktop packages verified; no publication by builder.")
