@@ -1555,3 +1555,65 @@ func TestLongbridgeUSOvernightPollPreservesQuoteWithinCacheWindow(t *testing.T) 
 	cancel()
 	<-errCh
 }
+
+func TestMarketETHPrePostQuoteBridge(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hour int
+	}{
+		{"Pre", 8},
+		{"Post", 17},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prevNow, prevStart := hubNow, hubOvernightStartDelay
+			t.Cleanup(func() { hubNow, hubOvernightStartDelay = prevNow, prevStart })
+			sec := time.Date(2026, 12, 9, tc.hour, 5, 0, 0, newYork).Unix()
+			hubNow = func() time.Time { return time.Unix(sec+20, 0) }
+			hubOvernightStartDelay = time.Millisecond
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/kline":
+					fmt.Fprintf(w, `{"candles":[{"time":%d,"open":100,"high":102,"low":99,"close":101,"volume":20,"session":%q}]}`, sec, tc.name)
+				case "/v1/stream":
+					c, err := websocket.Accept(w, r, nil)
+					if err != nil { return }
+					defer c.CloseNow()
+					var req map[string]any
+					if wsjson.Read(r.Context(), c, &req) != nil { return }
+					if req["action"] == "subscribe_candlesticks" {
+						if req["session"] != "all" { t.Error("ETH candle subscription missing all session") }
+						_ = wsjson.Write(r.Context(), c, map[string]any{"type":"candlesticks_snapshot","candlesticks":[]any{}})
+					} else {
+						_ = wsjson.Write(r.Context(), c, map[string]any{
+							"type":"quote","data":map[string]any{"symbol":"AAPL.US","lastDone":103,"time":sec+20,"currentVolume":5,"tradeSession":tc.name},
+						})
+					}
+					<-r.Context().Done()
+				}
+			}))
+			defer srv.Close()
+			h := Longbridge{Base:srv.URL, HTTP:srv.Client(), Fallback:&hubFallback{}, Session:"all"}
+			ctx,cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			got := make(chan Bar, 32)
+			done := make(chan error,1)
+			go func() { done <- h.hubStream(ctx,"US:AAPL","1m",func(b Bar, _ bool, _ int64) {
+				select { case got <- b: case <-ctx.Done(): }
+			}) }()
+			defer func(){ cancel(); <-done }()
+			for {
+				select {
+				case b := <-got:
+					if b.C == 103 {
+						if b.T != sec*1000 || b.H != 103 || b.V != 20 || b.Session != tc.name {
+							t.Fatalf("provisional ETH bar=%+v", b)
+						}
+						return
+					}
+				case <-ctx.Done():
+					t.Fatal("ETH chart did not update from quote while native stream was silent")
+				}
+			}
+		})
+	}
+}

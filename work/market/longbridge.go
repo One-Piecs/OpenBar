@@ -1003,6 +1003,25 @@ func isUSOvernightLiveWindow(t time.Time) bool {
 	return IsUSOvernightTime(t)
 }
 
+// usExtendedBridgeSession identifies the active scheduled ETH window. The
+// event's actual tradeSession must agree; wall clock alone is not a trade.
+func usExtendedBridgeSession(t time.Time) string {
+	if IsUSOvernightTime(t) {
+		return "Overnight"
+	}
+	local := t.In(newYork)
+	if local.Weekday() == time.Saturday || local.Weekday() == time.Sunday {
+		return ""
+	}
+	switch USSession(t.UnixMilli()) {
+	case SessionPre:
+		return "Pre"
+	case SessionPost:
+		return "Post"
+	}
+	return ""
+}
+
 func hubOvernightPollInterval(interval string) time.Duration {
 	if hubOvernightPollOverride > 0 {
 		return hubOvernightPollOverride
@@ -1045,10 +1064,9 @@ func usOvernightBarStart(unixSec, ivMs int64) int64 {
 	return midnight.Add(time.Duration(startMin) * time.Minute).UnixMilli()
 }
 
-// runUSOvernightBridge supplies real-time US Overnight bars because
-// longbridge-hub intentionally quarantines Overnight ticks in its candlestick
-// synthesizer (calendarSkipOvernight). It combines sub-second quote push updates
-// with periodic /v1/kline reconciliation until regular-hours pushes resume.
+// runUSOvernightBridge covers all US extended sessions when the native
+// candle stream is quiet, including pre/post and the quarantined overnight
+// session. Quote-driven prices are provisional until kline reconciliation.
 func (h Longbridge) runUSOvernightBridge(
 	ctx context.Context,
 	symbol, hs, interval string,
@@ -1067,7 +1085,7 @@ func (h Longbridge) runUSOvernightBridge(
 	emittedClosed := make(map[int64]Bar, 8)
 	for ctx.Err() == nil {
 		now := hubNow()
-		if !isUSOvernightLiveWindow(now) || now.Unix()-state.lastNativePush.Load() < 10 {
+		if usExtendedBridgeSession(now) == "" || now.Unix()-state.lastNativePush.Load() < 10 {
 			wait := time.NewTimer(hubOvernightIdleCheck)
 			select {
 			case <-ctx.Done():
@@ -1173,7 +1191,7 @@ func (h Longbridge) runUSOvernightBridge(
 						return nil
 					}
 					nowT := hubNow()
-					if !isUSOvernightLiveWindow(nowT) || nowT.Unix()-state.lastNativePush.Load() < 10 {
+					if usExtendedBridgeSession(nowT) == "" || nowT.Unix()-state.lastNativePush.Load() < 10 {
 						return nil
 					}
 					var price float64
@@ -1182,13 +1200,13 @@ func (h Longbridge) runUSOvernightBridge(
 					hasTradeActivity := false
 					switch v.Type {
 					case "quote_snapshot":
-						latest, overnight := v.Data.latest()
-						if !overnight || latest.Last == nil || *latest.Last <= 0 {
+						latest, _ := v.Data.latest()
+						if latest.Last == nil || *latest.Last <= 0 {
 							return nil
 						}
 						price, tickSec = *latest.Last, latest.Time
 					case "quote":
-						if !strings.EqualFold(v.Data.Session, "overnight") || v.Data.Last == nil || *v.Data.Last <= 0 {
+						if !strings.EqualFold(v.Data.Session, usExtendedBridgeSession(nowT)) || v.Data.Last == nil || *v.Data.Last <= 0 {
 							return nil
 						}
 						price, tickSec, curVol = *v.Data.Last, v.Data.Time, v.Data.CurrentVol
@@ -1198,7 +1216,8 @@ func (h Longbridge) runUSOvernightBridge(
 						return nil
 					}
 					tickTime := time.Unix(tickSec, 0)
-					if !isUSOvernightLiveWindow(tickTime) {
+					session := usExtendedBridgeSession(tickTime)
+					if session == "" || session != usExtendedBridgeSession(nowT) || tickSec < nowT.Unix()-120 {
 						return nil
 					}
 					tickMs := tickSec * 1000
@@ -1206,6 +1225,10 @@ func (h Longbridge) runUSOvernightBridge(
 					shouldRollover := false
 
 					state.mu.Lock()
+					if tickSec < state.curQuoteTime {
+						state.mu.Unlock()
+						return nil
+					}
 					switch {
 					case state.hasCurBar && tickMs >= state.curBar.T && tickMs < state.curBar.T+iv.Ms():
 						b := state.curBar
@@ -1216,23 +1239,29 @@ func (h Longbridge) runUSOvernightBridge(
 						if price < b.L {
 							b.L = price
 						}
-						if curVol > 0 {
+						// Pre/post quotes are a provisional price view, not a
+						// complete trade tape. Leave volume to the kline pull.
+						if session == "Overnight" && curVol > 0 {
 							b.V += float64(curVol)
 						}
 						state.curBar = b
 						state.curQuoteTime = tickSec
 						toEmit = &b
 					case iv.Ms() <= 3_600_000 && (!state.hasCurBar || tickMs >= state.curBar.T+iv.Ms()) && tickSec >= nowT.Unix()-120:
-						if !IsUSMaintenancePause(tickTime) || hasTradeActivity {
+						if session == "Overnight" || hasTradeActivity {
 							newT := usOvernightBarStart(tickSec, iv.Ms())
+							volume := float64(0)
+							if session == "Overnight" {
+								volume = float64(max(0, curVol))
+							}
 							b := Bar{
 								T:       newT,
 								O:       price,
 								H:       price,
 								L:       price,
 								C:       price,
-								V:       float64(max(0, curVol)),
-								Session: "Overnight",
+								V:       volume,
+								Session: session,
 							}
 							state.curBar = b
 							state.hasCurBar = true
@@ -1272,7 +1301,7 @@ func (h Longbridge) runUSOvernightBridge(
 
 		for sessCtx.Err() == nil {
 			now = hubNow()
-			if !isUSOvernightLiveWindow(now) || now.Unix()-state.lastNativePush.Load() < 10 {
+			if usExtendedBridgeSession(now) == "" || now.Unix()-state.lastNativePush.Load() < 10 {
 				break
 			}
 			select {
