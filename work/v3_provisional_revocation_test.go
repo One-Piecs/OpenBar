@@ -38,7 +38,8 @@ func TestProvisionalSSERevokesWhileHistoryMailboxUnconsumed(t *testing.T){
 			ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
 			var revoked atomic.Bool
 			var budget liveSessionBudget
-			ch,stop:=startProvisionalSSEWithBudget(ctx,v3ChartFeed{base:srv.URL,token:"synthetic-contract-token"},d,&revoked,&budget)
+			notified:=make(chan struct{},1)
+			ch,stop:=startProvisionalSSEWithBudget(ctx,v3ChartFeed{base:srv.URL,token:"synthetic-contract-token"},d,&revoked,func(){notified<-struct{}{}},&budget)
 			defer stop()
 			deadline:=time.After(time.Second)
 			// Do not consume the one-slot history mailbox at all.
@@ -47,6 +48,9 @@ func TestProvisionalSSERevokesWhileHistoryMailboxUnconsumed(t *testing.T){
 			close(proceed)
 			deadline=time.After(time.Second)
 			for !revoked.Load(){select{case <-deadline:t.Fatal("revocation waited for history");case <-time.After(time.Millisecond):}}
+			select{case <-notified:case <-deadline:t.Fatal("UI wake waited for history")}
+			stop()
+			select{case <-notified:t.Fatal("duplicate UI wake");default:}
 		})
 	}
 }

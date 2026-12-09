@@ -294,7 +294,7 @@ func (a *application) loadV3ChartSnapshot(ctx context.Context,f *sharedFeed,v v3
 		switch os.Getenv("OPENBAR_V3_PROVISIONAL_TRANSPORT"){
 		case "","sse":
 			var stop func()
-			provisionalEvents,stop=startProvisionalSSE(ctx,v,s.prior.Dataset,&f.v3ProvisionalRevoked)
+			provisionalEvents,stop=startProvisionalSSE(ctx,v,s.prior.Dataset,&f.v3ProvisionalRevoked,func(){a.publishProvisionalTicket(ctx,f,v3feed.DisplayTicket{})})
 			defer stop()
 		case "http":
 			t:=time.NewTicker(5*time.Second)
