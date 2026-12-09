@@ -139,6 +139,7 @@ type chanSnapshotInput struct {
 	Symbol     string
 	Source     string
 	Adjustment string
+	HistoryHash uint64
 	Count      int
 	FirstTime  int64
 	LastBar    market.Bar

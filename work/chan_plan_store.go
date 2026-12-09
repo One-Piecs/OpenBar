@@ -130,6 +130,7 @@ type savedChanPlanEntry struct {
 	Interval  string           `json:"interval"`
 	Old       bool             `json:"old,omitempty"`
 	RTH       bool             `json:"rth,omitempty"`
+	Scope string `json:"scope,omitempty"`
 	UpdatedAt int64            `json:"updatedAt"`
 	Last      savedChanBar     `json:"last"`
 	Tail      []savedChanBar   `json:"tail"`
@@ -170,6 +171,7 @@ func (e savedChanPlanEntry) sameState(other savedChanPlanEntry) bool {
 		e.Interval == other.Interval &&
 		e.Old == other.Old &&
 		e.RTH == other.RTH &&
+		e.Scope == other.Scope &&
 		e.Last == other.Last &&
 		e.Plans == other.Plans &&
 		slices.Equal(e.Tail, other.Tail)
@@ -180,7 +182,7 @@ type savedChanPlanFile struct {
 	Entries map[string]savedChanPlanEntry `json:"entries"`
 }
 
-func chanPlanStoreKey(symbol, interval string, old, rth bool) string {
+func chanPlanStoreKey(symbol, interval string, old, rth bool, scopes ...string) string {
 	stroke := "new"
 	if old {
 		stroke = "old"
@@ -189,7 +191,9 @@ func chanPlanStoreKey(symbol, interval string, old, rth bool) string {
 	if rth {
 		session = "rth"
 	}
-	return fmt.Sprintf("%s|%s|%s|%s", symbol, interval, stroke, session)
+	key:=fmt.Sprintf("%s|%s|%s|%s", symbol, interval, stroke, session)
+	if len(scopes)>0&&scopes[0]!=""{key+="|"+scopes[0]}
+	return key
 }
 
 func finiteFloats(vals ...float64) bool {
@@ -215,7 +219,7 @@ func loadChanPlanEntries(path string) map[string]savedChanPlanEntry {
 		return entries
 	}
 	for k, entry := range file.Entries {
-		if chanPlanStoreKey(entry.Symbol, entry.Interval, entry.Old, entry.RTH) != k || !entry.valid() {
+		if chanPlanStoreKey(entry.Symbol, entry.Interval, entry.Old, entry.RTH,entry.Scope) != k || !entry.valid() {
 			continue
 		}
 		entries[k] = entry
@@ -290,11 +294,11 @@ func (s *chanPlanStore) ensureLoadedLocked(path string) {
 	}
 }
 
-func (s *chanPlanStore) get(path, symbol, interval string, old, rth bool) (savedChanPlanEntry, bool) {
+func (s *chanPlanStore) get(path, symbol, interval string, old, rth bool, scopes ...string) (savedChanPlanEntry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked(path)
-	entry, ok := s.entries[chanPlanStoreKey(symbol, interval, old, rth)]
+	entry, ok := s.entries[chanPlanStoreKey(symbol, interval, old, rth,scopes...)]
 	if !ok || !entry.valid() {
 		return savedChanPlanEntry{}, false
 	}
@@ -302,7 +306,7 @@ func (s *chanPlanStore) get(path, symbol, interval string, old, rth bool) (saved
 	return entry, true
 }
 
-func (s *chanPlanStore) put(path, symbol, interval string, old, rth bool, plans [2]chanPlan, bars []market.Bar) error {
+func (s *chanPlanStore) put(path, symbol, interval string, old, rth bool, plans [2]chanPlan, bars []market.Bar, scopes ...string) error {
 	if len(bars) == 0 {
 		return nil
 	}
@@ -328,7 +332,8 @@ func (s *chanPlanStore) put(path, symbol, interval string, old, rth bool, plans 
 	if !entry.valid() {
 		return nil
 	}
-	key := chanPlanStoreKey(symbol, interval, old, rth)
+	if len(scopes)>0{entry.Scope=scopes[0]}
+	key := chanPlanStoreKey(symbol, interval, old, rth,entry.Scope)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

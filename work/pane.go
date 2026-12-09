@@ -195,6 +195,7 @@ func (a *application) paneInput(ev ui.InputEvent) bool {
 
 // chanDataFresh reports whether live market data is fresh enough to display a forward forecast.
 func (a *application) chanDataFresh() bool {
+	if a.marketHistoryUncertain(){return false}
 	if a.replay.active {
 		return true
 	}
@@ -238,7 +239,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 	}
 	env, key := a.pineEnv()
 	if k.key == "chan" {
-		bars, _ = splitChanBars(a.bars, a.interval, time.Now().UnixMilli()+a.clock, a.replay.active)
+		bars=a.chanClosedInput()
 	}
 	if k.key == "wave" || k.key == "autofib" {
 		bars = a.splitWaveClosedBars()
@@ -255,11 +256,16 @@ func (a *application) seriesFor(ind *indicator) *series {
 		s.evidence = chanEvidence(bars, a.symbol, a.interval)
 	}
 	if k.key == "chan" && len(bars) >= 3 {
-		planKey := fmt.Sprintf("%d/%d/%x/%v/%v", a.gen, len(bars), chanBarsHash(bars), ind.Params[0], a.replay.active)
-		if s.planKey != planKey && !s.planBusy {
+		scope,source,basis:=a.chanMarketIdentity()
+		planKey := a.chanPlanInputKey(bars,ind.Params[0]!=0)
+		if !a.chanDataFresh(){
+			s.planReady=false
+			s.planKey=""
+			s.higher,s.higherAsOf,s.higherInput=chanHigher{},0,nil
+		} else if s.planKey != planKey && !s.planBusy {
 			previous, previousLast := s.plans, s.planLast
 			previousBars := s.planBars
-			canResume := s.planReady && s.planGen == a.gen && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
+			canResume := s.planReady && s.planGen == a.gen && s.planScope==scope && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
 			cell := a.cell
 			generation, replaying := a.gen, a.replay.active
 			rth := a.chanRTH()
@@ -279,6 +285,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 				Market:     mkt,
 				Interval:   interval,
 				Symbol:     symbol,
+				Source: source, Adjustment:basis, HistoryHash:chanBarsHash(snapshot),
 				Count:      len(snapshot),
 				FirstTime:  snapshot[0].T,
 				LastBar:    snapshot[len(snapshot)-1],
@@ -291,15 +298,12 @@ func (a *application) seriesFor(ind *indicator) *series {
 					plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
 				}
 				if !resumed && !replaying {
-					if saved, ok := store.get(planPath, symbol, interval, old, rth); ok {
+					if saved, ok := store.get(planPath, symbol, interval, old, rth,scope); ok {
 						plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
 					}
 				}
 				if !resumed {
 					plans = rebuildChanPlans(snapshot, old)
-				}
-				if !replaying {
-					_ = store.put(planPath, symbol, interval, old, rth, plans, snapshot)
 				}
 				calibration := calibrateChan(snapshot, old, assessChan(snapshot, analyzeChan(snapshot, old)))
 				higher := chanHigher{Interval: higherInterval, Status: "unavailable"}
@@ -353,10 +357,17 @@ func (a *application) seriesFor(ind *indicator) *series {
 					}
 				}
 				a.post(func() {
-					if cell.gen != generation {
-						s.planBusy = false
+					a.on(cell,func(){
+					s.planBusy=false
+					if cell.gen != generation || cell.series[ind.ID]!=s || !a.chanDataFresh() ||
+						!a.chanPlanRequestCurrent(planKey,ind.ID) {
 						return
 					}
+					// Persist only the accepted input, not a stale worker's result.
+					if !replaying {
+						_ = store.put(planPath,symbol,interval,old,rth,plans,snapshot,scope)
+					}
+					s.planScope=scope
 					s.plans = plans
 					s.calibration = calibration
 					s.higher = higher
@@ -373,6 +384,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 					s.planKey = planKey
 					s.planBusy = false
 					s.planReady = true
+					})
 				})
 			})
 		}
@@ -393,8 +405,11 @@ func (a *application) seriesFor(ind *indicator) *series {
 		if len(bars) > 0 {
 			lastClosed = bars[len(bars)-1]
 		}
+		scope,source,basis:=a.chanMarketIdentity()
 		fkey := chanForecastCacheKey{
 			gen:        a.gen,
+			marketScope:scope,
+			historyHash:chanBarsHash(bars),
 			symbol:     a.symbol,
 			interval:   a.interval,
 			totalBars:  len(a.bars),
@@ -416,6 +431,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 				Market:   chanMarketOf(a.symbol),
 				Symbol:   a.symbol,
 				Interval: a.interval,
+				Source:source, Adjustment:basis,
 			}
 			analysis := chanForecastAnalysis{
 				Chart:       s.structure,
@@ -428,6 +444,7 @@ func (a *application) seriesFor(ind *indicator) *series {
 					Market:     ctx.Market,
 					Interval:   ctx.Interval,
 					Symbol:     ctx.Symbol,
+					Source:source, Adjustment:basis, HistoryHash:fkey.historyHash,
 					Count:      len(bars),
 					FirstTime:  bars[0].T,
 					LastBar:    bars[len(bars)-1],

@@ -509,6 +509,8 @@ func newIndicator(k *indKind, id int64, list []indicator) indicator {
 
 type chanForecastCacheKey struct {
 	gen        int
+	marketScope string
+	historyHash uint64
 	symbol     string
 	interval   string
 	totalBars  int
@@ -552,6 +554,8 @@ type series struct {
 	flowReady                bool
 	plans                    [2]chanPlan
 	planKey                  string
+	planScope                string
+	chanInputHash            uint64
 	planBusy                 bool
 	planReady                bool
 	planLast                 market.Bar
@@ -579,6 +583,10 @@ type series struct {
 func (s *series) update(k *indKind, params []float64, src string, bars []market.Bar, gen int, env pine.Env, envKey string) {
 	n := len(bars)
 	from := 0
+	if k.key=="chan" {
+		hash:=chanBarsHash(bars)
+		if hash!=s.chanInputHash{s.n=0;s.chanInputHash=hash}
+	}
 	if s.kind == k.key && s.src == src && slices.Equal(s.params, params) && s.gen == gen && s.n > 0 && n >= s.n &&
 		s.script == k.script && (k.script == nil || s.env == envKey) &&
 		bars[0].T == s.first && bars[s.n-1].T == s.last.T && (s.n < 2 || bars[s.n-2] == s.prev) {

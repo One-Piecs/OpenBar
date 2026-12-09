@@ -18,6 +18,7 @@ type chanForecastSnapshot struct {
 	Symbol, Interval string
 	Side             string
 	Old, RTH         bool
+	Scope string `json:"scope,omitempty"`
 	Forecast         chanForecast
 	Status           string // waiting, triggered, invalidated, target
 	Reason           string
@@ -34,8 +35,8 @@ type chanForecastSnapshot struct {
 	Tail             []savedChanBar
 }
 
-func chanForecastSnapshotKey(symbol, interval string, old, rth bool, side string) string {
-	return chanPlanStoreKey(symbol, interval, old, rth) + "|" + side
+func chanForecastSnapshotKey(symbol, interval string, old, rth bool, side string,scopes ...string) string {
+	return chanPlanStoreKey(symbol, interval, old, rth,scopes...) + "|" + side
 }
 
 func (s chanForecastSnapshot) selectedSide() chanForecastSide {
@@ -257,7 +258,7 @@ func (s *chanForecastSnapshotStore) load(path string) {
 		return
 	}
 	for k, snap := range file.Entries {
-		if !snap.valid() || k != chanForecastSnapshotKey(snap.Symbol, snap.Interval, snap.Old, snap.RTH, snap.Side) {
+		if !snap.valid() || k != chanForecastSnapshotKey(snap.Symbol, snap.Interval, snap.Old, snap.RTH, snap.Side,snap.Scope) {
 			s.entries = map[string]chanForecastSnapshot{}
 			s.loadErr = fmt.Errorf("invalid forecast snapshot entry")
 			return
@@ -266,7 +267,7 @@ func (s *chanForecastSnapshotStore) load(path string) {
 	}
 	for key, records := range file.History {
 		for _, snap := range records {
-			if !snap.valid() || !snap.terminal() || key != chanForecastSnapshotKey(snap.Symbol, snap.Interval, snap.Old, snap.RTH, snap.Side) {
+			if !snap.valid() || !snap.terminal() || key != chanForecastSnapshotKey(snap.Symbol, snap.Interval, snap.Old, snap.RTH, snap.Side,snap.Scope) {
 				s.entries = map[string]chanForecastSnapshot{}
 				s.history = map[string][]chanForecastSnapshot{}
 				s.loadErr = fmt.Errorf("invalid forecast snapshot history")
@@ -408,7 +409,8 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	s.forecastSnapshot = chanForecastSnapshot{}
 	s.forecastSnapshotKey = ""
 	s.forecastHistory = nil
-	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active)
+	scope,_,_:=a.chanMarketIdentity()
+	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t|%s|%d", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active,scope,a.waveReplayGen)
 	if identity != s.forecastSnapshotIdentity {
 		s.forecastSnapshotIdentity = identity
 		s.forecastPreferred = ""
@@ -419,6 +421,10 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	}
 	if len(bars) == 0 {
 		return
+	}
+	if a.marketHistoryUncertain(){
+		s.forecast.Status="insufficient"
+		return // do not advance an existing frozen forecast on uncertain data
 	}
 	if a.replay.active && bars[len(bars)-1].T < s.forecastReplayThrough {
 		s.forecastReplay = nil
@@ -454,7 +460,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	}
 	if s.forecastPreferred == "" {
 		for _, side := range []string{"long", "short"} {
-			key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), side)
+			key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), side,scope)
 			if snap, ok := entries[key]; ok && snap.valid() {
 				s.forecastPreferred = side
 				if side == draft.Direction {
@@ -476,7 +482,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		}
 		a.chanForecastGen = a.gen
 	}
-	key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), s.forecastPreferred)
+	key := chanForecastSnapshotKey(a.symbol, a.interval, old, a.chanRTH(), s.forecastPreferred,scope)
 	snap, exists := entries[key]
 	if exists && !snap.valid() {
 		exists = false
@@ -502,6 +508,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 				ended := snap
 				previous = &ended
 			}
+			next.Scope=scope
 			snap, exists, changed = next, true, true
 			s.forecastRefresh = false
 		}

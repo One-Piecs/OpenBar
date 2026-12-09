@@ -128,3 +128,17 @@ Full Wave cache writes now check the input generation atomically with the
 cache insertion. Known fallback and pending chart source transitions block
 full Wave evaluation; peer snapshots are checked per cell, not merely per
 symbol. A failed or empty replacement seed must never start a fallback stream.
+
+## Chan source and history isolation
+
+Chan structure and forecast caches include a full loaded closed-bar hash.
+Asynchronous plans validate the cell, indicator, source token, replay
+generation and closed-input hash before publishing or persisting results.
+Hub plans and frozen forecasts use a separate adjustment-scoped namespace;
+legacy records remain readable but are not resumed on the Hub namespace.
+Unresolved history or a fallback source blocks forward plan/forecast
+publication and frozen forecast advancement, not local structure drawing.
+Replay substeps exclude the forming higher-period bar. Listed higher-period
+Chan analysis remains unavailable until its data coverage is attested.
+The scope identifies logical Hub provider and basis, not vendor endpoint
+identity or a certified corporate-action factor revision.

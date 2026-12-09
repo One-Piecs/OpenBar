@@ -566,6 +566,11 @@ func chanMatchesInput(input *chanSnapshotInput, ctx chanForecastContext, closed 
 		return false
 	}
 	last := closed[len(closed)-1].Bar
+	if input.HistoryHash!=0{
+		rows:=make([]market.Bar,len(closed))
+		for i,b:=range closed{rows[i]=b.Bar}
+		if chanBarsHash(rows)!=input.HistoryHash{return false}
+	}
 	return input.Market == ctx.Market &&
 		input.Interval == ctx.Interval &&
 		(input.Symbol == "" || input.Symbol == ctx.Symbol) &&
