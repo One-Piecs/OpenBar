@@ -163,3 +163,7 @@ only pending SDK support; remote TLS permissions remain read-only restricted.
 Local logout detaches the active credential and preserves the account index,
 cache and old token file; it does not revoke provider authorization. Tests
 cover independent credentials, selection and reauthorization after logout.
+
+Unified settings format baseline 1e454c0: ten affected Go files checked
+using the selected Go toolchain; eight changed. The one-shot formatter
+workflow is removed, and the Native compatibility gate covers them.
