@@ -46,7 +46,10 @@ def main():
     sources = [ROOT / "work/market/v3feed" / name for name in (
         "client.go", "native_client.go", "native_client_test.go",
         "sync.go", "sync_plan.go", "quote.go", "quote_sse.go", "permissions.go",
-        "native_sync.go", "native_market.go", "native_market_test.go")]
+        "native_sync.go", "native_market.go", "native_market_test.go",
+        "factor_http.go", "raw_roll.go", "market_client.go",
+        "native_projection.go", "native_projection_test.go")]
+    sources.append(ROOT / "work/v3_chart_feed.go")
     require(not run("gofmt", "-l", *sources, capture=True).strip(),
             "native adapter Go sources must be gofmt clean")
     original = {name: (ROOT / "work" / name).read_bytes()

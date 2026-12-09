@@ -78,7 +78,7 @@ const (
 // A session holds one admitted factor pin and range at a time. Revision
 // drains and explicitly enabled factor rollovers replace them atomically.
 type v3ChartSession struct {
-	client *v3feed.Client
+	client v3feed.ChartClient
 	prior v3feed.Checkpoint
 	factor []byte
 	pin string
@@ -163,7 +163,7 @@ func (s *v3ChartSession) poll(ctx context.Context)([]market.Bar,bool,error){
 	defer cancel()
 	if s.rawMinute&&time.Now().UnixMilli()/60000*60000>=s.prior.Interval.End{return s.rollRawMinute(ctx,time.Now())}
 	if s.websocket {
-		u,e:=s.client.DrainRevisionWS(ctx,s.prior,v3ChartMaxPages)
+		u,e:=s.client.DrainRevisions(ctx,s.prior,v3ChartMaxPages)
 		if e!=nil{return nil,false,e}
 		var bars []market.Bar
 		if u.Invalidate{bars,e=s.bars(ctx,u.Checkpoint);if e!=nil{return nil,false,e}}

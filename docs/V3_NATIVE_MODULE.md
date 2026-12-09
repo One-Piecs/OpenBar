@@ -54,3 +54,10 @@ quote ordering and symbol rejection. No chart route switch or auto-fill.
 P5.4/P5.5 format baseline 926abbc: eight modified Go sources formatted
 and checked for idempotence with the selected Go toolchain. The one-shot
 workflow is removed; the Native CI format check covers all these files.
+
+P5.6 adds native factor receipts using the same canonical JSON and SHA256
+pin as HTTP; shared rolling-minute/recovery algorithms; a bounded atomic
+native revision drain; and ChartClient / MarketDataClient interfaces.
+The ordinary chart session depends on ChartClient, but its factory still
+selects HTTP. Native client Close is a borrowed-facade no-op, not an Engine
+shutdown. No factor fallback or new data authority is claimed.

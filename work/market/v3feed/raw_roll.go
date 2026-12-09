@@ -20,7 +20,14 @@ const maxRollingRevisionPages=4
 // snapshot reads are consistent with the last event of their commit. This
 // method relies on that existing Hub contract; it does not prove completeness.
 func(c *Client) RollRawMinute(ctx context.Context,prior Checkpoint,want Interval)(Checkpoint,error){
-	if e:=prior.validate(c.maxBars);e!=nil{return Checkpoint{},e}
+ return rollRawMinute(ctx,c,c.maxBars,prior,want)
+}
+type rollingReader interface{
+ Load(context.Context,Dataset,Interval)(Checkpoint,error)
+ readRevisionPage(context.Context,Dataset,string)(eventPage,error)
+}
+func rollRawMinute(ctx context.Context,c rollingReader,maxBars int,prior Checkpoint,want Interval)(Checkpoint,error){
+	if e:=prior.validate(maxBars);e!=nil{return Checkpoint{},e}
 	d:=prior.Dataset
 	if d.Period!="1m"||d.Basis!="date-v1"||d.Adjustment!="none"||!want.validFor(d)||want.Start<prior.Interval.Start||want.Start>=prior.Interval.End||want.End<=prior.Interval.End{return Checkpoint{},ErrInvalid}
 	tail,e:=c.Load(ctx,d,Interval{Start:prior.Interval.End,End:want.End})
@@ -65,17 +72,17 @@ func(c *Client) RollRawMinute(ctx context.Context,prior Checkpoint,want Interval
 			if at<work.Interval.Start||at>=work.Interval.End{continue}
 			if before,exists:=rows[at];!validObservationSuccessor(before,exists,o){return Checkpoint{},ErrInvalid}
 			rows[at]=o
-			if len(rows)>c.maxBars{return Checkpoint{},ErrLimit}
+			if len(rows)>maxBars{return Checkpoint{},ErrLimit}
 		}
 		work.Cursor=page.Cursor
 	}
-	if len(rows)+len(tail.Bars)>c.maxBars{return Checkpoint{},ErrLimit}
+	if len(rows)+len(tail.Bars)>maxBars{return Checkpoint{},ErrLimit}
 	work.Interval=want
 	work.Bars=make([]Observation,0,len(rows)+len(tail.Bars))
 	for _,o:=range rows{work.Bars=append(work.Bars,clone(o))}
 	sort.Slice(work.Bars,func(i,j int)bool{return work.Bars[i].Bar.OpenAt<work.Bars[j].Bar.OpenAt})
 	for _,o:=range tail.Bars{work.Bars=append(work.Bars,clone(o))}
-	if e=work.validate(c.maxBars);e!=nil{return Checkpoint{},e}
+	if e=work.validate(maxBars);e!=nil{return Checkpoint{},e}
 	if e=validateRollingOverlap(prior,work);e!=nil{return Checkpoint{},e}
 	if e=ctx.Err();e!=nil{return Checkpoint{},e}
 	return work,nil
@@ -136,9 +143,12 @@ func RawRollRecoverable(err error)bool{
 // failed rolling attempt. Caller owns the recovery budget. Never
 // accept a replacement behind even the tail pin already observed.
 func(c *Client) RecoverRawMinute(ctx context.Context,prior Checkpoint,want Interval,failure error)(Checkpoint,error){
+ return recoverRawMinute(ctx,c,c.maxBars,prior,want,failure)
+}
+func recoverRawMinute(ctx context.Context,c rollingReader,maxBars int,prior Checkpoint,want Interval,failure error)(Checkpoint,error){
 	var r *rawRollRecoveryError
 	if !errors.As(failure,&r)||r.dataset!=prior.Dataset||r.prior!=prior.Cursor||r.previous!=prior.Interval||r.want!=want{return Checkpoint{},ErrInvalid}
-	if e:=prior.validate(c.maxBars);e!=nil{return Checkpoint{},e}
+	if e:=prior.validate(maxBars);e!=nil{return Checkpoint{},e}
 	if e:=ctx.Err();e!=nil{return Checkpoint{},e}
 	next,e:=c.Load(ctx,prior.Dataset,want)
 	if e!=nil{return Checkpoint{},e}

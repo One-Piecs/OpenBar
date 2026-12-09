@@ -25,7 +25,7 @@ func (c *Client) FetchFactorRecordForPeriod(ctx context.Context,symbol,period st
 }
 
 func (c *Client) FetchFactorRecordForSession(ctx context.Context,symbol,period,session string)([]byte,string,error){
-	if !symbolPattern.MatchString(symbol)||(period!="1m"&&period!="1d"&&!longPeriod(period))||!validSession(symbol,period,session){return nil,"",ErrInvalid}
+	if !validFactorRequest(symbol,period,session){return nil,"",ErrInvalid}
 	q:=url.Values{"symbol":{symbol}}
 	if period!="1m"{q.Set("period",period)}
 	if session!="regular"{q.Set("session",session)}
@@ -48,8 +48,14 @@ func (c *Client) FetchFactorRecordForSession(ctx context.Context,symbol,period,s
 	if e!=nil{return nil,"",e}
 	pins:=resp.Header.Values("X-Factor-SHA256")
 	if len(pins)!=1{return nil,"",ErrFactors}
-	r,e:=readFactors(raw,pins[0])
-	if e!=nil||r.Factors.Raw.Symbol!=symbol||r.Factors.Raw.Period!=period||r.Factors.Raw.Session!=session||r.RegisteredAt>time.Now().UnixMilli(){return nil,"",ErrFactors}
-	if e=ctx.Err();e!=nil{return nil,"",e}
-	return raw,pins[0],nil
+	return validateFactorReceipt(ctx,symbol,period,session,raw,pins[0])
+}
+func validFactorRequest(symbol,period,session string)bool{
+ return symbolPattern.MatchString(symbol)&&(period=="1m"||period=="1d"||longPeriod(period))&&validSession(symbol,period,session)
+}
+func validateFactorReceipt(ctx context.Context,symbol,period,session string,raw []byte,pin string)([]byte,string,error){
+ r,e:=readFactors(raw,pin)
+ if e!=nil||r.Factors.Raw.Symbol!=symbol||r.Factors.Raw.Period!=period||r.Factors.Raw.Session!=session||r.RegisteredAt>time.Now().UnixMilli(){return nil,"",ErrFactors}
+ if e=ctx.Err();e!=nil{return nil,"",e}
+ return raw,pin,nil
 }
