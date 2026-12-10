@@ -244,8 +244,11 @@ func TestWatchDetailQuoteStatsIndependentOfChanDock(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing 行情 tab: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("缠论"); ok {
-		t.Fatal("obsolete Chan detail tab still present")
+	if _, ok := tt.Find("缠论"); !ok {
+		t.Fatal("missing independent Chan dock launcher")
+	}
+	if a.set.ChanPricePane {
+		t.Fatal("Chan launcher must not open the dock by default")
 	}
 	statsR, ok := tt.Find("昨收")
 	if !ok {

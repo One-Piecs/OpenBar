@@ -885,6 +885,9 @@ func (a *application) watchDetailTabList() []detailTabSpec {
 	if a.newsAvailable(a.symbol) {
 		tabs = append(tabs, detailTabSpec{detailTabNews, "watch-detail-tab-news", "资讯"})
 	}
+	if a.hasVisibleChanIndicator() {
+		tabs = append(tabs, detailTabSpec{detailTabChan, "watch-detail-tab-chan", "缠论"})
+	}
 	if a.activeWaveIndicator() != nil {
 		tabs = append(tabs, detailTabSpec{detailTabWave, "watch-detail-tab-wave", "波浪"})
 	}
@@ -896,7 +899,10 @@ func (a *application) watchDetailTabs(c *ui.Context, t *ui.Theme, k palette, tab
 		BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
 		for _, tab := range tabs {
 			selected := a.detailTab == tab.tab
-			if tab.tab == detailTabWave {
+			switch tab.tab {
+			case detailTabChan:
+				selected = a.set.ChanPricePane
+			case detailTabWave:
 				selected = a.set.WavePane
 			}
 			col, weight := t.TextMuted, 500
@@ -915,10 +921,14 @@ func (a *application) watchDetailTabs(c *ui.Context, t *ui.Theme, k palette, tab
 					bar.Background(k.accent)
 				}
 			}).Clicked() {
-				if tab.tab == detailTabWave {
+				switch tab.tab {
+				case detailTabChan:
+					a.toggleChanPricePane()
+					c.Invalidate()
+				case detailTabWave:
 					a.toggleWavePane()
 					c.Invalidate()
-				} else {
+				default:
 					a.detailTab = tab.tab
 				}
 			}
@@ -1011,7 +1021,7 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				tabs := a.watchDetailTabList()
 				activeTab := detailTabQuote
 				for _, tab := range tabs {
-					if tab.tab != detailTabWave && tab.tab == a.detailTab {
+					if (tab.tab == detailTabQuote || tab.tab == detailTabNews) && tab.tab == a.detailTab {
 						activeTab = tab.tab
 						break
 					}
