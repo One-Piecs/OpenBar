@@ -28,7 +28,11 @@ func TestMarketCapturedProjectionReplay(t *testing.T){
 	file,err:=os.Open(path);if err!=nil{t.Fatal(err)};defer file.Close()
 	s:=bufio.NewScanner(file);s.Buffer(make([]byte,64<<10),4<<20)
 	counts:=map[string]int{}
-	var mismatches,stalled,quotes,divergent int
+	candidate:=os.Getenv("OPENBAR_MARKET_REPLAY_COMPARE")=="1"
+	var mismatches,stalled,quotes,divergent,changedProjections int
+	var recordedDivergent,recordedStalled int
+	var lastRecordedVisual float64
+	var longest,recordedLongest,runStart,recordedStart,lastAt int64
 	var dropped uint64
 	var lastQuote,lastVisual float64
 	var havePrevious bool
@@ -41,17 +45,30 @@ func TestMarketCapturedProjectionReplay(t *testing.T){
 		if r.Kind!="projection"{continue}
 		got,changed,err:=replayMarketProjection(r)
 		if err!=nil{t.Fatal(err)}
-		if got!=*r.Visual||changed!=r.Changed{mismatches++}
-		if r.Price>0&&r.Price!=r.Visual.C{
+		if got!=*r.Visual||changed!=r.Changed{mismatches++;changedProjections++}
+		if r.Price>0&&r.Price!=got.C{
 			divergent++
-			if havePrevious&&r.Price!=lastQuote&&r.Visual.C==lastVisual{stalled++}
-		}
-		lastQuote,lastVisual,havePrevious=r.Price,r.Visual.C,true
+			if runStart==0{runStart=r.At}
+			longest=max(longest,r.At-runStart)
+			if havePrevious&&r.Price!=lastQuote&&got.C==lastVisual{stalled++}
+		}else{runStart=0}
+		if r.Price>0&&r.Price!=r.Visual.C{
+			recordedDivergent++
+			if recordedStart==0{recordedStart=r.At}
+			recordedLongest=max(recordedLongest,r.At-recordedStart)
+			if havePrevious&&r.Price!=lastQuote&&r.Visual.C==lastRecordedVisual{recordedStalled++}
+		}else{recordedStart=0}
+		if lastAt>r.At{t.Fatal("projection time rewound")}
+		lastAt=r.At
+		lastRecordedVisual=r.Visual.C
+		lastQuote,lastVisual,havePrevious=r.Price,got.C,true
 	}
 	if err:=s.Err();err!=nil{t.Fatal(err)}
 	t.Logf("capture=%v applied_quotes=%d divergent_projections=%d quote_changed_visual_stayed=%d dropped=%d replay_mismatches=%d",counts,quotes,divergent,stalled,dropped,mismatches)
 	if counts["projection"]==0||counts["quote_applied"]==0||dropped>0{t.Fatal("inconclusive capture: missing projection/quote evidence or dropped records")}
-	if mismatches>0{t.Fatal("recorded visual output differs from replay")}
+	if candidate{
+		t.Logf("candidate comparison changed=%d recorded_divergent=%d candidate_divergent=%d recorded_stalled=%d candidate_stalled=%d recorded_longest_ms=%d candidate_longest_ms=%d",changedProjections,recordedDivergent,divergent,recordedStalled,stalled,recordedLongest,longest)
+	}else if mismatches>0{t.Fatal("recorded visual output differs from replay")}
 }
 
 func TestMarketDualChannelSyntheticReplay(t *testing.T){

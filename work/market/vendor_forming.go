@@ -58,7 +58,13 @@ func VendorFormingRejection(last Bar,p VendorForming,verifiedAt,period,now int64
 	// Keep non-flat vendor ranges protected even if volume happens to be zero.
 	if last.V==0&&last.O==last.H&&last.O==last.L&&last.O==last.C&&b.V>0&&p.At>verifiedAt{return ""}
 	if b.O!=last.O{return "OPEN_MISMATCH"}
-	if b.H<last.H||b.L>last.L{return "RANGE_SHRINK"}
+	// Independently cut official and trade aggregates may have different
+	// extrema. Only a strictly newer actual forming observation can
+	// contribute its price without narrowing the official range.
+	if b.H<last.H||b.L>last.L{
+		if p.At>verifiedAt&&verifiedAt>0{return ""}
+		return "RANGE_SHRINK"
+	}
 	// HTTP and aggregation volumes have no proven common trade cut.
 	if p.At>verifiedAt||b.V>last.V{return ""}
 	return "VENDOR_CUT"
@@ -94,7 +100,14 @@ func VendorVisualBars(bars []Bar,p *VendorForming,closedThrough,verifiedAt,perio
 		}
 		r:=VendorFormingDisplayRejection(last,&row,closedThrough,verifiedAt,period,checkNow,eth)
 		if newest{reason=r}
-		if r!=""||b==last{return}
+		if r!=""{return}
+		if b.T==last.T&&(b.H<last.H||b.L>last.L)&&b.O==last.O{
+			// Projection only. Preserve official extrema and volume; there
+			// is no proven common trade/volume cut between these rows.
+			b.H,b.L=max(b.H,last.H),min(b.L,last.L)
+			b.V,b.Buy=last.V,last.Buy
+		}
+		if b==last{return}
 		if !changed{out=slices.Clone(bars);changed=true}
 		if b.T>last.T{out=append(out,b)}else{out[len(out)-1]=b}
 	}

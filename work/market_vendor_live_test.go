@@ -116,7 +116,6 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		for _,bad:=range []market.Bar{
 			{T:120_000,O:50.21,H:50.25,L:50.15,C:50.15,Session:session.name},
 			{T:60_000,O:50.20,H:50.25,L:50.15,C:50.15,Session:session.name},
-			{T:60_000,O:50.21,H:50.23,L:50.15,C:50.15,Session:session.name},
 		}{
 			e.vendorForming.Store(&marketVendorForming{Bar:bad,At:71_000})
 			if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("incompatible aggregate accepted")}
@@ -469,5 +468,28 @@ func TestMarketVendorDedicatedPreviewAdvancesOnlyExistingFormingRow(t *testing.T
 		a.share.closedThrough=at
 		got,ok=a.marketPreviewBars(a.bars,at+19_000)
 		if ok||got[0]!=last{t.Fatal("closed row changed")}
+	}
+}
+
+func TestMarketVendorNewerRangeConflictPreservesAuthority(t *testing.T){
+	// Minimal regression case derived from the captured SOXL range conflict.
+	// Relative timestamps and literals only; never commit the original capture.
+	for _,session:=range []string{"Intraday","Pre","Post","Overnight"}{
+		eth:=session!="Intraday"
+		base:=market.Bar{T:60_000,O:34.39,H:34.44,L:34.38,C:34.40,V:8742,Session:session}
+		b:=market.Bar{T:60_000,O:34.39,H:34.50,L:34.39,C:34.50,V:13126,Session:session}
+		frame:=&marketVendorForming{Bar:b,At:76_000}
+		rows:=[]market.Bar{base}
+		got,changed,reason:=marketVendorVisualBars(rows,frame,0,61_000,60_000,77_000,eth)
+		if !changed||reason!=""||got[0].C!=b.C||got[0].H!=b.H||got[0].L!=base.L||got[0].O!=base.O||got[0].V!=base.V||rows[0]!=base||frame.Bar!=b{t.Fatalf("range conflict: %s %v %v %s",session,got,changed,reason)}
+		for _,cut:=range []int64{0,76_000,77_000}{
+			got,changed,reason=marketVendorVisualBars(rows,frame,0,cut,60_000,77_000,eth)
+			if changed||got[0]!=base||reason!="RANGE_SHRINK"{t.Fatal("unverified or older range conflict accepted",cut,reason)}
+		}
+		got,changed,_=marketVendorVisualBars(rows,frame,base.T,61_000,60_000,77_000,eth)
+		if changed||got[0]!=base{t.Fatal("sealed candle changed")}
+		b.O=34.40;frame=&marketVendorForming{Bar:b,At:76_000}
+		got,changed,_=marketVendorVisualBars(rows,frame,0,61_000,60_000,77_000,eth)
+		if changed||got[0]!=base{t.Fatal("different open accepted")}
 	}
 }
