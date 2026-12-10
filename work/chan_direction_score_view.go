@@ -2,6 +2,7 @@ package main
 
 import(
 	"candle/lang"
+	"math"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +21,30 @@ func(a *application)watchChanDirection(c *ui.Context,t *ui.Theme,k palette,s *se
 			ui.Text(c,lang.F("同样本模型 %d/%d · 简单基线 %d/%d",b.PairedHits,b.Pairs,b.BaselineHits,b.Pairs)).FontSize(10.5).TextColor(t.TextMuted)
 			ui.Text(c,lang.F("非重叠配对 %d · 仅模型命中 %d · 仅基线命中 %d",b.SeparatePairs,b.WinsOnly,b.LossesOnly)).FontSize(10.5).TextColor(t.TextMuted)
 		}
+		if b.SeparatePairs>=30{
+			n:=float64(b.SeparatePairs)
+			diff:=float64(b.WinsOnly-b.LossesOnly)/n
+			// Conservative simultaneous Wilson bounds on the two discordant
+			// marginal proportions (Bonferroni, each 97.5%).
+			lo,hi:=chanPairedBounds(b.WinsOnly,b.LossesOnly,b.SeparatePairs)
+			ui.Text(c,lang.F("非重叠配对优势 %.1fpp · 95%%区间 [%.1f, %.1f]",100*diff,100*lo,100*hi)).FontSize(10.5).TextColor(t.TextMuted)
+		}
 		if b.SeparatePairs<30{ui.Text(c,lang.T("独立配对样本不足30")).FontSize(10.5).TextColor(k.amber)}
 	}
 	ui.Text(c,lang.T("仅实时发布后的完整K线；中性不计方向命中率。不是成交或收益统计。")).FontSize(10.5).TextColor(t.TextMuted)
+}
+
+func chanPairedBounds(wins,losses,n int)(float64,float64){
+	if n<=0||wins<0||losses<0||wins+losses>n{return -1,1}
+	bound:=func(k int)(float64,float64){
+		const z=2.2414027276
+		p:=float64(k)/float64(n)
+		nf:=float64(n)
+		d:=1+z*z/nf
+		m:=(p+z*z/(2*nf))/d
+		h:=z*math.Sqrt(p*(1-p)/nf+z*z/(4*nf*nf))/d
+		return max(0,m-h),min(1,m+h)
+	}
+	wl,wh:=bound(wins);ll,lh:=bound(losses)
+	return max(-1,wl-lh),min(1,wh-ll)
 }

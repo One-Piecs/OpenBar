@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"context"
 	"slices"
 	"time"
 
@@ -23,9 +24,11 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 				session:=analysisSessionTag(a,a.symbol)
 				old:=ind.Params[0]!=0
 				cell,id,gen,replayGen:=a.cell,ind.ID,a.gen,a.analysisReplayGen
+				minuteFeed:=a.chanMinuteFeed(ctx)
 				s.validationBusy=true
 				a.spawn(func(){
-					r:=buildChanValidation(input,ctx,session,old)
+					loader:=chanMinuteLoader{ctx:context.Background(),feed:minuteFeed,context:ctx,session:session,remaining:12}
+					r:=buildChanValidation(input,ctx,session,old,loader.review)
 					a.post(func(){a.on(cell,func(){
 						s.validationBusy=false
 						currentScope,_,_:=a.chanMarketIdentity()
@@ -40,7 +43,7 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 		if r.Context.Symbol!=a.symbol||r.Context.Interval!=a.interval||r.Old!=(ind.Params[0]!=0){return}
 		ui.Text(c,fmt.Sprintf("%s · %d K · %s",r.Context.Symbol,r.Count,r.Status)).FontSize(10.5).TextColor(t.TextMuted)
 		ui.Text(c,chanValidationTimestamp(r.First)+" – "+chanValidationTimestamp(r.Last)).FontSize(10.5).TextColor(t.TextMuted)
-		ui.Text(c,lang.T("固定三段、40%预热、双边费用5bp及滑点3bp；不含高周期投票或分钟线核对。")).FontSize(10.5).TextColor(t.TextMuted)
+		ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；无高周期投票，分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)
 		for _,w:=range r.Windows{
 			chanDivider(c,k)
 			for _,v:=range []struct{label string;rows []chanValidationOutcome}{{"原模型",w.Baseline},{"趋势影子过滤",w.Shadow}}{
@@ -66,10 +69,10 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 
 func chanValidationSheets(r chanValidationReport)[]xlsxSheet{
 	meta:=xlsxSheet{Name:"Method",Rows:[][]any{
-		{"Protocol",r.Protocol},{"Symbol",r.Context.Symbol},{"Interval",r.Context.Interval},{"Source",r.Context.Source},{"Adjustment",r.Context.Adjustment},{"Session",r.Session},{"Old pen",fmt.Sprint(r.Old)},{"Model",r.Model},{"Analysis",r.Analysis},{"Parameters",r.Parameters},{"Regime",r.Regime},{"Bars",r.Count},{"Warmup",r.Warmup},{"First UTC",chanValidationTimestamp(r.First)},{"Last UTC",chanValidationTimestamp(r.Last)},{"Input fingerprint",fmt.Sprintf("%016x",r.Hash)},{"Fee bps per side",r.Costs.FeeBPS},{"Slippage bps per side",r.Costs.SlipBPS},{"Status",r.Status},{"Limitations","Fixed historical folds; no higher-period vote; no minute resolution; no portfolio P&L; not prospective evidence."},
+		{"Protocol",r.Protocol},{"Symbol",r.Context.Symbol},{"Interval",r.Context.Interval},{"Source",r.Context.Source},{"Adjustment",r.Context.Adjustment},{"Session",r.Session},{"Old pen",fmt.Sprint(r.Old)},{"Model",r.Model},{"Analysis",r.Analysis},{"Parameters",r.Parameters},{"Regime",r.Regime},{"Bars",r.Count},{"Warmup",r.Warmup},{"First UTC",chanValidationTimestamp(r.First)},{"Last UTC",chanValidationTimestamp(r.Last)},{"Input fingerprint",fmt.Sprintf("%016x",r.Hash)},{"Fee bps per side",r.Costs.FeeBPS},{"Slippage bps per side",r.Costs.SlipBPS},{"Status",r.Status},{"Limitations","Fixed historical folds; no higher-period vote; minute resolution requires same Hub feed and full parent OHLC; max 12 requests; no portfolio P&L; not prospective evidence."},
 	}}
 	summary:=xlsxSheet{Name:"Folds",Rows:[][]any{{"Fold","Variant","Start index","End index","Candidates","Completed","Positive net R","Mean net R","Mean net return %","Neutral","Unavailable"}}}
-	outcomes:=xlsxSheet{Name:"Outcomes",Rows:[][]any{{"Fold","Variant","Publication index","Side","Condition index","Entry index","Exit index","Status","Entry","Exit","Net R","Net return %","Zone low","Zone high","Trigger","Stop","T1","T2"}}}
+	outcomes:=xlsxSheet{Name:"Outcomes",Rows:[][]any{{"Fold","Variant","Publication index","Side","Condition index","Entry index","Exit index","Status","Entry","Exit","Net R","Net return %","Zone low","Zone high","Trigger","Stop","T1","T2","Minute status","Minute reason","Minute start UTC ms","Minute raw price"}}}
 	for _,w:=range r.Windows{
 		for _,v:=range []struct{name string;rows []chanValidationOutcome}{{"baseline",w.Baseline},{"trend-shadow",w.Shadow}}{
 			x:=summarizeChanValidation(v.rows)
@@ -81,7 +84,7 @@ func chanValidationSheets(r chanValidationReport)[]xlsxSheet{
 				if o.Entry>=0{entry=o.EntryPrice}
 				if o.Status=="closed"{exit,netR,netPct=o.ExitPrice,o.NetR,o.NetPct}
 				p:=o.Forecast
-				outcomes.Rows=append(outcomes.Rows,[]any{w.Number,v.name,o.Publication,o.Side,o.Condition,o.Entry,o.Exit,o.Status,entry,exit,netR,netPct,p.ZoneLow,p.ZoneHigh,p.TriggerPrice,p.InvalidationPrice,p.Targets[0].Price,p.Targets[1].Price})
+				outcomes.Rows=append(outcomes.Rows,[]any{w.Number,v.name,o.Publication,o.Side,o.Condition,o.Entry,o.Exit,o.Status,entry,exit,netR,netPct,p.ZoneLow,p.ZoneHigh,p.TriggerPrice,p.InvalidationPrice,p.Targets[0].Price,p.Targets[1].Price,o.Minute.Status,o.Minute.Reason,o.Minute.At,o.Minute.Price})
 			}
 		}
 	}

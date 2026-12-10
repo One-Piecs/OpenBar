@@ -19,6 +19,7 @@ type chanValidationOutcome struct {
 	Shadow bool
 	EntryPrice, ExitPrice, NetPct, NetR float64
 	Forecast chanForecastSide
+	Minute chanMinuteEvidence
 }
 type chanValidationWindow struct {
 	Number, Start, End int
@@ -41,7 +42,7 @@ type chanValidationStats struct { Published,Completed,Wins int; MeanR,MeanPct fl
 
 // Research only. Reuse the production condition state machine, then
 // deliberately separate confirmation from the next-bar hypothetical fill.
-func chanValidateFrozen(bars []market.Bar,start,end,fold int,f chanForecast,cost chanValidationCosts,available func(market.Bar)int64,adjacent func(market.Bar,market.Bar)bool,cn bool)chanValidationOutcome{
+func chanValidateFrozen(bars []market.Bar,start,end,fold int,f chanForecast,cost chanValidationCosts,available func(market.Bar)int64,adjacent func(market.Bar,market.Bar)bool,cn bool, review ...func(market.Bar,bool,float64,float64)chanMinuteEvidence)chanValidationOutcome{
 	p:=f.Long
 	if f.Direction=="short"{p=f.Short}
 	r:=chanValidationOutcome{Fold:fold,Publication:start,Condition:-1,Entry:-1,Exit:-1,Side:f.Direction,Status:"untriggered",Shadow:f.Regime.Status=="ready"&&f.Regime.State=="trend",Forecast:p}
@@ -81,7 +82,11 @@ func chanValidateFrozen(bars []market.Bar,start,end,fold int,f chanForecast,cost
 		switch{
 		case sign*(b.O-p.InvalidationPrice)<=0:raw=b.O
 		case sign*(b.O-p.Targets[1].Price)>=0:raw=p.Targets[1].Price
-		case stop&&target:r.Status="ambiguous-exit";return r
+		case stop&&target:
+			if len(review)==0{r.Status="ambiguous-exit";return r}
+			r.Minute=review[0](b,sign>0,p.InvalidationPrice,p.Targets[1].Price)
+			if r.Minute.Status!="minute"{r.Status="ambiguous-exit";return r}
+			raw=r.Minute.Price
 		case target:raw=p.Targets[1].Price
 		}
 		exit:=raw*(1-sign*slip)
@@ -106,7 +111,7 @@ func chanValidationSinglePosition(rows []chanValidationOutcome,shadow bool)[]cha
 	for i,r:=range out{
 		if r.Entry<0{continue}
 		if r.Entry<=busy{
-			r.Status="overlap-rejected";r.Entry,r.Exit=-1,-1;r.EntryPrice,r.ExitPrice,r.NetPct,r.NetR=0,0,0,0;out[i]=r;continue
+			r.Status="overlap-rejected";r.Minute=chanMinuteEvidence{};r.Entry,r.Exit=-1,-1;r.EntryPrice,r.ExitPrice,r.NetPct,r.NetR=0,0,0,0;out[i]=r;continue
 		}
 		busy=r.Exit
 		if busy<0{busy=math.MaxInt}
@@ -126,7 +131,7 @@ func summarizeChanValidation(rows []chanValidationOutcome)chanValidationStats{
 	return s
 }
 
-func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session string,old bool)chanValidationReport{
+func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session string,old bool, review ...func(market.Bar,bool,float64,float64)chanMinuteEvidence)chanValidationReport{
 	r:=chanValidationReport{Protocol:chanValidationProtocol,Model:chanForecastModelVersion,Analysis:chanAnalysisRuleVersion,Parameters:chanForecastParamVersion,Context:ctx,Session:session,Old:old,Costs:chanValidationCosts{5,3},Count:len(bars),Status:"insufficient-history"}
 	if len(bars)==0{return r}
 	r.First,r.Last,r.Hash=bars[0].T,bars[len(bars)-1].T,chanBarsHash(bars)
@@ -155,7 +160,7 @@ func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session strin
 			r.Regime=f.Regime.Version
 			if f.Status!="ready"||f.Mode!="structure"{w.Unavailable++;continue}
 			if f.Direction=="neutral"{w.Neutral++;continue}
-			candidates=append(candidates,chanValidateFrozen(bars,i,end,fold+1,f,r.Costs,available,adjacent,ctx.Market=="cn"))
+			candidates=append(candidates,chanValidateFrozen(bars,i,end,fold+1,f,r.Costs,available,adjacent,ctx.Market=="cn",review...))
 		}
 		w.Baseline=chanValidationSinglePosition(candidates,false)
 		w.Shadow=chanValidationSinglePosition(candidates,true)

@@ -49,6 +49,7 @@ func(a *application) watchChanForecastJournal(c *ui.Context,t *ui.Theme,k palett
 			if label==""{continue}
 			ui.Text(c,stamp(e.Bar.T)+" · "+label+" · "+a.priceText(a.symbol,e.Bar.C)).FontSize(10.5).TextColor(t.TextMuted)
 		}
+		a.watchChanJournalMinute(c,t,k,s,r)
 		if r.Reason!=""&&len(r.Events)==0{
 			ui.Text(c,lang.T(chanForecastSnapshotReason(r.Reason))).FontSize(10.5).TextColor(t.TextMuted)
 		}
