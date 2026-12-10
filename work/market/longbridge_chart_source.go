@@ -187,6 +187,8 @@ type ChartStreamHooks struct {
 	Integrity func(CandleIntegrityNotice)
 	Switch func(ChartSource,[]Bar)
 	SwitchSeed func(ChartSource,[]Bar,bool) // verified flag for the primary chart
+	Endpoint *ChartEndpointScope // applied seed identity
+	SwitchEpoch func(ChartSource,[]Bar,bool,*ChartEndpointScope) // replacement seed and identity, committed together
 	Diagnostic func(string) // sanitized failure information, not raw credentials
 }
 
@@ -194,28 +196,44 @@ type ChartStreamHooks struct {
 // A provider transition is a series replacement, never an additive merge.
 // Ordinary Feed.Stream remains compatible for other upstream consumers.
 func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,source ChartSource,hooks ChartStreamHooks)error{
-	if hooks.Bar==nil || (hooks.Switch==nil&&hooks.SwitchSeed==nil){return fmt.Errorf("chart stream callbacks required")}
+	if hooks.Bar==nil || (hooks.Switch==nil&&hooks.SwitchSeed==nil&&hooks.SwitchEpoch==nil){return fmt.Errorf("chart stream callbacks required")}
 	// The history basis also controls the live path, including US daily.
 	h.Adjust=h.adjustForPeriod(symbol,interval)
+	scope := hooks.Endpoint
 	switchTo:=func(sources ...ChartSource)error{
 		var rows []Bar
 		var next ChartSource
 		var err error
 		verified:=true
-		if hooks.SwitchSeed!=nil{
-			rows,next,verified,err=h.chartSeedFromWithStatus(ctx,symbol,interval,sources,hooks.Diagnostic)
+		var nextScope *ChartEndpointScope
+		seedCtx := ctx
+		if hooks.SwitchEpoch != nil {
+			nextScope = &ChartEndpointScope{}
+			seedCtx = nextScope.Context(ctx)
+		}
+		if hooks.SwitchSeed!=nil || hooks.SwitchEpoch!=nil{
+			rows,next,verified,err=h.chartSeedFromWithStatus(seedCtx,symbol,interval,sources,hooks.Diagnostic)
 		}else{
-			rows,next,err=h.chartSeedFrom(ctx,symbol,interval,sources)
+			rows,next,err=h.chartSeedFrom(seedCtx,symbol,interval,sources)
 		}
 		if err!=nil{return err}
 		if ctx.Err()!=nil{return ctx.Err()}
-		if hooks.SwitchSeed!=nil{hooks.SwitchSeed(next,rows,verified)}else{hooks.Switch(next,rows)}
-		source=next
+		if next != ChartHub { nextScope = nil }
+		if !nextScope.Current() { return errHubResync }
+		if hooks.SwitchEpoch!=nil{hooks.SwitchEpoch(next,rows,verified,nextScope)}else if hooks.SwitchSeed!=nil{hooks.SwitchSeed(next,rows,verified)}else{hooks.Switch(next,rows)}
+		source, scope = next, nextScope
 		return nil
 	}
 	for ctx.Err()==nil {
 		switch source {
 		case ChartHub:
+			// A retired endpoint needs a complete replacement seed even if
+			// the provider enum is still ChartHub. Do not append across it.
+			if !scope.Current() && hooks.SwitchEpoch != nil {
+				if err := switchTo(ChartHub, ChartFallback, ChartSecondary); err != nil { return err }
+				continue
+			}
+			hubCtx := scope.Context(ctx)
 			correction,integrity:=hooks.Correction,hooks.Integrity
 			repair:=hooks.Repair
 			if h.VendorOHLCV {
@@ -226,7 +244,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			}
 			var forming func(Bar,int64)
 			if h.VendorOHLCV{forming=hooks.Forming}
-			err:=h.hubStreamEventsReadyForming(ctx,symbol,interval,func(b Bar,closed bool,at int64){
+			err:=h.hubStreamEventsReadyForming(hubCtx,symbol,interval,func(b Bar,closed bool,at int64){
 				if h.VendorOHLCV {
 					if hooks.Activity!=nil{hooks.Activity()}
 					return
@@ -239,13 +257,17 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			if hooks.Connection!=nil{hooks.Connection(ChartHub,false)}
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}
+			if !scope.Current() && hooks.SwitchEpoch != nil {
+				if err := switchTo(ChartHub, ChartFallback, ChartSecondary); err != nil { return err }
+				continue
+			}
 			if err==nil || errors.Is(err,errHubResync){return err}
 			if hooks.Diagnostic!=nil{hooks.Diagnostic(HubDiagnostic(err))}
 			if h.VendorOHLCV {
 				// A broken aggregation socket does not disprove the official
 				// REST data path. Retain the source and let the chart's single
 				// recovery worker continue when a fresh probe succeeds.
-				probe,cancel:=context.WithTimeout(ctx,8*time.Second)
+				probe,cancel:=context.WithTimeout(hubCtx,8*time.Second)
 				rows,probeErr:=h.FreshKlines(probe,symbol,interval,2)
 				cancel()
 				if probeErr==nil&&len(rows)>0{return errHubResync}
@@ -253,10 +275,14 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 				// A cached Hub read proves the route is still serving this
 				// series, not that its candles are fresh. Keep the current
 				// chart and its stale-data gate; do not replace its OHLCV.
-				probe,cancel=context.WithTimeout(ctx,5*time.Second)
+				probe,cancel=context.WithTimeout(hubCtx,5*time.Second)
 				rows,probeErr=h.hubKlines(probe,symbol,interval,0,2)
 				cancel()
 				if probeErr==nil&&len(rows)>0{return errHubResync}
+			}
+			if !scope.Current() && hooks.SwitchEpoch != nil {
+				if err := switchTo(ChartHub, ChartFallback, ChartSecondary); err != nil { return err }
+				continue
 			}
 			if switchErr:=switchTo(ChartFallback,ChartSecondary);switchErr!=nil{return err}
 		case ChartFallback,ChartSecondary:

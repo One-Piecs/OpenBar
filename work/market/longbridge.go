@@ -170,6 +170,11 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 }
 
 func(h Longbridge)getWithEndpoint(ctx context.Context,path string,q url.Values,out any)(LongbridgeEndpoint,error){
+	if path == "/v1/kline" || path == "/v1/kline/history" {
+		if scope, ok := ctx.Value(historyEndpointKey{}).(*ChartEndpointScope); ok && !scope.Current() {
+			return LongbridgeEndpoint{}, errHubResync
+		}
+	}
 	ep, err := h.getResolved(ctx, path, q, out)
 	if err == nil && (path == "/v1/kline" || path == "/v1/kline/history") {
 		err = h.verifyHistoryEndpoint(ctx, ep)
@@ -1454,6 +1459,9 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 	}
 	ep, err := h.resolveEndpoint(ctx)
 	if err != nil {
+		return err
+	}
+	if err := h.verifyHistoryEndpoint(ctx, ep); err != nil {
 		return err
 	}
 	// Use the same generation fence as quote subscriptions. A previous

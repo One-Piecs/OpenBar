@@ -24,6 +24,7 @@ func HubDiagnostic(err error)string{
 		if status.upstreamCode!=0{s+=fmt.Sprintf(" (%d)",status.upstreamCode)}
 		return s
 	}
+	if errors.Is(err,errHubResync){return "ENDPOINT_RESYNC"}
 	if errors.Is(err,errHubUnverifiedCandles){return "UNVERIFIED_CANDLES"}
 	if errors.Is(err,context.DeadlineExceeded){return "TIMEOUT"}
 	if errors.Is(err,context.Canceled){return "CANCELLED"}
