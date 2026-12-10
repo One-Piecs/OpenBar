@@ -36,13 +36,34 @@ func TestMarketCapturedProjectionReplay(t *testing.T){
 	var dropped uint64
 	var lastQuote,lastVisual float64
 	var havePrevious bool
+	// Old traces lack ReceivedAt on the projection snapshot, but record
+	// the exact accepted preview callback. Use only matching observations
+	// already present in the trace; never infer a time from a quote event.
+	receipts:=map[market.CandlePricePreview]int64{}
 	for s.Scan(){
 		var r market.MarketTraceRecord
 		if err:=json.Unmarshal(s.Bytes(),&r);err!=nil{t.Fatal("invalid trace record",err)}
 		counts[r.Kind]++
 		dropped=max(dropped,r.Dropped)
 		if r.Kind=="quote_applied"{quotes++;continue}
+		if candidate&&r.Kind=="preview_received"&&r.Preview!=nil&&r.Preview.At>0{
+			key:=*r.Preview
+			received:=key.ReceivedAt
+			if received==0{received=r.At}
+			key.ReceivedAt=0
+			// Bound the optional legacy observation index; reset on a
+			// long capture rather than keep unbounded market history.
+			if len(receipts)>=4096{clear(receipts)}
+			receipts[key]=received
+		}
 		if r.Kind!="projection"{continue}
+		if candidate&&r.Preview!=nil&&r.Preview.ReceivedAt==0{
+			key:=*r.Preview
+			if received:=receipts[key];received>0&&received<=r.At{
+				key.ReceivedAt=received
+				r.Preview=&key
+			}
+		}
 		got,changed,err:=replayMarketProjection(r)
 		if err!=nil{t.Fatal(err)}
 		if got!=*r.Visual||changed!=r.Changed{mismatches++;changedProjections++}

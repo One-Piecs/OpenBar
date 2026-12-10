@@ -97,3 +97,11 @@ Test this candidate with the external Hub diagnostic candidate on the same
 host/configuration, explicitly setting LB_HUB_UNIFIED_US_SESSIONS=true.
 The embedded Hub dependency stays pinned to the frozen version in this
 candidate; use the external diagnostic Hub for a paired validation.
+
+Conflicting open frames must also have positive observed volume. Preserve
+the previous test that a zero-volume frame cannot advance a carry-forward
+placeholder. For comparison of legacy captures, the replay reconstructs
+preview receipt time only from a preceding matching preview_received
+record. Strict replay still rejects malformed JSON and dropped records;
+a truncated capture must be repaired into a separate analysis copy before
+replay, and any excluded tail documented.

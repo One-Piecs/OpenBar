@@ -61,7 +61,9 @@ func VendorFormingRejection(last Bar,p VendorForming,verifiedAt,period,now int64
 		// Different official/stream opening cuts cannot establish a new
 		// authoritative open. A newer forming observation may still
 		// contribute a display price; VendorVisualBars retains the base.
-		if verifiedAt>0&&p.At>verifiedAt&&ValidVendorClosed(last){return ""}
+		// A volume-less conflicting frame cannot establish that a price
+		// trade occurred; in particular it must not move a flat placeholder.
+		if b.V>0&&verifiedAt>0&&p.At>verifiedAt&&ValidVendorClosed(last){return ""}
 		return "OPEN_MISMATCH"
 	}
 	// Independently cut official and trade aggregates may have different
