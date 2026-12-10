@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary]
+    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion]
   pull_request:
   workflow_call:
 
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
+        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
