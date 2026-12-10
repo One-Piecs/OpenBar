@@ -55,6 +55,12 @@ jobs:
         run: |
           go test -run '^$' -bench '^BenchmarkMarketVendorVisualBars$' -benchmem -benchtime=300ms ./market
 
+      - name: Market Boundary Baseline Comparison
+        if: runner.os == 'Linux' && (github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary')
+        run: |
+          git fetch --no-tags --depth=1 origin 2cdd0df2b116fb69f1e548beb86ee81299ec6988
+          python3 tools/market_boundary_benchmark.py --candidate HEAD
+
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
         run: |
