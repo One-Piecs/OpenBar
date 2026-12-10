@@ -57,3 +57,27 @@ func marketAnalysisAdjustment(a *application,symbol,interval string)string{
 	}
 }
 
+
+// A known fallback or an in-flight source transition cannot establish
+// the primary chart's corporate-action basis for full Wave evaluation.
+func(a *application)waveHubSourceBlocked(symbol string)bool{
+	if a.waveFeed!=nil{return false}
+	if _,ok:=a.barFeed(symbol).(market.ChartFeed);!ok{return false}
+	if a.symbol==symbol&&a.cell!=nil&&a.cell.share!=nil{
+		next:=a.cell.share.marketSource.Load()
+		if next!=nil&&next!=a.cell.marketSource{return true}
+	}
+	source,known:=a.waveAppliedSource(symbol,a.interval)
+	return known&&source!=market.ChartHub
+}
+
+func(a *application)waveAppliedSource(symbol,interval string)(market.ChartSource,bool){
+	if a.symbol==symbol&&a.interval==interval&&a.cell!=nil&&a.cell.marketSource!=nil{
+		return a.cell.marketSource.source,true
+	}
+	if f:=a.feeds[a.feedKey(symbol,interval)];f!=nil{
+		for _,c:=range f.cells{if c!=nil&&c.marketSource!=nil{return c.marketSource.source,true}}
+	}
+	return 0,false
+}
+

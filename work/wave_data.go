@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"strings"
 	"time"
 
 	"candle/market"
@@ -593,62 +592,16 @@ func (a *application) waveFeedFor(symbol string) market.Feed {
 		return a.waveFeed(symbol)
 	}
 	feed:=a.barFeed(symbol)
-	if lb,ok:=feed.(market.Longbridge);ok{
+	if lb,ok:=feed.(market.ChartFeed);ok{
 		// The main chart's applied source is authoritative. A fallback's
 		// corporate-action basis is not attested; do not build full MTF on it.
 		if a.waveHubSourceBlocked(symbol){return nil}
-		lb.Adjust=waveAdjustmentFor(a,symbol,a.interval)
-		return wavePinnedHub{Longbridge:lb}
+		return market.PinnedHistory{ChartFeed: lb.WithChartAdjustment(waveAdjustmentFor(a,symbol,a.interval)), Source: market.ChartHub}
 	}
 	return feed
 }
 
-// Only stable, non-secret diagnostics cross the Hub request boundary.
-// Preserve the reason that matters to Wave without showing URLs or tokens.
-func waveHubHistoryDiagnostic(err error) string {
-	switch {
-	case err == nil:
-		return ""
-	case strings.Contains(err.Error(), "ambiguous history row"):
-		return "AMBIGUOUS_HISTORY"
-	case strings.Contains(err.Error(), "conflicting longbridge candle timestamp"):
-		return "CONFLICTING_CANDLES"
-	case strings.Contains(err.Error(), "invalid longbridge candle session"):
-		return "INVALID_SESSION"
-	case strings.Contains(err.Error(), "invalid longbridge candle"):
-		return "INVALID_OHLCV"
-	default:
-		return market.HubDiagnostic(err)
-	}
-}
-
-type wavePinnedHub struct{market.Longbridge}
-func(h wavePinnedHub)Klines(ctx context.Context,symbol,interval string,end int64,limit int)([]market.Bar,error){
-	return h.ChartKlinesAt(ctx,symbol,interval,end,limit,market.ChartHub)
-}
-
-// A known fallback or an in-flight source transition cannot establish
-// the primary chart's corporate-action basis for full Wave evaluation.
-func(a *application)waveHubSourceBlocked(symbol string)bool{
-	if a.waveFeed!=nil{return false}
-	if _,ok:=a.barFeed(symbol).(market.Longbridge);!ok{return false}
-	if a.symbol==symbol&&a.cell!=nil&&a.cell.share!=nil{
-		next:=a.cell.share.marketSource.Load()
-		if next!=nil&&next!=a.cell.marketSource{return true}
-	}
-	source,known:=a.waveAppliedSource(symbol,a.interval)
-	return known&&source!=market.ChartHub
-}
-
-func(a *application)waveAppliedSource(symbol,interval string)(market.ChartSource,bool){
-	if a.symbol==symbol&&a.interval==interval&&a.cell!=nil&&a.cell.marketSource!=nil{
-		return a.cell.marketSource.source,true
-	}
-	if f:=a.feeds[a.feedKey(symbol,interval)];f!=nil{
-		for _,c:=range f.cells{if c!=nil&&c.marketSource!=nil{return c.marketSource.source,true}}
-	}
-	return 0,false
-}
+func waveHubHistoryDiagnostic(err error) string { return market.HistoryDiagnostic(err) }
 
 func waveSourceTag(a *application, symbol string) string {
 	if a == nil {
@@ -656,6 +609,9 @@ func waveSourceTag(a *application, symbol string) string {
 	}
 	feed := a.waveFeedFor(symbol)
 	tag := fmt.Sprintf("%T", feed)
+	if _, pinned := feed.(market.PinnedHistory); pinned {
+		tag = "main.wavePinnedHub" // preserve the existing cache namespace
+	}
 	if market.IsUSStock(symbol) || market.IsEastmoney(symbol) {
 		cfg := a.currentHubConfig()
 		tag += fmt.Sprintf("|hub=%t|embOff=%t|reg=%s|url=%s", !cfg.off, cfg.embeddedOff, cfg.region, cfg.url)
@@ -670,7 +626,7 @@ func waveSourceTag(a *application, symbol string) string {
 func (a *application) existingBarsSnapshot(symbol, interval string, replayAt int64) ([]market.Bar, bool) {
 	strict:=false
 	if a.waveFeed==nil {
-		if _,ok:=a.barFeed(symbol).(market.Longbridge);ok{
+		if _,ok:=a.barFeed(symbol).(market.ChartFeed);ok{
 			strict=true
 			if a.waveHubSourceBlocked(symbol){return nil,false}
 			if waveAdjustmentFor(a,symbol,interval)!=waveAdjustmentFor(a,symbol,a.interval){return nil,false}
@@ -875,7 +831,7 @@ func (m *waveDataManager) fetchAndCacheBars(
 	completed := now.Add(max(time.Duration(0), time.Since(startedWall)))
 	if err != nil {
 		msg := err.Error()
-		if _, pinned := feed.(wavePinnedHub); pinned {
+		if _, pinned := feed.(market.PinnedHistory); pinned {
 			msg = waveHubHistoryDiagnostic(err)
 		}
 		call.entry = waveBarEntry{observedAt: completed, err: msg}

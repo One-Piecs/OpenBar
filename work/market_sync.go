@@ -144,7 +144,7 @@ func (a *application) resumeMarketQuotes() {
 	}
 	if state.recovering||time.Since(state.lastRecovery)<3*time.Second{return}
 	type request struct {
-		feed market.Longbridge
+		feed market.RecoveringQuoteFeed
 		symbols []string
 	}
 	var requests []request
@@ -155,7 +155,7 @@ func (a *application) resumeMarketQuotes() {
 		list[0], list[i] = list[i], list[0]
 	}
 	for _, group := range byFeed(list) {
-		if feed, ok := a.feedOf(group[0]).(market.Longbridge); ok {
+		if feed, ok := a.feedOf(group[0]).(market.RecoveringQuoteFeed); ok {
 			for start := 0; start < len(group); start += 50 {
 				requests = append(requests, request{feed, slices.Clone(group[start:min(start+50, len(group))])})
 			}

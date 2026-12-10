@@ -12,6 +12,7 @@ type ChartFeed interface {
 	WithChartVendorOHLCV(bool) ChartFeed
 	WithChartLowPriority(bool) ChartFeed
 	ChartAdjustment(symbol, interval string) string
+	WithChartAdjustment(string) ChartFeed
 	ChartSeed(context.Context, string, string) ([]Bar, ChartSource, error)
 	ChartSeedWithStatus(context.Context, string, string, ...func(string)) ([]Bar, ChartSource, bool, error)
 	ChartKlinesAt(context.Context, string, string, int64, int, ChartSource) ([]Bar, error)
@@ -25,6 +26,7 @@ type ChartFeed interface {
 type RecoveringQuoteFeed interface {
 	Feed
 	WatchWithRecovery(context.Context, []string, func(Ticker), func(Ticker)) error
+	FreshQuotes(context.Context, []string) ([]Ticker, error)
 }
 
 var (
@@ -58,3 +60,21 @@ func (h Longbridge) ChartAdjustment(symbol, interval string) string {
 	}
 	return "forward"
 }
+
+func (h Longbridge) WithChartAdjustment(adjust string) ChartFeed {
+	h.Adjust = adjust
+	return h
+}
+
+// PinnedHistory retains the Feed contract without permitting silent source
+// fallback in historical requests. Other methods retain the provider policy.
+type PinnedHistory struct {
+	ChartFeed
+	Source ChartSource
+}
+
+func (h PinnedHistory) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	return h.ChartKlinesAt(ctx, symbol, interval, end, limit, h.Source)
+}
+
+var _ Feed = PinnedHistory{}
