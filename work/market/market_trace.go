@@ -20,6 +20,7 @@ type MarketTraceRecord struct {
 	At int64
 	Connection uint64 `json:",omitempty"`
 	Sequence uint64 `json:",omitempty"`
+	PreviewCapability bool `json:",omitempty"`
 	Session string `json:",omitempty"`
 	EventAt int64 `json:",omitempty"`
 	Price float64 `json:",omitempty"`
@@ -109,7 +110,7 @@ func traceHubFrame(request any, connection uint64, e hubWireEnvelope,msg []byte,
 		if e.Type=="candle_price_preview"{
 			if v.Preview.Symbol!=hs||v.Preview.Period!=period{return}
 			p:=v.Preview
-			r.Preview=&CandlePricePreview{T:p.BarTime*1000,At:p.EventTime*1000,Price:p.Price,Session:p.Session,HasTradeActivity:p.HasTradeActivity}
+			r.Preview=&CandlePricePreview{T:p.BarTime*1000,At:p.EventTime*1000,ReceivedAt:at,Price:p.Price,Session:p.Session,HasTradeActivity:p.HasTradeActivity}
 			r.EventAt,r.Price,r.Session=p.EventTime*1000,p.Price,p.Session
 		}else{
 			c:=v.Candle
@@ -122,6 +123,12 @@ func traceHubFrame(request any, connection uint64, e hubWireEnvelope,msg []byte,
 			names,_:=req["symbols"].([]string);found:=false
 			for _,name:=range names{if name==hs{found=true;break}}
 			if !found{return}
+		}
+		if e.Type=="capabilities"{
+			var v struct{Features []string `json:"features"`}
+			if json.Unmarshal(msg,&v)==nil{
+				for _,feature:=range v.Features{if feature=="candle_price_preview"{r.PreviewCapability=true;break}}
+			}
 		}
 	default:return
 	}

@@ -369,16 +369,18 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	return out,true
 }
 
-// A dedicated preview has exchange time (seconds normalized to ms), while
-// forming receipt and the vendor request cut are local times. Requiring it
-// to be strictly newer is deliberately conservative: an equal-second or
-// delayed observation cannot overwrite a newer visible aggregate. The
-// existing validCandlePreview checks also reject future/stale observations.
+// Exchange event time and socket receipt time are different clocks.
+// Keep the conservative REST cut, but order a dedicated preview against
+// the forming frame by local receipt on the same candle subscription.
+// The adapter filters regressing exchange times and clears preview on
+// subsequent candle frames. Legacy observations retain the old guard.
 func marketVendorPricePreview(last market.Bar,frame *marketVendorForming,p *market.CandlePricePreview,closedThrough,verifiedAt,period,now int64,eth bool)(market.Bar,bool){
 	if p==nil||last.T<=closedThrough||last.Session==""||!validVendorClosed(last){return last,false}
-	cut:=verifiedAt
-	if frame!=nil&&frame.Bar.T>=last.T{cut=max(cut,frame.At)}
-	if cut<=0||p.At<=cut{return last,false}
+	if verifiedAt<=0||p.At<=verifiedAt{return last,false}
+	receivedAt:=p.ReceivedAt
+	if receivedAt==0{receivedAt=p.At}
+	if receivedAt<=verifiedAt||receivedAt>now+2_000{return last,false}
+	if frame!=nil&&frame.Bar.T>=last.T&&receivedAt<=frame.At{return last,false}
 	if !eth&&!strings.EqualFold(p.Session,"intraday"){return last,false}
 	return previewCandle(last,*p,period,now)
 }

@@ -72,9 +72,9 @@ func TestMarketCapturedProjectionReplay(t *testing.T){
 }
 
 func TestMarketDualChannelSyntheticReplay(t *testing.T){
-	// Synthetic reproduction only. Exchange timestamps are whole seconds;
-	// the candle arrives later in the same second, so a subsequent preview
-	// with the same event second is rejected by the receipt-time cut.
+	// Synthetic reproduction only. Legacy observations lack receive time
+	// and retain the conservative guard. A validated preview from the same
+	// candle subscription carries a separate local receive timestamp.
 	base:=market.Bar{T:60_000,O:35.2,H:35.42,L:35.1,C:35.36,V:1000,Session:"Overnight"}
 	forming:=base;forming.C=35.40
 	frame:=&marketVendorForming{Bar:forming,At:75_600}
@@ -82,6 +82,12 @@ func TestMarketDualChannelSyntheticReplay(t *testing.T){
 		preview:=market.CandlePricePreview{T:60_000,At:75_000,Price:price,Session:"Overnight"}
 		r:=market.MarketTraceRecord{Symbol:"US:SOXL",Period:"1m",Bar:&base,Visual:&forming,Frame:frame,Preview:&preview,Now:76_000,VerifiedAt:70_000,ETH:true}
 		got,_,err:=replayMarketProjection(r)
-		if err!=nil||got.C!=35.40{t.Fatalf("expected reproduction of existing receipt-time gate, got %v %v",got,err)}
+		if err!=nil||got.C!=35.40{t.Fatalf("legacy receipt-time gate changed, got %v %v",got,err)}
+		preview.ReceivedAt=75_800
+		got,_,err=replayMarketProjection(r)
+		if err!=nil||got.C!=price{t.Fatalf("later received same-second preview blocked: %v %v",got,err)}
+		preview.ReceivedAt=75_500
+		got,_,err=replayMarketProjection(r)
+		if err!=nil||got.C!=35.40{t.Fatal("older received preview accepted")}
 	}
 }

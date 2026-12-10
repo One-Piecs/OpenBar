@@ -9,6 +9,7 @@ import (
 // normalized to OpenBar milliseconds at the adapter boundary.
 type CandlePricePreview struct {
 	T, At int64
+	ReceivedAt int64 // local receipt on the candle subscription; zero for legacy observations
 	Price float64
 	Session string
 	HasTradeActivity bool
@@ -41,5 +42,5 @@ func (p hubPricePreview) forChart(symbol, interval, session string, now int64) (
 	default:
 		return CandlePricePreview{}, false
 	}
-	return CandlePricePreview{T:p.BarTime*1000, At:p.EventTime*1000, Price:p.Price, Session:p.Session, HasTradeActivity:p.HasTradeActivity}, true
+	return CandlePricePreview{T:p.BarTime*1000, At:p.EventTime*1000, ReceivedAt:now, Price:p.Price, Session:p.Session, HasTradeActivity:p.HasTradeActivity}, true
 }

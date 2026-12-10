@@ -54,3 +54,30 @@ of missing or rejected events. Equal-second exchange events and local
 millisecond receipt cuts are not the same ordering domain; the synthetic test
 documents one possible existing failure mechanism, not proof of the actual
 SOXL incident. No actual authenticated trace was available in CI.
+
+
+## Candidate comparison
+
+The initial real capture contained 16,477 projection records, 522 quote pushes,
+508 candle pushes, and no dedicated preview frames. The client cannot know
+why the Hub emitted none from this trace alone (the original trace did not
+record the negotiated feature). The next trace records whether the preview
+capability was advertised. A reduced synthetic regression reproduces the
+observed independent REST/stream low-price mismatch; newer forming frames
+can update the display without narrowing official extrema or inventing
+volume. Old or unverified range conflicts still fail closed. Separate
+receive time permits a later dedicated price preview from the same socket
+to update a forming row even within the same exchange second. The existing
+conservative REST event-time guard remains.
+
+Run the candidate against a prior trace (intentional changes are reported,
+not mistaken for replay errors):
+
+```sh
+OPENBAR_MARKET_REPLAY=/absolute/path/to/soxl.jsonl OPENBAR_MARKET_REPLAY_COMPARE=1 go test -run '^TestMarketCapturedProjectionReplay$' -v .
+```
+
+The raw capture is not stored in the repository. A Hub-side same-second
+preview candidate must be tested separately with a new capture; the client
+does not assume it explains all absent previews. No Hub dependency upgrade
+or production deployment is included in this client patch.
