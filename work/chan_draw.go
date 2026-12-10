@@ -18,6 +18,7 @@ var chanIndicator = indKind{
 		{name: "显示类三买卖", kind: paramBool, def: 1},
 		{name: "显示预判价位", kind: paramBool, def: 1},
 		{name: "显示力度减弱与背驰", kind: paramBool, def: 1},
+		{name: "显示中枢突破VWAP", kind: paramBool, def: 0},
 	},
 }
 

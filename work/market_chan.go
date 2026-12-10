@@ -28,16 +28,16 @@ func(a *application)chanClosedInput()[]market.Bar{
 	return rows
 }
 
-func(a *application)chanPlanInputKey(bars []market.Bar,old bool)string{
+func(a *application)chanPlanInputKey(bars []market.Bar,old bool,vwap ...bool)string{
 	scope,_,_:=a.chanMarketIdentity()
-	return fmt.Sprintf("%d/%d/%p/%s/%t/%t/%d/%x/%t",a.gen,a.analysisReplayGen,a.cell.marketSource,scope,a.chanRTH(),old,len(bars),analysisBarsHash(bars),a.replay.active)
+	return fmt.Sprintf("%d/%d/%p/%s/%t/%t/%d/%x/%t/%t",a.gen,a.analysisReplayGen,a.cell.marketSource,scope,a.chanRTH(),old,len(bars),analysisBarsHash(bars),a.replay.active,len(vwap)>0&&vwap[0])
 }
 
 func(a *application)chanPlanRequestCurrent(key string,id int64)bool{
 	for i:=range a.indicators{
 		ind:=&a.indicators[i]
 		if ind.ID==id&&ind.Kind=="chan"&&len(ind.Params)>0{
-			return key==a.chanPlanInputKey(a.chanClosedInput(),ind.Params[0]!=0)
+			return key==a.chanPlanInputKey(a.chanClosedInput(),ind.Params[0]!=0,chanShowBreakoutVWAP(ind.Params))
 		}
 	}
 	return false

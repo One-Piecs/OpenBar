@@ -41,6 +41,9 @@ func (a *application) drawChanOverlay(cv canvas, ind *indicator, s *series) {
 	// used by the Chan analysis, so drawing its indices would misalign.
 	if a.set.Chart.Type != "renko" {
 		drawChan(cv, &s.structure, ind.Params, func(v float64) string { return formatPrice(v, a.chartDecimals(v)) })
+		if chanShowBreakoutVWAP(ind.Params) && s.planReady && a.chanDataFresh() {
+			drawChanBreakoutVWAP(cv,s.breakoutVWAP)
+		}
 		if chanShowDivergence(ind.Params) {
 			drawChanDivergence(cv, s.divergenceSignals)
 		}

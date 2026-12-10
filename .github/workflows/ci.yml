@@ -78,6 +78,28 @@ jobs:
           (cd work && go test -run '^$' -bench '^BenchmarkAnalysisRefactor$' -benchmem -benchtime=200ms -count=3 .)
           (cd work && go test -run '^$' -bench '^BenchmarkChanEngine$' -benchmem -benchtime=200ms ./chanlun)
 
+      - name: Checkout pinned Chan reference
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-divergence-signals'
+        uses: actions/checkout@v4
+        with:
+          repository: One-Piecs/trend-workbench
+          ref: 6c2bcd9d9c6e904dd78e844f3e424880381f78c4
+          path: .chan-reference
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-divergence-signals'
+        with:
+          node-version: '24'
+
+      - name: Latest Chan reference parity
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-divergence-signals'
+        shell: bash
+        run: |
+          node --experimental-strip-types tools/chan_reference_compare.mjs .chan-reference "$RUNNER_TEMP/chan-reference.json"
+          cd work
+          CHAN_REFERENCE_FIXTURE="$RUNNER_TEMP/chan-reference.json" go test -v -count=1 -run '^TestChanLatestReferenceParity$' ./chanlun
+
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
         run: |

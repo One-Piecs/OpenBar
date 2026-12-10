@@ -31,6 +31,7 @@ type chanSeriesState struct {
 	structureHistoryLimit    int
 	forecastSaveErr          string
 	breakout                 chanBreakout
+	breakoutVWAP             chanBreakoutVWAP
 	flow                     market.SpotFlow
 	flowReady                bool
 	plans                    [2]chanPlan

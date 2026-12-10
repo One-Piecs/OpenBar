@@ -55,6 +55,7 @@ var en = map[string]string{
 	"历史频率区间，不代表未来概率。": "Historical frequency interval, not a future probability.",
 	"未破坏": "Intact",
 	"已破坏": "Broken",
+	"显示中枢突破VWAP": "Show center-breakout VWAP",
 	"缠论价位面板": "Chan levels panel",
 	"缠论预判策略": "Chan Outlook Strategy",
 	"正在计算缠论历史回测…": "Calculating historical Chan backtest…",

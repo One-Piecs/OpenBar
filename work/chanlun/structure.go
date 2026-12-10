@@ -282,7 +282,10 @@ func connectedLegs(a,b Leg) bool {
 
 func Segments(lines []Leg) []Leg {
 	var out []Leg
-	confirmedLegRuns(lines, func(run []Leg) { out = append(out, segmentsRun(run)...) })
+	first := true
+	confirmedLegRuns(lines, func(run []Leg) {
+		if first {out=segmentsRun(run);first=false}
+	})
 	return out
 }
 

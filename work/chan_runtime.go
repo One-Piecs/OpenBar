@@ -47,7 +47,8 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 	}
 	if k.key == "chan" && len(bars) >= 3 {
 		scope,source,basis:=a.chanMarketIdentity()
-		planKey := a.chanPlanInputKey(bars,ind.Params[0]!=0)
+		showVWAP := chanShowBreakoutVWAP(ind.Params)
+		planKey := a.chanPlanInputKey(bars,ind.Params[0]!=0,showVWAP)
 		if !a.chanDataFresh(){
 			s.planReady=false
 			s.planKey=""
@@ -55,6 +56,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 		} else if s.planKey != planKey && !s.planBusy {
 			previous, previousLast := s.plans, s.planLast
 			previousBars := s.planBars
+			previousVWAP := s.breakoutVWAP
 			canResume := s.planReady && s.planGen == a.gen && s.planScope==scope && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
 			cell := a.cell
 			indicatorID:=ind.ID
@@ -153,6 +155,14 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					}
 				}
 
+				vwap := chanBreakoutVWAP{}
+				if showVWAP {
+					if canResume && previousVWAP.Status!="" && len(previousBars)<=len(snapshot) && slices.Equal(previousBars,snapshot[:len(previousBars)]) {
+						vwap=computeChanBreakoutVWAP(snapshot,symbol,session,source,interval,old,len(previousBars),previousVWAP)
+					} else {
+						vwap=computeChanBreakoutVWAP(snapshot,symbol,session,source,interval,old,0,chanBreakoutVWAP{})
+					}
+				}
 				breakout := chanBreakout{}
 				flow := market.SpotFlow{}
 				flowReady := false
@@ -186,6 +196,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					s.higherAsOf = asOf
 					s.higherInput = snapshotInput
 					s.breakout = breakout
+					s.breakoutVWAP = vwap
 					s.flow = flow
 					s.flowReady = flowReady
 					s.planLast = snapshot[len(snapshot)-1]
