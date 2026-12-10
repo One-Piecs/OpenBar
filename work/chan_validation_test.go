@@ -70,3 +70,12 @@ func TestChanValidationInputDiagnosticReasons(t *testing.T) {
 	}
 	if issue:=chanValidationInvalidInput([]market.Bar{first,second},avail);issue!=nil{t.Fatalf("valid input rejected: %+v",issue)}
 }
+
+func TestChanValidationViewSummaryWeighted(t *testing.T){
+	windows:=[]chanValidationWindow{
+		{HigherReady:240,Baseline:[]chanValidationOutcome{{Status:"closed",NetR:1,NetPct:2},{Status:"closed",NetR:3,NetPct:4}},Shadow:[]chanValidationOutcome{{Status:"open"}}},
+		{HigherReady:239,HigherUnavailable:1,Baseline:[]chanValidationOutcome{{Status:"closed",NetR:-1,NetPct:-3},{Status:"open"}},Shadow:[]chanValidationOutcome{{Status:"closed",NetR:-2,NetPct:-1}}},
+	}
+	b,s,r,u:=chanValidationViewSummary(windows)
+	if b.Published!=4||b.Completed!=3||b.Wins!=2||b.MeanR!=1||b.MeanPct!=1||s.Published!=2||s.Completed!=1||s.MeanR!=-2||r!=479||u!=1{t.Fatalf("bad summary: %+v %+v %d %d",b,s,r,u)}
+}

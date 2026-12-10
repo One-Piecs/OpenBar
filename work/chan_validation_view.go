@@ -50,6 +50,7 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 				epoch:=cell.marketSource
 				work:=a.chanWorkContext()
 				s.validationBusy=true
+				s.validationDetailsOpen=false
 				a.spawn(func(){
 					loader:=chanMinuteLoader{ctx:work,feed:minuteFeed,context:ctx,session:session,remaining:12}
 										higher:=chanValidationHigherInput{Interval:chanHigherInterval(ctx.Market,ctx.Symbol,ctx.Interval)}
@@ -91,20 +92,37 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 			ui.Text(c,lang.T("未生成历史验证结果，可导出诊断报告。")).FontSize(10.5).TextColor(t.TextMuted)
 		}
 		if r.Status == "unvalidated" {
-			ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)
-		}
-		if r.Status == "unvalidated" && r.HigherInterval != "" {
-			ui.Text(c,lang.F("高周期 %s · %s · %d 根",r.HigherInterval,chanValidationHigherMethodText(r.HigherMethod),r.HigherCount)).FontSize(10.5).TextColor(t.TextMuted)
-		}
-		for _,w:=range r.Windows{
-			ui.Text(c,lang.F("高周期可用 %d · 不可用 %d",w.HigherReady,w.HigherUnavailable)).FontSize(10.5).TextColor(t.TextMuted)
-			chanDivider(c,k)
-			for _,v:=range []struct{label string;rows []chanValidationOutcome}{{"原模型",w.Baseline},{"趋势影子过滤",w.Shadow}}{
-				x:=summarizeChanValidation(v.rows)
-				ui.Text(c,fmt.Sprintf("#%d %s",w.Number,lang.T(v.label))).FontSize(11).TextColor(k.text)
+			if r.HigherInterval != "" {
+				ui.Text(c,lang.F("高周期 %s · %s · %d 根",r.HigherInterval,chanValidationHigherMethodText(r.HigherMethod),r.HigherCount)).FontSize(10.5).TextColor(t.TextMuted)
+			}
+			baseline, shadow, ready, unavailable := chanValidationViewSummary(r.Windows)
+			ui.Text(c,lang.F("高周期可用 %d · 不可用 %d",ready,unavailable)).FontSize(10.5).TextColor(t.TextMuted)
+			for _,variant:=range []struct{label string; stats chanValidationStats}{{"原模型",baseline},{"趋势影子过滤",shadow}}{
+				x:=variant.stats
+				ui.Text(c,lang.T(variant.label)).FontSize(11.5).FontWeight(600).TextColor(k.text)
 				ui.Text(c,lang.F("候选 %d · 完成 %d · 盈利事件 %d",x.Published,x.Completed,x.Wins)).FontSize(10.5).TextColor(t.TextMuted)
 				if x.Completed>0{ui.Text(c,lang.F("平均 R %.3f · 平均净收益 %.3f%%",x.MeanR,x.MeanPct)).FontSize(10.5).TextColor(t.TextMuted)}
-				if x.Completed<30{ui.Text(c,lang.T("完成样本不足30")).FontSize(10.5).TextColor(k.amber)}
+			}
+			if baseline.Completed<30||shadow.Completed<30{
+				ui.Text(c,lang.T("完成样本不足30")).FontSize(10.5).TextColor(k.amber)
+			}
+			ui.Text(c,lang.T("各段样本需单独评估；汇总不代表实盘收益。")).FontSize(10.5).TextColor(t.TextMuted)
+			details:=lang.T("展开三段验证明细")
+			if s.validationDetailsOpen{details=lang.T("收起三段验证明细")}
+			if ui.Button(c.Key("chan-validation-details"),details).Clicked(){s.validationDetailsOpen=!s.validationDetailsOpen}
+			if s.validationDetailsOpen {
+				ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)
+				for _,w:=range r.Windows{
+					chanDivider(c,k)
+					ui.Text(c,lang.F("第 %d 段 · 高周期可用 %d · 不可用 %d",w.Number,w.HigherReady,w.HigherUnavailable)).FontSize(10.5).TextColor(t.TextMuted)
+					for _,variant:=range []struct{label string;rows []chanValidationOutcome}{{"原模型",w.Baseline},{"趋势影子过滤",w.Shadow}}{
+						x:=summarizeChanValidation(variant.rows)
+						ui.Text(c,lang.T(variant.label)).FontSize(11).TextColor(k.text)
+						ui.Text(c,lang.F("候选 %d · 完成 %d · 盈利事件 %d",x.Published,x.Completed,x.Wins)).FontSize(10.5).TextColor(t.TextMuted)
+						if x.Completed>0{ui.Text(c,lang.F("平均 R %.3f · 平均净收益 %.3f%%",x.MeanR,x.MeanPct)).FontSize(10.5).TextColor(t.TextMuted)}
+						if x.Completed<30{ui.Text(c,lang.T("完成样本不足30")).FontSize(10.5).TextColor(k.amber)}
+					}
+				}
 			}
 		}
 		if r.Status == "unvalidated" {
@@ -162,4 +180,16 @@ func chanValidationHigherMethodText(method string) string {
 	case "complete-primary-aggregation": return lang.T("完整主周期聚合")
 	default: return lang.T("高周期数据不可用")
 	}
+}
+
+// Presentation summary only; each fold retains its own independent simulation.
+// Compute means over completed outcomes, never average per-fold means equally.
+func chanValidationViewSummary(windows []chanValidationWindow)(baseline,shadow chanValidationStats,ready,unavailable int){
+	var baseRows,shadowRows []chanValidationOutcome
+	for _,w:=range windows{
+		baseRows=append(baseRows,w.Baseline...)
+		shadowRows=append(shadowRows,w.Shadow...)
+		ready+=w.HigherReady;unavailable+=w.HigherUnavailable
+	}
+	return summarizeChanValidation(baseRows),summarizeChanValidation(shadowRows),ready,unavailable
 }

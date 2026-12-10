@@ -14,3 +14,7 @@ func TestChanHistoryConfirmation(t *testing.T){
 	got=chanHistorySignals(ch,ds,10)
 	if len(got)!=2||got[0].Known!=9||got[0].Label!="类三买候选"||got[1].Known!=5{t.Fatalf("bad history %+v",got)}
 }
+
+func TestChanHistoryVisibleLimit(t *testing.T){
+	if chanHistoryVisibleLimit(0)!=3||chanHistoryVisibleLimit(13)!=13{t.Fatal("unexpected history view limit")}
+}

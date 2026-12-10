@@ -66,7 +66,7 @@ func (a *application) watchChanStructureHistory(c *ui.Context,t *ui.Theme,k pale
 			return time.UnixMilli(bars[i].T).In(a.set.Chart.loc()).Format("01-02 15:04")
 		}
 		// Bound initial rendering; users can expand without rebuilding the engine.
-		limit:=max(10,s.structureHistoryLimit)
+		limit:=chanHistoryVisibleLimit(s.structureHistoryLimit)
 		signals:=chanHistorySignals(s.structure,s.divergenceSignals,len(bars))
 		ui.Text(c,fmt.Sprintf("%s · %d",lang.T("历史信号"),len(signals))).FontSize(11.5).FontWeight(600).TextColor(k.text)
 		for _,v:=range signals[:min(limit,len(signals))]{
@@ -91,7 +91,12 @@ func (a *application) watchChanStructureHistory(c *ui.Context,t *ui.Theme,k pale
 		if len(signals)>limit||len(s.structure.PenZones)>limit||len(s.structure.SegmentZones)>limit{
 			more:=ui.ButtonBase(c.Key("chan-structure-history-more")).FillWidth().Height(24).Center().Radius(4).Cursor(ui.CursorPointer).Label(lang.T("更多历史结构"))
 			more.Children(func(){ui.Text(c,lang.T("更多历史结构")).FontSize(11).TextColor(k.accent)})
-			if more.Clicked(){s.structureHistoryLimit=limit+20;c.Invalidate()}
+			if more.Clicked(){s.structureHistoryLimit=limit+10;c.Invalidate()}
+		}
+		if limit>3 {
+			if ui.Button(c.Key("chan-structure-history-less"),lang.T("收起历史结构")).Clicked(){
+				s.structureHistoryLimit=0;c.Invalidate()
+			}
 		}
 		ui.Text(c,lang.T("当前历史窗口内已确认结构，不是独立信号日志。")).FontSize(10.5).TextColor(t.TextMuted)
 	})
@@ -112,3 +117,6 @@ func watchChanPlanDecision(c *ui.Context,t *ui.Theme,k palette,s *series){
 	}
 	ui.Text(c,lang.T("做多")+" "+status(s.plans[0])+" · "+lang.T("做空")+" "+status(s.plans[1])).FontSize(10.5).TextColor(t.TextMuted)
 }
+
+// View-only limit; the full confirmed structure remains available.
+func chanHistoryVisibleLimit(requested int) int {return max(3,requested)}
