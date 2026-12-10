@@ -36,6 +36,8 @@ type chanForecastSnapshot struct {
 	PreviousEnded    int64
 	Last             savedChanBar
 	Tail             []savedChanBar
+	Audit *chanPublicationAudit `json:",omitempty"`
+	Events []chanForecastEvent `json:",omitempty"`
 }
 
 func chanForecastSnapshotKey(symbol, interval string, old, rth bool, side string,scopes ...string) string {
@@ -103,6 +105,7 @@ func newChanForecastSnapshot(f chanForecast, side string, bars []market.Bar, old
 		PreviousReason: previous.Reason, PreviousEnded: previous.Ended,
 	}
 	s.setCheckpoint(bars)
+	s.Audit = &chanPublicationAudit{Protocol:chanJournalProtocol, Count:len(bars), First:bars[0].T, Last:bars[len(bars)-1].T, Hash:chanBarsHash(bars)}
 	return s, s.valid()
 }
 
@@ -119,6 +122,7 @@ func (s *chanForecastSnapshot) setCheckpoint(bars []market.Bar) {
 
 func (s *chanForecastSnapshot) end(reason string, bar market.Bar, status string) {
 	s.Status, s.Reason, s.Ended = status, reason, bar.T
+	s.recordForecastEvent("ended",reason,bar)
 }
 
 func (s *chanForecastSnapshot) advance(b market.Bar) {
@@ -145,7 +149,10 @@ func (s *chanForecastSnapshot) advance(b market.Bar) {
 		case target2:
 			s.end("target", b, "target")
 		default:
-			s.FirstTarget = s.FirstTarget || target1
+			if target1 && !s.FirstTarget {
+				s.FirstTarget=true
+				s.recordForecastEvent("target1","",b)
+			}
 		}
 	} else {
 		inside := b.C >= side.ZoneLow && b.C <= side.ZoneHigh
@@ -172,6 +179,7 @@ func (s *chanForecastSnapshot) advance(b market.Bar) {
 			s.end("target-before-entry", b, "invalidated")
 		case condition && inside:
 			s.Status = "triggered"
+			s.recordForecastEvent("condition-met","",b)
 		case s.Evaluated+1 >= chanForecastWaitingBars:
 			// Reuse the established persisted terminal status.
 			s.end("expired", b, "invalidated")
@@ -419,6 +427,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	s.forecastSnapshot = chanForecastSnapshot{}
 	s.forecastSnapshotKey = ""
 	s.forecastHistory = nil
+	s.forecastJournal = nil
 	scope,_,_:=a.chanMarketIdentity()
 	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t|%s|%d", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active,scope,a.analysisReplayGen)
 	if identity != s.forecastSnapshotIdentity {
@@ -506,6 +515,12 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		} else {
 			s.forecastSaveErr = ""
 		}
+	}
+	// Both sides are included regardless of the user's selected side.
+	for _, side := range []string{"long","short"} {
+		key:=chanForecastSnapshotKey(a.symbol,a.interval,old,a.chanRTH(),side,scope)
+		s.forecastJournal=append(s.forecastJournal,history[key]...)
+		if record,ok:=entries[key];ok&&record.valid(){s.forecastJournal=append(s.forecastJournal,record)}
 	}
 	// Selection is presentation only; follow the model by default.
 	side := draft.Direction

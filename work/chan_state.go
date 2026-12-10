@@ -26,6 +26,8 @@ type chanSeriesState struct {
 	forecastReplayHistory    map[string][]chanForecastSnapshot
 	forecastReplayThrough    int64
 	forecastHistory          []chanForecastSnapshot
+	forecastJournal []chanForecastSnapshot
+	forecastJournalOpen bool
 	forecastHistoryOpen      bool
 	structureHistoryOpen     bool
 	structureHistoryLimit    int

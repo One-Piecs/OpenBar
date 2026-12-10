@@ -216,6 +216,8 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		}
 	}
 
+	a.watchChanForecastJournal(c,t,k,series)
+
 	if fresh && forecast.Status == "ready" && forecast.Direction != "neutral" {
 		if activeSide, ok := a.activeChanForecastSide(forecast); ok {
 			ui.Row(c).FillWidth().Gap(6).Children(func() {
