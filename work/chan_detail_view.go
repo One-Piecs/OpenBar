@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"candle/chanlun"
 	"candle/lang"
 	"candle/market"
 )
@@ -92,6 +93,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 			// Card 4: Latest segment center counts and ZG/ZD levels.
 			a.watchChanCenterCard(c, t, k, series.structure)
+			a.watchChanStructureHistory(c,t,k,series)
 
 			// Card 5: Historical calibration outcomes.
 			if series.planReady {
@@ -394,6 +396,7 @@ func (a *application) watchChanPlanCard(c *ui.Context, t *ui.Theme, k palette, s
 		side = 1
 	}
 	plan := series.plans[side]
+	watchChanPlanDecision(c,t,k,series)
 	entryColor, entryBorder := k.upInk, k.up.Alpha(0.4)
 	if a.chanShort {
 		entryColor, entryBorder = k.downInk, k.down.Alpha(0.4)
@@ -606,6 +609,11 @@ func (a *application) watchChanCalibrationCard(c *ui.Context, t *ui.Theme, k pal
 				chanMetricTile(c, t, k, lang.T("横盘"), fmt.Sprintf("%.1f%%", flatPct), t.TextMuted, k.line)
 				chanMetricTile(c, t, k, lang.T("下跌"), fmt.Sprintf("%.1f%%", downPct), k.downInk, k.line)
 			})
+		}
+		if samples.Samples > 0 {
+			lo,hi:=chanlun.Wilson95(samples.Up,samples.Samples)
+			ui.Text(c,fmt.Sprintf("%s %.1f%% – %.1f%%",lang.T("上涨频率95% Wilson区间"),100*lo,100*hi)).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c,lang.T("历史频率区间，不代表未来概率。")).FontSize(10.5).TextColor(t.TextMuted)
 		}
 		if samples.Samples < 20 {
 			ui.Column(c).FillWidth().Padding(5, 8).Radius(6).Background(k.amber.Alpha(0.12)).Border(1, k.amber.Alpha(0.3)).Children(func() {

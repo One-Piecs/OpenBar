@@ -27,6 +27,8 @@ type chanSeriesState struct {
 	forecastReplayThrough    int64
 	forecastHistory          []chanForecastSnapshot
 	forecastHistoryOpen      bool
+	structureHistoryOpen     bool
+	structureHistoryLimit    int
 	forecastSaveErr          string
 	breakout                 chanBreakout
 	flow                     market.SpotFlow
