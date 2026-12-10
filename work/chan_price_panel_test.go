@@ -4,6 +4,9 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"candle/market"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -292,4 +295,55 @@ func TestChanWorkspacePagesPreserveDock(t *testing.T) {
 		if a.seriesFor(ind).chanSeriesState!=before||!a.set.ChanPricePane||!chanShowCallouts(ind.Params){t.Fatal("page switch reset analysis or dock")}
 	}
 	if chanWorkspacePage(255).key()!="overview"{t.Fatal("invalid tab must fall back to overview")}
+}
+
+// A queued worker never reaches a real feed in this offline UI test.
+// The monitor must be driven by the dock even when its controls are hidden.
+func TestChanWorkspaceMonitorAcrossTabs(t *testing.T) {
+	a := withIndicators("chan")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.WatchDetail = false
+	tt := newTester(a, true)
+	openChanPriceDock(t, tt, a, "价位")
+	tt.Frame()
+	tt.Frame()
+	syms := chanWatchSymbols(a.watchedSymbols())
+	if len(syms) == 0 {
+		t.Fatal("fixture needs watch symbols")
+	}
+	m := &chanWatchMonitor{Key: a.chanMonitorKey(syms), Interval: a.interval, Scope: &market.ChartEndpointScope{}, Next: time.Now().Add(time.Hour)}
+	a.chanMonitor = m
+	defer a.stopChanMonitor()
+	for _, label := range []string{"跟踪", "研究", "总览"} {
+		click(t, tt, label)
+		tt.Frame()
+		if a.chanMonitor != m || m.Busy {
+			t.Fatalf("navigation stopped monitor or started early on %s", label)
+		}
+	}
+	var jobs []func()
+	a.spawn = func(f func()) { jobs = append(jobs, f) }
+	m.Next = time.Now().Add(-time.Second)
+	tt.Frame()
+	tt.Frame()
+	if a.chanMonitor != m || !m.Busy || m.Cancel == nil || len(jobs) == 0 {
+		t.Fatal("hidden monitor controls prevented due scan")
+	}
+	// The in-flight cancellation belongs to the same worker after switching
+	// pages. A second scan would replace it and fail the close assertion.
+	cancel := m.Cancel
+	cancelled := false
+	m.Cancel = func() { cancelled = true; cancel() }
+	click(t, tt, "结构")
+	tt.Frame()
+	click(t, tt, "研究")
+	tt.Frame()
+	if a.chanMonitor != m || !m.Busy || cancelled {
+		t.Fatal("navigation interrupted an in-flight scan")
+	}
+	click(t, tt, "关闭缠论价位面板")
+	if a.chanMonitor != nil || !cancelled {
+		t.Fatal("closing dock failed to cancel original in-flight scan")
+	}
+	// Intentionally do not execute queued network workers.
 }

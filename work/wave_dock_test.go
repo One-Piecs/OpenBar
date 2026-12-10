@@ -51,3 +51,36 @@ func TestWaveDockIndependentResize(t *testing.T) {
 		t.Fatal("closing Wave changed other docks or indicator")
 	}
 }
+
+// Exercise simultaneous docks using unique page labels, then move one dock.
+// The other dock and both selected views must survive the placement change.
+func TestAnalysisWorkspaceIndependentPages(t *testing.T) {
+	a := withIndicators("chan", "wave")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.WatchDetail = false
+	tt := ui.NewTester(a.render, 2200, 1000)
+	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
+	a.toggleChanPricePane()
+	a.toggleWavePane()
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "研究")
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "推演")
+	tt.Frame()
+	tt.Frame()
+	if a.chanWorkspacePage != chanWorkspaceResearch || a.waveWorkspacePage != waveWorkspaceScenario {
+		t.Fatal("two docks share page selection")
+	}
+	click(t, tt, "缠论价位面板 · 停靠底部")
+	tt.Frame()
+	tt.Frame()
+	if !a.chanBottomDock() || !a.waveRightDock() || a.chanWorkspacePage != chanWorkspaceResearch || a.waveWorkspacePage != waveWorkspaceScenario {
+		t.Fatal("moving Chan dock affected Wave or selected pages")
+	}
+	click(t, tt, "关闭波浪面板")
+	if a.set.WavePane || !a.set.ChanPricePane || a.chanWorkspacePage != chanWorkspaceResearch {
+		t.Fatal("closing Wave affected Chan workspace")
+	}
+}

@@ -400,7 +400,12 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	a.set.Chart.WatchDetailH = 520
 	a.set.WavePane = true
 
-	tt := newTester(a, true)
+	// The compact structure page needs a short viewport to exercise overflow.
+	tt := ui.NewTester(a.render, 1320, 420)
+	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Frame()
 	var jobs []func()
 	a.spawn = func(fn func()) { jobs = append(jobs, fn) }
 	wk, _ := kindOf("wave")
@@ -421,7 +426,7 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	}
 	click(t,tt,"结构");tt.Frame()
 	click(t,tt,"分析设置");tt.Frame();tt.Frame()
-	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1M") || !tt.HasText("自动斐波那契") {
+	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1M") || !tt.HasText("1H") {
 		t.Fatalf("expected full MTF cards on Wave tab, got %v", tt.Texts())
 	}
 
@@ -429,20 +434,20 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 3M card before scroll")
 	}
-	rFib0, ok := tt.Find("自动斐波那契")
+	rDegree0, ok := tt.Find("1D")
 	if !ok {
-		t.Fatal("missing scenario card before scroll")
+		t.Fatal("missing 1D degree row before scroll")
 	}
 	tt.Scroll(rAnchor0.X+rAnchor0.W/2, rAnchor0.Y+rAnchor0.H/2, 0, 120)
 	tt.Frame()
 	tt.Frame()
 
-	rFibScrolled, ok := tt.Find("自动斐波那契")
-	if !ok || rFibScrolled.Y >= rFib0.Y-20 {
-		t.Fatalf("expected detail-content to scroll upward: before=%+v after=%+v ok=%v", rFib0, rFibScrolled, ok)
+	rDegreeScrolled, ok := tt.Find("1D")
+	if !ok || rDegreeScrolled.Y >= rDegree0.Y-20 {
+		t.Fatalf("expected detail-content to scroll upward: before=%+v after=%+v ok=%v", rDegree0, rDegreeScrolled, ok)
 	}
 
-	// The dock scrolls its controls with its content. Change the same preset
+	// The structure page scrolls its controls with its content. Change the same preset
 	// programmatically here to test refresh without altering scroll position;
 	// the actual preset click is covered by TestWaveDetailPanelAndPresetSwitch.
 	switchWaveIndicatorPreset(ind, wavePresetForChoice(1))
@@ -455,12 +460,12 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if got := waveAnalysisStatus(s.wave); got != "波浪结果等待更新" {
 		t.Fatalf("expected pending update status, got %q", got)
 	}
-	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("自动斐波那契") {
+	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1H") {
 		t.Fatalf("Wave tab collapsed during busy MTF refresh: %v", tt.Texts())
 	}
-	rFibBusy, ok := tt.Find("自动斐波那契")
-	if !ok || math.Abs(float64(rFibBusy.Y-rFibScrolled.Y)) > 1.0 {
-		t.Fatalf("scroll position jumped during busy MTF refresh: scrolled=%+v busy=%+v ok=%v", rFibScrolled, rFibBusy, ok)
+	rDegreeBusy, ok := tt.Find("1D")
+	if !ok || math.Abs(float64(rDegreeBusy.Y-rDegreeScrolled.Y)) > 1.0 {
+		t.Fatalf("scroll position jumped during busy MTF refresh: scrolled=%+v busy=%+v ok=%v", rDegreeScrolled, rDegreeBusy, ok)
 	}
 
 	// Verify strict cross-symbol isolation while busy.
@@ -478,10 +483,13 @@ func TestWaveWorkspaceNavigationPreservesAnalysis(t *testing.T){
 	tt.Frame();tt.Frame()
 	ind:=a.findIndicatorByKind("wave")
 	state:=a.seriesFor(ind).wave
+	if state==nil{t.Fatal("missing initialized Wave state")}
 	before:=append([]float64(nil),ind.Params...)
 	for _,tc:=range []struct{label string;page waveWorkspacePage}{{"结构",waveWorkspaceStructure},{"推演",waveWorkspaceScenario},{"跟踪",waveWorkspaceTracking},{"总览",waveWorkspaceOverview}}{
+		state.hasConfluenceRes=false
 		click(t,tt,tc.label);tt.Frame();tt.Frame()
 		if a.waveWorkspacePage!=tc.page||a.seriesFor(ind).wave!=state||!a.set.WavePane{t.Fatal("navigation reset Wave state")}
+		if !state.hasConfluenceRes{t.Fatal("navigation disabled confluence cache refresh")}
 		for i,v:=range before{if ind.Params[i]!=v{t.Fatal("navigation changed indicator parameters")}}
 	}
 }
