@@ -1,0 +1,108 @@
+name: Resolve released Hub v2.3.6
+on:
+  push:
+    branches: [release/prepare-market-v017]
+    paths: ['.github/workflows/embedded-hub-release-upgrade.yml']
+permissions:
+  contents: read
+concurrency:
+  group: released-hub-v2.3.6
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+      - name: Require published Hub and exact immutable source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The two repositories run independent CI. Bound the wait and
+          # never accept a draft release or a different tag target.
+          for i in $(seq 1 30); do
+            if gh release view v2.3.6 --repo One-Piecs/longbridge-hub --json isDraft,isPrerelease,tagName --jq '(.isDraft == false and .isPrerelease == false and .tagName == "v2.3.6")' 2>/dev/null | grep -qx true; then
+              tag="$(git ls-remote https://github.com/One-Piecs/longbridge-hub.git refs/tags/v2.3.6 | cut -f1)"
+              test "$tag" = "13afbf9742d290a00b5d29eb698d2d5bc439705e"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::Hub release not available; do not proceed with dependency upgrade."
+          exit 1
+      - name: Resolve official module and verify
+        working-directory: work
+        run: |
+          set -euo pipefail
+          go get github.com/One-Piecs/longbridge-hub/v2@v2.3.6
+          go mod tidy
+          go mod verify
+          test "$(go list -m -f '{{.Version}}' github.com/One-Piecs/longbridge-hub/v2)" = v2.3.6
+          go list -m -json github.com/One-Piecs/longbridge-hub/v2
+          git diff -- go.mod go.sum
+      - name: Regenerate licenses
+        run: go run tools/licenses.go
+      - name: Verify integrated Hub
+        working-directory: work
+        run: |
+          go vet ./...
+          go test -count=1 ./market
+          go test -count=1 -run '^TestMarket|^TestLicensesHaveEveryModule$' .
+          go test -race -count=1 ./market
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null .
+          GOOS=windows GOARCH=amd64 go build -o /dev/null .
+      - name: Prepare dependency and release-note patch
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("CHANGELOG.fork.md")
+          s=p.read_text()
+          old="- **依赖与验收**：计划升级内嵌 Hub 至 v2.3.6（实际目标源码 `13afbf9`），保留既有 SDK 和协议。当前代码仍引用旧内嵌版本，待正式标签发布后生成真实模块校验和和许可证清单。候选 CI 已通过，实盘异常恢复与最终正式 OHLCV 对账尚未确认。本节不是正式发布记录。"
+          new="- **依赖与验收**：内嵌 Hub 升级至正式 v2.3.6（源码 `13afbf9`），保留既有 SDK 和协议，重新生成并校验 Go 模块文件与许可证清单。用户确认客户端 `e81475c` 与外部诊断 Hub `cc17cb8` 使用无异常；完整逐根 OHLCV 对账及新内嵌版本独立实盘验收未单独取得记录。"
+          if s.count(old)!=1: raise SystemExit("unexpected changelog content")
+          p.write_text(s.replace(old,new))
+          PY
+          git add -N -- work/go.mod work/go.sum licenses/ CHANGELOG.fork.md
+          mkdir -p candidate
+          git diff -- work/go.mod work/go.sum licenses/ CHANGELOG.fork.md > candidate/released-hub.patch
+          test -s candidate/released-hub.patch
+          (cd work && go list -m -json github.com/One-Piecs/longbridge-hub/v2) > candidate/module.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-hub-v2.3.6-upgrade
+          path: candidate/*
+          if-no-files-found: error
+          retention-days: 14
+  commit-verified-upgrade:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-hub-v2.3.6-upgrade
+          path: candidate
+      - name: Commit verified dependency changes to preparation branch only
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "release/prepare-market-v017"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git apply --check candidate/released-hub.patch
+          git apply candidate/released-hub.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- work/go.mod work/go.sum licenses/ CHANGELOG.fork.md
+          git diff --cached --stat
+          git commit -m "chore(deps): upgrade embedded Hub to verified v2.3.6"
+          # Non-forced update: any concurrent branch change fails safely.
+          git push origin "HEAD:$GITHUB_REF_NAME"
