@@ -1,0 +1,68 @@
+package main
+
+import "candle/market"
+
+// chanSeriesState contains the Chan-only runtime state. Embed by value during
+// migration to preserve zero-value behavior and existing series lifetime.
+type chanSeriesState struct {
+	structure                chanChart
+	bias                     chanBias
+	evidence                 chanConfluence
+	higher                   chanHigher
+	higherAsOf               int64
+	higherInput              *chanSnapshotInput
+	forecast                 chanForecast
+	forecastDraft            chanForecast
+	forecastKey              chanForecastCacheKey
+	forecastSnapshot         chanForecastSnapshot
+	forecastSnapshotKey      string
+	forecastSnapshotIdentity string
+	forecastPreferred        string
+	forecastReplay           map[string]chanForecastSnapshot
+	forecastReplayHistory    map[string][]chanForecastSnapshot
+	forecastReplayThrough    int64
+	forecastHistory          []chanForecastSnapshot
+	forecastHistoryOpen      bool
+	forecastSaveErr          string
+	breakout                 chanBreakout
+	flow                     market.SpotFlow
+	flowReady                bool
+	plans                    [2]chanPlan
+	planKey                  string
+	planScope                string
+	chanInputHash            uint64
+	chanPrefixHash           uint64
+	planBusy                 bool
+	planReady                bool
+	planLast                 market.Bar
+	planBars                 []market.Bar
+	planGen                  int
+	planOld                  bool
+	planReplay               bool
+	calibration              chanCalibration
+}
+
+// chanCellState belongs to a chart cell, not the shared analysis engine.
+type chanCellState struct {
+	chanShort        bool
+	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
+	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short
+	chanForecastGen  int     // chart gen when chanForecastPick was chosen
+}
+
+// validateChanPrefix keeps the generic tail-update contract correct after a
+// historical correction, including a change older than the previous bar.
+func (s *series) validateChanPrefix(bars []market.Bar) {
+	if s.kind == "chan" && s.n > 0 && len(bars) >= s.n {
+		if analysisBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
+			s.n = 0
+		}
+	}
+}
+
+func (s *chanSeriesState) updateChanStructure(bars []market.Bar, old bool) {
+	s.chanInputHash = analysisBarsHash(bars)
+	s.chanPrefixHash = analysisBarsHash(bars[:max(0,len(bars)-1)])
+	s.structure = analyzeChan(bars, old)
+	s.bias = assessChan(bars, s.structure)
+}

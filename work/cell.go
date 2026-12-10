@@ -88,10 +88,7 @@ type cell struct {
 	indicators       []indicator
 	series           map[int64]*series
 	paneViews        map[int64]*paneView // the indicators' panes' prices
-	chanShort        bool
-	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
-	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short
-	chanForecastGen  int     // chart gen when chanForecastPick was chosen
+	chanCellState
 	waveDegree         wave.Degree
 	waveScenarioHidden [3]bool
 	waveDetailTab      int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence

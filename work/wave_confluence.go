@@ -90,6 +90,15 @@ type chanWaveConfluenceResult struct {
 
 // evaluateChanWaveConfluence reads Wave and Chan snapshots strictly read-only to assess structural confluence.
 func evaluateChanWaveConfluence(bars []market.Bar, symbol, interval string, chanS *series, waveRes *wave.AnalysisResult, waveDeg wave.Degree, weights *chanWaveWeights) chanWaveConfluenceResult {
+	var state *chanSeriesState
+	if chanS != nil {
+		state = &chanS.chanSeriesState
+	}
+	return evaluateAnalysisConfluence(bars, symbol, interval, state, waveRes, waveDeg, weights)
+}
+
+// evaluateAnalysisConfluence operates on analysis state, not the chart series.
+func evaluateAnalysisConfluence(bars []market.Bar, symbol, interval string, chanS *chanSeriesState, waveRes *wave.AnalysisResult, waveDeg wave.Degree, weights *chanWaveWeights) chanWaveConfluenceResult {
 	w := defaultChanWaveWeights()
 	if weights != nil {
 		w = *weights

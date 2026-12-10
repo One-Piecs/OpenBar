@@ -82,19 +82,21 @@ func makeSyntheticWaveResult(deg wave.Degree, status string, dir int, label stri
 
 func makeSyntheticChanSeries(dir int, longBias int, zoneState int, segFactor int, penState int, macdDir int, zoneLow, zoneHigh float64) *series {
 	return &series{
-		structure: chanChart{
-			segmentZones: []chanZone{{low: zoneLow, high: zoneHigh, first: 10, last: 50}},
-		},
-		bias: chanBias{
-			Long:    longBias,
-			State:   [3]int{zoneState, penState, macdDir},
-			Factors: [4]int{zoneState * 18, segFactor * 12, penState * 7, macdDir * 6},
-			Samples: 80,
-		},
-		evidence: chanConfluence{
-			MACDReady:      true,
-			MACDDirection:  macdDir,
-			PriceDirection: dir,
+		chanSeriesState: chanSeriesState{
+			structure: chanChart{
+				segmentZones: []chanZone{{low: zoneLow, high: zoneHigh, first: 10, last: 50}},
+			},
+			bias: chanBias{
+				Long:    longBias,
+				State:   [3]int{zoneState, penState, macdDir},
+				Factors: [4]int{zoneState * 18, segFactor * 12, penState * 7, macdDir * 6},
+				Samples: 80,
+			},
+			evidence: chanConfluence{
+				MACDReady:      true,
+				MACDDirection:  macdDir,
+				PriceDirection: dir,
+			},
 		},
 	}
 }
@@ -203,9 +205,11 @@ func TestChanWaveConfluenceWeightsCausalityAndZeroChanMutation(t *testing.T) {
 	origBias := bias
 
 	chanS := &series{
-		structure: chart,
-		bias:      bias,
-		evidence:  chanEvidence(bars, "BTCUSDT", "1d"),
+		chanSeriesState: chanSeriesState{
+			structure: chart,
+			bias:      bias,
+			evidence:  chanEvidence(bars, "BTCUSDT", "1d"),
+		},
 	}
 	fib := &wave.FibRuler{Direction: 1, Position: wave.FibPosition{State: "above"}, AvailableSince: "2025-03-10"}
 	w := makeSyntheticWaveResult(wave.Degree1D, "active", 1, "3", 105, 1, fib)

@@ -519,41 +519,7 @@ type series struct {
 	nativeKey string
 	nativeDone string
 	nativeBusy bool
-	structure                chanChart
-	bias                     chanBias
-	evidence                 chanConfluence
-	higher                   chanHigher
-	higherAsOf               int64
-	higherInput              *chanSnapshotInput
-	forecast                 chanForecast
-	forecastDraft            chanForecast
-	forecastKey              chanForecastCacheKey
-	forecastSnapshot         chanForecastSnapshot
-	forecastSnapshotKey      string
-	forecastSnapshotIdentity string
-	forecastPreferred        string
-	forecastReplay           map[string]chanForecastSnapshot
-	forecastReplayHistory    map[string][]chanForecastSnapshot
-	forecastReplayThrough    int64
-	forecastHistory          []chanForecastSnapshot
-	forecastHistoryOpen      bool
-	forecastSaveErr          string
-	breakout                 chanBreakout
-	flow                     market.SpotFlow
-	flowReady                bool
-	plans                    [2]chanPlan
-	planKey                  string
-	planScope                string
-	chanInputHash            uint64
-	chanPrefixHash           uint64
-	planBusy                 bool
-	planReady                bool
-	planLast                 market.Bar
-	planBars                 []market.Bar
-	planGen                  int
-	planOld                  bool
-	planReplay               bool
-	calibration              chanCalibration
+	chanSeriesState
 	wave                     *waveSeriesState
 	pineWaveKey              string
 	pineWaveBusy             bool
@@ -576,12 +542,8 @@ type series struct {
 func (s *series) update(k *indKind, params []float64, src string, bars []market.Bar, gen int, env pine.Env, envKey string, a *application) {
 	n := len(bars)
 	from := 0
-	if k.key == "chan" && s.kind == "chan" && s.n > 0 && n >= s.n {
-		// The prior newest bar may legitimately change or become closed.
-		// Only a changed prefix invalidates the normal tail-update contract.
-		if analysisBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
-			s.n = 0
-		}
+	if k.key == "chan" {
+		s.validateChanPrefix(bars)
 	}
 	var rev int64
 	if k.live != nil && a != nil {
@@ -596,10 +558,7 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 		from = s.n - 1
 	}
 	if k.key == "chan" {
-		s.chanInputHash = analysisBarsHash(bars)
-		s.chanPrefixHash = analysisBarsHash(bars[:max(0,n-1)])
-		s.structure = analyzeChan(bars, params[0] != 0)
-		s.bias = assessChan(bars, s.structure)
+		s.updateChanStructure(bars, params[0] != 0)
 		s.remember(k, params, src, bars, gen, from)
 		return
 	}
