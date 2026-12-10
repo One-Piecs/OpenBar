@@ -18,7 +18,7 @@ var marketVendorVisualBars = market.VendorVisualBars
 
 // Keep a bounded provisional chain per provider generation, and coalesce
 // redraw requests independently from the authoritative recovery worker.
-func(a *application)publishVendorForming(ctx context.Context,f *sharedFeed,e *marketSourceEpoch,b market.Bar,at int64){
+func(a *application)publishVendorForming(ctx context.Context,f *sharedFeed,e *marketSourceEpoch,b market.Bar,at int64,orders ...market.CandleStreamOrder){
 	if ctx.Err()!=nil||f.marketSource.Load()!=e||!e.endpointCurrent(){return}
 	// Publish immutable data immediately, not after unrelated queued UI
 	// work. The painter pins one pointer-derived sequence for its pass.
@@ -28,7 +28,7 @@ func(a *application)publishVendorForming(ctx context.Context,f *sharedFeed,e *ma
 	}else{
 		for{
 			old:=e.vendorForming.Load()
-			p:=nextVendorForming(old,b,at)
+			p:=nextVendorForming(old,b,at,orders...)
 			if p==nil{return}
 			if e.vendorForming.CompareAndSwap(old,p){break}
 		}

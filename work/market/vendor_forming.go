@@ -5,9 +5,18 @@ import (
 	"strings"
 )
 
+// CandleStreamOrder identifies a validated reliable frame, not an exchange
+// trade timestamp. The connection number is process-local, never a token.
+type CandleStreamOrder struct{
+	Connection uint64
+	Sequence uint64
+}
+func(o CandleStreamOrder) Valid()bool{return o.Connection!=0&&o.Sequence!=0}
+
 type VendorForming struct {
 	Bar Bar
 	At int64 // local stream receipt time, not exchange event time
+	Order CandleStreamOrder `json:",omitempty"`
 	Previous []VendorForming // immutable, ordered earlier actual frames
 }
 
@@ -15,12 +24,17 @@ const MaxVendorVisualBuckets=8
 
 // Retain actual observations, not a synthetic time grid. Same-bucket
 // updates share the immutable prefix; only rollover allocates a new prefix.
-func NextVendorForming(old *VendorForming,b Bar,at int64)*VendorForming{
-	if old!=nil&&(b.T<old.Bar.T||at<old.At){return nil}
-	p:=&VendorForming{Bar:b,At:at}
+func NextVendorForming(old *VendorForming,b Bar,at int64,orders ...CandleStreamOrder)*VendorForming{
+	var order CandleStreamOrder
+	if len(orders)>0{order=orders[0]}
+	if old!=nil{
+		if b.T<old.Bar.T||at<old.At{return nil}
+		if old.Order.Valid()&&order.Valid()&&(order.Connection!=old.Order.Connection||order.Sequence<=old.Order.Sequence){return nil}
+	}
+	p:=&VendorForming{Bar:b,At:at,Order:order}
 	if old==nil{return p}
 	if b.T==old.Bar.T{p.Previous=old.Previous;return p}
-	prev:=VendorForming{Bar:old.Bar,At:old.At}
+	prev:=VendorForming{Bar:old.Bar,At:old.At,Order:old.Order}
 	p.Previous=make([]VendorForming,0,min(len(old.Previous)+1,MaxVendorVisualBuckets-1))
 	p.Previous=append(p.Previous,old.Previous[max(0,len(old.Previous)-(MaxVendorVisualBuckets-2)):]...)
 	p.Previous=append(p.Previous,prev)

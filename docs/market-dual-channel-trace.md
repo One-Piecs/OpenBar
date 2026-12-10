@@ -105,3 +105,23 @@ preview receipt time only from a preceding matching preview_received
 record. Strict replay still rejects malformed JSON and dropped records;
 a truncated capture must be repaired into a separate analysis copy before
 replay, and any excluded tail documented.
+
+
+## Reliable ordering and quote fallback guard
+The fourth capture showed 138 previews sharing a receipt millisecond with
+the preceding forming frame. Carry a process-local connection identity and
+the validated reliable-v1 sequence through the display-only adapter.
+An accepted later sequence can advance a preview within the same
+millisecond, but cannot bypass the official event-time cut, bucket, session
+or closed-row checks. Sequences from different connections cannot be
+compared. Legacy unsequenced clients retain the prior receipt guard.
+
+A watch batch can also fall back while the candle subscription stays active.
+Recent, valid US overnight quotes are protected against untimed or
+other-session fallback observations at both the UI mailbox and merge.
+The two-minute freshness limit is retained; this is not an indefinite
+freeze or a claim that an untimed fallback becomes accurate after expiry.
+Explicit HubOff bypasses the UI guard. Other markets retain their previous
+behavior. Trace records distinguish watch fallback and rejected quote.
+No change to formal OHLCV, Hub aggregation, request cadence or embedded
+dependency is included.

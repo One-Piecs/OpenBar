@@ -131,10 +131,10 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			if sourceEpoch==nil{return}
 			lb.StreamChart(ctx,sym,iv,sourceEpoch.source,market.ChartStreamHooks{
 				Endpoint: sourceEpoch.endpoint,
-				Forming:func(b market.Bar,at int64){
+				FormingOrdered:func(b market.Bar,at int64,order market.CandleStreamOrder){
 					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&epoch.endpointCurrent()&&ctx.Err()==nil{
-						a.publishVendorForming(ctx,f,epoch,b,at)
-						if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"forming_received",Symbol:sym,Period:iv,At:at,Bar:&b})}
+						a.publishVendorForming(ctx,f,epoch,b,at,order)
+						if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"forming_received",Symbol:sym,Period:iv,At:at,Bar:&b,Frame:&market.VendorForming{Bar:b,At:at,Order:order}})}
 						if b.T>0&&b.V>0{
 							epoch.candles.observe(market.CandlePricePreview{T:b.T,Session:b.Session,HasTradeActivity:true},at)
 						}

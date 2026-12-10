@@ -292,3 +292,35 @@ func TestMarketMailboxPreservesRecoveryProvenance(t *testing.T){
 	batch,recovered=m.drainEvents()
 	if batch[q.Symbol].Last!=102||recovered[q.Symbol]{t.Fatal("new live provenance lost")}
 }
+
+
+// Reproduction of the captured 34.83 -> untimed 36.05 fallback.
+func TestMarketOvernightFallbackProtectsRecentSession(t *testing.T){
+	at:=time.Date(2026,12,10,7,15,41,0,time.UTC).UnixMilli()
+	current:=market.Ticker{Symbol:"US:SOXL",Last:34.83,ExchangeTime:at,HubSession:"Overnight"}
+	fallback:=market.Ticker{Symbol:current.Symbol,Last:36.05}
+	if !marketOvernightFallbackBlocked(current,fallback,at+1232){t.Fatal("untimed fallback overwrote active overnight price")}
+	fallback.ExchangeTime=at+1000;fallback.HubSession="Post"
+	if !marketOvernightFallbackBlocked(current,fallback,at+1232){t.Fatal("other-session quote overwrote active overnight price")}
+	fallback.HubSession="Overnight";fallback.Last=34.84
+	if marketOvernightFallbackBlocked(current,fallback,at+1232)||!marketQuoteAccepts(current,fallback){t.Fatal("valid recovery blocked")}
+	fallback.ExchangeTime=0;fallback.HubSession=""
+	if marketOvernightFallbackBlocked(current,fallback,at+120001){t.Fatal("stale quote blocked fallback indefinitely")}
+	current.Symbol="HK:00700";fallback.Symbol=current.Symbol
+	if marketOvernightFallbackBlocked(current,fallback,at+1232){t.Fatal("non-US behavior changed")}
+}
+
+func TestMarketSameMillisecondReliablePreviewOrder(t *testing.T){
+	base:=market.Bar{T:60_000,O:34.78,H:34.87,L:34.76,C:34.83,V:15357,Session:"Overnight"}
+	frame:=&marketVendorForming{Bar:base,At:75_820,Order:market.CandleStreamOrder{Connection:6,Sequence:5}}
+	p:=market.CandlePricePreview{T:60_000,At:75_000,ReceivedAt:75_820,Price:34.84,Session:"Overnight",Order:market.CandleStreamOrder{Connection:6,Sequence:6}}
+	got,ok:=marketVendorPricePreview(base,frame,&p,0,70_000,60_000,76_000,true)
+	if !ok||got.C!=34.84||got.O!=base.O||got.V!=base.V{t.Fatal("valid ordered preview blocked",got)}
+	for _,order:=range []market.CandleStreamOrder{{Connection:6,Sequence:5},{Connection:6,Sequence:4},{Connection:7,Sequence:6},{}}{
+		p.Order=order
+		if got,ok:=marketVendorPricePreview(base,frame,&p,0,70_000,60_000,76_000,true);ok||got!=base{t.Fatal("invalid or legacy tie accepted",order)}
+	}
+	p.Order=market.CandleStreamOrder{Connection:6,Sequence:6}
+	if _,ok:=marketVendorPricePreview(base,frame,&p,base.T,70_000,60_000,76_000,true);ok{t.Fatal("closed candle changed")}
+	if _,ok:=marketVendorPricePreview(base,frame,&p,0,75_000,60_000,76_000,true);ok{t.Fatal("official cut bypassed")}
+}

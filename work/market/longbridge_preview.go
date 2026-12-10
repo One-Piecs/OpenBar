@@ -10,6 +10,7 @@ import (
 type CandlePricePreview struct {
 	T, At int64
 	ReceivedAt int64 // local receipt on the candle subscription; zero for legacy observations
+	Order CandleStreamOrder `json:",omitempty"`
 	Price float64
 	Session string
 	HasTradeActivity bool

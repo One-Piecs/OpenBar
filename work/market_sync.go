@@ -21,6 +21,20 @@ func marketQuoteAccepts(current, incoming market.Ticker) bool {
 		(current.ExchangeTime == 0 || incoming.ExchangeTime >= current.ExchangeTime)
 }
 
+// An untimed fallback cannot establish the active US overnight price.
+// Protect only a recent valid overnight observation, not stale quotes
+// indefinitely. A timestamped same-session fallback may still recover.
+// Use the existing two-minute quote freshness bound and session calendar.
+func marketOvernightFallbackBlocked(current,incoming market.Ticker,now int64)bool{
+	if current.Symbol==""||current.Symbol!=incoming.Symbol||!market.IsUSStock(current.Symbol)||
+		!strings.EqualFold(current.HubSession,"overnight")||current.ExchangeTime<=0||
+		current.ExchangeTime<now-120_000||current.ExchangeTime>now+2_000||
+		current.Last<=0||math.IsNaN(current.Last)||math.IsInf(current.Last,0){return false}
+	if !market.IsUSOvernightTime(time.UnixMilli(current.ExchangeTime))||
+		!market.IsUSOvernightTime(time.UnixMilli(now)){return false}
+	return incoming.ExchangeTime<=0||!strings.EqualFold(incoming.HubSession,"overnight")
+}
+
 // applyMarketQuotes is called on the UI thread. Keep the price, extended
 // session state and alert input on the same accepted quote revision.
 func (a *application) applyMarketQuotes(batch map[string]market.Ticker) {
@@ -39,6 +53,12 @@ func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify b
 	now := time.Now()
 	for _, t := range batch {
 		previous:=a.quotes[t.Symbol]
+		if !a.set.HubOff&&marketOvernightFallbackBlocked(previous,t,now.UnixMilli()){
+			if market.MarketTraceEnabled(t.Symbol,""){
+				market.TraceMarket(market.MarketTraceRecord{Kind:"quote_rejected",Symbol:t.Symbol,At:now.UnixMilli(),EventAt:t.ExchangeTime,Price:t.Last,Session:t.HubSession,Reason:"overnight_fallback_unverified"})
+			}
+			continue
+		}
 		if !marketQuoteAccepts(previous, t) {
 			continue
 		}
@@ -84,7 +104,7 @@ func (m *marketQuoteMailbox) offerEvent(t market.Ticker,recovered bool) bool {
 		m.pending = make(map[string]market.Ticker)
 		m.recovered = make(map[string]bool)
 	}
-	if !marketQuoteAccepts(m.pending[t.Symbol], t) {
+	if marketOvernightFallbackBlocked(m.pending[t.Symbol],t,time.Now().UnixMilli())||!marketQuoteAccepts(m.pending[t.Symbol], t) {
 		return false
 	}
 	m.pending[t.Symbol] = t
@@ -380,7 +400,14 @@ func marketVendorPricePreview(last market.Bar,frame *marketVendorForming,p *mark
 	receivedAt:=p.ReceivedAt
 	if receivedAt==0{receivedAt=p.At}
 	if receivedAt<=verifiedAt||receivedAt>now+2_000{return last,false}
-	if frame!=nil&&frame.Bar.T>=last.T&&receivedAt<=frame.At{return last,false}
+	if frame!=nil&&frame.Bar.T>=last.T{
+		// Prefer proven connection-local order. A reconnect cannot compare
+		// its sequence with a former socket. Legacy frames retain the
+		// conservative strictly-later receipt requirement.
+		if p.Order.Valid()&&frame.Order.Valid(){
+			if p.Order.Connection!=frame.Order.Connection||p.Order.Sequence<=frame.Order.Sequence{return last,false}
+		}else if receivedAt<=frame.At{return last,false}
+	}
 	if !eth&&!strings.EqualFold(p.Session,"intraday"){return last,false}
 	return previewCandle(last,*p,period,now)
 }

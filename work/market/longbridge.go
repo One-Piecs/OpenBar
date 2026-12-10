@@ -1094,6 +1094,17 @@ func (h Longbridge) hubStreamEventsReady(ctx context.Context, symbol, interval s
 // forming receives actual provisional candle frames only, never cached
 // subscription snapshots, quote previews or legacy synthesized callbacks.
 func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, interval string, fn func(Bar,bool,int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar,int64), preview ...func(CandlePricePreview)) error {
+	var ordered func(Bar,int64,CandleStreamOrder)
+	if forming!=nil{ordered=func(b Bar,at int64,_ CandleStreamOrder){forming(b,at)}}
+	return h.hubStreamEventsReadyOrderedForming(ctx,symbol,interval,fn,repair,corrected,integrity,ready,ordered,preview...)
+}
+
+// One local identity for each accepted candle subscription. Never compare
+// wire sequences across connections, even when their timestamps coincide.
+var hubCandleStreamConnections atomic.Uint64
+
+func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symbol, interval string, fn func(Bar,bool,int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar,int64,CandleStreamOrder), preview ...func(CandlePricePreview)) error {
+	streamID:=hubCandleStreamConnections.Add(1)
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1210,6 +1221,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 		}
 		var v struct {
 			Type      string      `json:"type"`
+			Sequence string `json:"sequence"`
 			Candle    hubCandle   `json:"candlestick"`
 			Candles   []hubSnapshotCandle `json:"candlesticks"`
 			Confirmed bool        `json:"isConfirmed"`
@@ -1228,6 +1240,12 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 			return err
 		}
 		nowMs := hubNow().UnixMilli()
+		// streamOnce validated the reliable envelope and its sequence
+		// before invoking this callback. Legacy messages have no sequence.
+		var order CandleStreamOrder
+		if seq,err:=strconv.ParseUint(v.Sequence,10,64);err==nil&&seq>0{
+			order=CandleStreamOrder{Connection:streamID,Sequence:seq}
+		}
 		if v.Type == "capabilities" {
 			hasPreviewCapability = slices.Contains(v.Features, "candle_price_preview")
 			hasRepairCapability = slices.Contains(v.Features, "candle_reconcile_hint")
@@ -1264,6 +1282,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 		}
 		if v.Type == "candle_price_preview" && hasPreviewCapability && len(preview) != 0 && preview[0] != nil {
 			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok && p.At >= lastPreviewAt {
+				p.Order=order
 				lastPreviewAt, lastPreviewT = p.At,p.T
 				// Serialize the ownership transition with legacy publication.
 				// Cancel does not join the bridge while holding this lock.
@@ -1295,7 +1314,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 				state.mu.Unlock()
 				clearPreview(b.T)
 				if forming!=nil && !v.Confirmed && v.Symbol==hs && v.Period==interval{
-					forming(b,nowMs)
+					forming(b,nowMs,order)
 				}
 				emit(b, v.Confirmed && !v.Candle.Ambiguous, nowMs)
 			}

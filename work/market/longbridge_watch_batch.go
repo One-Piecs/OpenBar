@@ -73,6 +73,9 @@ func(m *hubWatchMember)fallback(ctx context.Context,h Longbridge,missing bool,fn
 			if ctx.Err()!=nil||q.Symbol!=m.id{return}
 			if missing&&(!m.active||m.seen){return}
 			if !missing&&m.active{return}
+			if MarketTraceEnabled(q.Symbol,""){
+				TraceMarket(MarketTraceRecord{Kind:"watch_fallback",Symbol:q.Symbol,EventAt:q.ExchangeTime,Price:q.Last,Session:q.HubSession,Reason:"watch_batch_fallback"})
+			}
 			fn(q)
 		})
 		if !hubWatchPause(ctx,3*time.Second){return}
