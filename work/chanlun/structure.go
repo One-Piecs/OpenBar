@@ -246,10 +246,47 @@ func chanDeveloping(lines []Leg, start int) Leg {
 	}
 	return Leg{lines[start].From, lines[best].To, chanExtent(lines[start : best+1]), lines[len(lines)-1].Known, false}
 }
-func Segments(lines []Leg) []Leg {
-	if len(lines) > 0 && !lines[len(lines)-1].Confirmed {
-		lines = lines[:len(lines)-1]
+// confirmedLegRuns visits contiguous, alternating runs without allocating or
+// silently splicing across a provisional, malformed or disconnected member.
+// Raw bar indices are the engine's time identity.
+func confirmedLegRuns(lines []Leg, visit func([]Leg)) {
+	start := -1
+	for i, l := range lines {
+		if !validConfirmedLeg(l) {
+			if start >= 0 { visit(lines[start:i]) }
+			start = -1
+			continue
+		}
+		if start >= 0 && !connectedLegs(lines[i-1], l) {
+			visit(lines[start:i])
+			start = -1
+		}
+		if start < 0 { start = i }
 	}
+	if start >= 0 { visit(lines[start:]) }
+}
+
+func validConfirmedLeg(l Leg) bool {
+	if !l.Confirmed || l.From.Index < 0 || l.From.Index >= l.To.Index || l.Known < l.To.Index ||
+		l.From.Price == l.To.Price { return false }
+	for _, p := range [...]Point{l.From, l.To, l.Span.Low, l.Span.High} {
+		if p.Index < l.From.Index || p.Index > l.To.Index || !Positive(p.Price) { return false }
+	}
+	return l.Span.Low.Price <= min(l.From.Price,l.To.Price) &&
+		l.Span.High.Price >= max(l.From.Price,l.To.Price)
+}
+
+func connectedLegs(a,b Leg) bool {
+	return a.To == b.From && (a.To.Price>a.From.Price)!=(b.To.Price>b.From.Price) && a.Known<=b.Known
+}
+
+func Segments(lines []Leg) []Leg {
+	var out []Leg
+	confirmedLegRuns(lines, func(run []Leg) { out = append(out, segmentsRun(run)...) })
+	return out
+}
+
+func segmentsRun(lines []Leg) []Leg {
 	positions := make(map[int]int, len(lines))
 	for j, l := range lines {
 		positions[l.From.Index] = j
@@ -297,9 +334,12 @@ func Segments(lines []Leg) []Leg {
 }
 
 func Zones(lines []Leg) []Zone {
-	if len(lines) > 0 && !lines[len(lines)-1].Confirmed {
-		lines = lines[:len(lines)-1]
-	}
+	var out []Zone
+	confirmedLegRuns(lines, func(run []Leg) { out = append(out, zonesRun(run)...) })
+	return out
+}
+
+func zonesRun(lines []Leg) []Zone {
 	var zones []Zone
 	for i := 0; i+2 < len(lines); {
 		lo, hi := chanTriple(lines[i:])

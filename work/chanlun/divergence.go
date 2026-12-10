@@ -39,26 +39,24 @@ func DivergenceSignals(bars []market.Bar, chart Chart) []DivergenceSignal {
 }
 
 func divergenceCandidates(hist []float64, segments []Leg) []DivergenceSignal {
-	var lines []Leg
-	var areas []float64
-	for _, l := range segments {
-		if !l.Confirmed {
-			continue
-		}
-		if l.From.Index < 0 || l.To.Index <= l.From.Index || l.To.Index >= len(hist) ||
-			l.Known < l.To.Index || l.Known >= len(hist) || l.From.Price <= 0 || l.To.Price <= 0 ||
-			math.IsNaN(l.From.Price) || math.IsNaN(l.To.Price) || math.IsInf(l.From.Price, 0) || math.IsInf(l.To.Price, 0) ||
-			l.From.Price == l.To.Price {
-			// Do not bridge an invalid or not-yet-known confirmed segment.
-			lines, areas = nil, nil
-			continue
-		}
-		area := 0.0
+	var out []DivergenceSignal
+	confirmedLegRuns(segments, func(lines []Leg) {
+		// An out-of-history confirmation cuts the visible prefix. Keep
+		// observations already confirmed before the cutoff.
+		end := 0
+		for end < len(lines) && lines[end].Known < len(hist) { end++ }
+		out = append(out, divergenceRun(hist, lines[:end])...)
+	})
+	return out
+}
+
+func divergenceRun(hist []float64, lines []Leg) []DivergenceSignal {
+	if len(lines) < 3 { return nil }
+	areas := make([]float64, len(lines))
+	for i, l := range lines {
 		for _, v := range hist[l.From.Index:l.To.Index+1] {
-			area += math.Abs(v)
+			areas[i] += math.Abs(v)
 		}
-		lines = append(lines, l)
-		areas = append(areas, area)
 	}
 	var out []DivergenceSignal
 	for i := 2; i < len(lines); i++ {

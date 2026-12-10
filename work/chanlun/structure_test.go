@@ -72,3 +72,32 @@ func TestChanReferenceHistory(t *testing.T) {
 		}
 	}
 }
+
+
+func TestChanConfirmedRunBoundaries(t *testing.T) {
+	// Each side alone has only two pens, so joining over the boundary
+	// would manufacture a center and possibly a segment.
+	for _, kind := range []string{"provisional", "disconnected", "same-direction", "bad-range", "future-order"} {
+		t.Run(kind,func(t *testing.T){
+			lines := chanTestLegs(10,20,12,22,14,24)
+			switch kind {
+			case "provisional": lines[2].Confirmed=false
+			case "disconnected": lines[2].From.Price=11; lines[2].Span.Low=lines[2].From
+			case "same-direction": lines[2].From,lines[2].To=lines[2].To,lines[2].From
+			case "bad-range": lines[2].Span.Low.Price=30
+			case "future-order": lines[2].Known=lines[1].Known-1
+			}
+			for _, z := range Zones(lines) {
+				if z.First < lines[2].From.Index && z.Last > lines[2].To.Index {
+					t.Fatalf("zone crossed invalid constituent: %+v", z)
+				}
+			}
+		})
+	}
+	lines := chanTestLegs(10,20,12,22,14,24,16,26)
+	lines[3].Confirmed=false
+	zones := Zones(lines)
+	if len(zones)!=2 || zones[0].First!=0 || zones[0].Last!=15 || zones[1].First!=20 || zones[0].Broken {
+		t.Fatalf("valid runs lost or gap treated as price breakout: %+v",zones)
+	}
+}

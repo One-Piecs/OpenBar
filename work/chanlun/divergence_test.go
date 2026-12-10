@@ -42,3 +42,19 @@ func TestChanDivergenceTrendContext(t *testing.T) {
 	up[1].Low=12
 	if divergenceTrend(up,0,7,true) {t.Fatal("touching centers are not separated")}
 }
+
+
+func TestChanDivergenceRunAndPrefix(t *testing.T) {
+	lines := []Leg{signalLeg(0,2,100,120,3,true),signalLeg(2,4,120,110,5,true),signalLeg(4,6,110,125,8,true),
+		signalLeg(6,8,125,115,10,true),signalLeg(8,10,115,130,12,true)}
+	hist := []float64{10,10,10,1,2,2,2,1,0.1,0.1,0.1,1,1}
+	first := divergenceCandidates(hist[:9],lines)
+	full := divergenceCandidates(hist,lines)
+	if len(first)!=1 || len(full)<1 || full[0]!=first[0] {t.Fatalf("confirmed observation lost or rewritten: prefix=%+v full=%+v",first,full)}
+	lines[1].Confirmed=false
+	if got:=divergenceCandidates(hist[:9],lines);len(got)!=0 {t.Fatalf("provisional constituent bridged: %+v",got)}
+	lines[1].Confirmed=true
+	lines[2].From.Price=109
+	lines[2].Span.Low=lines[2].From
+	if got:=divergenceCandidates(hist[:9],lines);len(got)!=0 {t.Fatalf("disconnected constituent bridged: %+v",got)}
+}
