@@ -125,3 +125,22 @@ Explicit HubOff bypasses the UI guard. Other markets retain their previous
 behavior. Trace records distinguish watch fallback and rejected quote.
 No change to formal OHLCV, Hub aggregation, request cadence or embedded
 dependency is included.
+
+
+## Fifth capture: carry-forward placeholder across REST cut
+
+The fifth paired capture contains a valid same-bucket positive-volume
+forming observation followed by a flat zero-volume REST row. The request
+cut is not a vendor trade watermark. Preserve that reliable observation
+for provisional display when the official row is a valid flat zero-volume
+placeholder and the cut is in the current bucket. The existing strict cut
+remains for unsequenced frames and non-placeholder conflicts. The new rule
+does not synthesize a trade, override canonical history, change the price
+preview gate, or change the sealed-row policy.
+
+Offline projection comparison on the fifth uploaded capture (not committed):
+46,666 projections, zero baseline reproduction differences, 698 changed
+placeholder projections from five frame/cut pairs. Valid overnight price
+mismatches 9,546 -> 8,946; longest continuous mismatch 5,093 -> 3,890 ms;
+quote changes with unchanged visual close remain 50. These are offline
+candidate results, not a new live test. No new Hub build is needed.

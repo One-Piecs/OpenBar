@@ -283,7 +283,13 @@ func TestMarketVendorFirstTradeReplacesZeroVolumePlaceholder(t *testing.T){
 		visual,ok:=a.marketPreviewBars(a.bars,72_000)
 		if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatalf("session=%s visual=%+v ok=%v canonical=%+v",tc.session,visual,ok,a.bars)}
 		e.vendorTailChangedAt=72_000
-		if _,ok:=a.marketPreviewBars(a.bars,73_000);ok{t.Fatal("pre-cut frame replaced zero-volume vendor row")}
+		if _,ok:=a.marketPreviewBars(a.bars,73_000);ok{t.Fatal("unsequenced pre-cut frame replaced zero-volume vendor row")}
+		// A validated reliable forming frame with actual volume is stronger
+		// display evidence than a flat carry-forward seed, even if the
+		// request for that seed started after the frame arrived.
+		e.vendorForming.Store(&marketVendorForming{Bar:b,At:71_000,Order:market.CandleStreamOrder{Connection:1,Sequence:5}})
+		visual,ok=a.marketPreviewBars(a.bars,73_000)
+		if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatal("reliable pre-cut trade lost behind placeholder",visual)}
 		e.vendorTailChangedAt=70_000
 		b.V=0
 		e.vendorForming.Store(&marketVendorForming{Bar:b,At:71_000})
@@ -511,5 +517,36 @@ func TestMarketVendorConflictingOpenProjectionOnly(t *testing.T){
 		b.Session="Post";if session=="Post"{b.Session="Pre"};frame.Bar=b
 		got,ok,_=marketVendorVisualBars(rows,frame,0,70_000,60_000,77_000,true)
 		if ok||got[0]!=base{t.Fatal("cross-session overwrite")}
+	}
+}
+
+
+func TestMarketVendorReliablePlaceholderAcrossRESTCut(t *testing.T){
+	for _,tc:=range []struct{session string;eth bool}{{"Intraday",false},{"Intraday",true},{"Pre",true},{"Post",true},{"Overnight",true}}{
+		// Reduced fifth-capture case, relative times; no raw capture.
+		base:=market.Bar{T:60_000,O:34.68,H:34.68,L:34.68,C:34.68,Session:tc.session}
+		b:=market.Bar{T:60_000,O:34.69,H:34.69,L:34.69,C:34.69,V:208,Session:tc.session}
+		frame:=marketVendorForming{Bar:b,At:60_714,Order:market.CandleStreamOrder{Connection:7,Sequence:5}}
+		rows:=[]market.Bar{base}
+		for _,cut:=range []int64{60_714,63_132}{
+			got,ok,reason:=marketVendorVisualBars(rows,&frame,0,cut,60_000,63_367,tc.eth)
+			if !ok||got[0]!=b||rows[0]!=base||frame.Bar!=b||reason!=""{t.Fatalf("session %s cut %d: %v %v %s",tc.session,cut,got,ok,reason)}
+		}
+		for _,bad:=range []struct{name string;official market.Bar;frame marketVendorForming;closed,cut,now int64;eth bool}{
+			{"sealed",base,frame,base.T,63_132,63_367,tc.eth},
+			{"elapsed",base,frame,0,63_132,120_000,tc.eth},
+			{"future cut",base,frame,0,120_000,63_367,tc.eth},
+			{"nonzero official volume",func()market.Bar{x:=base;x.V=1;return x}(),frame,0,63_132,63_367,tc.eth},
+			{"nonflat official",func()market.Bar{x:=base;x.H=34.70;return x}(),frame,0,63_132,63_367,tc.eth},
+			{"legacy",base,marketVendorForming{Bar:b,At:frame.At},0,63_132,63_367,tc.eth},
+			{"no trade",base,func()marketVendorForming{x:=frame;x.Bar.V=0;return x}(),0,63_132,63_367,tc.eth},
+			{"wrong session",base,func()marketVendorForming{x:=frame;x.Bar.Session="Pre";if tc.session=="Pre"{x.Bar.Session="Post"};return x}(),0,63_132,63_367,true},
+			{"previous bucket",base,func()marketVendorForming{x:=frame;x.Bar.T=1;return x}(),0,63_132,63_367,tc.eth},
+			{"missing bucket",base,func()marketVendorForming{x:=frame;x.Bar.T=180_000;return x}(),0,63_132,63_367,tc.eth},
+		}{
+			input:=[]market.Bar{bad.official}
+			got,ok,reason:=marketVendorVisualBars(input,&bad.frame,bad.closed,bad.cut,60_000,bad.now,bad.eth)
+			if ok||len(got)!=1||got[0]!=bad.official||input[0]!=bad.official||reason==""{t.Fatalf("session %s %s: %v %v %s",tc.session,bad.name,got,ok,reason)}
+		}
 	}
 }

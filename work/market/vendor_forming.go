@@ -47,6 +47,19 @@ func VendorFormingEligible(last Bar,p VendorForming,verifiedAt,period,now int64,
 	return VendorFormingRejection(last,p,verifiedAt,period,now,eth)==""
 }
 
+// A flat zero-volume official row is a possible carry-forward placeholder.
+// Its REST request cut is not evidence that it contains any trade. An
+// already-observed actual forming row may remain visible across that cut
+// only with reliable stream identity and a cut inside the same bucket.
+// Legacy/unsequenced observations retain the existing strict receipt gate.
+// This is a display decision, never a vendor history correction.
+func vendorPlaceholderTrade(last Bar,p VendorForming,verifiedAt,period int64)bool{
+	b:=p.Bar
+	if b.T!=last.T||last.V!=0||last.O!=last.H||last.O!=last.L||last.O!=last.C||b.V<=0{return false}
+	if p.At>verifiedAt{return true}
+	return ValidVendorClosed(last)&&p.Order.Valid()&&verifiedAt>=last.T&&verifiedAt<last.T+period
+}
+
 // Keep the rejection reason in the same predicate used by the painter,
 // so copied diagnostics cannot accidentally report a different policy.
 func VendorFormingRejection(last Bar,p VendorForming,verifiedAt,period,now int64,eth bool)string{
@@ -70,7 +83,7 @@ func VendorFormingRejection(last Bar,p VendorForming,verifiedAt,period,now int64
 	if !strings.EqualFold(b.Session,last.Session){return "SESSION_MISMATCH"}
 	// Only a flat zero-volume seed is a possible carry-forward placeholder.
 	// Keep non-flat vendor ranges protected even if volume happens to be zero.
-	if last.V==0&&last.O==last.H&&last.O==last.L&&last.O==last.C&&b.V>0&&p.At>verifiedAt{return ""}
+	if vendorPlaceholderTrade(last,p,verifiedAt,period){return ""}
 	if b.O!=last.O{
 		// Different official/stream opening cuts cannot establish a new
 		// authoritative open. A newer forming observation may still
@@ -123,7 +136,7 @@ func VendorVisualBars(bars []Bar,p *VendorForming,closedThrough,verifiedAt,perio
 		r:=VendorFormingDisplayRejection(last,&row,closedThrough,verifiedAt,period,checkNow,eth)
 		if newest{reason=r}
 		if r!=""{return}
-		placeholder:=last.V==0&&last.O==last.H&&last.O==last.L&&last.O==last.C&&b.V>0&&row.At>verifiedAt
+		placeholder:=vendorPlaceholderTrade(last,row,verifiedAt,period)
 		if b.T==last.T&&!placeholder&&(b.O!=last.O||b.H<last.H||b.L>last.L){
 			// Projection only. A conflicting aggregate is not a replacement
 			// OHLCV record. Keep the official open and volume, preserve both
