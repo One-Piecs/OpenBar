@@ -148,36 +148,33 @@ func (s *chanForecastSnapshot) advance(b market.Bar) {
 			s.FirstTarget = s.FirstTarget || target1
 		}
 	} else {
-		touch := b.L <= side.ZoneHigh && b.H >= side.ZoneLow
 		inside := b.C >= side.ZoneLow && b.C <= side.ZoneHigh
 		retest := side.TriggerRule == "touch-then-close-above" || side.TriggerRule == "touch-then-close-below"
-		if retest && touch {
-			s.Touched = true
-		}
-		trigger := false
+		condition := long && s.PreviousClose < side.TriggerPrice && b.C >= side.TriggerPrice ||
+			!long && s.PreviousClose > side.TriggerPrice && b.C <= side.TriggerPrice
 		if retest {
-			trigger = s.Touched && inside && (long && b.C >= side.TriggerPrice || !long && b.C <= side.TriggerPrice)
-		} else {
-			cross := long && s.PreviousClose < side.TriggerPrice && b.C >= side.TriggerPrice ||
-				!long && s.PreviousClose > side.TriggerPrice && b.C <= side.TriggerPrice
-			trigger = cross && inside
-			if cross && !inside {
-				s.end("entry-missed", b, "invalidated")
-			}
+			// Match the reference journal: the touch and confirming close
+			// belong to this candle. Keep Touched for legacy saved metadata.
+			touch := long && b.L <= side.ZoneHigh || !long && b.H >= side.ZoneLow
+			s.Touched = s.Touched || touch
+			condition = touch && (long && b.C >= side.TriggerPrice || !long && b.C <= side.TriggerPrice)
 		}
 		switch {
-		case s.terminal():
-		case trigger && stop:
+		case condition && stop:
 			s.end("entry-stop-same-bar", b, "invalidated")
-		case trigger && target1:
+		case condition && target1:
 			s.end("entry-target-same-bar", b, "invalidated")
-		case trigger:
-			s.Status = "triggered"
-			s.FirstTarget = target1
-		case retest && s.Touched && stop:
+		case stop:
 			s.end("stop-before-entry", b, "invalidated")
+		case condition && !inside:
+			s.end("entry-missed", b, "invalidated")
 		case target1:
 			s.end("target-before-entry", b, "invalidated")
+		case condition && inside:
+			s.Status = "triggered"
+		case s.Evaluated+1 >= chanForecastWaitingBars:
+			// Reuse the established persisted terminal status.
+			s.end("expired", b, "invalidated")
 		}
 	}
 	s.Evaluated++
@@ -225,6 +222,7 @@ func (s *chanForecastSnapshot) resume(bars []market.Bar) (changed bool) {
 	return false
 }
 
+const chanForecastWaitingBars = 12
 const chanForecastSnapshotVersion = 1
 
 type chanForecastSnapshotFile struct {
@@ -384,7 +382,9 @@ func chanForecastSnapshotReason(reason string) string {
 	case "stop-target-same-bar":
 		return "同一根K线触及止损与止盈，顺序不明"
 	case "stop-before-entry":
-		return "入场前回踩触及失效价"
+		return "入场前触及失效价"
+	case "expired":
+		return "12根已收盘K线未触发，预判到期"
 	case "target-before-entry":
 		return "入场前已触及第一止盈"
 	case "history-changed":

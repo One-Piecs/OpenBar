@@ -77,7 +77,7 @@ func TestForecastSnapshotAdvanceAndAmbiguity(t *testing.T) {
 	}{
 		{"long trigger", "long", "close-above", market.Bar{T: 2000, O: 100, H: 103, L: 99, C: 102, V: 1}, "triggered", ""},
 		{"short trigger", "short", "close-below", market.Bar{T: 2000, O: 100, H: 101, L: 97, C: 98, V: 1}, "triggered", ""},
-		{"breakout below stop before entry", "long", "close-above", market.Bar{T: 2000, O: 100, H: 101, L: 97, C: 99, V: 1}, "waiting", ""},
+		{"breakout below stop before entry", "long", "close-above", market.Bar{T: 2000, O: 100, H: 101, L: 97, C: 99, V: 1}, "invalidated", "stop-before-entry"},
 		{"entry and stop", "long", "close-above", market.Bar{T: 2000, O: 100, H: 103, L: 97, C: 102, V: 1}, "invalidated", "entry-stop-same-bar"},
 		{"entry and first target", "long", "close-above", market.Bar{T: 2000, O: 100, H: 106, L: 99, C: 102, V: 1}, "invalidated", "entry-target-same-bar"},
 		{"missed", "long", "close-above", market.Bar{T: 2000, O: 100, H: 104, L: 99, C: 104, V: 1}, "invalidated", "entry-missed"},
@@ -395,5 +395,91 @@ func TestForecastSnapshotViewSelectionDoesNotIssue(t *testing.T) {
 	}
 	if s.forecastSnapshotKey != "" {
 		t.Fatal("unpublished alternative displayed as frozen")
+	}
+}
+
+
+func TestForecastSnapshotExpiryReference(t *testing.T) {
+	for _, direction := range []string{"long", "short"} {
+		for _, triggerOnLast := range []bool{false, true} {
+			rule := "close-above"
+			if direction == "short" {
+				rule = "close-below"
+			}
+			s, bars := snapshotFixture(t, direction, rule)
+			original := s.selectedSide()
+			s.Created = 2500
+			bars = append(bars, market.Bar{T: 2000, O: 100, H: 111, L: 89, C: 100, V: 1})
+			for i := 0; i < 11; i++ {
+				bars = append(bars, market.Bar{T: int64(3000+i*1000), O: 100, H: 101, L: 99, C: 100, V: 1})
+			}
+			if !s.resume(bars) || s.Status != "waiting" || s.Evaluated != 11 {
+				t.Fatalf("early expiry: %+v", s)
+			}
+			last := market.Bar{T: 14000, O: 100, H: 101, L: 99, C: 100, V: 1}
+			if triggerOnLast {
+				if direction == "long" {
+					last.H, last.C = 103, 102
+				} else {
+					last.L, last.C = 97, 98
+				}
+			}
+			bars = append(bars, last)
+			if !s.resume(bars) || s.Evaluated != 12 {
+				t.Fatalf("twelfth bar not evaluated: %+v", s)
+			}
+			if triggerOnLast {
+				if s.Status != "triggered" {
+					t.Fatalf("valid last-bar trigger lost: %+v", s)
+				}
+				s.advance(market.Bar{T: 15000, O: 100, H: 101, L: 99, C: 100, V: 1})
+				if s.Status != "triggered" {
+					t.Fatal("triggered record expired")
+				}
+			} else {
+				if !s.terminal() || s.Reason != "expired" || s.Ended != last.T || !s.valid() {
+					t.Fatalf("expiry invalid: %+v", s)
+				}
+				if s.resume(append(bars, market.Bar{T: 15000, O: 100, H: 101, L: 99, C: 100, V: 1})) {
+					t.Fatal("expired record advanced")
+				}
+				var store chanForecastSnapshotStore
+				path := filepath.Join(t.TempDir(), "expiry.json")
+				key := chanForecastSnapshotKey(s.Symbol, s.Interval, s.Old, s.RTH, s.Side)
+				store.load(path)
+				if err := store.put(key, s); err != nil {
+					t.Fatal(err)
+				}
+				var restored chanForecastSnapshotStore
+				restored.load(path)
+				if got := restored.entries[key]; got.Reason != "expired" || !got.terminal() {
+					t.Fatal("expiry not persisted")
+				}
+			}
+			if got := s.selectedSide(); got.ZoneLow != original.ZoneLow || got.InvalidationPrice != original.InvalidationPrice {
+				t.Fatal("frozen levels changed")
+			}
+		}
+	}
+}
+
+func TestForecastSnapshotReferencePrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, side, rule string
+		bar market.Bar
+		reason string
+	}{
+		{"short stop", "short", "close-below", market.Bar{T:2000,O:100,H:103,L:99,C:101,V:1}, "stop-before-entry"},
+		{"stop before missed", "long", "close-above", market.Bar{T:2000,O:100,H:104,L:97,C:104,V:1}, "entry-stop-same-bar"},
+		{"retest skipped zone", "long", "touch-then-close-above", market.Bar{T:2000,O:100,H:104,L:100,C:104,V:1}, "entry-missed"},
+		{"retest skipped zone short", "short", "touch-then-close-below", market.Bar{T:2000,O:100,H:100,L:96,C:96,V:1}, "entry-missed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, bars := snapshotFixture(t, tc.side, tc.rule)
+			s.resume(append(bars, tc.bar))
+			if s.Status != "invalidated" || s.Reason != tc.reason {
+				t.Fatalf("got %s / %s", s.Status, s.Reason)
+			}
+		})
 	}
 }

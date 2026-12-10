@@ -27,6 +27,8 @@ var en = map[string]string{
 	"同一根K线触发入场与止损，顺序不明": "Entry and stop occurred in the same candle; order unknown",
 	"同一根K线触发入场与止盈，顺序不明": "Entry and target occurred in the same candle; order unknown",
 	"同一根K线触及止损与止盈，顺序不明": "Stop and target occurred in the same candle; order unknown",
+	"12根已收盘K线未触发，预判到期": "Forecast expired after 12 closed candles without confirmation",
+	"入场前触及失效价": "Invalidation price reached before entry",
 	"入场前回踩触及失效价":        "Retest reached the invalidation price before entry",
 	"入场前已触及第一止盈":        "Target 1 reached before entry",
 	"历史K线发生修正":          "Historical candles were corrected",
