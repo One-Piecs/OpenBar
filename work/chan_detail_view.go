@@ -161,6 +161,9 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		ui.Text(c, lang.T("当前方案（价位已冻结）")).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			chanBadge(c, lang.T(chanForecastSnapshotStatus(snapshot.Status)), k.accent, k.accent.Alpha(0.14))
+			if !fresh && !snapshot.terminal() {
+				chanBadge(c,lang.T("行情待核对 · 跟踪暂停"),k.amber,k.amber.Alpha(0.16))
+			}
 			if snapshot.FirstTarget && !snapshot.terminal() {
 				chanBadge(c, lang.T("第一止盈已到"), k.upInk, k.up.Alpha(0.14))
 			}

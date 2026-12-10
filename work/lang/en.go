@@ -126,6 +126,7 @@ var en = map[string]string{
 	"需先重返区间": "Must first return to range",
 	"回试边界 %s · 进一步失效边界 %s": "Retest boundary %s · further invalidation %s",
 	"条件路径仅为几何示意，无固定时间、无到达保证；不改变冻结方案。": "Conditional geometry only; no fixed timing or guarantee. Frozen setups remain unchanged.",
+	"行情待核对 · 跟踪暂停": "Data awaiting verification · tracking paused",
 	"缠论价位面板": "Chan levels panel",
 	"缠论预判策略": "Chan Outlook Strategy",
 	"正在计算缠论历史回测…": "Calculating historical Chan backtest…",

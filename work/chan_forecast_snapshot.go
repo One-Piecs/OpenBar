@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
+	"sort"
+	"strings"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +26,7 @@ type chanForecastSnapshot struct {
 	InputFirst int64 `json:"inputFirst,omitempty"`
 	InputCount int `json:"inputCount,omitempty"`
 	InputHash uint64 `json:"inputHash,omitempty"`
+	InputPriceHash uint64 `json:"inputPriceHash,omitempty"`
 	Forecast         chanForecast
 	Status           string // waiting, triggered, invalidated, target
 	Reason           string
@@ -114,6 +118,7 @@ func (s *chanForecastSnapshot) setCheckpoint(bars []market.Bar) {
 	last := bars[len(bars)-1]
 	s.Through, s.Last = last.T, savedBarFrom(last)
 	s.InputFirst,s.InputCount,s.InputHash=bars[0].T,len(bars),chanBarsHash(bars)
+	s.InputPriceHash=chanForecastPriceHash(bars)
 	start := max(0, len(bars)-chanPlanTailBars)
 	s.Tail = make([]savedChanBar, 0, len(bars)-start)
 	for _, b := range bars[start:] {
@@ -201,14 +206,22 @@ func (s *chanForecastSnapshot) resume(bars []market.Bar) (changed bool) {
 		s.end("history-unavailable", bars[len(bars)-1], "invalidated")
 		return true
 	}
-	if s.Scope!="" && !chanCheckpointMatches(bars,s.InputFirst,s.Through,s.InputCount,s.InputHash){
+	priceOnly:=strings.HasPrefix(s.Scope,"hub-")&&s.InputPriceHash!=0&&chanForecastPriceCheckpointMatches(bars,*s)
+	if s.Scope!="" && !priceOnly && !chanCheckpointMatches(bars,s.InputFirst,s.Through,s.InputCount,s.InputHash){
 		reason:="history-changed"
 		if bars[0].T>s.InputFirst || s.InputCount==0{reason="history-unavailable"}
 		s.end(reason,bars[len(bars)-1],"invalidated")
 		return true
 	}
 	for i, j := at, len(s.Tail)-1; i >= 0 && j >= 0; i, j = i-1, j-1 {
-		if savedBarFrom(bars[i]) != s.Tail[j] {
+		current:=savedBarFrom(bars[i])
+		if priceOnly {
+			// Volume and session labels can be repaired without changing
+			// the observed OHLC or frozen geometry. The original audit
+			// and event rows remain immutable.
+			current.V,current.S=s.Tail[j].V,s.Tail[j].S
+		}
+		if current != s.Tail[j] {
 			s.end("history-changed", bars[len(bars)-1], "invalidated")
 			return true
 		}
@@ -466,10 +479,6 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	if len(bars) == 0 {
 		return
 	}
-	if a.marketHistoryUncertain(){
-		s.forecast.Status="insufficient"
-		return // do not advance an existing frozen forecast on uncertain data
-	}
 	if a.replay.active && bars[len(bars)-1].T < s.forecastReplayThrough {
 		s.forecastReplay = nil
 		s.forecastReplayHistory = nil
@@ -504,11 +513,11 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		snap, exists := entries[key]
 		exists = exists && snap.valid()
 		changed := false
-		if exists && fresh && snap.resume(bars) {
+		if exists && fresh && last.T>=snap.Through && snap.resume(bars) {
 			changed = true
 		}
 		var previous *chanForecastSnapshot
-		renew := !exists || snap.terminal() && last.T > snap.Forecast.LastClosedTime
+		renew := !exists || snap.terminal() && last.T > snap.Forecast.LastClosedTime && last.T>=snap.Through
 		// A correction/gap ends the old record; never move its frozen levels.
 		// Wait for a later valid closed bar, not a confirmation button.
 		if exists && (snap.Reason == "history-changed" || snap.Reason == "history-unavailable") {
@@ -577,4 +586,25 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		s.forecastHistory = history[key]
 		s.forecast = record.Forecast
 	}
+}
+
+
+// Separate a frozen plan's price-event checkpoint from the complete
+// publication OHLCV/session fingerprint. A metadata repair is not a
+// price event; a price correction or missing timestamp remains strict.
+func chanForecastPriceHash(bars []market.Bar)uint64{
+	h:=uint64(14695981039346656037)
+	for _,b:=range bars{
+		for _,v:=range []uint64{uint64(b.T),math.Float64bits(b.O),math.Float64bits(b.H),math.Float64bits(b.L),math.Float64bits(b.C)}{
+			h=(h^v)*1099511628211
+		}
+	}
+	return h
+}
+
+func chanForecastPriceCheckpointMatches(bars []market.Bar,s chanForecastSnapshot)bool{
+	if s.InputCount<=0||s.InputFirst<=0||s.Through<s.InputFirst||s.InputPriceHash==0{return false}
+	i:=sort.Search(len(bars),func(i int)bool{return bars[i].T>=s.InputFirst})
+	j:=sort.Search(len(bars),func(i int)bool{return bars[i].T>=s.Through})
+	return i<len(bars)&&j<len(bars)&&bars[i].T==s.InputFirst&&bars[j].T==s.Through&&j-i+1==s.InputCount&&chanForecastPriceHash(bars[i:j+1])==s.InputPriceHash
 }
