@@ -174,6 +174,7 @@ type application struct {
 	// are those followed, by market.
 	liqsOf func(sym string) (liqSource, bool)
 	liqs   map[string]*liqFeed
+	liqNow func() time.Time // clock for liquidation receipt and pace; time.Now in production
 	// booksOf is where a market's whole order book streams from: false for
 	// one without, whose panel polls. A field, for the tests.
 	booksOf func(sym string) (bookStreamer, bool)
@@ -366,6 +367,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		noteID:         maxNoteID(set.Notes),
 		alertPrev:      map[string]float64{},
 		liqs:           map[string]*liqFeed{},
+		liqNow:         time.Now,
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
 		indAlertSeries: map[int64]*series{},

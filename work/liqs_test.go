@@ -36,6 +36,10 @@ func TestLiquidationPane(t *testing.T) {
 	a := perpApp()
 	a.open("BTCUSDT.P", "1m")
 	a.loading, a.bars, a.stream = false, fakeBars(600, 60_000), live
+	// Fix the exchange-event and receipt clock inside the newest chart bar
+	// and 15s bucket. UI work must not move the test across a bucket boundary.
+	now := a.bars[599].T + 10_000
+	a.liqNow = func() time.Time { return time.UnixMilli(now) }
 	feed := fakeLiqs{make(chan market.ForceOrder)}
 	a.liqsOf = func(sym string) (liqSource, bool) { return feed, binancePerp(sym) }
 	posts := make(chan func(), 64)
@@ -55,7 +59,6 @@ func TestLiquidationPane(t *testing.T) {
 	if f == nil {
 		t.Fatal("no stream followed")
 	}
-	now := time.Now().UnixMilli()
 	price := a.bars[599].C
 	// send tells of o, and runs what comes in after till it is quiet: the
 	// watchlist's work comes in too.
@@ -72,7 +75,7 @@ func TestLiquidationPane(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	// Within the newest bar, which a new minute may have begun just now.
+	// Within the newest bar and the same fixed 15s bucket.
 	recent := func(ago int64) int64 { return max(now-ago, a.bars[599].T) }
 	long := market.ForceOrder{Symbol: "BTCUSDT.P", T: recent(2000), Sell: true, Price: price, Qty: 300_000 / price}
 	send(long)
@@ -98,6 +101,14 @@ func TestLiquidationPane(t *testing.T) {
 		f.list = append([]deriv.Liquidation{{ID: "x", T: now/15_000*15_000 - i*15_000, Long: true, Price: price, Qty: 1, Notional: 20_000}}, f.list...)
 	}
 	f.rev++
+	if got := liqPace(f, 15_000, now); got != deriv.Cascade {
+		t.Fatalf("fixture must produce a 15s cascade: %v", got)
+	}
+	// The next bucket is quiet; the old wall-clock-based fixture could
+	// accidentally render this state instead of the expected cascade.
+	if got := liqPace(f, 15_000, now/15_000*15_000+15_000); got != deriv.Quiet {
+		t.Fatalf("next 15s bucket must be quiet: %v", got)
+	}
 	tt.Frame()
 	if !tt.HasText("连环") {
 		t.Fatal("no cascade")
