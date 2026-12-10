@@ -12,7 +12,8 @@ import(
 // Compare charts share the provider boundary, but never send trading
 // signals. Only the UI thread reads/writes cs.marketSource or cs.Bars.
 func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,sym,iv string,cs *compareSeries,alive func()bool,stop context.CancelFunc){
-	rows,source,err:=lb.ChartSeed(ctx,sym,iv)
+	initialEndpoint := &market.ChartEndpointScope{}
+	rows,source,err:=lb.ChartSeed(initialEndpoint.Context(ctx),sym,iv)
 	if ctx.Err()!=nil{return}
 	if err!=nil{
 		a.post(func(){if alive(){cs.Loading=false;cs.Err=shorten(errText(err),120);stop();cs.stop=nil;cs.ctx=nil}})
@@ -21,10 +22,11 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 	var mu sync.Mutex
 	var epoch *marketSourceEpoch
 	var watermark marketBarWatermark
-	seed:=func(s market.ChartSource,bars []market.Bar){
+	seed:=func(s market.ChartSource,bars []market.Bar,_ bool,endpoint *market.ChartEndpointScope){
 		mu.Lock()
 		defer mu.Unlock()
-		token:= &marketSourceEpoch{source:s}
+		if s != market.ChartHub { endpoint = nil }
+		token:= &marketSourceEpoch{source:s,endpoint:endpoint}
 		epoch=token
 		a.post(func(){
 			if !alive(){return}
@@ -34,10 +36,10 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 			cs.Err=""
 		})
 	}
-	seed(source,rows)
+	seed(source,rows,true,initialEndpoint)
 	apply:=func(token *marketSourceEpoch,bars []market.Bar,rev uint64){
 		a.post(func(){
-			if !alive()||cs.marketSource!=token{return}
+			if !alive()||cs.marketSource!=token||!token.endpointCurrent(){return}
 			safe:=watermark.safe(bars,rev)
 			if len(safe)>0{cs.Bars,_=merge(cs.Bars,safe)}
 		})
@@ -53,13 +55,13 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 			token,rev:=epoch,watermark.version()
 			mu.Unlock()
 			if token.source!=market.ChartHub{continue}
-			query,cancel:=context.WithTimeout(ctx,20*time.Second)
+			query,cancel:=context.WithTimeout(token.endpoint.Context(ctx),20*time.Second)
 			got,err:=lb.FreshKlines(query,sym,iv,200)
 			cancel()
 			if err==nil&&len(got)>0&&ctx.Err()==nil{
 				// Do not splice a disjoint page into the retained compare history.
 				a.post(func(){
-					if !alive()||cs.marketSource!=token{return}
+					if !alive()||cs.marketSource!=token||!token.endpointCurrent(){return}
 					if !marketRecoveryOverlaps(cs.Bars,got){cs.Bars=slices.Clone(got);cs.AtStart=len(got)<1000;return}
 					safe:=watermark.safe(got,rev)
 					if len(safe)>0{cs.Bars,_=merge(cs.Bars,safe)}
@@ -69,21 +71,22 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 	}()
 	for ctx.Err()==nil{
 		mu.Lock()
-		current:=epoch.source
+		current,endpoint:=epoch.source,epoch.endpoint
 		mu.Unlock()
 		_ = lb.StreamChart(ctx,sym,iv,current,market.ChartStreamHooks{
+			Endpoint: endpoint,
 			Bar:func(s market.ChartSource,b market.Bar,_ bool,_ int64){
 				mu.Lock()
 				defer mu.Unlock()
-				if epoch.source!=s||ctx.Err()!=nil{return}
+				if epoch.source!=s||ctx.Err()!=nil||!epoch.endpointCurrent(){return}
 				watermark.mark(b.T)
 				apply(epoch,[]market.Bar{b},watermark.version())
 			},
-			Switch:seed,
+			SwitchEpoch:seed,
 			Repair:requestRepair,
 			Correction:func(bars []market.Bar){
 				mu.Lock();defer mu.Unlock()
-				if epoch.source!=market.ChartHub||ctx.Err()!=nil{return}
+				if epoch.source!=market.ChartHub||ctx.Err()!=nil||!epoch.endpointCurrent(){return}
 				for _,b:=range bars{watermark.mark(b.T)}
 				apply(epoch,bars,watermark.version())
 			},

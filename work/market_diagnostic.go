@@ -25,7 +25,7 @@ func(a *application)marketSourceLabel(includeRoute bool)string{
 		if market.IsYahoo(a.symbol){name="Yahoo Finance"}
 		if market.IsEastmoney(a.symbol){name=lang.T("东方财富")+" / "+lang.T("腾讯")}
 	}else{
-		if a.cell.marketSource!=e{return lang.T("行情源切换中")}
+		if a.cell.marketSource!=e||!e.endpointCurrent(){return lang.T("行情源切换中")}
 		switch e.source{
 		case market.ChartHub:
 			name="Longbridge Hub"
@@ -55,7 +55,7 @@ func(a *application)marketDataDiagnostic()string{
 		if market.IsEastmoney(a.symbol){return lang.T("行情源")+": "+lang.T("东方财富")+" / "+lang.T("腾讯")}
 		return ""
 	}
-	if a.cell.marketSource!=e{return lang.T("行情源切换中")}
+	if a.cell.marketSource!=e||!e.endpointCurrent(){return lang.T("行情源切换中")}
 	session:="RTH"
 	if a.eth(){session="ETH"}
 	parts:=[]string{a.symbol+" "+a.interval+" "+session}

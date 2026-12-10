@@ -313,7 +313,7 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		return bars,false
 	}
 	epoch:=a.share.marketSource.Load()
-	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch{return bars,false}
+	if epoch==nil||epoch.source!=market.ChartHub||a.cell.marketSource!=epoch||!epoch.endpointCurrent(){return bars,false}
 	last:=bars[len(bars)-1]
 	if epoch.vendorOHLCV {
 		// The complete Hub aggregate is a display observation; canonical

@@ -820,7 +820,10 @@ func (a *application) loadOlder() {
 			if gen != c.gen || (f!=nil && (f.marketSource.Load()!=sourceEpoch || c.marketSource!=sourceEpoch)) {
 				return
 			}
-			a.on(c, func() { a.olderCame(got, err) })
+			a.on(c, func() {
+				if !sourceEpoch.endpointCurrent() { a.olderCame(nil, context.Canceled); return }
+				a.olderCame(got, err)
+			})
 		})
 	})
 }

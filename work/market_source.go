@@ -13,6 +13,7 @@ import(
 // -> Hub must still reject callbacks from the first Hub generation.
 type marketSourceEpoch struct{
 	source market.ChartSource
+	endpoint *market.ChartEndpointScope // immutable for the applied chart generation
 	vendorOHLCV bool // immutable for this source generation
 	vendorSeedPending atomic.Bool
 	vendorQuoteAt int64 // UI-thread, latest eligible Hub quote exchange time
@@ -34,23 +35,36 @@ type marketSourceEpoch struct{
 }
 
 func(f *sharedFeed)beginMarketSource(source market.ChartSource,vendor ...bool)*marketSourceEpoch{
-	token:= &marketSourceEpoch{source:source,vendorOHLCV:source==market.ChartHub&&len(vendor)>0&&vendor[0]}
+	return f.beginMarketSourceAt(source, nil, vendor...)
+}
+
+func(f *sharedFeed)beginMarketSourceAt(source market.ChartSource, endpoint *market.ChartEndpointScope, vendor ...bool)*marketSourceEpoch{
+	if source != market.ChartHub { endpoint = nil }
+	token:= &marketSourceEpoch{source:source,endpoint:endpoint,vendorOHLCV:source==market.ChartHub&&len(vendor)>0&&vendor[0]}
 	token.vendorSeedPending.Store(token.vendorOHLCV&&len(vendor)>1&&vendor[1])
 	f.marketSource.Store(token)
 	return token
 }
 
+func(e *marketSourceEpoch) endpointCurrent() bool {
+	return e == nil || e.endpoint.Current()
+}
+
 func(a *application)marketSourceDegraded()bool{
 	if a.share==nil{return false}
 	s:=a.share.marketSource.Load()
-	return s!=nil && (s.source!=market.ChartHub || a.cell.marketSource!=s)
+	return s!=nil && (s.source!=market.ChartHub || a.cell.marketSource!=s || !s.endpointCurrent())
 }
 
 // Source switches explicitly replace the chart's seed. They do not claim
 // cross-provider price-basis equivalence or carry old signals across it.
 func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv string,source market.ChartSource,rows []market.Bar,vendor ...bool){
+	a.replaceMarketSourceAt(ctx,f,sym,iv,source,rows,nil,vendor...)
+}
+
+func(a *application)replaceMarketSourceAt(ctx context.Context,f *sharedFeed,sym,iv string,source market.ChartSource,rows []market.Bar,endpoint *market.ChartEndpointScope,vendor ...bool){
 	if ctx.Err()!=nil{return}
-	token:=f.beginMarketSource(source,vendor...)
+	token:=f.beginMarketSourceAt(source,endpoint,vendor...)
 	f.recoveryAnchor.Store(0)
 	f.pricePreview.Store(nil)
 	a.post(func(){

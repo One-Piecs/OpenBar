@@ -96,7 +96,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		} else {
 			lastAnchor=0
 		}
-		query, cancel := context.WithTimeout(ctx, timeout)
+		query, cancel := context.WithTimeout(sourceEpoch.endpoint.Context(ctx), timeout)
 		requestFeed := lb.WithChartLowPriority(lowPriority && !pendingSeed && anchor == 0)
 		var got []market.Bar
 		var err error
@@ -117,7 +117,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			continue
 		}
 		a.post(func() {
-			if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch {
+			if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
 				return
 			}
 			if pendingSeed{
@@ -288,11 +288,11 @@ func (a *application) marketHistoryUncertain()bool{
 // correction wins, as it does for an in-flight recovery snapshot.
 func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFeed,sym,iv string,rows []market.Bar,w *marketBarWatermark){
 	sourceEpoch:=f.marketSource.Load()
-	if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub{return}
+	if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub || !sourceEpoch.endpointCurrent(){return}
 	for _,row:=range rows {w.mark(row.T)}
 	rev:=w.version()
 	a.post(func(){
-		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=sourceEpoch{return}
+		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=sourceEpoch||!sourceEpoch.endpointCurrent(){return}
 		rows:=w.safe(rows,rev)
 		if len(rows)==0{return}
 		var recovered []market.Bar

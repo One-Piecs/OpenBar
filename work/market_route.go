@@ -34,7 +34,7 @@ func (a *application) preferredMarketFeed(sym string, original market.Feed, char
 func marketHistoryPage(ctx context.Context, feed market.Feed, symbol, interval string, end int64, limit int, epoch *marketSourceEpoch) ([]market.Bar, error) {
 	if chart, ok := feed.(market.ChartFeed); ok && epoch != nil {
 		chart = chart.WithChartVendorOHLCV(epoch.vendorOHLCV)
-		return chart.ChartKlinesAt(ctx, symbol, interval, end, limit, epoch.source)
+		return chart.ChartKlinesAt(epoch.endpoint.Context(ctx), symbol, interval, end, limit, epoch.source)
 	}
 	return feed.Klines(ctx, symbol, interval, end, limit)
 }

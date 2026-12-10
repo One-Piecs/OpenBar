@@ -441,6 +441,10 @@ func (a *application) loadOlderCompares() {
 					return
 				}
 				cs.Older = false
+				if !sourceEpoch.endpointCurrent() {
+					cs.OlderFailed = time.Now()
+					return
+				}
 				if err != nil {
 					cs.OlderFailed = time.Now()
 					return
