@@ -61,14 +61,20 @@ func marketAnalysisAdjustment(a *application,symbol,interval string)string{
 // A known fallback or an in-flight source transition cannot establish
 // the primary chart's corporate-action basis for full Wave evaluation.
 func(a *application)waveHubSourceBlocked(symbol string)bool{
-	if a.waveFeed!=nil{return false}
-	if _,ok:=a.barFeed(symbol).(market.ChartFeed);!ok{return false}
+	return a.waveHubSourceBlockReason(symbol)!=""
+}
+func(a *application)waveHubSourceBlockReason(symbol string)string{
+	if a.waveFeed!=nil{return ""}
+	if _,ok:=a.barFeed(symbol).(market.ChartFeed);!ok{return ""}
 	if a.symbol==symbol&&a.cell!=nil&&a.cell.share!=nil{
 		next:=a.cell.share.marketSource.Load()
-		if next!=nil&&next!=a.cell.marketSource{return true}
+		if next!=nil&&next!=a.cell.marketSource{return "行情源切换尚未完成"}
 	}
 	epoch:=a.waveAppliedEpoch(symbol,a.interval)
-	return epoch!=nil&&(epoch.source!=market.ChartHub||!epoch.endpointCurrent())
+	if epoch==nil{return ""}
+	if epoch.source!=market.ChartHub{return "主图正在使用备用行情源"}
+	if !epoch.endpointCurrent(){return "Hub 连接正在重新同步"}
+	return ""
 }
 
 func(a *application)waveAppliedEpoch(symbol,interval string)*marketSourceEpoch{

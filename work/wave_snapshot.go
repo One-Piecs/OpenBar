@@ -656,6 +656,16 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 		return
 	}
 	snap := s.wave.snapshot
+	ind:=a.activeWaveIndicator()
+	if ind==nil{return}
+	cfg:=waveConfigFromIndicator(ind,a.set.Wave)
+	if !waveSnapshotMatchesView(snap,a.symbol,a.interval,analysisSessionTag(a,a.symbol),waveAdjustmentTag(a,a.symbol),cfg.Hash(),s.wave.usedReplay,a.replay.active)||a.waveHubSourceBlocked(a.symbol){
+		analysisCard(c,k,func(){
+			ui.Text(c,lang.T("波浪分析快照")).FontSize(12).FontWeight(600).TextColor(k.text)
+			ui.Text(c,lang.T("当前图表上下文尚未核验，暂停展示冻结快照")).FontSize(10.5).TextColor(k.amber)
+		})
+		return
+	}
 	analysisCard(c, k, func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, lang.T("波浪分析快照")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
@@ -674,8 +684,11 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 			modeLbl = lang.T("回放隔离快照")
 		}
 		stamp := time.UnixMilli(snap.AsOf).In(a.set.Chart.loc()).Format("01-02 15:04")
+		source:=lang.T("本地分析")
+		if snap.SourceMode=="full"{source=lang.T("多周期分析")}else if snap.SourceMode!="local"{source=lang.T("来源未记录")}
+		ui.Text(c,lang.F("冻结快照 · 主图 %s · 浪级 %s · %s",snap.Timeframe,string(snap.Degree),source)).FontSize(10.5).TextColor(t.TextMuted)
 		ui.Text(c, fmt.Sprintf("%s · %s · %s %s · %s %s",
-			modeLbl, stamp, lang.T("防守"), a.priceText(a.symbol, snap.DefensePrice), lang.T("历史记录"), fmt.Sprintf("%d", len(s.wave.snapshotHist)))).
+			modeLbl, stamp, lang.T("冻结防守位"), a.priceText(a.symbol, snap.DefensePrice), lang.T("历史记录"), fmt.Sprintf("%d", len(s.wave.snapshotHist)))).
 			FontSize(10.5).TextColor(t.TextMuted)
 		if snap.EndReason != "" {
 			ui.Text(c, fmt.Sprintf("%s: %s", lang.T("结束原因"), waveSnapshotEndReasonText(snap.EndReason))).FontSize(10.5).TextColor(t.TextMuted)
@@ -696,4 +709,8 @@ func waveSnapshotEndReasonText(reason string)string{
 	case "full-mtf-ready":return lang.T("多周期结果就绪，替换本地快照")
 	default:return lang.T("其他结束原因")
 	}
+}
+
+func waveSnapshotMatchesView(snap *waveSnapshot,symbol,tf,session,adj,cfg string,wasReplay,isReplay bool)bool{
+	return snap!=nil&&snap.Symbol==symbol&&snap.Timeframe==tf&&snap.Session==session&&snap.Adjustment==adj&&snap.ConfigHash==cfg&&wasReplay==isReplay
 }

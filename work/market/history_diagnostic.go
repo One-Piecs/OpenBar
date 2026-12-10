@@ -17,7 +17,7 @@ func HistoryDiagnostic(err error) string {
 	case strings.Contains(err.Error(), "invalid longbridge candle"):
 		return "INVALID_OHLCV"
 	default:
-		return HubDiagnostic(err)
+		return HubDiagnostic(err)+historyPageDiagnostic(err)
 	}
 }
 

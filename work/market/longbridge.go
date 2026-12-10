@@ -585,7 +585,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 		Fresh bool `json:"fresh"`
 		Source string `json:"source"`
 	}
-	if err := h.get(ctx, path, q, &response); err != nil {
+	if err := h.getHistoryPage(ctx, path, q, &response, end, reqCount); err != nil {
 		return nil, err
 	}
 	if h.freshSnapshot && end == 0 && (!response.Fresh || response.Source != "upstream") {

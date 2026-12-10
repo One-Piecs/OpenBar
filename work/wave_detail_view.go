@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"regexp"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -223,6 +225,8 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 	res, ok := a.displayWaveResult(s)
 	page:=a.waveWorkspacePage.normalized()
 	cw:=a.currentWaveConfluence(s)
+	fullCurrent:=s.wave!=nil&&s.wave.hasResult&&s.wave.resultRequestID==s.wave.latestRequestID&&a.waveResultMatchesContext(s.wave)
+	refreshing:=a.waveResultRefreshing(s.wave)
 
 	col := ui.Column(c.Key("watch-detail-wave")).FillWidth().Padding(10, 14, 10, 14).Gap(10)
 	if hasAbove {
@@ -325,19 +329,16 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			})
 		} else if ok && res.ScaleUsed != wave.ScaleLog && res.PriceSpanRatio >= wave.AutoLogPriceRatio {
 			ui.Text(c, fmt.Sprintf(lang.T("历史价格跨度达 %.0f 倍，线性尺度易失真，建议切至对数尺度"), res.PriceSpanRatio)).FontSize(10).TextColor(k.downInk)
+			if res.PriceSpanRatio>=1000{
+				ui.Text(c,lang.F("历史价格跨度异常大，请核对复权口径（%s）；对数尺度不能修复数据问题。",waveAdjustmentTag(a,a.symbol))).FontSize(10).TextColor(t.TextMuted)
+			}
 		}
 
 		}
 		if !ok {
-			analysisCard(c, k, func() {
-				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(11.5).TextColor(t.TextMuted)
-				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
-					if detail := waveDiagnosticDetail(s.wave.err); detail != "" {
-						ui.Text(c, detail).FontSize(10.5).TextColor(t.TextMuted)
-					}
-					a.waveRetryButton(c,t,k,s.wave)
-				}
-			})
+			a.watchWaveWorkspaceDegrees(c,t,k,res)
+			analysisCard(c,k,func(){a.watchWaveAvailability(c,t,k,s.wave)})
+			if page==waveWorkspaceTracking{a.watchWaveSnapshotCard(c,t,k,s)}
 			return
 		}
 
@@ -351,7 +352,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, lang.T("多周期串联")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
 				ui.Box(c).Grow(1)
-				analysisBadge(c, fmt.Sprintf("%s %s", lang.T("最高级"), waveDegreeDisplayName(res.HighestLevel)), k.accent, k.accent.Alpha(0.14))
+				topLabel:=lang.T("可用最高级")
+				if fullCurrent {topLabel=lang.T("最高级")}
+				analysisBadge(c, fmt.Sprintf("%s %s", topLabel, waveDegreeDisplayName(res.HighestLevel)), k.accent, k.accent.Alpha(0.14))
 			})
 			if res.Chain != "" {
 				chainDisplay := res.Chain
@@ -363,9 +366,13 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				}
 				ui.Text(c, chainDisplay).FontSize(11).TextColor(t.TextMuted)
 			}
-			for _, d := range res.Order {
+			for _, d := range waveWorkspaceDegrees(res) {
 				lvl := res.Levels[d]
 				if lvl == nil {
+					ui.Row(c.Key("wave-degree-missing-"+string(d))).FillWidth().Padding(6,8).Gap(6).Children(func(){
+						ui.Text(c,string(d)).FontSize(11).FontWeight(700).TextColor(t.TextMuted)
+						ui.Text(c,lang.T("该级别数据暂不可用")).FontSize(10.5).TextColor(t.TextMuted)
+					})
 					continue
 				}
 				selected := d == deg
@@ -406,8 +413,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 							analysisBadge(c, waveStatusLabel(lvl.Status, lvl.Skipped), t.TextMuted, k.field)
 						}
 					})
-				}).Clicked() {
+				}).Clicked() && waveWorkspaceDegreeAvailable(res,d) {
 					a.waveDegree = d
+					c.Invalidate()
 				}
 			}
 		})
@@ -446,7 +454,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						}
 						defVal = a.priceText(a.symbol, row.Active.Invalidation.Price)
 					}
-					parentVal := lang.T("无（最高级）")
+					parentVal := waveParentMissingLabel(row.Level,fullCurrent||refreshing)
 					if row.Parent != nil {
 						pDir := lang.T("多")
 						if row.Parent.Direction <= 0 {
@@ -473,18 +481,12 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 					ui.Text(c, lang.F("数据缺口：已跳过 %d 个日以上周期、%d 根 4H 柱", res.Quality.OmittedDaily, res.Quality.Omitted4H)).
 						FontSize(10.5).TextColor(k.amber)
 				}
-				srcTag := lang.T("本地当前周期快照")
-				if s.wave != nil && s.wave.mtfLoaded && (s.wave.resultRequestID == s.wave.latestRequestID || a.waveResultRefreshing(s.wave)) {
-					srcTag = lang.T("多周期串联已同步")
-				}
-				ui.Text(c, fmt.Sprintf("%s · %s · %s", srcTag, res.Timezone, res.AsOf)).FontSize(10).TextColor(t.TextMuted)
-				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(10).TextColor(t.TextMuted)
-				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
-					if detail := waveDiagnosticDetail(s.wave.err); detail != "" {
-						ui.Text(c, detail).FontSize(10.5).TextColor(t.TextMuted)
-					}
-					a.waveRetryButton(c,t,k,s.wave)
-				}
+				srcTag:=lang.T("本地分析 · 多周期未同步")
+				if fullCurrent{srcTag=lang.T("多周期串联已同步")}else if refreshing{srcTag=lang.T("上次多周期结果 · 更新中")}
+				stamp:=res.AsOf
+				if res.AsOfMs>0{stamp=time.UnixMilli(res.AsOfMs).In(a.set.Chart.loc()).Format("01-02 15:04:05")}
+				ui.Text(c,fmt.Sprintf("%s · %s",srcTag,stamp)).FontSize(10).TextColor(t.TextMuted)
+				a.watchWaveAvailability(c,t,k,s.wave)
 			})
 
 			}
@@ -575,24 +577,40 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			}
 		}
 
+		if page==waveWorkspaceStructure||page==waveWorkspaceScenario||row==nil{
+			analysisCard(c,k,func(){a.watchWaveAvailability(c,t,k,s.wave)})
+		}
 		if page==waveWorkspaceTracking {a.watchWaveSnapshotCard(c,t,k,s)}
 		if page==waveWorkspaceOverview {a.watchWaveConfluenceResult(c,t,k,cw)}
 	})
 	return true
 }
 
+// Accept only sanitized HTTP codes and numeric page metadata.
+var waveHTTPDiagnosticPattern=regexp.MustCompile(`^(HTTP [1-5][0-9]{2}(?: [A-Z0-9_]{1,64})?(?: \(-?[0-9]{1,10}\))?)$`)
+var wavePageDiagnosticPattern=regexp.MustCompile(`^(.*?) \| (seed|history) count=([0-9]{1,4}) cursor=([0-9]{1,19}) retry=([01])$`)
+func wavePageDetail(parts []string)string{
+	if parts==nil{return ""}
+	stage:=lang.T("首批日线")
+	if parts[2]=="history"{stage=lang.T("历史分页")}
+	msg:="\n"+lang.F("%s · 请求 %s 根 · 重试 %s 次",stage,parts[3],parts[5])
+	if parts[2]=="history"{msg+="\n"+lang.F("历史游标(ms)：%s",parts[4])}
+	return msg
+}
 // Display only known diagnostic codes, never a raw transport/server error.
 func waveDiagnosticDetail(raw string) string {
 	prefix := "wave daily history: "
 	if strings.HasPrefix(raw, prefix) {
 		code := strings.TrimPrefix(raw, prefix)
+		page:=wavePageDiagnosticPattern.FindStringSubmatch(code)
+		if page!=nil{code=page[1]}
 		switch code {
 		case "AMBIGUOUS_HISTORY", "CONFLICTING_CANDLES", "INVALID_SESSION", "INVALID_OHLCV", "UNVERIFIED_CANDLES", "ENDPOINT_RESYNC", "EMPTY_CANDLES", "HUB_REQUEST_FAILED", "TIMEOUT", "CANCELLED":
 			label:=map[string]string{"AMBIGUOUS_HISTORY":"历史数据口径不明确","CONFLICTING_CANDLES":"历史K线相互冲突","INVALID_SESSION":"交易时段不匹配","INVALID_OHLCV":"K线 OHLCV 或时间戳无效","UNVERIFIED_CANDLES":"历史K线未经核验","ENDPOINT_RESYNC":"行情连接正在重新同步","EMPTY_CANDLES":"历史K线为空","HUB_REQUEST_FAILED":"Hub 请求失败","TIMEOUT":"请求超时","CANCELLED":"请求已取消"}[code]
-			return lang.F("日线历史数据失败：%s",lang.T(label))
+			return lang.F("日线历史数据失败：%s",lang.T(label))+wavePageDetail(page)
 		}
-		if strings.HasPrefix(code, "HTTP ") && len(code) >= 8 && code[5] >= '1' && code[5] <= '5' && code[6] >= '0' && code[6] <= '9' && code[7] >= '0' && code[7] <= '9' {
-			return lang.F("日线历史数据失败：%s", code[:8])
+		if parts:=waveHTTPDiagnosticPattern.FindStringSubmatch(code);parts!=nil{
+			return lang.F("日线历史数据失败：%s",parts[1])+wavePageDetail(page)
 		}
 		return lang.T("日线历史数据请求失败")
 	}
@@ -611,5 +629,21 @@ func(a *application)waveRetryButton(c *ui.Context,t *ui.Theme,k palette,s *waveS
 		s.retryKey=""
 		s.syncKey=""
 		c.Invalidate()
+	}
+}
+
+func waveParentMissingLabel(d wave.Degree,full bool)string{
+	if d==wave.Degree3M{return lang.T("无（最高级）")}
+	if !full{return lang.T("父级未获取")}
+	return lang.T("父级尚未形成")
+}
+func(a *application)watchWaveAvailability(c *ui.Context,t *ui.Theme,k palette,s *waveSeriesState){
+	ui.Text(c,lang.T(waveAnalysisStatus(s))).FontSize(10.5).TextColor(t.TextMuted)
+	if reason:=a.waveHubSourceBlockReason(a.symbol);reason!=""{
+		ui.Text(c,lang.T(reason)).FontSize(10.5).TextColor(k.amber)
+	}
+	if s!=nil&&!s.busy&&s.err!=""{
+		if detail:=waveDiagnosticDetail(s.err);detail!=""{ui.Text(c,detail).FontSize(10.5).TextColor(t.TextMuted)}
+		a.waveRetryButton(c,t,k,s)
 	}
 }

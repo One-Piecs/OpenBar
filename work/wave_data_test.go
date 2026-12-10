@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"strings"
 	"testing"
 	"time"
 
@@ -818,4 +819,33 @@ func TestWaveHubHistoryDiagnostic(t *testing.T) {
 	if got := waveHubHistoryDiagnostic(context.DeadlineExceeded); got != "TIMEOUT" {
 		t.Fatalf("timeout diagnostic=%q", got)
 	}
+}
+
+func TestWaveDailyPageDiagnosticSanitized(t *testing.T){
+	raw:="wave daily history: HTTP 502 UPSTREAM_ERROR (123) | history count=1000 cursor=1796000000000 retry=0"
+	got:=waveDiagnosticDetail(raw)
+	for _,part:=range []string{"HTTP 502 UPSTREAM_ERROR (123)","1000","1796000000000"}{
+		if !strings.Contains(got,part){t.Fatalf("diagnostic lost %q: %q",part,got)}
+	}
+	if got:=waveDiagnosticDetail("wave daily history: HTTP 502 https://private.example/?token=secret");strings.Contains(got,"secret"){t.Fatal("leaked server message")}
+}
+
+func TestWaveWorkspaceStableDegreeList(t *testing.T){
+	res:=wave.AnalysisResult{Order:[]wave.Degree{wave.Degree4H},Levels:map[wave.Degree]*wave.LevelResult{wave.Degree4H:{Level:wave.Degree4H}}}
+	order:=waveWorkspaceDegrees(res)
+	if len(order)!=6||order[0]!=wave.Degree3M||order[5]!=wave.Degree1H{t.Fatalf("unexpected degrees %v",order)}
+	if waveWorkspaceDegreeAvailable(res,wave.Degree1D)||waveWorkspaceDegreeAvailable(res,wave.Degree4H){t.Fatal("empty level became selectable")}
+	if waveParentMissingLabel(wave.Degree4H,false)!="父级未获取"{t.Fatal("local level was labeled highest")}
+}
+func TestWaveSnapshotViewContextGuard(t *testing.T){
+	snap:=&waveSnapshot{Symbol:"US:SOXS",Timeframe:"4h",Session:"eth",Adjustment:"none",ConfigHash:"cfg"}
+	if !waveSnapshotMatchesView(snap,"US:SOXS","4h","eth","none","cfg",false,false){t.Fatal("matching snapshot hidden")}
+	for _,tc:=range []struct{sym,tf,session,adj,cfg string;replay bool}{
+		{"US:SOXL","4h","eth","none","cfg",false},
+		{"US:SOXS","1d","eth","none","cfg",false},
+		{"US:SOXS","4h","rth","none","cfg",false},
+		{"US:SOXS","4h","eth","forward","cfg",false},
+		{"US:SOXS","4h","eth","none","new",false},
+		{"US:SOXS","4h","eth","none","cfg",true},
+	}{if waveSnapshotMatchesView(snap,tc.sym,tc.tf,tc.session,tc.adj,tc.cfg,false,tc.replay){t.Fatalf("cross-context snapshot %+v",tc)}}
 }

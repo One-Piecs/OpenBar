@@ -825,6 +825,10 @@ func (m *waveDataManager) fetchAndCacheBars(
 		return call.entry
 	}
 
+	// The opt-in retry budget is shared by this logical daily history read.
+	if pinned,ok:=feed.(market.PinnedHistory);ok&&pinned.Source==market.ChartHub&&key.Interval=="1d" {
+		ctx=market.WithHistoryPageRecovery(ctx)
+	}
 	bars, err := feed.Klines(ctx, key.Symbol, key.Interval, endMs, limit)
 	completed := now.Add(max(time.Duration(0), time.Since(startedWall)))
 	if err != nil {
