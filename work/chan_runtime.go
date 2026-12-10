@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"candle/market"
+)
+
+// chanDataFresh reports whether live market data is fresh enough to display a forward forecast.
+func (a *application) chanDataFresh() bool {
+	if a.marketHistoryUncertain(){return false}
+	if a.replay.active {
+		return true
+	}
+	return a.err == "" && !a.loading && a.stream != reconnecting
+}
+
+func (a *application) activeChanForecastSide(f chanForecast) (chanForecastSide, bool) {
+	if f.Status != "ready" || f.Direction == "neutral" {
+		return chanForecastSide{}, false
+	}
+	sideName := f.Direction
+	if a.chanForecastGen == a.gen && a.chanForecastPick != 0 {
+		if a.chanForecastPick > 0 {
+			sideName = "long"
+		} else {
+			sideName = "short"
+		}
+	}
+	side := f.Long
+	if sideName == "short" {
+		side = f.Short
+	}
+	if side.Status != "ready" {
+		return chanForecastSide{}, false
+	}
+	return side, true
+}
+
+// syncChanSeries owns Chan's analysis, asynchronous plan and snapshot lifecycle.
+func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars []market.Bar) {
+	if k.key == "chan" {
+		s.evidence = chanEvidence(bars, a.symbol, a.interval)
+	}
+	if k.key == "chan" && len(bars) >= 3 {
+		scope,source,basis:=a.chanMarketIdentity()
+		planKey := a.chanPlanInputKey(bars,ind.Params[0]!=0)
+		if !a.chanDataFresh(){
+			s.planReady=false
+			s.planKey=""
+			s.higher,s.higherAsOf,s.higherInput=chanHigher{},0,nil
+		} else if s.planKey != planKey && !s.planBusy {
+			previous, previousLast := s.plans, s.planLast
+			previousBars := s.planBars
+			canResume := s.planReady && s.planGen == a.gen && s.planScope==scope && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
+			cell := a.cell
+			indicatorID:=ind.ID
+			generation, replaying := a.gen, a.replay.active
+			rth := a.chanRTH()
+			planPath := a.chanPlansPath()
+			store := &a.planStore
+			s.planBusy = true
+			s.planReady = false
+			snapshot := slices.Clone(bars)
+			symbol, interval := a.symbol, a.interval
+			mkt := chanMarketOf(symbol)
+			higherInterval := chanHigherInterval(mkt, symbol, interval)
+			feed := a.feedOf(symbol)
+			old := ind.Params[0] != 0
+			base, _ := intervalOf(interval)
+			asOf := barClose(snapshot[len(snapshot)-1].T, base)
+			snapshotInput := new(chanSnapshotInput{
+				Market:     mkt,
+				Interval:   interval,
+				Symbol:     symbol,
+				Source: source, Adjustment:basis, HistoryHash:chanBarsHash(snapshot),
+				Count:      len(snapshot),
+				FirstTime:  snapshot[0].T,
+				LastBar:    snapshot[len(snapshot)-1],
+				HasLastBar: true,
+			})
+			a.spawn(func() {
+				var plans [2]chanPlan
+				resumed := false
+				if canResume {
+					plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
+				}
+				if !resumed && !replaying {
+					if saved, ok := store.get(planPath, symbol, interval, old, rth,scope); ok &&
+						(scope=="" || chanCheckpointMatches(snapshot,saved.InputFirst,saved.Last.T,saved.InputCount,saved.InputHash)) {
+						plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
+					}
+				}
+				if !resumed {
+					plans = rebuildChanPlans(snapshot, old)
+				}
+				calibration := calibrateChan(snapshot, old, assessChan(snapshot, analyzeChan(snapshot, old)))
+				higher := chanHigher{Interval: higherInterval, Status: "unavailable"}
+				// Crypto feeds use a single exchange for both periods. Listed feeds may
+				// silently switch providers, so their adjustment identity is unknown.
+				if higherInterval != "" && !market.IsListed(symbol) {
+					higher.Status = "insufficient"
+					higherIV, _ := intervalOf(higherInterval)
+					ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+					hb, err := feed.Klines(ctx, symbol, higherInterval, asOf, 1000)
+					cancel()
+					if err != nil {
+						higher.Status = "error"
+					} else {
+						hb = slices.DeleteFunc(hb, func(b market.Bar) bool { return barClose(b.T, higherIV) > asOf })
+						higher.Bars = len(hb)
+						if len(hb) > 0 {
+							higher.AsOf = barClose(hb[len(hb)-1].T, higherIV)
+						}
+						if len(hb) >= 35 {
+							available := barClose(hb[len(hb)-1].T, higherIV)
+							if asOf-available > 2*higherIV.ms {
+								higher.Status = "stale"
+							} else {
+								b := assessChan(hb, analyzeChan(hb, old))
+								structural := b.Factors[0] + b.Factors[1] + b.Factors[2]
+								if structural > 0 {
+									higher.Direction = 1
+								} else if structural < 0 {
+									higher.Direction = -1
+								}
+								higher.Status = "ready"
+							}
+						}
+					}
+				}
+
+				breakout := chanBreakout{}
+				flow := market.SpotFlow{}
+				flowReady := false
+				if !market.IsListed(symbol) && !market.IsPerp(symbol) {
+					breakout = chanRecentBreakout(snapshot, interval, old)
+					if breakout.Found && (symbol == "BTCUSDT" || symbol == "ETHUSDT") {
+						if bin, ok := feed.(market.Binance); ok {
+							ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+							var err error
+							flow, err = bin.BreakoutFlow(ctx, symbol, breakout.Start, breakout.End, breakout.Boundary, breakout.Close, breakout.Up)
+							cancel()
+							flowReady = err == nil
+						}
+					}
+				}
+				a.post(func() {
+					a.on(cell,func(){
+					s.planBusy=false
+					if cell.gen != generation || cell.series[indicatorID]!=s || !a.chanDataFresh() ||
+						!a.chanPlanRequestCurrent(planKey,indicatorID) {
+						return
+					}
+					// Persist only the accepted input, not a stale worker's result.
+					if !replaying {
+						_ = store.put(planPath,symbol,interval,old,rth,plans,snapshot,scope)
+					}
+					s.planScope=scope
+					s.plans = plans
+					s.calibration = calibration
+					s.higher = higher
+					s.higherAsOf = asOf
+					s.higherInput = snapshotInput
+					s.breakout = breakout
+					s.flow = flow
+					s.flowReady = flowReady
+					s.planLast = snapshot[len(snapshot)-1]
+					s.planBars = snapshot
+					s.planGen = generation
+					s.planOld = old
+					s.planReplay = replaying
+					s.planKey = planKey
+					s.planBusy = false
+					s.planReady = true
+					})
+				})
+			})
+		}
+	} else if k.key == "chan" {
+		s.planReady = false
+		s.planKey = ""
+		s.higher = chanHigher{}
+		s.higherAsOf = 0
+		s.higherInput = nil
+	}
+	if k.key == "chan" {
+		var firstTime int64
+		var lastBar, lastClosed market.Bar
+		if len(a.bars) > 0 {
+			firstTime = a.bars[0].T
+			lastBar = a.bars[len(a.bars)-1]
+		}
+		if len(bars) > 0 {
+			lastClosed = bars[len(bars)-1]
+		}
+		scope,source,basis:=a.chanMarketIdentity()
+		fkey := chanForecastCacheKey{
+			gen:        a.gen,
+			marketScope:scope,
+			historyHash:chanBarsHash(bars),
+			symbol:     a.symbol,
+			interval:   a.interval,
+			totalBars:  len(a.bars),
+			closedBars: len(bars),
+			firstTime:  firstTime,
+			lastBar:    lastBar,
+			lastClosed: lastClosed,
+			old:        ind.Params[0] != 0,
+			replay:     a.replay.active,
+			higher:     s.higher,
+			higherAsOf: s.higherAsOf,
+		}
+		if s.forecastKey != fkey || s.forecastDraft.ModelVersion == "" {
+			fbars := make([]chanForecastBar, 0, len(bars))
+			for _, b := range bars {
+				fbars = append(fbars, chanForecastBar{Bar: b, Open: false})
+			}
+			ctx := chanForecastContext{
+				Market:   chanMarketOf(a.symbol),
+				Symbol:   a.symbol,
+				Interval: a.interval,
+				Source:source, Adjustment:basis,
+			}
+			analysis := chanForecastAnalysis{
+				Chart:       s.structure,
+				Bias:        s.bias,
+				RuleVersion: chanAnalysisRuleVersion,
+			}
+			if len(bars) > 0 {
+				analysis.LastClosedTime = bars[len(bars)-1].T
+				analysis.Input = new(chanSnapshotInput{
+					Market:     ctx.Market,
+					Interval:   ctx.Interval,
+					Symbol:     ctx.Symbol,
+					Source:source, Adjustment:basis, HistoryHash:fkey.historyHash,
+					Count:      len(bars),
+					FirstTime:  bars[0].T,
+					LastBar:    bars[len(bars)-1],
+					HasLastBar: true,
+				})
+				if s.higherInput != nil && s.higherAsOf > 0 {
+					analysis.Confluence = buildChanConfluenceSnapshot(bars, a.symbol, a.interval, s.evidence, s.higher, s.higherInput, s.higherAsOf)
+				}
+			}
+			s.forecastDraft = buildChanForecast(fbars, analysis, ctx)
+			s.forecastKey = fkey
+		}
+		a.syncChanForecastSnapshot(s, bars, ind.Params[0] != 0)
+	}
+}

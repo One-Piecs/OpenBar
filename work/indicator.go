@@ -12,7 +12,6 @@ import (
 	"candle/lang"
 	"candle/market"
 	"candle/pine"
-	"candle/wave"
 )
 
 // Technical indicators, after TradingView's: MA, EMA and BOLL over the
@@ -230,38 +229,6 @@ func kindOf(key string) (*indKind, bool) {
 		return k, true
 	}
 	return nil, false
-}
-
-const waveIndicatorConfigVersion = 2
-
-// waveIndicatorConfig stores per-indicator Elliott Wave preset selection and explicit field overrides.
-type waveIndicatorConfig struct {
-	SchemaVersion      int                     `json:",omitempty"`
-	BasePreset         wave.Preset             `json:",omitempty"`
-	Overrides          map[string]bool         `json:",omitempty"`
-	ATRLength          int                     `json:",omitempty"`
-	MinGap             int                     `json:",omitempty"`
-	ScaleMode          wave.ScaleMode          `json:",omitempty"`
-	Factors            map[wave.Degree]float64 `json:",omitempty"`
-	Degrees            []wave.Degree           `json:",omitempty"`
-	AllowETFOverlap    bool                    `json:",omitempty"`
-	RetracementRatios  []float64               `json:",omitempty"`
-	ExtensionRatios    []float64               `json:",omitempty"`
-	EnableIntradayExt  bool                    `json:",omitempty"`
-	IncludeProvisional bool                    `json:",omitempty"`
-}
-
-func cloneWaveIndicatorConfig(src *waveIndicatorConfig) *waveIndicatorConfig {
-	if src == nil {
-		return nil
-	}
-	cp := *src
-	cp.Overrides = maps.Clone(src.Overrides)
-	cp.Factors = maps.Clone(src.Factors)
-	cp.Degrees = slices.Clone(src.Degrees)
-	cp.RetracementRatios = slices.Clone(src.RetracementRatios)
-	cp.ExtensionRatios = slices.Clone(src.ExtensionRatios)
-	return &cp
 }
 
 // indicator is one on the chart, as settings.json keeps it.
