@@ -1,0 +1,52 @@
+name: Embedded Hub candidate compatibility
+on:
+  push:
+    branches: [release/prepare-market-v017]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+      - name: Resolve exact Hub candidate (temporary workspace only)
+        working-directory: work
+        run: |
+          set -euo pipefail
+          go get github.com/One-Piecs/longbridge-hub/v2@13afbf9742d290a00b5d29eb698d2d5bc439705e
+          go mod tidy
+          go mod verify
+          version="$(go list -m -f '{{.Version}}' github.com/One-Piecs/longbridge-hub/v2)"
+          case "$version" in *-13afbf9742d2) ;; *) echo "Unexpected candidate version: $version"; exit 1;; esac
+          go list -m -json github.com/One-Piecs/longbridge-hub/v2
+          git diff -- go.mod go.sum
+      - name: Regenerate license inventory
+        run: go run tools/licenses.go
+      - name: Embedded integration and correctness
+        working-directory: work
+        run: |
+          go vet ./...
+          go test -count=1 ./market
+          go test -count=1 -run '^TestMarket|^TestLicensesHaveEveryModule$' .
+          go test -race -count=1 ./market
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null .
+          GOOS=windows GOARCH=amd64 go build -o /dev/null .
+      - name: Record generated dependency patch (not a committed upgrade)
+        run: |
+          git add -N -- work/go.mod work/go.sum licenses/
+          mkdir -p candidate
+          git diff -- work/go.mod work/go.sum licenses/ > candidate/embedded-hub-candidate.patch
+          test -s candidate/embedded-hub-candidate.patch
+          (cd work && go list -m -json github.com/One-Piecs/longbridge-hub/v2) > candidate/module.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-hub-13afbf9-preflight
+          path: candidate/*
+          if-no-files-found: error
+          retention-days: 14
