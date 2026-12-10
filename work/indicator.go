@@ -519,7 +519,7 @@ type series struct {
 	nativeKey string
 	nativeDone string
 	nativeBusy bool
-	chanSeriesState
+	*chanSeriesState // allocated only when this series computes CHAN
 	wave                     *waveSeriesState
 	pineWaveKey              string
 	pineWaveBusy             bool
@@ -543,6 +543,7 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 	n := len(bars)
 	from := 0
 	if k.key == "chan" {
+		s.ensureChanState()
 		s.validateChanPrefix(bars)
 	}
 	var rev int64

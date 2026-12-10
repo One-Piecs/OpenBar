@@ -57,7 +57,7 @@ func TestForecastSnapshotReplayUsesHistoricalCreationTime(t *testing.T) {
 	a.symbol, a.interval = "BTCUSDT", "1m"
 	a.replay.active = true
 	snap, bars := snapshotFixture(t, "long", "close-above")
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: snap.Forecast}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: snap.Forecast}}
 	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.Created != 61000 {
 		t.Fatalf("unexpected replay publication time %d", s.forecastSnapshot.Created)
@@ -150,7 +150,7 @@ func TestForecastSnapshotRestoreTerminalAndReplayIsolation(t *testing.T) {
 	if err := a.forecastStore.put(key, snap); err != nil {
 		t.Fatal(err)
 	}
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: snap.Forecast}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: snap.Forecast}}
 	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.Status != "invalidated" || len(s.forecastHistory) != 0 {
 		t.Fatal("same closed bar must not issue a duplicate forecast")
@@ -202,7 +202,7 @@ func TestForecastSnapshotIgnoresChangingDraft(t *testing.T) {
 	a := testApp()
 	a.symbol, a.interval = "BTCUSDT", "1m"
 	snap, bars := snapshotFixture(t, "long", "close-above")
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: snap.Forecast}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: snap.Forecast}}
 	a.syncChanForecastSnapshot(s, bars, false)
 	first := s.forecastSnapshot.selectedSide()
 	s.forecastDraft.Long.ZoneLow = 120
@@ -232,7 +232,7 @@ func TestForecastSnapshotAutoRenewAndPersistHistory(t *testing.T) {
 	draft.LastClosedTime = 3000
 	draft.Long.ZoneLow, draft.Long.ZoneHigh, draft.Long.TriggerPrice = 111, 113, 112
 	draft.Long.InvalidationPrice, draft.Long.Targets[0].Price, draft.Long.Targets[1].Price = 108, 115, 120
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: draft}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: draft}}
 	a.syncChanForecastSnapshot(s, bars, false)
 	if s.forecastSnapshot.Status != "waiting" || s.forecastSnapshot.selectedSide().ZoneLow != 111 ||
 		len(s.forecastHistory) != 1 || s.forecastHistory[0].Reason != "target" || s.forecastHistory[0].Ended != 3000 {
@@ -259,7 +259,7 @@ func TestForecastSnapshotRenewalWaitsForValidDraftAndFreshData(t *testing.T) {
 	if err := a.forecastStore.put(key, snap); err != nil {
 		t.Fatal(err)
 	}
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: snap.Forecast}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: snap.Forecast}}
 	s.forecastDraft.Direction = "neutral"
 	a.syncChanForecastSnapshot(s, bars, false)
 	if !s.forecastSnapshot.terminal() || len(s.forecastHistory) != 0 {
@@ -301,7 +301,7 @@ func TestForecastSnapshotHistoryGapRecoversAutomatically(t *testing.T) {
 	if err := a.forecastStore.put(key, snap); err != nil {
 		t.Fatal(err)
 	}
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: snap.Forecast}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: snap.Forecast}}
 	a.syncChanForecastSnapshot(s, bars, false)
 	if !s.forecastSnapshot.terminal() || len(s.forecastHistory) != 0 {
 		t.Fatal("history gap was silently replaced")
@@ -382,7 +382,7 @@ func TestForecastSnapshotViewSelectionDoesNotIssue(t *testing.T) {
 	a := testApp()
 	a.symbol, a.interval = "BTCUSDT", "1m"
 	snap, bars := snapshotFixture(t, "long", "close-above")
-	s := &series{chanSeriesState: chanSeriesState{forecastDraft: snap.Forecast}}
+	s := &series{chanSeriesState: &chanSeriesState{forecastDraft: snap.Forecast}}
 	a.chanForecastGen, a.chanForecastPick = a.gen, -1
 	a.syncChanForecastSnapshot(s, bars, false)
 	longKey := chanForecastSnapshotKey(a.symbol, a.interval, false, a.chanRTH(), "long")

@@ -2,8 +2,8 @@ package main
 
 import "candle/market"
 
-// chanSeriesState contains the Chan-only runtime state. Embed by value during
-// migration to preserve zero-value behavior and existing series lifetime.
+// chanSeriesState contains Chan-only runtime state, allocated on first CHAN use.
+// Once allocated, it stays with the series for its existing lifetime.
 type chanSeriesState struct {
 	structure                chanChart
 	bias                     chanBias
@@ -50,10 +50,18 @@ type chanCellState struct {
 	chanForecastGen  int     // chart gen when chanForecastPick was chosen
 }
 
+// ensureChanState preserves the zero-value series contract without allocating
+// forecast, plan or history state for unrelated indicators.
+func (s *series) ensureChanState() {
+	if s.chanSeriesState == nil {
+		s.chanSeriesState = &chanSeriesState{}
+	}
+}
+
 // validateChanPrefix keeps the generic tail-update contract correct after a
 // historical correction, including a change older than the previous bar.
 func (s *series) validateChanPrefix(bars []market.Bar) {
-	if s.kind == "chan" && s.n > 0 && len(bars) >= s.n {
+	if s.chanSeriesState != nil && s.kind == "chan" && s.n > 0 && len(bars) >= s.n {
 		if analysisBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
 			s.n = 0
 		}

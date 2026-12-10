@@ -61,6 +61,701 @@ jobs:
           git fetch --no-tags --depth=1 origin 2cdd0df2b116fb69f1e548beb86ee81299ec6988
           python3 tools/market_boundary_benchmark.py --candidate HEAD
 
+      - name: Chan Refactor Baseline Comparison
+        if: runner.os == 'Linux' && (github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion')
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=38d64a36149acd8985a44d40ab23968402753b2a
+          git fetch --no-tags --depth=1 origin "$baseline"
+          tmp=$(mktemp -d)
+          trap 'git worktree remove --force "$tmp/base" || true; rm -rf "$tmp"' EXIT
+          git worktree add --detach "$tmp/base" "$baseline"
+          cp work/analysis_benchmark_test.go "$tmp/base/work/"
+          echo "=== baseline $baseline ==="
+          (cd "$tmp/base/work" && go test -run '^ (Golden, Causality, Pine Parity, Manifest)
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+
+      - name: Race Detector (core packages)
+        if: runner.os != 'Windows'
+        working-directory: work
+        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+
+      - name: Wave Async & Bilingual Race Gate (macOS)
+        if: runner.os == 'macOS'
+        working-directory: work
+        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
+
+  cross-compile:
+    name: Cross-compile & Tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+      - name: Market boundary benchmark tool tests
+        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
+
+      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
+          go build -o /dev/null tools/wave_golden_manifest.go
+
+  pr-preview:
+    name: PR Preview (${{ matrix.platform }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Build unsigned preview
+        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: outputs/release/*
+          retention-days: 14
+
+
+  market-boundary-preview:
+    name: Market Boundary Preview (unsigned)
+    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    needs: [test, cross-compile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Cross-build candidate without release signing
+        run: |
+          set -euo pipefail
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package candidate artifacts (not auto-update assets)
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          test -d outputs/darwin-arm64/OpenBar.app
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          test -f outputs/windows-amd64/OpenBar.exe
+          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
+          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
+          (cd preview && sha256sum *.zip > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-boundary-preview-${{ github.sha }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 14
+ -bench '^BenchmarkAnalysisRefactor (Golden, Causality, Pine Parity, Manifest)
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+
+      - name: Race Detector (core packages)
+        if: runner.os != 'Windows'
+        working-directory: work
+        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+
+      - name: Wave Async & Bilingual Race Gate (macOS)
+        if: runner.os == 'macOS'
+        working-directory: work
+        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
+
+  cross-compile:
+    name: Cross-compile & Tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+      - name: Market boundary benchmark tool tests
+        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
+
+      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
+          go build -o /dev/null tools/wave_golden_manifest.go
+
+  pr-preview:
+    name: PR Preview (${{ matrix.platform }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Build unsigned preview
+        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: outputs/release/*
+          retention-days: 14
+
+
+  market-boundary-preview:
+    name: Market Boundary Preview (unsigned)
+    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    needs: [test, cross-compile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Cross-build candidate without release signing
+        run: |
+          set -euo pipefail
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package candidate artifacts (not auto-update assets)
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          test -d outputs/darwin-arm64/OpenBar.app
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          test -f outputs/windows-amd64/OpenBar.exe
+          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
+          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
+          (cd preview && sha256sum *.zip > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-boundary-preview-${{ github.sha }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 14
+ -benchmem -benchtime=200ms -count=3 .)
+          echo "=== candidate $(git rev-parse HEAD) ==="
+          (cd work && go test -run '^ (Golden, Causality, Pine Parity, Manifest)
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+
+      - name: Race Detector (core packages)
+        if: runner.os != 'Windows'
+        working-directory: work
+        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+
+      - name: Wave Async & Bilingual Race Gate (macOS)
+        if: runner.os == 'macOS'
+        working-directory: work
+        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
+
+  cross-compile:
+    name: Cross-compile & Tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+      - name: Market boundary benchmark tool tests
+        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
+
+      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
+          go build -o /dev/null tools/wave_golden_manifest.go
+
+  pr-preview:
+    name: PR Preview (${{ matrix.platform }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Build unsigned preview
+        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: outputs/release/*
+          retention-days: 14
+
+
+  market-boundary-preview:
+    name: Market Boundary Preview (unsigned)
+    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    needs: [test, cross-compile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Cross-build candidate without release signing
+        run: |
+          set -euo pipefail
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package candidate artifacts (not auto-update assets)
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          test -d outputs/darwin-arm64/OpenBar.app
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          test -f outputs/windows-amd64/OpenBar.exe
+          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
+          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
+          (cd preview && sha256sum *.zip > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-boundary-preview-${{ github.sha }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 14
+ -bench '^BenchmarkAnalysisRefactor (Golden, Causality, Pine Parity, Manifest)
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+
+      - name: Race Detector (core packages)
+        if: runner.os != 'Windows'
+        working-directory: work
+        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+
+      - name: Wave Async & Bilingual Race Gate (macOS)
+        if: runner.os == 'macOS'
+        working-directory: work
+        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
+
+  cross-compile:
+    name: Cross-compile & Tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+      - name: Market boundary benchmark tool tests
+        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
+
+      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
+          go build -o /dev/null tools/wave_golden_manifest.go
+
+  pr-preview:
+    name: PR Preview (${{ matrix.platform }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Build unsigned preview
+        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: outputs/release/*
+          retention-days: 14
+
+
+  market-boundary-preview:
+    name: Market Boundary Preview (unsigned)
+    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    needs: [test, cross-compile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Cross-build candidate without release signing
+        run: |
+          set -euo pipefail
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package candidate artifacts (not auto-update assets)
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          test -d outputs/darwin-arm64/OpenBar.app
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          test -f outputs/windows-amd64/OpenBar.exe
+          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
+          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
+          (cd preview && sha256sum *.zip > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-boundary-preview-${{ github.sha }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 14
+ -benchmem -benchtime=200ms -count=3 .)
+          (cd work && go test -run '^ (Golden, Causality, Pine Parity, Manifest)
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+
+      - name: Race Detector (core packages)
+        if: runner.os != 'Windows'
+        working-directory: work
+        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+
+      - name: Wave Async & Bilingual Race Gate (macOS)
+        if: runner.os == 'macOS'
+        working-directory: work
+        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
+
+  cross-compile:
+    name: Cross-compile & Tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+      - name: Market boundary benchmark tool tests
+        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
+
+      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
+          go build -o /dev/null tools/wave_golden_manifest.go
+
+  pr-preview:
+    name: PR Preview (${{ matrix.platform }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Build unsigned preview
+        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: outputs/release/*
+          retention-days: 14
+
+
+  market-boundary-preview:
+    name: Market Boundary Preview (unsigned)
+    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    needs: [test, cross-compile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Cross-build candidate without release signing
+        run: |
+          set -euo pipefail
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package candidate artifacts (not auto-update assets)
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          test -d outputs/darwin-arm64/OpenBar.app
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          test -f outputs/windows-amd64/OpenBar.exe
+          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
+          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
+          (cd preview && sha256sum *.zip > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-boundary-preview-${{ github.sha }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 14
+ -bench '^BenchmarkChanEngine (Golden, Causality, Pine Parity, Manifest)
+        working-directory: work
+        run: |
+          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
+          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
+          go test -count=1 -run 'TestWave' ./pine
+
+      - name: Race Detector (core packages)
+        if: runner.os != 'Windows'
+        working-directory: work
+        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+
+      - name: Wave Async & Bilingual Race Gate (macOS)
+        if: runner.os == 'macOS'
+        working-directory: work
+        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
+
+  cross-compile:
+    name: Cross-compile & Tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Longbridge transport parity tool tests
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+      - name: Market boundary benchmark tool tests
+        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
+
+      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
+          go build -o /dev/null tools/wave_golden_manifest.go
+
+  pr-preview:
+    name: PR Preview (${{ matrix.platform }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Build unsigned preview
+        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: outputs/release/*
+          retention-days: 14
+
+
+  market-boundary-preview:
+    name: Market Boundary Preview (unsigned)
+    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    needs: [test, cross-compile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+
+      - name: Cross-build candidate without release signing
+        run: |
+          set -euo pipefail
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package candidate artifacts (not auto-update assets)
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          test -d outputs/darwin-arm64/OpenBar.app
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          test -f outputs/windows-amd64/OpenBar.exe
+          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
+          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
+          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
+          (cd preview && sha256sum *.zip > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-boundary-preview-${{ github.sha }}
+          path: preview/*
+          if-no-files-found: error
+          retention-days: 14
+ -benchmem -benchtime=200ms ./chanlun)
+
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
         run: |

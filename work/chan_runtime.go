@@ -42,6 +42,7 @@ func (a *application) activeChanForecastSide(f chanForecast) (chanForecastSide, 
 // syncChanSeries owns Chan's analysis, asynchronous plan and snapshot lifecycle.
 func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars []market.Bar) {
 	if k.key == "chan" {
+		s.ensureChanState()
 		s.evidence = chanEvidence(bars, a.symbol, a.interval)
 	}
 	if k.key == "chan" && len(bars) >= 3 {

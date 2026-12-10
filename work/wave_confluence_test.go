@@ -82,7 +82,7 @@ func makeSyntheticWaveResult(deg wave.Degree, status string, dir int, label stri
 
 func makeSyntheticChanSeries(dir int, longBias int, zoneState int, segFactor int, penState int, macdDir int, zoneLow, zoneHigh float64) *series {
 	return &series{
-		chanSeriesState: chanSeriesState{
+		chanSeriesState: &chanSeriesState{
 			structure: chanChart{
 				SegmentZones: []chanZone{{Low: zoneLow, High: zoneHigh, First: 10, Last: 50}},
 			},
@@ -205,7 +205,7 @@ func TestChanWaveConfluenceWeightsCausalityAndZeroChanMutation(t *testing.T) {
 	origBias := bias
 
 	chanS := &series{
-		chanSeriesState: chanSeriesState{
+		chanSeriesState: &chanSeriesState{
 			structure: chart,
 			bias:      bias,
 			evidence:  chanEvidence(bars, "BTCUSDT", "1d"),

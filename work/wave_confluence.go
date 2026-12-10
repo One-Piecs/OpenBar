@@ -30,7 +30,7 @@ func defaultChanWaveWeights() chanWaveWeights { return confluence.DefaultWeights
 
 func evaluateChanWaveConfluence(bars []market.Bar, symbol, interval string, chanS *series, waveRes *wave.AnalysisResult, waveDeg wave.Degree, weights *chanWaveWeights) chanWaveConfluenceResult {
 	var input *confluence.ChanInput
-	if chanS != nil {
+	if chanS != nil && chanS.chanSeriesState != nil {
 		input = &confluence.ChanInput{
 			Chart: chanS.structure, Bias: chanS.bias, Evidence: chanS.evidence,
 			BreakoutFound: chanS.breakout.Found, BreakoutUp: chanS.breakout.Up, BreakoutEnd: chanS.breakout.End,

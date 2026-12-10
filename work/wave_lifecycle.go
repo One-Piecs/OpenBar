@@ -1,5 +1,7 @@
 package main
 
+import "candle/market"
+
 func (a *application) cancelCellWaveRequests() {
 	for _, s := range a.series {
 		if s == nil {
@@ -65,10 +67,7 @@ func (a *application) captureAnalysisInput() analysisInputStamp {
 	if !stamp.tracked {
 		return stamp
 	}
-	bars := a.analysisClosedBars()
-	if stamp.replay {
-		bars = a.analysisLiveClosedBars(a.replay.full)
-	}
+	bars := a.analysisInputBars(stamp.replay)
 	stamp.count, stamp.hash = len(bars), analysisBarsHash(bars)
 	return stamp
 }
@@ -77,10 +76,7 @@ func (a *application) finishAnalysisInput(stamp analysisInputStamp) {
 	if !stamp.tracked {
 		return
 	}
-	bars := a.analysisClosedBars()
-	if stamp.replay {
-		bars = a.analysisLiveClosedBars(a.replay.full)
-	}
+	bars := a.analysisInputBars(stamp.replay)
 	if len(bars) == stamp.count && analysisBarsHash(bars) == stamp.hash {
 		return
 	}
@@ -89,4 +85,13 @@ func (a *application) finishAnalysisInput(stamp analysisInputStamp) {
 	} else {
 		a.invalidateWaveInputs(a.symbol, a.interval)
 	}
+}
+
+// analysisInputBars follows exactly one closure path, including full replay
+// history for the shared cache invalidation fingerprint.
+func (a *application) analysisInputBars(replaying bool) []market.Bar {
+	if replaying {
+		return a.analysisLiveClosedBars(a.replay.full)
+	}
+	return a.analysisClosedBars()
 }
