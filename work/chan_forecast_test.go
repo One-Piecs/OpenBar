@@ -722,6 +722,31 @@ func TestChanCalloutsToggle(t *testing.T) {
 		t.Fatalf("expected callouts to widen range, got [%v, %v]", lo, hi)
 	}
 
+	for _, status := range []string{"invalidated", "target"} {
+		ended := snap
+		reason := "stop"
+		if status == "target" {
+			reason = "target"
+		}
+		ended.end(reason, bars[len(bars)-1], status)
+		if err := a.forecastStore.put(key, ended); err != nil {
+			t.Fatal(err)
+		}
+		lo, hi = a.overlayRange(0, len(a.bars)-1, 79000, 81000, false)
+		if lo != 79000 || hi != 81000 || a.chanCalloutsActive(len(a.bars)-1) {
+			t.Fatalf("%s forecast still affects chart range/layout: [%v, %v]", status, lo, hi)
+		}
+		if got := a.forecastStore.entries[key]; got.Status != status || got.Forecast.Long.InvalidationPrice != snap.Forecast.Long.InvalidationPrice {
+			t.Fatalf("%s forecast history was changed: %+v", status, got)
+		}
+	}
+	if err := a.forecastStore.put(key, snap); err != nil {
+		t.Fatal(err)
+	}
+	if !a.chanCalloutsActive(len(a.bars)-1) {
+		t.Fatal("renewed waiting forecast did not restore chart annotations")
+	}
+
 	tt := newTester(a, true)
 	tt.Frame()
 	if _, ok := tt.Find("价位"); !ok {

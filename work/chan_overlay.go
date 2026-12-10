@@ -4,7 +4,7 @@ import "math"
 
 // chanOverlayRange adds the existing Chan callout prices to the chart range.
 func (a *application) chanOverlayRange(ind *indicator, s *series, to, displayCount int, lo, hi float64, log bool) (float64, float64) {
-	if to == displayCount-1 && chanShowCallouts(ind.Params) {
+	if displayCount > 0 && to == displayCount-1 && chanShowCallouts(ind.Params) && a.chanSeriesCalloutsVisible(s) {
 		addVal := func(v float64) {
 			if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) && (!log || v > 0) {
 				lo = min(lo, v)
@@ -12,7 +12,7 @@ func (a *application) chanOverlayRange(ind *indicator, s *series, to, displayCou
 			}
 		}
 		if !a.chanShowPlan {
-			if a.chanDataFresh() && s.forecast.Status == "ready" {
+			if a.chanForecastChartVisible(s.forecast, a.chanDataFresh(), s.forecastSnapshot) {
 				if side, ok := a.activeChanForecastSide(s.forecast); ok {
 					for _, v := range []float64{side.ZoneLow, side.ZoneHigh, side.TriggerPrice, side.InvalidationPrice, side.Targets[0].Price, side.Targets[1].Price} {
 						addVal(v)
@@ -26,12 +26,7 @@ func (a *application) chanOverlayRange(ind *indicator, s *series, to, displayCou
 					}
 				}
 			}
-		} else if s.planReady {
-			side := 0
-			if a.chanShort {
-				side = 1
-			}
-			plan := s.plans[side]
+		} else if plan, ok := a.chanChartPlan(s); ok {
 			for _, v := range []float64{plan.Stop, plan.EntryLow, plan.EntryHigh, plan.Target1, plan.Target2} {
 				addVal(v)
 			}
@@ -51,15 +46,11 @@ func (a *application) drawChanOverlay(cv canvas, ind *indicator, s *series) {
 		}
 	}
 	display, _ := a.displayBars()
-	if cv.to == len(display)-1 && chanShowCallouts(ind.Params) {
+	if len(display) > 0 && cv.to == len(display)-1 && chanShowCallouts(ind.Params) && a.chanSeriesCalloutsVisible(s) {
 		if !a.chanShowPlan {
 			a.drawChanForecast(cv, s.forecast, a.chanDataFresh(), s.forecastSnapshot)
-		} else if s.planReady {
-			side := 0
-			if a.chanShort {
-				side = 1
-			}
-			a.drawChanPlan(cv, s.plans[side])
+		} else if plan, ok := a.chanChartPlan(s); ok {
+			a.drawChanPlan(cv, plan)
 		}
 	}
 }

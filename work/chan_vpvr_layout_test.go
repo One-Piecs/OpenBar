@@ -28,6 +28,20 @@ func TestChanVPVRAvoidance(t *testing.T) {
 		t.Fatal("hidden VPVR moved the cards")
 	}
 	a.indicators[1].Hidden = false
+	for _, status := range []string{"invalidated", "target"} {
+		s.plans[0].Status = status
+		if a.chanCalloutsActive(to) || len(a.vpvrRightRegions(plot, to)) != 0 {
+			t.Fatalf("%s plan still reserves VPVR space", status)
+		}
+		lo, hi := a.chanOverlayRange(&a.indicators[0], s, to, len(a.bars), 100, 101, false)
+		if lo != 100 || hi != 101 {
+			t.Fatalf("%s plan widened price range: [%v, %v]", status, lo, hi)
+		}
+	}
+	s.plans[0].Status = "triggered"
+	if !a.chanCalloutsActive(to) {
+		t.Fatal("triggered plan must remain visible")
+	}
 	if a.chanCalloutsActive(to - 1) {
 		t.Fatal("historical viewport should not reserve space for current plan")
 	}

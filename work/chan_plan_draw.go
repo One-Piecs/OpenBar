@@ -45,24 +45,7 @@ func (a *application) chanCalloutsActive(to int) bool {
 			continue
 		}
 		s := a.seriesFor(ind)
-		if a.chanShowPlan {
-			side := 0
-			if a.chanShort {
-				side = 1
-			}
-			p := s.plans[side]
-			if s.planReady && p.Status != "" && p.EntryLow > 0 && p.Stop > 0 {
-				return true
-			}
-			continue
-		}
-		if !a.chanDataFresh() || s.forecast.Status != "ready" {
-			continue
-		}
-		if _, ok := a.activeChanForecastSide(s.forecast); ok {
-			return true
-		}
-		if s.forecast.Support != nil || s.forecast.Resistance != nil {
+		if a.chanSeriesCalloutsVisible(s) {
 			return true
 		}
 	}
@@ -214,7 +197,7 @@ func (a *application) drawChanCallouts(cv canvas, header string, zoneLow, zoneHi
 }
 
 func (a *application) drawChanPlan(cv canvas, p chanPlan) {
-	if p.Status == "" || p.EntryLow <= 0 || p.Stop <= 0 {
+	if !chanPlanChartVisible(p) {
 		return
 	}
 	format := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
@@ -238,7 +221,7 @@ func (a *application) drawChanPlan(cv canvas, p chanPlan) {
 }
 
 func (a *application) drawChanForecast(cv canvas, f chanForecast, dataFresh bool, snapshot chanForecastSnapshot) {
-	if !dataFresh || f.Status != "ready" {
+	if !a.chanForecastChartVisible(f, dataFresh, snapshot) {
 		return
 	}
 	format := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
