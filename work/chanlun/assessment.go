@@ -76,3 +76,16 @@ func Assess(bars []market.Bar, chart Chart) Bias {
 	}
 	return result
 }
+
+// HigherDirection uses only confirmed structural factors, excluding MACD.
+// The pinned reference treats weak net scores (-6..6) as neutral.
+func HigherDirection(b Bias) int {
+	score := b.Factors[0] + b.Factors[1] + b.Factors[2]
+	if score >= 7 {
+		return 1
+	}
+	if score <= -7 {
+		return -1
+	}
+	return 0
+}

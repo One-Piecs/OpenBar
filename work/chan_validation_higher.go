@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"slices"
+	"candle/chanlun"
 	"candle/market"
 	"candle/wave"
 )
@@ -79,8 +80,7 @@ func newChanValidationHigher(input chanValidationHigherInput,ctx chanForecastCon
 			if len(bars)>0{cached.AsOf=rows[end-1].close}
 			if len(bars)>=35{
 				b:=assessChan(bars,analyzeChan(bars,old))
-				v:=b.Factors[0]+b.Factors[1]+b.Factors[2]
-				if v>0{cached.Direction=1}else if v<0{cached.Direction=-1}
+				cached.Direction = chanlun.HigherDirection(b)
 				cached.Status="ready"
 			}
 			lastCount=end

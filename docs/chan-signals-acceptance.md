@@ -72,3 +72,9 @@ node --experimental-strip-types tools/chan_reference_compare.mjs /path/to/pinned
 ```
 
 本诊断对比结构与评分，不证明实际行情路由、收盘可用时间、共振完整输入或预判价位已经一致。不得据此直接调整实时行情、冻结价位或发布。
+
+## 独立高周期规则收敛候选（尚未验收）
+
+基线 c8ccc6d / CI #339：20/20 结构及评分一致，4/20 高周期方向规则差异（random-800 新旧笔 +1，waves-220 新旧笔 -5）。合成样本比例不代表实盘错误率。保留原 fix/chan-forecast-stability 分支及其已通过候选包。
+
+候选 fix/chan-higher-rule-parity：仅将三条高周期计算路径（上市证券、非上市实时、历史验证）收敛到共享 HigherDirection；绝对值至少7才判方向，不纳入 MACD。模型版本 forecast-2.2；既有快照生命周期、价位、历史模型键不变，旧方向记录可继续结算，新发布按新版本分组。不改变高周期数据源、收盘时钟、OHLCV、Hub、WAVE 或当前周期结构评分。CI 对实际生产规则的参考方向差异改为失败。仍须单独验证真实行情输入及实机；不自动合并或正式发布。

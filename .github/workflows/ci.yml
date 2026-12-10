@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion, feat/chan-divergence-signals, fix/chan-forecast-stability]
+    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion, feat/chan-divergence-signals, fix/chan-forecast-stability, fix/chan-higher-rule-parity]
   pull_request:
   workflow_call:
 
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability') || (github.head_ref == 'feat/chan-divergence-signals' || github.head_ref == 'fix/chan-forecast-stability')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
+        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity')) || (github.head_ref == 'feat/chan-divergence-signals' || (github.head_ref == 'fix/chan-forecast-stability' || github.head_ref == 'fix/chan-higher-rule-parity'))) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -79,7 +79,7 @@ jobs:
           (cd work && go test -run '^$' -bench '^BenchmarkChanEngine$' -benchmem -benchtime=200ms ./chanlun)
 
       - name: Checkout pinned Chan reference
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability')
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity'))
         uses: actions/checkout@v4
         with:
           repository: One-Piecs/trend-workbench
@@ -88,19 +88,19 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@v4
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability')
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity'))
         with:
           node-version: '24'
 
       - name: Chan calibration performance baseline
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability')
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity'))
         shell: bash
         run: |
           cd work
           go test -run '^$' -bench '^BenchmarkChanCalibrationAppend$' -benchmem -benchtime=200ms -count=3 ./chanlun
 
       - name: Latest Chan reference parity
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability')
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity'))
         shell: bash
         run: |
           node --experimental-strip-types tools/chan_reference_compare.mjs .chan-reference "$RUNNER_TEMP/chan-reference.json"
@@ -178,11 +178,11 @@ jobs:
 
   market-boundary-preview:
     name: Refactor Preview (unsigned)
-    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability'))
+    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity')))
     needs: [test, cross-compile]
     runs-on: ubuntu-latest
     env:
-      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || (github.ref_name == 'feat/chan-divergence-signals' || github.ref_name == 'fix/chan-forecast-stability') && 'chan-signals' || 'chan-wave' }}
+      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || github.ref_name == 'fix/chan-higher-rule-parity')) && 'chan-signals' || 'chan-wave' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

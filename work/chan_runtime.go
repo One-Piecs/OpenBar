@@ -153,12 +153,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 								higher.Status = "stale"
 							} else {
 								b := assessChan(hb, analyzeChan(hb, old))
-								structural := b.Factors[0] + b.Factors[1] + b.Factors[2]
-								if structural > 0 {
-									higher.Direction = 1
-								} else if structural < 0 {
-									higher.Direction = -1
-								}
+								higher.Direction = chanlun.HigherDirection(b)
 								higher.Status = "ready"
 							}
 						}

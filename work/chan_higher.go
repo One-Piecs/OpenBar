@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	"candle/chanlun"
 	"candle/market"
 	"candle/wave"
 )
@@ -101,8 +102,7 @@ func chanListedHigherResult(rows []market.Bar,symbol,session,interval string,asO
 		return result
 	}
 	b:=assessChan(bars,analyzeChan(bars,old))
-	structural:=b.Factors[0]+b.Factors[1]+b.Factors[2]
-	if structural>0 {result.Direction=1} else if structural<0 {result.Direction=-1}
+	result.Direction = chanlun.HigherDirection(b)
 	result.Status="ready"
 	return result
 }

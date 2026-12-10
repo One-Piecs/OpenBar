@@ -49,17 +49,10 @@ func TestChanLatestReferenceParity(t *testing.T){
 			}
 			score := bias.Factors[0]+bias.Factors[1]+bias.Factors[2]
 			if score != tc.StructuralScore { t.Errorf("structural score %d != %d", score, tc.StructuralScore) }
-			// Explicitly report the currently different rules, without changing
-			// the production threshold or treating a known rule gap as parity.
-			dir := func(v, threshold int) string {
-				if v >= threshold { return "long" }
-				if v <= -threshold { return "short" }
-				return "neutral"
-			}
-			if got := dir(score,7); got != tc.ReferenceDirection { t.Errorf("reference direction %s != %s", got,tc.ReferenceDirection) }
-			if got := dir(score,1); got != tc.ReferenceDirection {
+			// Test the actual shared production rule, not a duplicate threshold.
+			if got := chanDirString(HigherDirection(bias)); got != tc.ReferenceDirection {
 				differences++
-				t.Logf("HIGHER_RULE_DIFFERENCE score=%d factors=%v OpenBar=%s reference=%s",score,bias.Factors,got,tc.ReferenceDirection)
+				t.Errorf("HIGHER_RULE_DIFFERENCE score=%d factors=%v OpenBar=%s reference=%s",score,bias.Factors,got,tc.ReferenceDirection)
 			}
 			pt:=func(p Point)[2]float64{return [2]float64{float64(p.Index),p.Price}}
 			if len(ch.Pivots)!=len(tc.Pivots){t.Errorf("pivots count %d != %d",len(ch.Pivots),len(tc.Pivots))}

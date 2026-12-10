@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	ForecastModelVersion = "forecast-2.1"
+	ForecastModelVersion = "forecast-2.2"
 	ForecastParamVersion = "chan-atr14-v1"
 	AnalysisRuleVersion  = "chan-v1"
 )
