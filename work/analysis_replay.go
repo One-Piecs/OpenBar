@@ -7,3 +7,9 @@ func (a *application) resetAnalysisReplayState() {
 	a.analysisReplayGen++
 	a.resetWaveReplayInputs()
 }
+
+// Preserve the historical entry point for market recovery and source changes.
+// These paths advance exactly the same common epoch as explicit replay controls.
+func (a *application) resetWaveReplayState() {
+	a.resetAnalysisReplayState()
+}

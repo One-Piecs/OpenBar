@@ -11,7 +11,7 @@ func TestChanVPVRAvoidance(t *testing.T) {
 	a.chanShowPlan = true
 	s := a.seriesFor(&a.indicators[0])
 	s.planReady = true
-	s.plans[0] = chanPlan{Long true, Status "waiting", EntryLow 100, EntryHigh 101, Trigger 100, Stop 95, Target1 110, Target2 115}
+	s.plans[0] = chanPlan{Long: true, Status: "waiting", EntryLow: 100, EntryHigh: 101, Trigger: 100, Stop: 95, Target1: 110, Target2: 115}
 	to := len(a.bars) - 1
 	for _, w := range []float32{200, 280, 500, 1000} {
 		plot := ui.Rect{X: 50, W: w, H: 600}
@@ -69,9 +69,9 @@ func TestChanVPVRPreview(t *testing.T) {
 	price := a.bars[len(a.bars)-1].C
 	s.planReady = true
 	s.plans[0] = chanPlan{
-		Long true, Status "waiting",
-		EntryLow price * 0.999, EntryHigh price * 1.001, Trigger price,
-		Stop price * 0.998, Target1 price * 1.002, Target2 price * 1.004,
+		Long: true, Status: "waiting",
+		EntryLow: price * 0.999, EntryHigh: price * 1.001, Trigger: price,
+		Stop: price * 0.998, Target1: price * 1.002, Target2: price * 1.004,
 	}
 	tt := newTester(a, false)
 	tt.Frame()
@@ -88,9 +88,9 @@ func TestChanReplayOverlayPreview(t *testing.T) {
 	s := a.seriesFor(&a.indicators[0])
 	s.planReady = true
 	s.plans[0] = chanPlan{
-		Long true, Status "waiting",
-		EntryLow last.C * 0.999, EntryHigh last.C * 1.001, Trigger last.C,
-		Stop last.C * 0.998, Target1 last.C * 1.002, Target2 last.C * 1.004,
+		Long: true, Status: "waiting",
+		EntryLow: last.C * 0.999, EntryHigh: last.C * 1.001, Trigger: last.C,
+		Stop: last.C * 0.998, Target1: last.C * 1.002, Target2: last.C * 1.004,
 	}
 	tt := newTester(a, false)
 	tt.Frame()
