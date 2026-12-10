@@ -3,11 +3,12 @@ module candle
 go 1.27.3
 
 require (
-	github.com/One-Piecs/longbridge-hub/v2 v2.3.5-0.20261209175554-8a4159e3b3bf
+	github.com/One-Piecs/longbridge-hub/v2 v2.3.6
 	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v0.11.1
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.49.0
+	golang.org/x/text v0.43.0
 )
 
 require (
@@ -28,7 +29,6 @@ require (
 	github.com/shopspring/decimal v1.3.1 // indirect
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
