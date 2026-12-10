@@ -237,6 +237,7 @@ type chanForecastSnapshotFile struct {
 	Version int                               `json:"version"`
 	Entries map[string]chanForecastSnapshot   `json:"entries"`
 	History map[string][]chanForecastSnapshot `json:"history,omitempty"`
+	DirectionBooks map[string]chanDirectionBook `json:"directionBooks,omitempty"`
 }
 
 // Access is restricted to the application/UI thread.
@@ -245,6 +246,7 @@ type chanForecastSnapshotStore struct {
 	loaded  bool
 	entries map[string]chanForecastSnapshot
 	history map[string][]chanForecastSnapshot
+	directionBooks map[string]chanDirectionBook
 	loadErr error
 }
 
@@ -254,6 +256,7 @@ func (s *chanForecastSnapshotStore) load(path string) {
 	}
 	s.loaded, s.path, s.entries, s.loadErr = true, path, map[string]chanForecastSnapshot{}, nil
 	s.history = map[string][]chanForecastSnapshot{}
+	s.directionBooks = map[string]chanDirectionBook{}
 	if path == "" {
 		return
 	}
@@ -291,6 +294,9 @@ func (s *chanForecastSnapshotStore) load(path string) {
 			}
 		}
 		s.history[key] = records
+	}
+	for key,book:=range file.DirectionBooks {
+		if book.valid(key){s.directionBooks[key]=book}
 	}
 	s.prune()
 }
@@ -341,13 +347,17 @@ func (s *chanForecastSnapshotStore) replace(key string, snap chanForecastSnapsho
 	}
 	s.entries[key] = snap
 	s.prune()
+	return s.save()
+}
+
+func (s *chanForecastSnapshotStore) save() error {
 	if s.path == "" {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(chanForecastSnapshotFile{Version: chanForecastSnapshotVersion, Entries: s.entries, History: s.history})
+	data, err := json.Marshal(chanForecastSnapshotFile{Version: chanForecastSnapshotVersion, Entries: s.entries, History: s.history, DirectionBooks:s.directionBooks})
 	if err != nil {
 		return err
 	}
@@ -428,6 +438,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	s.forecastSnapshotKey = ""
 	s.forecastHistory = nil
 	s.forecastJournal = nil
+	s.directionBooks = nil
 	scope,_,_:=a.chanMarketIdentity()
 	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t|%s|%d", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active,scope,a.analysisReplayGen)
 	if identity != s.forecastSnapshotIdentity {
@@ -515,6 +526,9 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		} else {
 			s.forecastSaveErr = ""
 		}
+	}
+	if !a.replay.active {
+		a.syncChanDirection(s,bars,old,scope,fresh)
 	}
 	// Both sides are included regardless of the user's selected side.
 	for _, side := range []string{"long","short"} {

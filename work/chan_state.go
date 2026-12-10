@@ -28,6 +28,10 @@ type chanSeriesState struct {
 	forecastHistory          []chanForecastSnapshot
 	forecastJournal []chanForecastSnapshot
 	forecastJournalOpen bool
+	directionBooks []chanDirectionBook
+	directionOpen bool
+	directionErr string
+	directionInputKey string
 	forecastHistoryOpen      bool
 	structureHistoryOpen     bool
 	structureHistoryLimit    int
