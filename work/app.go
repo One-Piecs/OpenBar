@@ -109,7 +109,7 @@ type application struct {
 	// The symbol search over the charts: open, shown last frame, and whether
 	// it is adding a comparison overlay instead of switching the main symbol.
 	symSearch, symShown, symSearchCompare bool
-	winW                                  float32 // the window's width in the content's DIPs, as the last frame had it
+	winW, winH                            float32 // last frame's window dimensions in DIPs
 	bar                                   barFit  // how much the top bar folds to fit
 	watchBand                             ui.Rect // the watchlist's band under the charts, as the last frame had it
 	area                                  ui.Rect // the charts' area in the window, as the last frame had it

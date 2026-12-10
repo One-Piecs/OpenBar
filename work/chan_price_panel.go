@@ -33,7 +33,7 @@ func (a *application) chanPriceMaxWidth() float32 {
 	if a.set.GEX {
 		room -= gexWidth
 	}
-	if a.set.WavePane {
+	if a.waveRightDock() {
 		room -= waveDockMinW
 	}
 	if a.set.Chart.Watchlist == "" {
@@ -76,14 +76,21 @@ func (a *application) toggleChanPricePane() {
 
 func (a *application) chanPricePanel(c *ui.Context, t *ui.Theme, k palette) {
 	w := a.chanPriceWidth()
-	ui.Column(c.Key("chan-price-panel")).Width(w).FillHeight().Shrink(0).
-		Background(k.bg).BorderWidth(0, 0, 0, 1).BorderColor(k.line).
+	bottom := a.set.ChanPriceBottom
+	panel := ui.Column(c.Key("chan-price-panel")).Shrink(0).Background(k.bg).BorderColor(k.line)
+	if bottom {
+		panel.FillWidth().Height(a.analysisDockHeight("chan")).BorderWidth(1, 0, 0, 0)
+	} else {
+		panel.Width(w).FillHeight().BorderWidth(0, 0, 0, 1)
+	}
+	panel.
 		Label(lang.T("缠论价位面板")).Children(func() {
 		ui.Row(c.Key("chan-price-header")).FillWidth().Height(36).Shrink(0).Padding(0, 8, 0, 12).Gap(6).
 			AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
 			ui.Text(c, lang.T("缠论价位面板")).FontSize(13).FontWeight(600).TextColor(t.Text).Shrink(0).SingleLine()
 			ui.Text(c, a.orderBookSymbolName(a.symbol)).FontSize(11.5).TextColor(t.TextMuted).
 				Grow(1).MinWidth(0).SingleLine()
+			a.analysisDockPositionButton(c, t, k, "chan", bottom)
 			cls := ui.ButtonBase(c.Key("chan-price-close")).Size(24, 24).Shrink(0).Center().Radius(4).
 				Cursor(ui.CursorPointer).Label(lang.T("关闭缠论价位面板")).Tooltip(lang.T("关闭缠论价位面板"))
 			if cls.Hovered() {
@@ -105,6 +112,10 @@ func (a *application) chanPricePanel(c *ui.Context, t *ui.Theme, k palette) {
 				a.watchChanDetail(c, t, k, false)
 			})
 		}
-		a.chanPriceSplitter(c, k, w)
+		if bottom {
+			a.analysisDockSplitter(c, k, "chan")
+		} else {
+			a.chanPriceSplitter(c, k, w)
+		}
 	})
 }

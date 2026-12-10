@@ -82,6 +82,10 @@ type settings struct {
 	ChanPriceW float64 `json:",omitempty"` // preferred width in DIPs; zero uses the original width
 	WavePane bool `json:",omitempty"` // independent Elliott Wave dock
 	WavePaneW float64 `json:",omitempty"` // preferred width in DIPs
+	ChanPriceBottom bool `json:",omitempty"` // false keeps the original right dock
+	ChanPriceH float64 `json:",omitempty"` // preferred bottom height in DIPs
+	WavePaneBottom bool `json:",omitempty"`
+	WavePaneH float64 `json:",omitempty"`
 	GEX          bool    `json:",omitempty"` // the options gamma panel open
 	NotesAll     bool    `json:",omitempty"`
 	AlertsEvery  bool    `json:",omitempty"`

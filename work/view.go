@@ -58,7 +58,7 @@ var (
 
 func (a *application) render(c *ui.Context) {
 	c.SetZoom(float32(a.uiZoom()))
-	a.winW, _ = c.Size()
+	a.winW, a.winH = c.Size()
 	theme := *c.Theme()
 	k := paletteFor(theme.Dark)
 	k.up, k.down = a.set.Chart.Up.or(k.up), a.set.Chart.Down.or(k.down)
@@ -89,14 +89,15 @@ func (a *application) render(c *ui.Context) {
 				a.syncLiqs()
 				a.strategySignalHook()
 				a.bottomBar(c, t, k)
+				a.analysisBottomDocks(c, t, k)
 				if a.set.Chart.Watchlist == "bottom" {
 					a.watchBandView(c, t, k)
 				}
 			})
-			if a.set.ChanPricePane {
+			if a.chanRightDock() {
 				a.chanPricePanel(c, t, k)
 			}
-			if a.set.WavePane {
+			if a.waveRightDock() {
 				a.waveDockPanel(c, t, k)
 			}
 			if a.set.OrderBook {
@@ -1174,10 +1175,10 @@ func (a *application) watchMaxWidth() float32 {
 	if a.set.OrderBook {
 		room -= orderBookWidth
 	}
-	if a.set.ChanPricePane {
+	if a.chanRightDock() {
 		room -= a.chanPriceWidth()
 	}
-	if a.set.WavePane {
+	if a.waveRightDock() {
 		room -= a.waveDockWidth()
 	}
 	if a.set.GEX {
@@ -1223,7 +1224,7 @@ func (a *application) watchBandView(c *ui.Context, t *ui.Theme, k palette) {
 			Justify(ui.Center).Children(func() { a.watchFoldButton(c, t, k, true, true) })
 		return
 	}
-	top := max(wh-topChrome-chartMinH, watchMinH)
+	top := a.watchBandMaxHeight(wh)
 	h := min(float32(st.WatchH), top)
 	band := ui.Column(c.Key("watch-band")).FillWidth().Height(h).Shrink(0)
 	a.watchBand = band.Bounds()

@@ -687,7 +687,7 @@ func drawSplit(p *ui.Painter, r ui.Rect, sp *split, col ui.Color) {
 // fitLegend keeps a legend on a chart of a layout of more off the price
 // axis: what does not fit is cut off at it.
 func (a *application) fitLegend(el ui.Element) ui.Element {
-	if (a.shownCells() > 1 || a.set.OrderBook || a.set.ChanPricePane || a.set.WavePane || a.set.GEX) && a.plotW > 20 {
+	if (a.shownCells() > 1 || a.set.OrderBook || a.chanRightDock() || a.waveRightDock() || a.set.GEX) && a.plotW > 20 {
 		el.MaxWidth(a.plotW - 14).ClipX()
 	}
 	return el
