@@ -76,6 +76,7 @@ type chanMinuteLoader struct{
 }
 
 func(l *chanMinuteLoader)review(parent market.Bar,long bool,stop,target float64)chanMinuteEvidence{
+	if l.ctx!=nil&&l.ctx.Err()!=nil{return chanMinuteEvidence{Status:"cancelled"}}
 	start,end,ok:=chanMinuteBounds(l.context,l.session,parent)
 	if !ok{return chanMinuteEvidence{Status:"unsupported-period"}}
 	if l.feed==nil{return chanMinuteEvidence{Status:"incompatible-source"}}

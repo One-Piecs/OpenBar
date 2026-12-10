@@ -27,12 +27,14 @@ func (a *application) analysisBottomCount() int {
 // Reserve a minimum for each analysis dock before applying the existing
 // watch-band limit. No preference is changed by temporary window constraints.
 func (a *application) watchBandMaxHeight(wh float32) float32 {
-	return max(wh-topChrome-chartMinH-float32(a.analysisBottomCount()*analysisDockMinH), watchMinH)
+	n:=a.analysisBottomCount()
+	if n==0{return max(wh-topChrome-chartMinH,watchMinH)}
+	return max(wh-topChrome-bottomBarH-chartMinH-float32(n*analysisDockMinH),watchMinH)
 }
 
 func (a *application) analysisDockBudget() float32 {
 	if a.winH <= 0 { return analysisDockMaxH*2 }
-	room := a.winH-topChrome-chartMinH
+	room := a.winH-topChrome-bottomBarH-chartMinH
 	if a.set.Chart.Watchlist == "bottom" {
 		if a.set.Chart.WatchFolded { room -= watchFoldW } else {
 			room -= min(float32(a.set.Chart.WatchH), a.watchBandMaxHeight(a.winH))
@@ -105,6 +107,7 @@ func (a *application) analysisDockSplitter(c *ui.Context,k palette,which string)
 		preferred := &a.set.ChanPriceH
 		if which=="wave" { h,other=w,ch; preferred=&a.set.WavePaneH }
 		limit := min(float32(analysisDockMaxH),max(float32(0),a.analysisDockBudget()-other))
+		if limit<=0{return} // never overwrite a saved height with a temporary zero budget
 		floor := min(float32(analysisDockMinH),limit)
 		*preferred=float64(min(max(h-dy,floor),limit))
 		c.Invalidate()

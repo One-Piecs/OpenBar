@@ -63,3 +63,15 @@ func TestAnalysisDockHeightBudget(t *testing.T) {
 	s:=parseSettings([]byte(`{"ChanPricePane":true,"WavePane":true}`))
 	if s.ChanPriceBottom||s.WavePaneBottom {t.Fatal("legacy placement changed")}
 }
+
+
+func TestAnalysisDockBudgetReservesBottomBar(t *testing.T) {
+	a:=testApp()
+	a.winH=600
+	a.set.ChanPricePane,a.set.ChanPriceBottom=true,true
+	a.set.Chart.Watchlist="hidden"
+	want:=float32(600-topChrome-bottomBarH-chartMinH)
+	if got:=a.analysisDockBudget();got!=want{t.Fatalf("budget %v want %v",got,want)}
+	a.winH=100
+	if ch,w:=a.analysisDockHeights();ch!=0||w!=0{t.Fatalf("negative or overflowing height: %v %v",ch,w)}
+}

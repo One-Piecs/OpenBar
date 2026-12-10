@@ -27,22 +27,23 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 				minuteFeed:=a.chanMinuteFeed(ctx)
 				higherFeed:=a.chanListedHigherFeed(ctx.Symbol,ctx.Adjustment)
 				epoch:=cell.marketSource
+				work:=a.chanWorkContext()
 				s.validationBusy=true
 				a.spawn(func(){
-					loader:=chanMinuteLoader{ctx:context.Background(),feed:minuteFeed,context:ctx,session:session,remaining:12}
+					loader:=chanMinuteLoader{ctx:work,feed:minuteFeed,context:ctx,session:session,remaining:12}
 										higher:=chanValidationHigherInput{Interval:chanHigherInterval(ctx.Market,ctx.Symbol,ctx.Interval)}
 					if higherFeed!=nil&&higher.Interval!=""{
 						cut:=chanForecastAvailableAt(ctx.Symbol,session,ctx.Source,chanForecastBar{Bar:input[len(input)-1]},ctx.Interval)
-						request,cancel:=context.WithTimeout(context.Background(),12*time.Second)
+						request,cancel:=context.WithTimeout(work,12*time.Second)
 						rows,err:=higherFeed.Klines(request,ctx.Symbol,higher.Interval,cut,1000)
 						cancel()
 						if err==nil{higher.Rows=rows;higher.Method="pinned-hub-history"}
 					}
-					r:=buildChanValidationWithHigher(input,ctx,session,old,higher,loader.review)
+					r:=buildChanValidationContext(work,input,ctx,session,old,higher,loader.review)
 					a.post(func(){a.on(cell,func(){
 						s.validationBusy=false
 						currentScope,_,_:=a.chanMarketIdentity()
-						if cell.gen!=gen||cell.analysisReplayGen!=replayGen||cell.series[id]!=s||currentScope!=scope||cell.marketSource!=epoch||analysisSessionTag(a,a.symbol)!=session{return}
+						if work.Err()!=nil||cell.gen!=gen||cell.analysisReplayGen!=replayGen||cell.series[id]!=s||currentScope!=scope||cell.marketSource!=epoch||analysisSessionTag(a,a.symbol)!=session{return}
 						s.validation=&r
 					})})
 				})
@@ -50,7 +51,8 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 		}
 		r:=s.validation
 		if r==nil{return}
-		if r.Context.Symbol!=a.symbol||r.Context.Interval!=a.interval||r.Old!=(ind.Params[0]!=0){return}
+		_,source,basis:=a.chanMarketIdentity()
+		if r.Context.Symbol!=a.symbol||r.Context.Interval!=a.interval||r.Old!=(ind.Params[0]!=0)||r.Context.Source!=source||r.Context.Adjustment!=basis||r.Session!=analysisSessionTag(a,a.symbol){return}
 		ui.Text(c,fmt.Sprintf("%s · %d K · %s",r.Context.Symbol,r.Count,r.Status)).FontSize(10.5).TextColor(t.TextMuted)
 		ui.Text(c,chanValidationTimestamp(r.First)+" – "+chanValidationTimestamp(r.Last)).FontSize(10.5).TextColor(t.TextMuted)
 		ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)

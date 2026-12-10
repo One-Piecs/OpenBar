@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"candle/lang"
@@ -31,16 +30,18 @@ func(a *application)watchChanJournalMinute(c *ui.Context,t *ui.Theme,k palette,s
 	feed:=a.chanMinuteFeed(ctx)
 	session:=analysisSessionTag(a,a.symbol)
 	cell,gen:=a.cell,a.gen
+	epoch,replayGen:=cell.marketSource,a.analysisReplayGen
+	work:=a.chanWorkContext()
 	s.minuteReviewBusy=true
 	a.spawn(func(){
-		l:=chanMinuteLoader{ctx:context.Background(),feed:feed,context:ctx,session:session,remaining:1}
+		l:=chanMinuteLoader{ctx:work,feed:feed,context:ctx,session:session,remaining:1}
 		p:=r.selectedSide()
 		result:=chanJournalMinuteResult{Key:key}
 		for i:=range result.Targets{result.Targets[i]=l.review(parent,r.Side=="long",p.InvalidationPrice,p.Targets[i].Price)}
 		a.post(func(){a.on(cell,func(){
 			s.minuteReviewBusy=false
 			current,_,_:=a.chanMarketIdentity()
-			if cell.gen!=gen||current!=scope{return}
+			if work.Err()!=nil||cell.gen!=gen||cell.analysisReplayGen!=replayGen||cell.marketSource!=epoch||current!=scope||a.replay.active||analysisSessionTag(a,a.symbol)!=session{return}
 			s.minuteReview=result
 		})})
 	})

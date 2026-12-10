@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"candle/chanlun"
 	"candle/market"
 )
@@ -63,6 +64,8 @@ type chanSeriesState struct {
 
 // chanCellState belongs to a chart cell, not the shared analysis engine.
 type chanCellState struct {
+	chanWorkCtx context.Context
+	chanWorkCancel context.CancelFunc
 	chanShort        bool
 	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
 	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short
@@ -93,4 +96,23 @@ func (s *chanSeriesState) updateChanStructure(bars []market.Bar, old bool) {
 	s.structure = analyzeChan(bars, old)
 	s.divergenceSignals = chanlun.DivergenceSignals(bars, s.structure)
 	s.bias = assessChan(bars, s.structure)
+}
+
+
+// Reuse the native cell's cancellation lifetime. The replay/source epoch
+// additionally invalidates work without reopening the underlying chart.
+// Lazily allocated only when a CHAN analysis worker actually runs.
+func (a *application) chanWorkContext() context.Context {
+	if a.chanWorkCtx == nil || a.chanWorkCtx.Err()!=nil {
+		a.cancelChanWork()
+		parent:=a.ctx
+		if parent==nil {parent=context.Background()}
+		a.chanWorkCtx,a.chanWorkCancel=context.WithCancel(parent)
+	}
+	return a.chanWorkCtx
+}
+
+func (a *application) cancelChanWork() {
+	if a.chanWorkCancel!=nil {a.chanWorkCancel()}
+	a.chanWorkCtx,a.chanWorkCancel=nil,nil
 }

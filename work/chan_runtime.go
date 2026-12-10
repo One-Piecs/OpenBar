@@ -59,6 +59,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			previousVWAP := s.breakoutVWAP
 			canResume := s.planReady && s.planGen == a.gen && s.planScope==scope && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
 			cell := a.cell
+			work := a.chanWorkContext()
 			indicatorID:=ind.ID
 			generation, replaying := a.gen, a.replay.active
 			rth := a.chanRTH()
@@ -114,7 +115,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				if listedFeed != nil {
 					higher = chanListedHigherResult(listedPeer,symbol,session,higherInterval,asOf,old)
 					if higher.Status != "ready" {
-						ctx,cancel := context.WithTimeout(context.Background(),12*time.Second)
+						ctx,cancel := context.WithTimeout(work,12*time.Second)
 						hb,err := listedFeed.Klines(ctx,symbol,higherInterval,asOf,1000)
 						cancel()
 						if err != nil {
@@ -126,7 +127,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				} else if higherInterval != "" && !market.IsListed(symbol) {
 					higher.Status = "insufficient"
 					higherIV, _ := intervalOf(higherInterval)
-					ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+					ctx, cancel := context.WithTimeout(work, 12*time.Second)
 					hb, err := feed.Klines(ctx, symbol, higherInterval, asOf, 1000)
 					cancel()
 					if err != nil {
@@ -155,6 +156,10 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					}
 				}
 
+				if work.Err()!=nil {
+					a.post(func(){a.on(cell,func(){s.planBusy=false})})
+					return
+				}
 				vwap := chanBreakoutVWAP{}
 				if showVWAP {
 					if canResume && previousVWAP.Status!="" && len(previousBars)<=len(snapshot) && slices.Equal(previousBars,snapshot[:len(previousBars)]) {
@@ -170,7 +175,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					breakout = chanRecentBreakout(snapshot, interval, old)
 					if breakout.Found && (symbol == "BTCUSDT" || symbol == "ETHUSDT") {
 						if bin, ok := feed.(market.Binance); ok {
-							ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+							ctx, cancel := context.WithTimeout(work, 8*time.Second)
 							var err error
 							flow, err = bin.BreakoutFlow(ctx, symbol, breakout.Start, breakout.End, breakout.Boundary, breakout.Close, breakout.Up)
 							cancel()
@@ -181,7 +186,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				a.post(func() {
 					a.on(cell,func(){
 					s.planBusy=false
-					if cell.gen != generation || cell.series[indicatorID]!=s || !a.chanDataFresh() ||
+					if work.Err()!=nil || cell.gen != generation || cell.series[indicatorID]!=s || !a.chanDataFresh() ||
 						!a.chanPlanRequestCurrent(planKey,indicatorID) {
 						return
 					}

@@ -126,6 +126,7 @@ func(a *application) loadChanLinked(s *series,ctx chanForecastContext,session,ke
 	if !a.replay.active{cut=min(cut,time.Now().UnixMilli()+a.clock)}
 	if cut<=0{return}
 	cell,epoch:=a.cell,a.cell.marketSource
+	work:=a.chanWorkContext()
 	var feed market.Feed
 	if market.IsListed(ctx.Symbol){feed=a.chanListedHigherFeed(ctx.Symbol,ctx.Adjustment)}else if wave.CalendarForSymbol(ctx.Symbol)=="24/7"&&ctx.Source==""{feed=a.barFeed(ctx.Symbol)}
 	var rows [3]chanLinkedPeriod
@@ -137,8 +138,9 @@ func(a *application) loadChanLinked(s *series,ctx chanForecastContext,session,ke
 	s.linked.Busy=true
 	a.spawn(func(){
 		for i,r:=range rows{
+			if work.Err()!=nil{break}
 			if len(r.Bars)>0||feed==nil{continue}
-			request,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+			request,cancel:=context.WithTimeout(work,8*time.Second)
 			b,err:=feed.Klines(request,ctx.Symbol,r.Interval,cut,800)
 			cancel()
 			if err!=nil{rows[i].Status="error";continue}
@@ -149,7 +151,7 @@ func(a *application) loadChanLinked(s *series,ctx chanForecastContext,session,ke
 			if s.linked.Key!=key{return}
 			s.linked.Busy=false
 			_,_,current,trusted:=a.chanLinkedContext()
-			if !trusted||current!=key||cell.marketSource!=epoch||epoch!=nil&&!epoch.endpointCurrent(){return}
+			if work.Err()!=nil||!trusted||current!=key||cell.marketSource!=epoch||epoch!=nil&&!epoch.endpointCurrent(){return}
 			s.linked.Rows=rows
 			s.linked.LoadedAt=cut
 			s.linked.Cache=[3]chanLinkedCache{}

@@ -524,6 +524,7 @@ func (a *application) shutdown() {
 		a.on(cl, func() {
 			a.stopCompares()
 			a.cancelCellWaveRequests()
+			a.cancelChanWork()
 		})
 	}
 	if a.waveData != nil {
@@ -631,6 +632,7 @@ func (a *application) open(sym, iv string) {
 // park stops the cell's requests: what is on its way, and its feed unless
 // another cell takes it. The cell keeps its market, for showing it again.
 func (a *application) park() {
+	a.cancelChanWork()
 	if a.stop != nil {
 		a.stop()
 		a.stop = nil

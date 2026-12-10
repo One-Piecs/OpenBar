@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"cmp"
 	"math"
 	"slices"
@@ -140,7 +141,12 @@ func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session strin
 }
 
 func buildChanValidationWithHigher(bars []market.Bar,ctx chanForecastContext,session string,old bool,higherInput chanValidationHigherInput,review ...func(market.Bar,bool,float64,float64)chanMinuteEvidence)chanValidationReport{
+	return buildChanValidationContext(context.Background(),bars,ctx,session,old,higherInput,review...)
+}
+
+func buildChanValidationContext(work context.Context,bars []market.Bar,ctx chanForecastContext,session string,old bool,higherInput chanValidationHigherInput,review ...func(market.Bar,bool,float64,float64)chanMinuteEvidence)chanValidationReport{
 	r:=chanValidationReport{Protocol:chanValidationProtocol,Model:chanForecastModelVersion,Analysis:chanAnalysisRuleVersion,Parameters:chanForecastParamVersion,Context:ctx,Session:session,Old:old,Costs:chanValidationCosts{5,3},Count:len(bars),Status:"insufficient-history"}
+	if work.Err()!=nil{r.Status="cancelled";return r}
 	if len(bars)==0{return r}
 	r.First,r.Last,r.Hash=bars[0].T,bars[len(bars)-1].T,chanBarsHash(bars)
 	r.Warmup=max(60,len(bars)*40/100)
@@ -173,6 +179,7 @@ func buildChanValidationWithHigher(bars []market.Bar,ctx chanForecastContext,ses
 		w:=chanValidationWindow{Number:fold+1,Start:start,End:end}
 		var candidates []chanValidationOutcome
 		for i:=start;i<=end;i++{
+			if work.Err()!=nil{r.Status="cancelled";r.Windows=nil;return r}
 			prefix:=bars[:i+1]
 			c:=ctx;c.AsOf=available(bars[i])
 			h:=higherAt(c.AsOf)
@@ -187,6 +194,7 @@ func buildChanValidationWithHigher(bars []market.Bar,ctx chanForecastContext,ses
 		w.Shadow=chanValidationSinglePosition(candidates,true)
 		r.Windows=append(r.Windows,w)
 	}
+	if work.Err()!=nil{r.Status="cancelled";r.Windows=nil;return r}
 	r.Status="unvalidated"
 	return r
 }
