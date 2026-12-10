@@ -60,6 +60,7 @@ type chanSeriesState struct {
 	planOld                  bool
 	planReplay               bool
 	calibration              chanCalibration
+	calibrationCache chanlun.CalibrationCache
 }
 
 // chanCellState belongs to a chart cell, not the shared analysis engine.

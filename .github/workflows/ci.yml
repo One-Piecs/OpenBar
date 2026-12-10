@@ -92,6 +92,13 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Chan calibration performance baseline
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-divergence-signals'
+        shell: bash
+        run: |
+          cd work
+          go test -run '^$' -bench '^BenchmarkChanCalibrationAppend$' -benchmem -benchtime=200ms -count=3 ./chanlun
+
       - name: Latest Chan reference parity
         if: runner.os == 'Linux' && github.ref_name == 'feat/chan-divergence-signals'
         shell: bash

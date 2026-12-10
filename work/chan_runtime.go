@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"candle/market"
+	"candle/chanlun"
 )
 
 // chanDataFresh reports whether live market data is fresh enough to display a forward forecast.
@@ -57,6 +58,8 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			previous, previousLast := s.plans, s.planLast
 			previousBars := s.planBars
 			previousVWAP := s.breakoutVWAP
+			previousCalibration:=s.calibrationCache
+			previousHigher,previousHigherAsOf:=s.higher,s.higherAsOf
 			canResume := s.planReady && s.planGen == a.gen && s.planScope==scope && s.planOld == (ind.Params[0] != 0) && !a.replay.active && !s.planReplay
 			cell := a.cell
 			work := a.chanWorkContext()
@@ -110,9 +113,15 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				if !resumed {
 					plans = rebuildChanPlans(snapshot, old)
 				}
-				calibration := calibrateChan(snapshot, old, assessChan(snapshot, analyzeChan(snapshot, old)))
+				calibrationBars:=previousBars
+				if !canResume{previousCalibration=chanlun.CalibrationCache{};calibrationBars=nil}
+				calibration,calibrationCache:=chanlun.CalibrateAppend(snapshot,old,assessChan(snapshot,analyzeChan(snapshot,old)),previousCalibration,calibrationBars)
 				higher := chanHigher{Interval: higherInterval, Status: "unavailable"}
-				if listedFeed != nil {
+				if canResume&&previousHigher.Status=="ready"&&previousHigher.Interval==higherInterval&&previousHigherAsOf==asOf&&slices.Equal(previousBars,snapshot)&&(!market.IsListed(symbol)||listedFeed!=nil){
+					// A display-parameter toggle on the same closed input is not
+					// a new higher-period history observation.
+					higher=previousHigher
+				} else if listedFeed != nil {
 					higher = chanListedHigherResult(listedPeer,symbol,session,higherInterval,asOf,old)
 					if higher.Status != "ready" {
 						ctx,cancel := context.WithTimeout(work,12*time.Second)
@@ -197,6 +206,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					s.planScope=scope
 					s.plans = plans
 					s.calibration = calibration
+					s.calibrationCache=calibrationCache
 					s.higher = higher
 					s.higherAsOf = asOf
 					s.higherInput = snapshotInput

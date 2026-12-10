@@ -26,13 +26,13 @@ func EvaluateEvidence(bars []market.Bar, symbol, interval string) Evidence {
 		return result
 	}
 	fast, slow, dea := bars[0].C, bars[0].C, 0.0
-	hist := make([]float64, 0, len(bars))
+	var hist [4]float64
 	for _, b := range bars {
 		fast += 2.0 / 13 * (b.C - fast)
 		slow += 2.0 / 27 * (b.C - slow)
 		dif := fast - slow
 		dea += 2.0 / 10 * (dif - dea)
-		hist = append(hist, 2*(dif-dea))
+		hist[0],hist[1],hist[2],hist[3]=hist[1],hist[2],hist[3],2*(dif-dea)
 	}
 	last := bars[len(bars)-1]
 	if last.C > last.O {
