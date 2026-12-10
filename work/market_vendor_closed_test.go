@@ -27,7 +27,7 @@ func TestMarketClosedVendorFenceBoundedAndGenerationScoped(t *testing.T){
 	for i:=1;i<=marketVendorClosedLimit+1;i++{
 		a.vendorClosed.verify([]market.Bar{{T:int64(i)*60_000,O:1,H:1,L:1,C:1}},200_000_000,60_000)
 	}
-	if len(a.vendorClosed.rows)!=marketVendorClosedLimit{t.Fatal("unbounded fence")}
+	if a.vendorClosed.Count()!=marketVendorClosedLimit{t.Fatal("unbounded fence")}
 	if sealed,_:=a.vendorClosed.check(market.Bar{T:60_000});sealed{t.Fatal("oldest row retained")}
 	b:=feed.beginMarketSource(market.ChartHub)
 	if sealed,_:=b.vendorClosed.check(market.Bar{T:120_000});sealed{t.Fatal("old provider fence leaked")}

@@ -33,7 +33,7 @@ func TestMarketCandleEvidenceBoundedAndSourceScoped(t *testing.T){
 	for i:=1;i<=marketCandleEvidenceLimit+1;i++{
 		epoch.candles.observe(market.CandlePricePreview{T:int64(i)*60_000,Session:"Overnight",HasTradeActivity:true},1000)
 	}
-	if len(epoch.candles.pending)!=marketCandleEvidenceLimit||!epoch.candles.overdue(1000){t.Fatal("overflow did not fail closed")}
+	if epoch.candles.PendingCount()!=marketCandleEvidenceLimit||!epoch.candles.overdue(1000){t.Fatal("overflow did not fail closed")}
 	next:=f.beginMarketSource(market.ChartHub)
 	if next.candles.overdue(20_000){t.Fatal("old generation polluted new source")}
 }
