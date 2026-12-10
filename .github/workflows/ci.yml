@@ -148,10 +148,12 @@ jobs:
 
 
   market-boundary-preview:
-    name: Market Boundary Preview (unsigned)
-    if: github.event_name == 'push' && github.ref_name == 'refactor/market-boundary'
+    name: Refactor Preview (unsigned)
+    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion')
     needs: [test, cross-compile]
     runs-on: ubuntu-latest
+    env:
+      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || 'chan-wave' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -175,19 +177,19 @@ jobs:
           set -euo pipefail
           mkdir -p preview
           test -d outputs/darwin-arm64/OpenBar.app
-          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-macos-arm64.zip" OpenBar.app)
+          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-${PREVIEW_KIND}-macos-arm64.zip" OpenBar.app)
           test -f outputs/windows-amd64/OpenBar.exe
           mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
           cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
           cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
           cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
-          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-market-boundary-windows-x64.zip" OpenBar)
+          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-${PREVIEW_KIND}-windows-x64.zip" OpenBar)
           printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
           (cd preview && sha256sum *.zip > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
-          name: market-boundary-preview-${{ github.sha }}
+          name: ${{ env.PREVIEW_KIND }}-preview-${{ github.sha }}
           path: preview/*
           if-no-files-found: error
           retention-days: 14
