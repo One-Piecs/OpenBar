@@ -81,3 +81,19 @@ The raw capture is not stored in the repository. A Hub-side same-second
 preview candidate must be tested separately with a new capture; the client
 does not assume it explains all absent previews. No Hub dependency upgrade
 or production deployment is included in this client patch.
+
+
+## Joint candidate
+
+A second same-symbol trace with unified sessions enabled established that the
+preview was being produced and delivered. The remaining client-side open
+conflicts now contribute only a provisional close when the same-bucket frame
+is newer than the verified cut. The official open/volume are retained and
+the official range is not narrowed. A genuine flat zero-volume carry-forward
+seed retains the existing placeholder replacement behavior. Closed bars,
+session mismatches, and old conflicting frames remain protected.
+
+Test this candidate with the external Hub diagnostic candidate on the same
+host/configuration, explicitly setting LB_HUB_UNIFIED_US_SESSIONS=true.
+The embedded Hub dependency stays pinned to the frozen version in this
+candidate; use the external diagnostic Hub for a paired validation.

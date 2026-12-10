@@ -115,7 +115,6 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		e.vendorTailChangedAt=70_000
 		for _,bad:=range []market.Bar{
 			{T:120_000,O:50.21,H:50.25,L:50.15,C:50.15,Session:session.name},
-			{T:60_000,O:50.20,H:50.25,L:50.15,C:50.15,Session:session.name},
 		}{
 			e.vendorForming.Store(&marketVendorForming{Bar:bad,At:71_000})
 			if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("incompatible aggregate accepted")}
@@ -319,9 +318,10 @@ func TestMarketVendorFormingRejectionReasons(t *testing.T){
 	}
 	check("")
 	p.Bar.O=50.20
-	check("OPEN_MISMATCH")
+	check("")
 	last.V=0 // non-flat zero volume is not a carry-forward placeholder
-	check("OPEN_MISMATCH")
+	check("")
+	if got:=marketVendorFormingDisplayRejection(last,&p,0,p.At,60_000,73_000,false);got!="OPEN_MISMATCH"{t.Fatal("old conflicting open accepted",got)}
 	last.O,last.H,last.L,last.C=50.21,50.21,50.21,50.21
 	check("")
 	p.Bar=last
@@ -490,6 +490,26 @@ func TestMarketVendorNewerRangeConflictPreservesAuthority(t *testing.T){
 		if changed||got[0]!=base{t.Fatal("sealed candle changed")}
 		b.O=34.40;frame=&marketVendorForming{Bar:b,At:76_000}
 		got,changed,_=marketVendorVisualBars(rows,frame,0,61_000,60_000,77_000,eth)
-		if changed||got[0]!=base{t.Fatal("different open accepted")}
+		if !changed||got[0].O!=base.O||got[0].V!=base.V||got[0].C!=b.C||got[0].L!=base.L||rows[0]!=base{t.Fatal("conflicting open changed authority or blocked price")}
+		for _,cut:=range []int64{0,76_000,77_000}{
+			got,changed,reason=marketVendorVisualBars(rows,frame,0,cut,60_000,77_000,eth)
+			if changed||got[0]!=base||reason!="OPEN_MISMATCH"{t.Fatal("old conflicting open accepted",cut,reason)}
+		}
+	}
+}
+
+func TestMarketVendorConflictingOpenProjectionOnly(t *testing.T){
+	// Reduced third-capture scenario: a differing open must not freeze
+	// the close. No original capture or precise real event times stored.
+	for _,session:=range []string{"Intraday","Pre","Post","Overnight"}{
+		base:=market.Bar{T:60_000,O:33.920,H:33.930,L:33.890,C:33.890,V:4729,Session:session}
+		b:=market.Bar{T:60_000,O:33.911,H:33.930,L:33.890,C:33.920,V:6739,Session:session}
+		frame:=&marketVendorForming{Bar:b,At:76_000}
+		rows:=[]market.Bar{base}
+		got,ok,reason:=marketVendorVisualBars(rows,frame,0,70_000,60_000,77_000,session!="Intraday")
+		if !ok||reason!=""||got[0].O!=base.O||got[0].V!=base.V||got[0].C!=b.C||got[0].H!=base.H||got[0].L!=base.L||rows[0]!=base||frame.Bar!=b{t.Fatalf("session %s: %v %v %s",session,got,ok,reason)}
+		b.Session="Post";if session=="Post"{b.Session="Pre"};frame.Bar=b
+		got,ok,_=marketVendorVisualBars(rows,frame,0,70_000,60_000,77_000,true)
+		if ok||got[0]!=base{t.Fatal("cross-session overwrite")}
 	}
 }

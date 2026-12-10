@@ -57,7 +57,13 @@ func VendorFormingRejection(last Bar,p VendorForming,verifiedAt,period,now int64
 	// Only a flat zero-volume seed is a possible carry-forward placeholder.
 	// Keep non-flat vendor ranges protected even if volume happens to be zero.
 	if last.V==0&&last.O==last.H&&last.O==last.L&&last.O==last.C&&b.V>0&&p.At>verifiedAt{return ""}
-	if b.O!=last.O{return "OPEN_MISMATCH"}
+	if b.O!=last.O{
+		// Different official/stream opening cuts cannot establish a new
+		// authoritative open. A newer forming observation may still
+		// contribute a display price; VendorVisualBars retains the base.
+		if verifiedAt>0&&p.At>verifiedAt&&ValidVendorClosed(last){return ""}
+		return "OPEN_MISMATCH"
+	}
 	// Independently cut official and trade aggregates may have different
 	// extrema. Only a strictly newer actual forming observation can
 	// contribute its price without narrowing the official range.
@@ -101,9 +107,12 @@ func VendorVisualBars(bars []Bar,p *VendorForming,closedThrough,verifiedAt,perio
 		r:=VendorFormingDisplayRejection(last,&row,closedThrough,verifiedAt,period,checkNow,eth)
 		if newest{reason=r}
 		if r!=""{return}
-		if b.T==last.T&&(b.H<last.H||b.L>last.L)&&b.O==last.O{
-			// Projection only. Preserve official extrema and volume; there
-			// is no proven common trade/volume cut between these rows.
+		placeholder:=last.V==0&&last.O==last.H&&last.O==last.L&&last.O==last.C&&b.V>0&&row.At>verifiedAt
+		if b.T==last.T&&!placeholder&&(b.O!=last.O||b.H<last.H||b.L>last.L){
+			// Projection only. A conflicting aggregate is not a replacement
+			// OHLCV record. Keep the official open and volume, preserve both
+			// observed price extrema, and use the newer displayed close.
+			b.O=last.O
 			b.H,b.L=max(b.H,last.H),min(b.L,last.L)
 			b.V,b.Buy=last.V,last.Buy
 		}

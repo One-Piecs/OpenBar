@@ -46,13 +46,15 @@ func TestMarketCapturedProjectionReplay(t *testing.T){
 		got,changed,err:=replayMarketProjection(r)
 		if err!=nil{t.Fatal(err)}
 		if got!=*r.Visual||changed!=r.Changed{mismatches++;changedProjections++}
-		if r.Price>0&&r.Price!=got.C{
+		if lastAt>0&&r.At-lastAt>1000{runStart,recordedStart=0,0;havePrevious=false}
+		validQuote:=r.Price>0&&r.EventAt>0&&r.Session=="Overnight"&&r.EventAt<=r.Now+2000&&r.EventAt>=r.Now-120000
+		if validQuote&&r.Price!=got.C{
 			divergent++
 			if runStart==0{runStart=r.At}
 			longest=max(longest,r.At-runStart)
 			if havePrevious&&r.Price!=lastQuote&&got.C==lastVisual{stalled++}
 		}else{runStart=0}
-		if r.Price>0&&r.Price!=r.Visual.C{
+		if validQuote&&r.Price!=r.Visual.C{
 			recordedDivergent++
 			if recordedStart==0{recordedStart=r.At}
 			recordedLongest=max(recordedLongest,r.At-recordedStart)
