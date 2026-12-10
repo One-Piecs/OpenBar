@@ -32,6 +32,8 @@ type chanSeriesState struct {
 	directionOpen bool
 	directionErr string
 	directionInputKey string
+	validation *chanValidationReport
+	validationBusy bool
 	forecastHistoryOpen      bool
 	structureHistoryOpen     bool
 	structureHistoryLimit    int

@@ -94,6 +94,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 			// Card 4: Latest segment center counts and ZG/ZD levels.
 			a.watchChanCenterCard(c, t, k, series.structure)
 			a.watchChanStructureHistory(c,t,k,series)
+			a.watchChanValidation(c,t,k,series,ind)
 
 			// Card 5: Historical calibration outcomes.
 			if series.planReady {

@@ -1,0 +1,89 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"candle/lang"
+	"github.com/egoist/mygo/ui"
+)
+
+func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *series,ind *indicator){
+	chanCard(c,k,func(){
+		ui.Text(c,lang.T("CHAN 专项验证")).FontSize(12).FontWeight(600).TextColor(k.text)
+		if s.validationBusy{ui.Text(c,lang.T("正在计算历史验证")).FontSize(10.5).TextColor(t.TextMuted);return}
+		if ui.Button(c.Key("chan-validation-run"),lang.T("运行三段历史验证")).Clicked()&&a.chanDataFresh(){
+			bars:=a.chanClosedInput()
+			if len(bars)>chanValidationMaxBars{bars=bars[len(bars)-chanValidationMaxBars:]}
+			if len(bars)>0{
+				input:=slices.Clone(bars)
+				scope,source,basis:=a.chanMarketIdentity()
+				ctx:=chanForecastContext{Market:analysisMarketOf(a.symbol),Symbol:a.symbol,Interval:a.interval,Source:source,Adjustment:basis}
+				session:=analysisSessionTag(a,a.symbol)
+				old:=ind.Params[0]!=0
+				cell,id,gen,replayGen:=a.cell,ind.ID,a.gen,a.analysisReplayGen
+				s.validationBusy=true
+				a.spawn(func(){
+					r:=buildChanValidation(input,ctx,session,old)
+					a.post(func(){a.on(cell,func(){
+						s.validationBusy=false
+						currentScope,_,_:=a.chanMarketIdentity()
+						if cell.gen!=gen||cell.analysisReplayGen!=replayGen||cell.series[id]!=s||currentScope!=scope{return}
+						s.validation=&r
+					})})
+				})
+			}
+		}
+		r:=s.validation
+		if r==nil{return}
+		if r.Context.Symbol!=a.symbol||r.Context.Interval!=a.interval||r.Old!=(ind.Params[0]!=0){return}
+		ui.Text(c,fmt.Sprintf("%s · %d K · %s",r.Context.Symbol,r.Count,r.Status)).FontSize(10.5).TextColor(t.TextMuted)
+		ui.Text(c,chanValidationTimestamp(r.First)+" – "+chanValidationTimestamp(r.Last)).FontSize(10.5).TextColor(t.TextMuted)
+		ui.Text(c,lang.T("固定三段、40%预热、双边费用5bp及滑点3bp；不含高周期投票或分钟线核对。")).FontSize(10.5).TextColor(t.TextMuted)
+		for _,w:=range r.Windows{
+			chanDivider(c,k)
+			for _,v:=range []struct{label string;rows []chanValidationOutcome}{{"原模型",w.Baseline},{"趋势影子过滤",w.Shadow}}{
+				x:=summarizeChanValidation(v.rows)
+				ui.Text(c,fmt.Sprintf("#%d %s",w.Number,lang.T(v.label))).FontSize(11).TextColor(k.text)
+				ui.Text(c,lang.F("候选 %d · 完成 %d · 盈利事件 %d",x.Published,x.Completed,x.Wins)).FontSize(10.5).TextColor(t.TextMuted)
+				if x.Completed>0{ui.Text(c,fmt.Sprintf("Mean R %.3f · Mean %% %.3f",x.MeanR,x.MeanPct)).FontSize(10.5).TextColor(t.TextMuted)}
+				if x.Completed<30{ui.Text(c,lang.T("完成样本不足30")).FontSize(10.5).TextColor(k.amber)}
+			}
+		}
+		ui.Text(c,lang.T("历史固定规则研究，不是独立前瞻证据，不启用趋势过滤。")).FontSize(10.5).TextColor(t.TextMuted)
+		if ui.Button(c.Key("chan-validation-export"),lang.T("导出CHAN验证报告")).Clicked(){
+			data,err:=buildXLSX(chanValidationSheets(*r))
+			if err==nil{
+				var path string
+				path,err=a.saveXLSX("chan-validation-"+time.Now().Format("20060102-150405")+".xlsx",data)
+				if err==nil&&path!=""{a.notify(lang.F("已导出 Excel：%s",path),"")}
+			}
+			if err!=nil{a.notify(lang.F("Excel 没导出上：%s",err),"")}
+		}
+	})
+}
+
+func chanValidationSheets(r chanValidationReport)[]xlsxSheet{
+	meta:=xlsxSheet{Name:"Method",Rows:[][]any{
+		{"Protocol",r.Protocol},{"Symbol",r.Context.Symbol},{"Interval",r.Context.Interval},{"Source",r.Context.Source},{"Adjustment",r.Context.Adjustment},{"Session",r.Session},{"Old pen",fmt.Sprint(r.Old)},{"Model",r.Model},{"Analysis",r.Analysis},{"Parameters",r.Parameters},{"Regime",r.Regime},{"Bars",r.Count},{"Warmup",r.Warmup},{"First UTC",chanValidationTimestamp(r.First)},{"Last UTC",chanValidationTimestamp(r.Last)},{"Input fingerprint",fmt.Sprintf("%016x",r.Hash)},{"Fee bps per side",r.Costs.FeeBPS},{"Slippage bps per side",r.Costs.SlipBPS},{"Status",r.Status},{"Limitations","Fixed historical folds; no higher-period vote; no minute resolution; no portfolio P&L; not prospective evidence."},
+	}}
+	summary:=xlsxSheet{Name:"Folds",Rows:[][]any{{"Fold","Variant","Start index","End index","Candidates","Completed","Positive net R","Mean net R","Mean net return %","Neutral","Unavailable"}}}
+	outcomes:=xlsxSheet{Name:"Outcomes",Rows:[][]any{{"Fold","Variant","Publication index","Side","Condition index","Entry index","Exit index","Status","Entry","Exit","Net R","Net return %","Zone low","Zone high","Trigger","Stop","T1","T2"}}}
+	for _,w:=range r.Windows{
+		for _,v:=range []struct{name string;rows []chanValidationOutcome}{{"baseline",w.Baseline},{"trend-shadow",w.Shadow}}{
+			x:=summarizeChanValidation(v.rows)
+			var meanR,meanPct any
+			if x.Completed>0{meanR,meanPct=x.MeanR,x.MeanPct}
+			summary.Rows=append(summary.Rows,[]any{w.Number,v.name,w.Start,w.End,x.Published,x.Completed,x.Wins,meanR,meanPct,w.Neutral,w.Unavailable})
+			for _,o:=range v.rows{
+				var entry,exit,netR,netPct any
+				if o.Entry>=0{entry=o.EntryPrice}
+				if o.Status=="closed"{exit,netR,netPct=o.ExitPrice,o.NetR,o.NetPct}
+				p:=o.Forecast
+				outcomes.Rows=append(outcomes.Rows,[]any{w.Number,v.name,o.Publication,o.Side,o.Condition,o.Entry,o.Exit,o.Status,entry,exit,netR,netPct,p.ZoneLow,p.ZoneHigh,p.TriggerPrice,p.InvalidationPrice,p.Targets[0].Price,p.Targets[1].Price})
+			}
+		}
+	}
+	return []xlsxSheet{meta,summary,outcomes}
+}
