@@ -482,7 +482,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 		if fresh && renew && draft.Direction == side && draft.LastClosedTime == last.T {
 			created := chanForecastSnapshotNow() + a.clock
 			if a.replay.active {
-				created = chanBarAvailableAt(chanForecastBar{Bar: last}, a.interval)
+				created = chanForecastAvailableAt(a.symbol,analysisSessionTag(a,a.symbol),draft.Context.Source,chanForecastBar{Bar:last},a.interval)
 			}
 			if next, ok := newChanForecastSnapshot(draft, side, bars, old, a.chanRTH(), created, snap); ok {
 				if exists {

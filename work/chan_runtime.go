@@ -70,8 +70,18 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			higherInterval := chanHigherInterval(mkt, symbol, interval)
 			feed := a.feedOf(symbol)
 			old := ind.Params[0] != 0
-			base, _ := intervalOf(interval)
-			asOf := barClose(snapshot[len(snapshot)-1].T, base)
+			session := analysisSessionTag(a, symbol)
+			asOf := chanForecastAvailableAt(symbol, session, source, chanForecastBar{Bar:snapshot[len(snapshot)-1]}, interval)
+			var listedFeed market.Feed
+			var listedPeer []market.Bar
+			if higherInterval != "" && market.IsListed(symbol) && source == "hub" {
+				if closeAt, ok := chanListedClose(symbol,session,interval,snapshot[len(snapshot)-1].T); ok && closeAt == asOf {
+					listedFeed = a.chanListedHigherFeed(symbol,basis)
+					if listedFeed != nil && a.waveFeed == nil {
+						listedPeer,_ = a.existingBarsSnapshot(symbol,higherInterval,asOf)
+					}
+				}
+			}
 			snapshotInput := new(chanSnapshotInput{
 				Market:     mkt,
 				Interval:   interval,
@@ -99,9 +109,19 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				}
 				calibration := calibrateChan(snapshot, old, assessChan(snapshot, analyzeChan(snapshot, old)))
 				higher := chanHigher{Interval: higherInterval, Status: "unavailable"}
-				// Crypto feeds use a single exchange for both periods. Listed feeds may
-				// silently switch providers, so their adjustment identity is unknown.
-				if higherInterval != "" && !market.IsListed(symbol) {
+				if listedFeed != nil {
+					higher = chanListedHigherResult(listedPeer,symbol,session,higherInterval,asOf,old)
+					if higher.Status != "ready" {
+						ctx,cancel := context.WithTimeout(context.Background(),12*time.Second)
+						hb,err := listedFeed.Klines(ctx,symbol,higherInterval,asOf,1000)
+						cancel()
+						if err != nil {
+							higher = chanHigher{Interval:higherInterval,Status:"error"}
+						} else {
+							higher = chanListedHigherResult(hb,symbol,session,higherInterval,asOf,old)
+						}
+					}
+				} else if higherInterval != "" && !market.IsListed(symbol) {
 					higher.Status = "insufficient"
 					higherIV, _ := intervalOf(higherInterval)
 					ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -246,7 +266,10 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					analysis.Confluence = buildChanConfluenceSnapshot(bars, a.symbol, a.interval, s.evidence, s.higher, s.higherInput, s.higherAsOf)
 				}
 			}
-			s.forecastDraft = buildChanForecast(fbars, analysis, ctx)
+			session := analysisSessionTag(a,ctx.Symbol)
+			s.forecastDraft = buildChanForecastWithClock(fbars, analysis, ctx, func(b chanForecastBar, interval string) int64 {
+				return chanForecastAvailableAt(ctx.Symbol, session,ctx.Source,b,interval)
+			})
 			s.forecastKey = fkey
 		}
 		a.syncChanForecastSnapshot(s, bars, ind.Params[0] != 0)

@@ -73,6 +73,10 @@ func validChanForecastGeometry(s chanForecastSide) bool {
 func chanMarketOf(symbol string) string { return analysisMarketOf(symbol) }
 
 func buildChanForecast(candles []chanForecastBar, analysis chanForecastAnalysis, ctx chanForecastContext) chanForecast {
+	return buildChanForecastWithClock(candles, analysis, ctx, chanBarAvailableAt)
+}
+
+func buildChanForecastWithClock(candles []chanForecastBar, analysis chanForecastAnalysis, ctx chanForecastContext, clock func(chanForecastBar,string)int64) chanForecast {
 	return chanlun.BuildForecast(candles, chanlun.ForecastAnalysis{
 		Chart: analysis.Chart,
 		Bias: analysis.Bias,
@@ -80,7 +84,7 @@ func buildChanForecast(candles []chanForecastBar, analysis chanForecastAnalysis,
 		RuleVersion: analysis.RuleVersion,
 		Input: analysis.Input,
 		Confluence: analysis.Confluence,
-	}, ctx, chanBarAvailableAt)
+	}, ctx, clock)
 }
 
 // Bilingual display helpers for the forecast panel and chart.
