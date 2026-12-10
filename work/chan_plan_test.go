@@ -16,39 +16,39 @@ import (
 )
 
 func TestChanPlanLifecycle(t *testing.T) {
-	p := chanPlan{long: true, trigger: 100, entryLow: 100, entryHigh: 101, stop: 95, target1: 109, target2: 115, through: 1, previousClose: 99, status: "waiting"}
-	p.advance(market.Bar{T: 1, C: 100, H: 101, L: 99})
-	if p.status != "waiting" {
+	p := chanPlan{Long: true, Trigger: 100, EntryLow: 100, EntryHigh: 101, Stop: 95, Target1: 109, Target2: 115, Through: 1, PreviousClose: 99, Status: "waiting"}
+	p.Advance(market.Bar{T: 1, C: 100, H: 101, L: 99})
+	if p.Status != "waiting" {
 		t.Fatal("creation bar changed plan")
 	}
-	p.advance(market.Bar{T: 2, C: 100.5, H: 101, L: 99})
-	if p.status != "triggered" {
-		t.Fatalf("expected trigger: %+v", p)
+	p.Advance(market.Bar{T: 2, C: 100.5, H: 101, L: 99})
+	if p.Status != "triggered" {
+		t.Fatalf("expected Trigger: %+v", p)
 	}
-	p.advance(market.Bar{T: 3, C: 104, H: 116, L: 94})
-	if p.status != "invalidated" {
+	p.Advance(market.Bar{T: 3, C: 104, H: 116, L: 94})
+	if p.Status != "invalidated" {
 		t.Fatalf("ambiguous stop and target: %+v", p)
 	}
-	p.advance(market.Bar{T: 4, C: 110, H: 120, L: 110})
-	if p.status != "invalidated" {
+	p.Advance(market.Bar{T: 4, C: 110, H: 120, L: 110})
+	if p.Status != "invalidated" {
 		t.Fatal("terminal status changed")
 	}
 }
 func TestChanPlanExpiryAndTargets(t *testing.T) {
-	p := chanPlan{long: false, trigger: 100, entryLow: 99, entryHigh: 100, stop: 105, target1: 91, target2: 85, through: 1, previousClose: 101, status: "waiting"}
-	p.advance(market.Bar{T: 2, C: 99.5, H: 101, L: 99})
-	if p.status != "triggered" {
+	p := chanPlan{Long: false, Trigger: 100, EntryLow: 99, EntryHigh: 100, Stop: 105, Target1: 91, Target2: 85, Through: 1, PreviousClose: 101, Status: "waiting"}
+	p.Advance(market.Bar{T: 2, C: 99.5, H: 101, L: 99})
+	if p.Status != "triggered" {
 		t.Fatalf("short trigger %+v", p)
 	}
-	p.advance(market.Bar{T: 3, C: 90, H: 99, L: 84})
-	if p.status != "target" {
+	p.Advance(market.Bar{T: 3, C: 90, H: 99, L: 84})
+	if p.Status != "target" {
 		t.Fatalf("target %+v", p)
 	}
-	q := chanPlan{long: true, trigger: 100, entryLow: 100, entryHigh: 101, stop: 90, target1: 120, target2: 130, through: 1, previousClose: 95, status: "waiting"}
+	q := chanPlan{Long: true, Trigger: 100, EntryLow: 100, EntryHigh: 101, Stop: 90, Target1: 120, Target2: 130, Through: 1, PreviousClose: 95, Status: "waiting"}
 	for i := 2; i <= 13; i++ {
-		q.advance(market.Bar{T: int64(i), C: 95, H: 96, L: 94})
+		q.Advance(market.Bar{T: int64(i), C: 95, H: 96, L: 94})
 	}
-	if q.status != "invalidated" || q.evaluated != 12 {
+	if q.Status != "invalidated" || q.Evaluated != 12 {
 		t.Fatalf("expiry %+v", q)
 	}
 }
@@ -57,11 +57,11 @@ func TestChanPlansRebuild(t *testing.T) {
 	bars := fakeBars(300, 60000)
 	plans := rebuildChanPlans(bars, false)
 	for _, p := range plans {
-		if p.status == "" || p.generated > bars[len(bars)-1].T || p.stop <= 0 || p.target1 <= 0 || p.target2 <= 0 {
+		if p.Status == "" || p.Generated > bars[len(bars)-1].T || p.Stop <= 0 || p.Target1 <= 0 || p.Target2 <= 0 {
 			t.Fatalf("plan %+v", p)
 		}
 	}
-	if plans[0].entryLow <= plans[0].stop || plans[1].entryHigh >= plans[1].stop {
+	if plans[0].EntryLow <= plans[0].Stop || plans[1].EntryHigh >= plans[1].Stop {
 		t.Fatalf("invalid levels %+v", plans)
 	}
 }
@@ -74,7 +74,7 @@ func TestChanPlansResumeRollingWindow(t *testing.T) {
 		t.Fatal("overlapping history should resume")
 	}
 	for _, p := range next {
-		if p.through != bars[69].T {
+		if p.Through != bars[69].T {
 			t.Fatalf("last evaluated time %+v", p)
 		}
 	}
@@ -94,7 +94,7 @@ func TestChanPlanControlsVisible(t *testing.T) {
 	ind := &a.indicators[0]
 	s := a.seriesFor(ind)
 	s.planReady = true
-	s.plans[0] = chanPlan{long: true, entryLow: 100, entryHigh: 101, trigger: 100, stop: 95, target1: 110, target2: 115, status: "waiting"}
+	s.plans[0] = chanPlan{Long: true, EntryLow: 100, EntryHigh: 101, Trigger: 100, Stop: 95, Target1: 110, Target2: 115, Status: "waiting"}
 	tt := newTester(a, true)
 	tt.Frame()
 	if _, ok := tt.Find("预判"); !ok {
@@ -182,12 +182,12 @@ func TestChanPlanPersistenceAcrossRestart(t *testing.T) {
 		t.Fatal("expected restarted app plans ready")
 	}
 	for side := range 2 {
-		if s2.plans[side].generated != wantResumed[side].generated ||
-			s2.plans[side].through != wantResumed[side].through ||
-			s2.plans[side].status != wantResumed[side].status ||
-			s2.plans[side].entryLow != wantResumed[side].entryLow ||
-			s2.plans[side].stop != wantResumed[side].stop ||
-			s2.plans[side].target2 != wantResumed[side].target2 {
+		if s2.plans[side].Generated != wantResumed[side].Generated ||
+			s2.plans[side].Through != wantResumed[side].Through ||
+			s2.plans[side].Status != wantResumed[side].Status ||
+			s2.plans[side].EntryLow != wantResumed[side].EntryLow ||
+			s2.plans[side].Stop != wantResumed[side].Stop ||
+			s2.plans[side].Target2 != wantResumed[side].Target2 {
 			t.Fatalf("side %d mismatch across restart: got %+v want %+v", side, s2.plans[side], wantResumed[side])
 		}
 	}
@@ -208,40 +208,40 @@ func TestChanPlanPersistenceAcrossRestart(t *testing.T) {
 
 	frozen := [2]chanPlan{
 		{
-			long:          true,
-			entryLow:      101,
-			entryHigh:     104,
-			trigger:       101,
-			stop:          88,
-			target1:       118,
-			target2:       130,
-			atr:           2,
-			generated:     customBars[55].T,
-			through:       customBars[59].T,
-			anchorTime:    customBars[50].T,
-			previousClose: customBars[59].C,
-			evaluated:     1,
-			status:        "waiting",
+			Long:          true,
+			EntryLow:      101,
+			EntryHigh:     104,
+			Trigger:       101,
+			Stop:          88,
+			Target1:       118,
+			Target2:       130,
+			Atr:           2,
+			Generated:     customBars[55].T,
+			Through:       customBars[59].T,
+			AnchorTime:    customBars[50].T,
+			PreviousClose: customBars[59].C,
+			Evaluated:     1,
+			Status:        "waiting",
 		},
 		{
-			long:          false,
-			entryLow:      96,
-			entryHigh:     98,
-			trigger:       98,
-			stop:          112,
-			target1:       84,
-			target2:       74,
-			atr:           2,
-			generated:     customBars[55].T,
-			through:       customBars[59].T,
-			anchorTime:    customBars[50].T,
-			previousClose: customBars[59].C,
-			evaluated:     1,
-			status:        "waiting",
+			Long:          false,
+			EntryLow:      96,
+			EntryHigh:     98,
+			Trigger:       98,
+			Stop:          112,
+			Target1:       84,
+			Target2:       74,
+			Atr:           2,
+			Generated:     customBars[55].T,
+			Through:       customBars[59].T,
+			AnchorTime:    customBars[50].T,
+			PreviousClose: customBars[59].C,
+			Evaluated:     1,
+			Status:        "waiting",
 		},
 	}
 	cold := rebuildChanPlans(customBars[10:70], false)
-	if cold[0].entryLow == frozen[0].entryLow && cold[0].stop == frozen[0].stop {
+	if cold[0].EntryLow == frozen[0].EntryLow && cold[0].Stop == frozen[0].Stop {
 		t.Fatal("test setup expected custom plan levels distinct from cold rebuild")
 	}
 
@@ -257,12 +257,12 @@ func TestChanPlanPersistenceAcrossRestart(t *testing.T) {
 	if !sr.planReady {
 		t.Fatal("expected restarted app to resume custom plan")
 	}
-	if sr.plans[0].status != "triggered" ||
-		sr.plans[0].entryLow != frozen[0].entryLow ||
-		sr.plans[0].stop != frozen[0].stop ||
-		sr.plans[0].target1 != frozen[0].target1 ||
-		sr.plans[0].target2 != frozen[0].target2 ||
-		sr.plans[0].through != customBars[69].T {
+	if sr.plans[0].Status != "triggered" ||
+		sr.plans[0].EntryLow != frozen[0].EntryLow ||
+		sr.plans[0].Stop != frozen[0].Stop ||
+		sr.plans[0].Target1 != frozen[0].Target1 ||
+		sr.plans[0].Target2 != frozen[0].Target2 ||
+		sr.plans[0].Through != customBars[69].T {
 		t.Fatalf("long frozen plan not preserved/advanced cleanly: %+v", sr.plans[0])
 	}
 	updated, ok := restarted.planStore.get(customPlanFile, "US:AAPL", "1h", false, false)
@@ -282,9 +282,9 @@ func TestChanPlanPersistenceInvalidationAndFallback(t *testing.T) {
 
 	// Custom frozen waiting plan saved on bars[:60] with distinct levels.
 	frozen := rebuildChanPlans(bars[:60], false)
-	frozen[0].stop = frozen[0].entryLow * 0.5
-	frozen[0].target1 = frozen[0].entryHigh * 1.5
-	frozen[0].target2 = frozen[0].entryHigh * 1.8
+	frozen[0].Stop = frozen[0].EntryLow * 0.5
+	frozen[0].Target1 = frozen[0].EntryHigh * 1.5
+	frozen[0].Target2 = frozen[0].EntryHigh * 1.8
 
 	var writer chanPlanStore
 	if err := writer.put(planFile, "US:AAPL", "1h", false, false, frozen, bars[:60]); err != nil {
@@ -298,7 +298,7 @@ func TestChanPlanPersistenceInvalidationAndFallback(t *testing.T) {
 	a1.bars = revised
 	s1 := a1.seriesFor(&a1.indicators[0])
 	want1 := rebuildChanPlans(revised, false)
-	if s1.plans[0].stop == frozen[0].stop || s1.plans[0].stop != want1[0].stop {
+	if s1.plans[0].Stop == frozen[0].Stop || s1.plans[0].Stop != want1[0].Stop {
 		t.Fatalf("expected fallback rebuild on overlap revision: got %+v want %+v", s1.plans[0], want1[0])
 	}
 
@@ -312,7 +312,7 @@ func TestChanPlanPersistenceInvalidationAndFallback(t *testing.T) {
 	a2.bars = priceChanged
 	s2 := a2.seriesFor(&a2.indicators[0])
 	want2 := rebuildChanPlans(priceChanged, false)
-	if s2.plans[0].stop == frozen[0].stop || s2.plans[0].stop != want2[0].stop {
+	if s2.plans[0].Stop == frozen[0].Stop || s2.plans[0].Stop != want2[0].Stop {
 		t.Fatalf("expected fallback rebuild on price revision: got %+v want %+v", s2.plans[0], want2[0])
 	}
 
@@ -324,7 +324,7 @@ func TestChanPlanPersistenceInvalidationAndFallback(t *testing.T) {
 	a3.bars = slices.Clone(bars[65:130])
 	s3 := a3.seriesFor(&a3.indicators[0])
 	want3 := rebuildChanPlans(bars[65:130], false)
-	if !s3.planReady || s3.plans[0].stop != want3[0].stop {
+	if !s3.planReady || s3.plans[0].Stop != want3[0].Stop {
 		t.Fatalf("expected rebuild when checkpoint rolled off window: got %+v want %+v", s3.plans[0], want3[0])
 	}
 	reloaded, ok := a3.planStore.get(planFile, "US:AAPL", "1h", false, false)
@@ -374,7 +374,7 @@ func TestChanPlanPersistenceReplayAndKeyIsolation(t *testing.T) {
 	a.replay.active = false
 	a.bars = slices.Clone(bars[:85])
 	sAfter := a.seriesFor(&a.indicators[0])
-	if !sAfter.planReady || sAfter.plans[0].generated != wantAfterReplay[0].generated || sAfter.plans[0].through != bars[84].T {
+	if !sAfter.planReady || sAfter.plans[0].Generated != wantAfterReplay[0].Generated || sAfter.plans[0].Through != bars[84].T {
 		t.Fatalf("post-replay mismatch: got %+v want %+v", sAfter.plans[0], wantAfterReplay[0])
 	}
 

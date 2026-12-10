@@ -99,17 +99,17 @@ func chanHistoricalPlanEntries(bars []market.Bar, old, allowShort bool) []pine.N
 		var triggered []pine.NativeEntry
 		for j := range plans {
 			p := &plans[j]
-			before := p.status
+			before := p.Status
 			if before == "" {
 				continue
 			}
-			p.advance(bar)
-			if before == "waiting" && p.status == "triggered" {
+			p.Advance(bar)
+			if before == "waiting" && p.Status == "triggered" {
 				dir := 1
 				if j == 1 {
 					dir = -1
 				}
-				triggered = append(triggered, pine.NativeEntry{Bar: i, Side: dir, Stop: p.stop, Target: p.target2})
+				triggered = append(triggered, pine.NativeEntry{Bar: i, Side: dir, Stop: p.Stop, Target: p.Target2})
 			}
 		}
 		if len(triggered) == 1 && (triggered[0].Side > 0 || allowShort) {
@@ -119,7 +119,7 @@ func chanHistoricalPlanEntries(bars []market.Bar, old, allowShort bool) []pine.N
 		built := false
 		for j := range plans {
 			p := &plans[j]
-			if p.status != "" && p.status != "invalidated" && p.status != "target" {
+			if p.Status != "" && p.Status != "invalidated" && p.Status != "target" {
 				continue
 			}
 			if !built {

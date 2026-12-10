@@ -285,10 +285,10 @@ func evaluateAnalysisConfluence(bars []market.Bar, symbol, interval string, chan
 		} else if chanS.bias.Long <= 44 {
 			res.ChanDirection = -1
 		}
-		if zones := chanS.structure.segmentZones; len(zones) > 0 {
+		if zones := chanS.structure.SegmentZones; len(zones) > 0 {
 			last := zones[len(zones)-1]
-			res.ChanZoneLow = last.low
-			res.ChanZoneHigh = last.high
+			res.ChanZoneLow = last.Low
+			res.ChanZoneHigh = last.High
 			res.HasChanZone = true
 		}
 
@@ -300,7 +300,7 @@ func evaluateAnalysisConfluence(bars []market.Bar, symbol, interval string, chan
 			Direction:      chanS.bias.State[0],
 			Weight:         w.ChanZonePos,
 			Strength:       1.0,
-			Available:      len(chanS.structure.segmentZones) > 0,
+			Available:      len(chanS.structure.SegmentZones) > 0,
 			AvailableSince: chanLastBarClose,
 			Label:          "中枢位置",
 			Detail:         fmt.Sprintf("state=%d", chanS.bias.State[0]),
@@ -570,7 +570,7 @@ func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 	var chanBreak bool
 	if chanS != nil {
 		chanSamples = chanS.bias.Samples
-		chanPens = len(chanS.structure.segmentZones)
+		chanPens = len(chanS.structure.SegmentZones)
 		chanLong = chanS.bias.Long
 		chanBreak = chanS.breakout.Found
 	}

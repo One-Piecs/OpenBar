@@ -51,7 +51,7 @@ func (a *application) chanCalloutsActive(to int) bool {
 				side = 1
 			}
 			p := s.plans[side]
-			if s.planReady && p.status != "" && p.entryLow > 0 && p.stop > 0 {
+			if s.planReady && p.Status != "" && p.EntryLow > 0 && p.Stop > 0 {
 				return true
 			}
 			continue
@@ -214,27 +214,27 @@ func (a *application) drawChanCallouts(cv canvas, header string, zoneLow, zoneHi
 }
 
 func (a *application) drawChanPlan(cv canvas, p chanPlan) {
-	if p.status == "" || p.entryLow <= 0 || p.stop <= 0 {
+	if p.Status == "" || p.EntryLow <= 0 || p.Stop <= 0 {
 		return
 	}
 	format := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
 	risk, profit := ui.Hex("#c33549"), ui.Hex("#087c67")
 	entryColor := profit
-	if !p.long {
+	if !p.Long {
 		entryColor = risk
 	}
 	tags := []chanPriceTag{
-		{label: lang.T("入场区间"), value: fmt.Sprintf("%s – %s", format(p.entryLow), format(p.entryHigh)), price: p.trigger, color: entryColor, dashed: true},
-		{label: lang.T("止损价"), value: format(p.stop), price: p.stop, color: risk},
-		{label: lang.T("第一止盈"), value: format(p.target1), price: p.target1, color: profit},
-		{label: lang.T("第二止盈"), value: format(p.target2), price: p.target2, color: profit},
+		{label: lang.T("入场区间"), value: fmt.Sprintf("%s – %s", format(p.EntryLow), format(p.EntryHigh)), price: p.Trigger, color: entryColor, dashed: true},
+		{label: lang.T("止损价"), value: format(p.Stop), price: p.Stop, color: risk},
+		{label: lang.T("第一止盈"), value: format(p.Target1), price: p.Target1, color: profit},
+		{label: lang.T("第二止盈"), value: format(p.Target2), price: p.Target2, color: profit},
 	}
-	status := map[string]string{"waiting": "未触发", "triggered": "已触发", "invalidated": "已失效", "target": "目标已到"}[p.status]
+	status := map[string]string{"waiting": "未触发", "triggered": "已触发", "invalidated": "已失效", "target": "目标已到"}[p.Status]
 	header := ""
 	if status != "" {
 		header = lang.T(status)
 	}
-	a.drawChanCallouts(cv, header, p.entryLow, p.entryHigh, entryColor, true, tags)
+	a.drawChanCallouts(cv, header, p.EntryLow, p.EntryHigh, entryColor, true, tags)
 }
 
 func (a *application) drawChanForecast(cv canvas, f chanForecast, dataFresh bool, snapshot chanForecastSnapshot) {

@@ -336,10 +336,10 @@ func (a *application) watchChanPlanCard(c *ui.Context, t *ui.Theme, k palette, s
 				side = 1
 			}
 			plan := series.plans[side]
-			statusKey := map[string]string{"waiting": "未触发", "triggered": "已触发", "invalidated": "已失效", "target": "目标已到"}[plan.status]
+			statusKey := map[string]string{"waiting": "未触发", "triggered": "已触发", "invalidated": "已失效", "target": "目标已到"}[plan.Status]
 			if statusKey != "" {
 				fg, bg := t.TextMuted, k.bg
-				switch plan.status {
+				switch plan.Status {
 				case "waiting":
 					fg, bg = k.amber, k.amber.Alpha(0.16)
 				case "triggered":
@@ -399,10 +399,10 @@ func (a *application) watchChanPlanCard(c *ui.Context, t *ui.Theme, k palette, s
 		entryColor, entryBorder = k.downInk, k.down.Alpha(0.4)
 	}
 	ui.Grid(c).Columns(2).GapX(8).GapY(8).FillWidth().Children(func() {
-		chanMetricTile(c, t, k, lang.T("入场区间"), fmt.Sprintf("%s – %s", a.priceText(a.symbol, plan.entryLow), a.priceText(a.symbol, plan.entryHigh)), entryColor, entryBorder)
-		chanMetricTile(c, t, k, lang.T("止损价"), a.priceText(a.symbol, plan.stop), k.downInk, k.down.Alpha(0.35))
-		chanMetricTile(c, t, k, lang.T("第一止盈"), a.priceText(a.symbol, plan.target1), k.upInk, k.line)
-		chanMetricTile(c, t, k, lang.T("第二止盈"), a.priceText(a.symbol, plan.target2), k.upInk, k.line)
+		chanMetricTile(c, t, k, lang.T("入场区间"), fmt.Sprintf("%s – %s", a.priceText(a.symbol, plan.EntryLow), a.priceText(a.symbol, plan.EntryHigh)), entryColor, entryBorder)
+		chanMetricTile(c, t, k, lang.T("止损价"), a.priceText(a.symbol, plan.Stop), k.downInk, k.down.Alpha(0.35))
+		chanMetricTile(c, t, k, lang.T("第一止盈"), a.priceText(a.symbol, plan.Target1), k.upInk, k.line)
+		chanMetricTile(c, t, k, lang.T("第二止盈"), a.priceText(a.symbol, plan.Target2), k.upInk, k.line)
 	})
 }
 
@@ -562,18 +562,18 @@ func (a *application) watchChanCenterCard(c *ui.Context, t *ui.Theme, k palette,
 				label string
 				count int
 			}{
-				{lang.T("有效笔"), len(chart.pens)},
-				{lang.T("线段"), len(chart.segments)},
-				{lang.T("中枢"), len(chart.segmentZones)},
+				{lang.T("有效笔"), len(chart.Pens)},
+				{lang.T("线段"), len(chart.Segments)},
+				{lang.T("中枢"), len(chart.SegmentZones)},
 			} {
 				chanMetricTile(c, t, k, item.label, strconv.Itoa(item.count), k.text, k.line)
 			}
 		})
-		if len(chart.segmentZones) > 0 {
-			zone := chart.segmentZones[len(chart.segmentZones)-1]
+		if len(chart.SegmentZones) > 0 {
+			zone := chart.SegmentZones[len(chart.SegmentZones)-1]
 			ui.Grid(c).Columns(2).GapX(8).FillWidth().Children(func() {
-				chanMetricTile(c, t, k, lang.T("上沿 ZG"), a.priceText(a.symbol, zone.high), k.amber, k.amber.Alpha(0.32))
-				chanMetricTile(c, t, k, lang.T("下沿 ZD"), a.priceText(a.symbol, zone.low), k.amber, k.amber.Alpha(0.32))
+				chanMetricTile(c, t, k, lang.T("上沿 ZG"), a.priceText(a.symbol, zone.High), k.amber, k.amber.Alpha(0.32))
+				chanMetricTile(c, t, k, lang.T("下沿 ZD"), a.priceText(a.symbol, zone.Low), k.amber, k.amber.Alpha(0.32))
 			})
 		}
 	})

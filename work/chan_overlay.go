@@ -32,7 +32,7 @@ func (a *application) chanOverlayRange(ind *indicator, s *series, to, displayCou
 				side = 1
 			}
 			plan := s.plans[side]
-			for _, v := range []float64{plan.stop, plan.entryLow, plan.entryHigh, plan.target1, plan.target2} {
+			for _, v := range []float64{plan.Stop, plan.EntryLow, plan.EntryHigh, plan.Target1, plan.Target2} {
 				addVal(v)
 			}
 		}

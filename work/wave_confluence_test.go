@@ -84,7 +84,7 @@ func makeSyntheticChanSeries(dir int, longBias int, zoneState int, segFactor int
 	return &series{
 		chanSeriesState: chanSeriesState{
 			structure: chanChart{
-				segmentZones: []chanZone{{low: zoneLow, high: zoneHigh, first: 10, last: 50}},
+				SegmentZones: []chanZone{{Low: zoneLow, High: zoneHigh, First: 10, Last: 50}},
 			},
 			bias: chanBias{
 				Long:    longBias,
@@ -196,11 +196,11 @@ func TestChanWaveConfluenceWeightsCausalityAndZeroChanMutation(t *testing.T) {
 	chart := analyzeChan(bars, false)
 	bias := assessChan(bars, chart)
 	origChart := chanChart{
-		pivots:       slices.Clone(chart.pivots),
-		pens:         slices.Clone(chart.pens),
-		segments:     slices.Clone(chart.segments),
-		penZones:     slices.Clone(chart.penZones),
-		segmentZones: slices.Clone(chart.segmentZones),
+		Pivots:       slices.Clone(chart.Pivots),
+		Pens:         slices.Clone(chart.Pens),
+		Segments:     slices.Clone(chart.Segments),
+		PenZones:     slices.Clone(chart.PenZones),
+		SegmentZones: slices.Clone(chart.SegmentZones),
 	}
 	origBias := bias
 
@@ -230,9 +230,9 @@ func TestChanWaveConfluenceWeightsCausalityAndZeroChanMutation(t *testing.T) {
 	if defRes.AvailableSince != wantClose {
 		t.Fatalf("AvailableSince=%d want latest closed bar %d", defRes.AvailableSince, wantClose)
 	}
-	if !reflect.DeepEqual(chanS.structure.segments, origChart.segments) ||
-		!reflect.DeepEqual(chanS.structure.pens, origChart.pens) ||
-		!reflect.DeepEqual(chanS.structure.segmentZones, origChart.segmentZones) ||
+	if !reflect.DeepEqual(chanS.structure.Segments, origChart.Segments) ||
+		!reflect.DeepEqual(chanS.structure.Pens, origChart.Pens) ||
+		!reflect.DeepEqual(chanS.structure.SegmentZones, origChart.SegmentZones) ||
 		!reflect.DeepEqual(chanS.bias, origBias) {
 		t.Fatal("evaluateChanWaveConfluence mutated Chan Theory structures")
 	}

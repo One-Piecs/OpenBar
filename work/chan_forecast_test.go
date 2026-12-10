@@ -62,10 +62,10 @@ func forecastStructuredFixture(longBias int) ([]chanForecastBar, chanForecastAna
 	raw := rawMarketBars(bars)
 	analysis := chanForecastAnalysis{
 		Chart: chanChart{
-			pivots: []chanPivot{
-				{chanPoint: chanPoint{i: 30, price: 107}, top: true, known: 32},
-				{chanPoint: chanPoint{i: 36, price: 98}, top: false, known: 38},
-				{chanPoint: chanPoint{i: 37, price: 102}, top: true, known: 39},
+			Pivots: []chanPivot{
+				{Point: chanPoint{Index: 30, Price: 107}, Top: true, Known: 32},
+				{Point: chanPoint{Index: 36, Price: 98}, Top: false, Known: 38},
+				{Point: chanPoint{Index: 37, Price: 102}, Top: true, Known: 39},
 			},
 		},
 		Bias:           chanBias{Long: longBias, Samples: len(bars)},
@@ -536,8 +536,8 @@ func TestChanForecastCutoffReplayAndCenters(t *testing.T) {
 	sb, sa := forecastStructuredFixture(70)
 	expected := buildChanForecast(sb, sa, forecastDefaultCtx())
 	saWithFuture := sa
-	saWithFuture.Chart.pivots = append(slices.Clone(sa.Chart.pivots), chanPivot{chanPoint: chanPoint{i: 48, price: 100.5}, top: true, known: 53})
-	saWithFuture.Chart.pens = append(slices.Clone(sa.Chart.pens), chanLeg{from: chanPoint{i: 45, price: 99}, to: chanPoint{i: 48, price: 100.5}, known: 49, confirmed: false})
+	saWithFuture.Chart.Pivots = append(slices.Clone(sa.Chart.Pivots), chanPivot{Point: chanPoint{Index: 48, Price: 100.5}, Top: true, Known: 53})
+	saWithFuture.Chart.Pens = append(slices.Clone(sa.Chart.Pens), chanLeg{From: chanPoint{Index: 45, Price: 99}, To: chanPoint{Index: 48, Price: 100.5}, Known: 49, Confirmed: false})
 	gotReplay := buildChanForecast(sb, saWithFuture, forecastDefaultCtx())
 	if gotReplay.Long.ID != expected.Long.ID || gotReplay.Support.Price != expected.Support.Price || gotReplay.Resistance.Price != expected.Resistance.Price {
 		t.Fatalf("future/provisional structure leaked into forecast: got=%+v want=%+v", gotReplay, expected)
@@ -552,14 +552,14 @@ func TestChanForecastCutoffReplayAndCenters(t *testing.T) {
 	}
 	var segs []chanLeg
 	for i := 1; i < len(vertices); i++ {
-		from := chanPoint{i: int(vertices[i-1][0]), price: vertices[i-1][1]}
-		to := chanPoint{i: int(vertices[i][0]), price: vertices[i][1]}
-		segs = append(segs, chanLeg{from: from, to: to, known: to.i + 2, confirmed: true})
+		from := chanPoint{Index: int(vertices[i-1][0]), Price: vertices[i-1][1]}
+		to := chanPoint{Index: int(vertices[i][0]), Price: vertices[i][1]}
+		segs = append(segs, chanLeg{From: from, To: to, Known: to.Index + 2, Confirmed: true})
 	}
 	ca := chanForecastAnalysis{
 		Chart: chanChart{
-			segments:     segs,
-			segmentZones: []chanZone{{first: 0, last: 200, low: 98, high: 104}},
+			Segments:     segs,
+			SegmentZones: []chanZone{{First: 0, Last: 200, Low: 98, High: 104}},
 		},
 		Bias:           chanBias{Long: 70, Samples: 220},
 		LastClosedTime: cb[219].T,
@@ -572,8 +572,8 @@ func TestChanForecastCutoffReplayAndCenters(t *testing.T) {
 
 	// Disconnected segment rejects center authentication.
 	badCA := ca
-	badCA.Chart.segments = slices.Clone(segs)
-	badCA.Chart.segments[2].from = chanPoint{i: 21, price: 99}
+	badCA.Chart.Segments = slices.Clone(segs)
+	badCA.Chart.Segments[2].From = chanPoint{Index: 21, Price: 99}
 	if fBad := buildChanForecast(cb, badCA, forecastDefaultCtx()); fBad.Mode != "volatility" {
 		t.Fatalf("disconnected center should be rejected, got mode=%s", fBad.Mode)
 	}
@@ -594,7 +594,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	// Decoupling: mutating chanPlan state does not alter forecast.
 	before := s.forecast
 	s.planReady = true
-	s.plans[0] = chanPlan{long: true, entryLow: 10, entryHigh: 11, trigger: 10, stop: 5, target1: 20, target2: 25, status: "triggered"}
+	s.plans[0] = chanPlan{Long: true, EntryLow: 10, EntryHigh: 11, Trigger: 10, Stop: 5, Target1: 20, Target2: 25, Status: "triggered"}
 	s.forecastKey = chanForecastCacheKey{}
 	after := a.seriesFor(ind).forecast
 	if after.Direction != before.Direction || after.Long.ID != before.Long.ID || after.Short.ID != before.Short.ID {

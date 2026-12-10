@@ -10,12 +10,12 @@ import (
 func chanTestLegs(values ...float64) []chanLeg {
 	var out []chanLeg
 	for i := 1; i < len(values); i++ {
-		a, b := chanPoint{(i - 1) * 5, values[i-1]}, chanPoint{i * 5, values[i]}
-		r := chanRange{a, b}
-		if a.price > b.price {
-			r = chanRange{b, a}
+		a, b := chanPoint{Index: (i - 1) * 5, Price: values[i-1]}, chanPoint{Index: i * 5, Price: values[i]}
+		r := chanRange{Low: a, High: b}
+		if a.Price > b.Price {
+			r = chanRange{Low: b, High: a}
 		}
-		out = append(out, chanLeg{a, b, r, (i + 1) * 5, true})
+		out = append(out, chanLeg{From: a, To: b, Span: r, Known: (i + 1) * 5, Confirmed: true})
 	}
 	return out
 }
@@ -28,18 +28,18 @@ func TestChanSegmentConfirmation(t *testing.T) {
 		{chanTestLegs(10, 18, 14, 25, 21, 23, 19, 22, 16, 20, 17, 24), 60},
 	} {
 		got := chanSegments(tc.pens)
-		if len(got) == 0 || !got[0].confirmed || got[0].to.price != 25 || got[0].known != tc.known {
+		if len(got) == 0 || !got[0].Confirmed || got[0].To.Price != 25 || got[0].Known != tc.known {
 			t.Fatalf("segments %+v", got)
 		}
 		early := chanSegments(tc.pens[:len(tc.pens)-1])
-		if len(early) > 0 && early[0].confirmed {
+		if len(early) > 0 && early[0].Confirmed {
 			t.Fatalf("premature turn %+v", early[0])
 		}
 	}
 }
 func TestChanZonesRetest(t *testing.T) {
 	got := chanZones(chanTestLegs(1, 30, 10, 25, 15, 40, 30, 50, 35))
-	if len(got) != 2 || got[0].low != 10 || got[0].high != 25 || got[0].last != 25 || got[0].candidate == nil || got[0].candidate.i != 30 || got[1].broken {
+	if len(got) != 2 || got[0].Low != 10 || got[0].High != 25 || got[0].Last != 25 || got[0].Candidate == nil || got[0].Candidate.Index != 30 || got[1].Broken {
 		t.Fatalf("zones %+v", got)
 	}
 }
@@ -55,8 +55,8 @@ func TestChanChartEntry(t *testing.T) {
 	tt := newTester(a, true)
 	tt.Frame()
 	got := a.seriesFor(ind).structure
-	if len(got.pens) != 3 || got.pens[0].from.i != 4 || got.pens[0].to.i != 12 || got.pens[0].known != 19 || got.pens[2].confirmed {
-		t.Fatalf("pens %+v", got.pens)
+	if len(got.Pens) != 3 || got.Pens[0].From.Index != 4 || got.Pens[0].To.Index != 12 || got.Pens[0].Known != 19 || got.Pens[2].Confirmed {
+		t.Fatalf("pens %+v", got.Pens)
 	}
 	a.bars[len(a.bars)-1].T = time.Now().UnixMilli()
 	if s := a.seriesFor(ind); s.n != len(prices)-1 {
@@ -84,11 +84,11 @@ func TestChanReferenceHistory(t *testing.T) {
 		{true, 161, 1, []int{374, 498, 625, 792, 2192, 2263, 2333}, []int{478, 537, 691, 1004, 2254, 2307, 2399}},
 	} {
 		got := analyzeChan(bars, tc.old)
-		if len(got.pivots) != 696 || len(got.pens) != tc.pens || len(got.segments) != len(tc.ends) || len(got.segmentZones) != tc.zones {
-			t.Fatalf("old=%v counts %d %d %d %d", tc.old, len(got.pivots), len(got.pens), len(got.segments), len(got.segmentZones))
+		if len(got.Pivots) != 696 || len(got.Pens) != tc.pens || len(got.Segments) != len(tc.ends) || len(got.SegmentZones) != tc.zones {
+			t.Fatalf("old=%v counts %d %d %d %d", tc.old, len(got.Pivots), len(got.Pens), len(got.Segments), len(got.SegmentZones))
 		}
-		for i, s := range got.segments {
-			if s.to.i != tc.ends[i] || s.known != tc.known[i] || s.confirmed != (i < len(tc.ends)-1) {
+		for i, s := range got.Segments {
+			if s.To.Index != tc.ends[i] || s.Known != tc.known[i] || s.Confirmed != (i < len(tc.ends)-1) {
 				t.Fatalf("old=%v segment %d: %+v", tc.old, i, s)
 			}
 		}

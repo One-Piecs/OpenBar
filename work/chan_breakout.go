@@ -23,19 +23,19 @@ func chanRecentBreakout(bars []market.Bar, interval string, old bool) chanBreako
 			continue
 		}
 		chart := analyzeChan(bars[:i], old)
-		for layer, zones := range [][]chanZone{chart.segmentZones, chart.penZones} {
+		for layer, zones := range [][]chanZone{chart.SegmentZones, chart.PenZones} {
 			if len(zones) == 0 {
 				continue
 			}
 			zone := zones[len(zones)-1]
-			if zone.broken || previous.C < zone.low || previous.C > zone.high {
+			if zone.Broken || previous.C < zone.Low || previous.C > zone.High {
 				continue
 			}
-			if current.C > zone.high {
-				return chanBreakout{true, true, layer == 0, zone.high, current.T, barClose(current.T, iv), current.C}
+			if current.C > zone.High {
+				return chanBreakout{true, true, layer == 0, zone.High, current.T, barClose(current.T, iv), current.C}
 			}
-			if current.C < zone.low {
-				return chanBreakout{true, false, layer == 0, zone.low, current.T, barClose(current.T, iv), current.C}
+			if current.C < zone.Low {
+				return chanBreakout{true, false, layer == 0, zone.Low, current.T, barClose(current.T, iv), current.C}
 			}
 		}
 	}

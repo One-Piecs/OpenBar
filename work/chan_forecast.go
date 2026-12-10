@@ -74,7 +74,7 @@ func chanMarketOf(symbol string) string { return analysisMarketOf(symbol) }
 
 func buildChanForecast(candles []chanForecastBar, analysis chanForecastAnalysis, ctx chanForecastContext) chanForecast {
 	return chanlun.BuildForecast(candles, chanlun.ForecastAnalysis{
-		Chart: engineChart(analysis.Chart),
+		Chart: analysis.Chart,
 		Bias: analysis.Bias,
 		LastClosedTime: analysis.LastClosedTime,
 		RuleVersion: analysis.RuleVersion,

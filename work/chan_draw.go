@@ -28,14 +28,14 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 	pen, segment := ui.Hex("#4285df"), ui.Hex("#e49d27")
 	zones := func(items []chanZone, color ui.Color) {
 		for _, z := range items {
-			if z.first > cv.to || z.last < cv.from {
+			if z.First > cv.to || z.Last < cv.from {
 				continue
 			}
-			y := cv.y(z.high)
-			box := ui.Rect{X: cv.x(z.first), Y: y, W: cv.x(z.last) - cv.x(z.first), H: cv.y(z.low) - y}
+			y := cv.y(z.High)
+			box := ui.Rect{X: cv.x(z.First), Y: y, W: cv.x(z.Last) - cv.x(z.First), H: cv.y(z.Low) - y}
 			cv.p.Fill(box, color.Alpha(0.12), 0)
 			style := lineSolid
-			if z.broken {
+			if z.Broken {
 				style = lineDashed
 			}
 			strokeBox(cv.p, box, cv.px, color.Alpha(0.7), style)
@@ -43,46 +43,46 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 	}
 	legs := func(items []chanLeg, color ui.Color, width float32) {
 		for _, l := range items {
-			if l.from.i > cv.to || l.to.i < cv.from {
+			if l.From.Index > cv.to || l.To.Index < cv.from {
 				continue
 			}
 			style := lineSolid
-			if !l.confirmed {
+			if !l.Confirmed {
 				style = lineDashed
 			}
-			strokeLine(cv.p, cv.x(l.from.i), cv.y(l.from.price), cv.x(l.to.i), cv.y(l.to.price), width, color, style)
+			strokeLine(cv.p, cv.x(l.From.Index), cv.y(l.From.Price), cv.x(l.To.Index), cv.y(l.To.Price), width, color, style)
 		}
 	}
 	if params[4] != 0 {
-		zones(chart.penZones, pen)
+		zones(chart.PenZones, pen)
 	}
 	if params[5] != 0 {
-		zones(chart.segmentZones, segment)
+		zones(chart.SegmentZones, segment)
 	}
 	if params[2] != 0 {
-		legs(chart.pens, pen, 1.1)
+		legs(chart.Pens, pen, 1.1)
 	}
 	if params[3] != 0 {
-		legs(chart.segments, segment, 1.8)
+		legs(chart.Segments, segment, 1.8)
 	}
 
 	// Segment center labels have priority when the two layers overlap.
 	var occupied []ui.Rect
 	labels := func(items []chanZone, color ui.Color, prefix string) {
 		for i, z := range items {
-			if z.first > cv.to || z.last < cv.from {
+			if z.First > cv.to || z.Last < cv.from {
 				continue
 			}
-			left := max(cv.r.X, cv.x(max(z.first, cv.from)))
-			right := min(cv.r.X+cv.r.W, cv.x(min(z.last, cv.to)))
-			top := max(cv.r.Y, cv.y(z.high))
-			bottom := min(cv.r.Y+cv.r.H, cv.y(z.low))
+			left := max(cv.r.X, cv.x(max(z.First, cv.from)))
+			right := min(cv.r.X+cv.r.W, cv.x(min(z.Last, cv.to)))
+			top := max(cv.r.Y, cv.y(z.High))
+			bottom := min(cv.r.Y+cv.r.H, cv.y(z.Low))
 			if right <= left || bottom <= top {
 				continue
 			}
 			code := fmt.Sprintf("%s%d", lang.T(prefix), i+1)
-			upper := fmt.Sprintf("%s · %s %s", code, lang.T("上沿 ZG"), price(z.high))
-			lower := fmt.Sprintf("%s %s", lang.T("下沿 ZD"), price(z.low))
+			upper := fmt.Sprintf("%s · %s %s", code, lang.T("上沿 ZG"), price(z.High))
+			lower := fmt.Sprintf("%s %s", lang.T("下沿 ZD"), price(z.Low))
 			first, second := span(upper, 12, color, 0), span(lower, 12, color, 0)
 			w1, h1 := cv.p.MeasureText(0, first)
 			w2, h2 := cv.p.MeasureText(0, second)
@@ -114,34 +114,34 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 		}
 	}
 	if params[5] != 0 {
-		labels(chart.segmentZones, segment, "段")
+		labels(chart.SegmentZones, segment, "段")
 	}
 	if params[4] != 0 {
-		labels(chart.penZones, pen, "笔")
+		labels(chart.PenZones, pen, "笔")
 	}
 	if params[6] != 0 {
-		for _, z := range chart.segmentZones {
-			if z.candidate == nil || z.candidate.i < cv.from || z.candidate.i > cv.to {
+		for _, z := range chart.SegmentZones {
+			if z.Candidate == nil || z.Candidate.Index < cv.from || z.Candidate.Index > cv.to {
 				continue
 			}
 			txt, color, offset := "类三卖候选", ui.Hex(barDown), float32(-16)
-			if z.candidate.price > z.high {
+			if z.Candidate.Price > z.High {
 				txt, color, offset = "类三买候选", ui.Hex(barUp), 4
 			}
-			cv.p.RichText(cv.x(z.candidate.i), cv.y(z.candidate.price)+offset, 0, span(lang.T(txt), 11, color, 0))
+			cv.p.RichText(cv.x(z.Candidate.Index), cv.y(z.Candidate.Price)+offset, 0, span(lang.T(txt), 11, color, 0))
 		}
 	}
 	if params[1] != 0 {
-		for _, f := range chart.pivots {
-			if f.i < cv.from || f.i > cv.to {
+		for _, f := range chart.Pivots {
+			if f.Index < cv.from || f.Index > cv.to {
 				continue
 			}
 			c := ui.Hex(barUp)
-			if f.top {
+			if f.Top {
 				c = ui.Hex(barDown)
 			}
 			var path ui.Path
-			cv.p.FillPath(path.Circle(cv.x(f.i), cv.y(f.price), 2.4), c)
+			cv.p.FillPath(path.Circle(cv.x(f.Index), cv.y(f.Price), 2.4), c)
 		}
 	}
 }
