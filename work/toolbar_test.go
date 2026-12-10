@@ -3,6 +3,8 @@ package main
 import (
 	"image"
 	"image/color"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -106,3 +108,35 @@ func onBarName(name string) string { return lang.F("顶栏周期 %s", name) }
 
 // onBar is onBarName of iv.
 func onBar(iv interval) string { return onBarName(iv.name()) }
+
+
+func TestToolsMenuIndependentChanAndWaveDocks(t *testing.T) {
+	a := withIndicators("chan", "wave")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.ChanPricePane, a.set.WavePane = false, false
+	a.set.ChanPriceBottom, a.set.WavePaneBottom = false, true
+	var chanParams []float64
+	for _, ind := range a.indicators {
+		if ind.Kind == "chan" { chanParams = slices.Clone(ind.Params) }
+	}
+	if len(chanParams)==0 {t.Fatal("Chan indicator missing")}
+	tt := ui.NewTester(a.render, 2200, 1000)
+	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "工具")
+	click(t, tt, "缠论价位面板")
+	if !a.chanRightDock() || a.set.WavePane || a.toolsMenu { t.Fatal("Chan tool did not open independently") }
+	click(t, tt, "工具")
+	click(t, tt, "波浪面板")
+	if !a.chanRightDock() || !a.waveBottomDock() || a.toolsMenu { t.Fatal("Wave tool did not preserve Chan and saved placement") }
+	saved:=loadSettings(a.file)
+	if !saved.ChanPricePane||!saved.WavePane||saved.ChanPriceBottom||!saved.WavePaneBottom{t.Fatal("tool toggles not saved")}
+	click(t,tt,"关闭缠论价位面板")
+	if a.set.ChanPricePane||!a.waveBottomDock(){t.Fatal("close affected Wave")}
+	click(t,tt,"关闭波浪面板")
+	if a.set.WavePane||!a.set.WavePaneBottom{t.Fatal("close changed Wave placement")}
+	for _,ind:=range a.indicators{
+		if ind.Kind=="chan"&&!slices.Equal(ind.Params,chanParams){t.Fatal("panel controls changed indicator parameters")}
+	}
+}

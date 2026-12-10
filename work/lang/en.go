@@ -1832,6 +1832,7 @@ var en = map[string]string{
 
 	// One-click OHLCV CSV export, Chart Notes / Trade Journal, and Local AI / Agent API.
 	"工具：盘口深度、技术扫描器、策略回测、交易笔记": "Tools: Order book, Technical screener, Strategy tester, Chart notes",
+	"工具：盘口深度、缠论价位面板、波浪面板、技术扫描器、策略回测、交易笔记": "Tools: Order book, Chan levels panel, Wave panel, Technical screener, Strategy tester, Chart notes",
 	"导出 CSV 数据":    "Export CSV data",
 	"导出 CSV 数据…":   "Export CSV data…",
 	"没有可导出的 K 线数据": "No bars to export",

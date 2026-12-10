@@ -125,10 +125,10 @@ func (a *application) currentWatchButton(c *ui.Context, t *ui.Theme, k palette) 
 // without crowding the top bar.
 func (a *application) toolsButton(c *ui.Context, t *ui.Theme, k palette) {
 	b := ui.ButtonBase(c.Key("tools")).Size(32, 28).Shrink(0).Margin(0, 4, 0, 2).Center().Radius(4).Cursor(ui.CursorPointer).
-		Label(lang.T("工具")).Tooltip(lang.T("工具：盘口深度、技术扫描器、策略回测、交易笔记"))
+		Label(lang.T("工具")).Tooltip(lang.T("工具：盘口深度、缠论价位面板、波浪面板、技术扫描器、策略回测、交易笔记"))
 	col := t.Text
 	switch {
-	case a.toolsMenu || a.set.OrderBook || a.set.GEX || a.scr.Open || a.stratOpen || a.notesOpen || a.set.Paper.On || a.trading.Open || a.realTrade.On:
+	case a.toolsMenu || a.set.OrderBook || a.set.ChanPricePane || a.set.WavePane || a.set.GEX || a.scr.Open || a.stratOpen || a.notesOpen || a.set.Paper.On || a.trading.Open || a.realTrade.On:
 		b.Background(k.chosen)
 		col = k.accent
 	case b.Hovered():
@@ -150,6 +150,7 @@ func (a *application) toolsButton(c *ui.Context, t *ui.Theme, k palette) {
 		}
 		items := []toolItem{
 			{key: "tool-orderbook", label: "盘口深度", shortcut: "Alt+D", icon: orderBookIcon, active: a.set.OrderBook, do: a.toggleOrderBook},
+			{key: "tool-chan", label: "缠论价位面板", icon: fxIcon, active: a.set.ChanPricePane, do: a.toggleChanPricePane},
 			{key: "tool-wave", label: "波浪面板", icon: fxIcon, active: a.set.WavePane, do: a.toggleWavePane},
 			{key: "tool-gex", label: "期权 Gamma（GEX）", icon: gexIcon, active: a.set.GEX, do: a.toggleGEX},
 			{key: "tool-screener", label: "技术扫描器", shortcut: "Alt+S", icon: screenerIcon, active: a.scr.Open, do: a.openScreener},
