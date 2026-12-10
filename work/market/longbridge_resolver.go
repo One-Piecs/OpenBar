@@ -153,6 +153,9 @@ func (r *LongbridgeResolver) ResolveFresh(ctx context.Context, skip LongbridgeSo
 	if r.cfg != cfg || r.generation != generation {
 		return LongbridgeEndpoint{}, errHubResync
 	}
+	// A caller-local deadline is not a failed service probe. Preserve a
+	// previously selected endpoint and let the next live caller retry.
+	if ctx.Err()!=nil{return LongbridgeEndpoint{},ctx.Err()}
 	if err == nil {
 		if r.active == nil || !sameHubEndpointIdentity(*r.active, ep) {
 			r.generation++

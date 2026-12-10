@@ -193,6 +193,10 @@ func(h Longbridge)getResolved(ctx context.Context,path string,q url.Values,out a
 	// the Hub remains healthy. Let its normal readiness TTL decide tier
 	// changes instead of evicting a working quote/socket endpoint.
 	if h.VendorOHLCV&&path=="/v1/kline"&&q.Get("fresh")=="1"&&errors.As(err,&se)&&se.status>=500{return ep,err}
+	// A scoped HTTP error is not evidence that the shared Hub endpoint
+	// disappeared. Confirm service failure before retiring its generation.
+	// Otherwise a failing news/history/quote request can invalidate every chart.
+	if h.hubEndpointStillServing(ctx, ep) || ctx.Err()!=nil {return ep,err}
 	h.Resolver.ReportFailure(ep)
 	ep2,err2:=h.Resolver.ResolveFresh(ctx,ep.Source)
 	if err2!=nil{return ep,err}
@@ -979,12 +983,20 @@ func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte
 	return h.streamAt(ctx,ep,request,receive,ready...)
 }
 
+// Used only on failed operations, not on the normal streaming hot path.
+func(h Longbridge)hubEndpointStillServing(ctx context.Context,ep LongbridgeEndpoint)bool{
+	if ctx.Err()!=nil||!h.endpointCurrent(ep){return false}
+	_,err:=probeHubMeta(ctx,h.HTTP,ep.Base,ep.Token,2*time.Second)
+	return err==nil
+}
+
 func(h Longbridge)streamAt(ctx context.Context,ep LongbridgeEndpoint,request any,receive func([]byte)error,ready ...func())error{
 	err:=h.streamOnce(ctx,ep.Base,ep.Token,request,receive,ready...)
 	if err!=nil&&h.Resolver!=nil&&ctx.Err()==nil&&!errors.Is(err,errHubResync)&&!hubScopedStreamError(err){
-		if h.VendorOHLCV{
-			if _,probeErr:=probeHubMeta(ctx,h.HTTP,ep.Base,ep.Token,2*time.Second);probeErr==nil{return err}
-		}
+		// Quote batches and legacy/grouped candle streams share the same
+		// resolver as strict charts. A stream-scoped failure must not retire
+		// otherwise healthy endpoint identity for all consumers.
+		if h.hubEndpointStillServing(ctx,ep)||ctx.Err()!=nil{return err}
 		h.Resolver.ReportFailure(ep)
 	}
 	return err

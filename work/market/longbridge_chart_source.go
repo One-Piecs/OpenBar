@@ -90,6 +90,10 @@ func(h Longbridge)FreshChartSeed(ctx context.Context,symbol,interval string,limi
 }
 
 func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval string,sources []ChartSource,diagnose ...func(string))([]Bar,ChartSource,bool,error){
+	return h.chartSeedWithCachePolicy(ctx,symbol,interval,sources,true,diagnose...)
+}
+
+func(h Longbridge)chartSeedWithCachePolicy(ctx context.Context,symbol,interval string,sources []ChartSource,allowCachedHub bool,diagnose ...func(string))([]Bar,ChartSource,bool,error){
 	report:=func(err error){
 		if err!=nil&&ctx.Err()==nil&&len(diagnose)>0&&diagnose[0]!=nil{diagnose[0](HubDiagnostic(err))}
 	}
@@ -101,6 +105,10 @@ func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval st
 			if err==nil&&len(rows)>0{return rows,source,true,nil}
 			failures=errors.Join(failures,err)
 			report(err)
+			// Bootstrapping a chart or reseeding an existing Hub generation
+			// may use a pending cache seed. Promotion from a working fallback
+			// must wait for verified vendor history, or it can oscillate.
+			if !allowCachedHub{continue}
 			// A valid ordinary Hub seed is still useful for display while
 			// waiting for fresh data. Never call it verified or merge it
 			// into the eventual official replacement.
@@ -212,7 +220,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			seedCtx = nextScope.Context(ctx)
 		}
 		if hooks.SwitchSeed!=nil || hooks.SwitchEpoch!=nil{
-			rows,next,verified,err=h.chartSeedFromWithStatus(seedCtx,symbol,interval,sources,hooks.Diagnostic)
+			rows,next,verified,err=h.chartSeedWithCachePolicy(seedCtx,symbol,interval,sources,source==ChartHub,hooks.Diagnostic)
 		}else{
 			rows,next,err=h.chartSeedFrom(seedCtx,symbol,interval,sources)
 		}

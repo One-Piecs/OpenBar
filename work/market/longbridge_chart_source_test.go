@@ -5,6 +5,7 @@ import(
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -284,4 +285,29 @@ func TestMarketChartRetiredEndpointRequiresReplacementSeed(t *testing.T){
 		},
 	})
 	if !switched{t.Fatal("same-provider endpoint change did not reseed")}
+}
+
+
+func TestMarketFallbackPromotionRequiresVerifiedHubSeed(t *testing.T){
+	var freshReady atomic.Bool
+	var cacheReads atomic.Int32
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Query().Get("fresh")=="1"{
+			if !freshReady.Load(){w.WriteHeader(429);return}
+			fmt.Fprint(w,`{"fresh":true,"source":"upstream","candles":[{"time":1796828640,"open":34,"high":36,"low":33,"close":34.91,"volume":100,"session":"Intraday"}]}`)
+			return
+		}
+		cacheReads.Add(1)
+		fmt.Fprint(w,`{"fresh":false,"source":"cache","candles":[{"time":1796828640,"open":34,"high":36,"low":33,"close":34.91,"volume":100,"session":"Intraday"}]}`)
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:"all",VendorOHLCV:true}
+	for i:=0;i<3;i++{
+		rows,source,verified,err:=h.chartSeedWithCachePolicy(t.Context(),"US:SOXL","1m",[]ChartSource{ChartHub},false)
+		if err==nil||len(rows)!=0||source!=0||verified{t.Fatal("unverified Hub promoted from fallback")}
+	}
+	if cacheReads.Load()!=0{t.Fatal("fallback promotion consumed a cached seed")}
+	freshReady.Store(true)
+	rows,source,verified,err:=h.chartSeedWithCachePolicy(t.Context(),"US:SOXL","1m",[]ChartSource{ChartHub},false)
+	if err!=nil||source!=ChartHub||!verified||len(rows)!=1||rows[0].C!=34.91{t.Fatal("verified Hub did not recover",err)}
 }
