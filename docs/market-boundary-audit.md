@@ -87,3 +87,18 @@ Use the existing chart source tooltip and receipt-to-painter diagnostic.
 This measures software rendering submission, not physical screen
 presentation. Compare the frozen and candidate builds on the same machine
 under comparable chart layouts, symbol count and market activity.
+
+
+## Candidate packages
+
+CI #289 passed Windows and cross-compilation, but the paired benchmark
+failed before executing the baseline because its fixture translator omitted
+a standalone Bar type qualification. The generator now handles that
+literal and has Python tests for both versions and sample collection.
+This was a validation-tool error, not a production-code test failure.
+
+The branch-only Market Boundary Preview job builds unsigned Windows x64 and
+macOS arm64 test packages on Ubuntu after all test and cross-compile jobs
+succeed. Artifacts expire after 14 days. They are not release or auto-update
+assets, and the application version remains the frozen version. Back up
+settings and test separately; no official release or Hub update is triggered.

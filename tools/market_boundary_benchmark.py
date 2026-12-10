@@ -28,6 +28,9 @@ def fixture_for_application(source, legacy):
     source = source.replace("package market", "package main", 1)
     source = source.replace('import "testing"', 'import (\n "testing"\n "candle/market"\n)', 1)
     source = source.replace("[]Bar", "[]market.Bar")
+    # The fixture also contains standalone composite literals (rows[i]=Bar{...}).
+    # Do not rewrite keyed fields such as VendorForming{Bar: ...}.
+    source = re.sub(r"(?<![\w.])Bar(?=\s*\{)", "market.Bar", source)
     source = re.sub(r"\bVendorForming\b", "marketVendorForming", source)
     source = re.sub(r"\bVendorVisualBars\b", "marketVendorVisualBars", source)
     if legacy:
