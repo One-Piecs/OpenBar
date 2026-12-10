@@ -68,6 +68,7 @@ func (a *application) render(c *ui.Context) {
 	a.pal = k
 	t := &theme
 	a.cell = a.activeCell()
+	if a.chanMonitor != nil && (!a.set.ChanPricePane || a.replay.active || !a.hasVisibleChanIndicator()) { a.stopChanMonitor() }
 	a.syncBooks()
 	a.replayShortcuts(c) // window-wide: declared before anything is built in
 	a.drawingShortcuts(c)

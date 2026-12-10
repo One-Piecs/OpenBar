@@ -109,6 +109,7 @@ func (a *application) chanPricePanel(c *ui.Context, t *ui.Theme, k palette) {
 			})
 		} else {
 			ui.Scroll(c.Key("chan-price-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+				a.watchChanMonitor(c,t,k)
 				a.watchChanDetail(c, t, k, false)
 			})
 		}

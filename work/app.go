@@ -72,6 +72,7 @@ type application struct {
 	set              settings
 	planStore        chanPlanStore
 	forecastStore    chanForecastSnapshotStore
+	chanMonitor *chanWatchMonitor
 	waveSnapshots waveSnapshotStore
 	waveData      *waveDataManager
 	// saveErr is why the settings last failed to save, "" once they do;
@@ -517,6 +518,7 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+	a.stopChanMonitor()
 	a.marketSync.advanceWatch()
 	for _, cl := range a.allCells() {
 		a.on(cl, func() {
