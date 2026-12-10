@@ -229,6 +229,10 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		col.BorderWidth(1, 0, 0, 0).BorderColor(k.line)
 	}
 	col.Children(func() {
+		scaleIdx := 12
+		if ind.Kind == "autofib" {
+			scaleIdx = 6
+		}
 		if ui.Button(c.Key("wave-workspace-settings"),lang.T("分析设置")).Clicked(){a.waveWorkspaceSettingsOpen=!a.waveWorkspaceSettingsOpen;c.Invalidate()}
 		if a.waveWorkspaceSettingsOpen {
 		// Header + Sensitivity Preset Quick Switch.
@@ -274,10 +278,6 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			}
 		})
 
-		scaleIdx := 12
-		if ind.Kind == "autofib" {
-			scaleIdx = 6
-		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, lang.T("价格尺度")).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
 			ui.Box(c).Grow(1)
