@@ -259,6 +259,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			replay:     a.replay.active,
 			higher:     s.higher,
 			higherAsOf: s.higherAsOf,
+			higherInput: s.higherInput,
 		}
 		if s.forecastKey != fkey || s.forecastDraft.ModelVersion == "" {
 			fbars := make([]chanForecastBar, 0, len(bars))
@@ -317,5 +318,6 @@ type chanForecastCacheKey struct {
 	replay     bool
 	higher     chanHigher
 	higherAsOf int64
+	higherInput *chanSnapshotInput
 }
 

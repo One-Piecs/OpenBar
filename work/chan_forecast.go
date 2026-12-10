@@ -255,3 +255,26 @@ func chanForecastHigherText(f chanForecast) string {
 		return lang.T("方向尚不明确")
 	}
 }
+
+
+// The current judgment and the frozen price plan are distinct views.
+// Never show the old frozen judgment as a current higher-period result.
+func chanDisplayedJudgment(frozen,draft chanForecast)chanForecast{
+	if draft.ModelVersion==""||draft.Context.Symbol!=frozen.Context.Symbol||draft.Context.Interval!=frozen.Context.Interval||draft.Context.Source!=frozen.Context.Source||draft.Context.Adjustment!=frozen.Context.Adjustment{
+		return frozen
+	}
+	return draft
+}
+
+func chanHigherUnavailableLabel(h chanHigher,tf chanTimeframeAssessment,busy,fresh bool)string{
+	switch{
+	case !fresh:return lang.T("行情待核对 · 跟踪暂停")
+	case tf.Reason=="no-higher-timeframe":return lang.T("未提供更大周期")
+	case busy:return lang.T("正在核对高周期")
+	case h.Status=="error":return lang.T("高周期请求失败")
+	case h.Status=="stale":return lang.T("高周期数据过期")
+	case h.Status=="insufficient":return lang.F("收盘样本 %d/35 · 不足",h.Bars)
+	case h.Status=="ready":return lang.T("等待同一时点高周期数据")
+	default:return lang.T("暂无可用的同源高周期")
+	}
+}

@@ -109,12 +109,13 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 }
 
 func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palette, forecast chanForecast, fresh bool, series *series) {
-	regimeText := chanForecastRegimeText(forecast.Regime)
+	judgment := chanDisplayedJudgment(forecast,series.forecastDraft)
+	regimeText := chanForecastRegimeText(judgment.Regime)
 	regimeFG, regimeBG := t.TextMuted, k.bg
-	if forecast.Regime.Status == "ready" {
-		switch forecast.Regime.State {
+	if judgment.Regime.Status == "ready" {
+		switch judgment.Regime.State {
 		case "trend":
-			switch forecast.Regime.Direction {
+			switch judgment.Regime.Direction {
 			case "long":
 				regimeFG, regimeBG = k.upInk, k.up.Alpha(0.14)
 			case "short":
@@ -130,10 +131,10 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		chanBadge(c, regimeText, regimeFG, regimeBG)
 	})
 
-	selectedTitle, higherTitle := chanForecastTitleParts(forecast, fresh)
+	selectedTitle, higherTitle := chanForecastTitleParts(judgment, fresh)
 	titleColor := k.text
-	if fresh && forecast.Status == "ready" {
-		switch forecast.Direction {
+	if fresh && judgment.Status == "ready" {
+		switch judgment.Direction {
 		case "long":
 			titleColor = k.upInk
 		case "short":
@@ -144,7 +145,7 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		ui.Text(c, selectedTitle).FontSize(15.5).FontWeight(700).TextColor(titleColor).SingleLine().Shrink(1).MinWidth(0)
 		if higherTitle != "" {
 			hFG, hBG := t.TextMuted, k.bg
-			switch forecast.Timeframe.HigherDirection {
+			switch judgment.Timeframe.HigherDirection {
 			case "long":
 				hFG, hBG = k.upInk, k.up.Alpha(0.14)
 			case "short":
@@ -154,11 +155,12 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		}
 	})
 
-	ui.Text(c, chanForecastSummary(forecast, fresh)).FontSize(11.5).TextColor(t.TextMuted)
+	ui.Text(c, chanForecastSummary(judgment, fresh)).FontSize(11.5).TextColor(t.TextMuted)
 	ui.Text(c, lang.T("收盘K线自动生成与跟踪；多空切换仅用于查看")).FontSize(10.5).TextColor(t.TextMuted)
 	snapshot := series.forecastSnapshot
 	if series.forecastSnapshotKey != "" {
 		ui.Text(c, lang.T("当前方案（价位已冻结）")).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
+		ui.Text(c,lang.F("发布时判断：%s",chanForecastTitle(snapshot.Forecast,true))).FontSize(10.5).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			chanBadge(c, lang.T(chanForecastSnapshotStatus(snapshot.Status)), k.accent, k.accent.Alpha(0.14))
 			if !fresh && !snapshot.terminal() {
@@ -194,8 +196,6 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		ui.Text(c, lang.T("方案存储不可用，请检查本地快照文件")).FontSize(10.5).TextColor(k.downInk)
 	}
 	if fresh && series.forecastSnapshotKey != "" {
-		current, _ := chanForecastTitleParts(series.forecastDraft, true)
-		ui.Text(c, lang.F("最新预判（动态）：%s", current)).FontSize(10.5).TextColor(t.TextMuted)
 		draft := series.forecastDraft
 		if draft.Status == "ready" && (draft.Direction == "long" || draft.Direction == "short") {
 			side := draft.Long
@@ -468,16 +468,20 @@ func (a *application) watchChanConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 			// Tile 3: Higher Timeframe
 			ui.Column(c).MinWidth(0).Padding(7, 9).Gap(2).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
 				ui.Text(c, lang.T("更大周期")).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
-				if series.higher.Status == "ready" {
+				h:=series.higher
+				tf:=series.forecastDraft.Timeframe
+				ready:=a.chanDataFresh()&&tf.Status!="unavailable"&&tf.HigherAsOf==h.AsOf&&tf.HigherInterval==h.Interval&&h.Status=="ready"
+				if ready {
 					dirText, dirCol := lang.T("中性"), k.text
-					if series.higher.Direction > 0 {
+					if h.Direction > 0 {
 						dirText, dirCol = lang.T("偏多"), k.upInk
-					} else if series.higher.Direction < 0 {
+					} else if h.Direction < 0 {
 						dirText, dirCol = lang.T("偏空"), k.downInk
 					}
-					ui.Text(c, fmt.Sprintf("%s · %s", series.higher.Interval, dirText)).FontSize(12).FontWeight(600).TextColor(dirCol).SingleLine()
+					ui.Text(c, fmt.Sprintf("%s · %s", h.Interval, dirText)).FontSize(12).FontWeight(600).TextColor(dirCol).SingleLine()
+					ui.Text(c,lang.F("收盘样本 %d",h.Bars)).FontSize(10).TextColor(t.TextMuted)
 				} else {
-					ui.Text(c, lang.T("暂不可用")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					ui.Text(c,chanHigherUnavailableLabel(h,tf,series.planBusy,a.chanDataFresh())).FontSize(10.5).TextColor(t.TextMuted)
 				}
 			})
 
