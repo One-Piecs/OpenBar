@@ -5,6 +5,15 @@
 - 按**版本时间线**记录的发版说明见 [CHANGELOG.fork.md](CHANGELOG.fork.md)。
 - 以后每次新增/调整 Fork 功能，或合并上游分支后，均应同步更新本文件；单独使用 `FEATURES.fork.md` 文件名（而非改动上游 `README` / `CHANGELOG.md` 的大段篇幅）可避免与上游合并时产生文档冲突。
 
+## 2026-12-10 CHAN/WAVE 架构冻结补充
+
+当前发布线为 `release/upstream-v017`，上游共同祖先为 `892bbe062c1274bc5d735a041c7a58cdbb030ace`（v0.17.0）。本次冻结候选 `a2ff018` 已通过自动化及用户实机验收；内嵌 Hub 为 v2.3.6。下方原有元数据为 2026-12-06 的历史记录，不代表当前发布线。
+
+- 新增独立 `work/chanlun/`、`work/analysis/`、`work/confluence/`，保留 `work/wave/`、`work/pine/`、`work/market/` 原有算法源码。
+- CHAN 状态按需分配，统一结构及交易计划类型，统一 Replay 代际；图表绘制、配置、持久化、行情时钟与异步调度仍由应用层适配。
+- 以后合并上游时优先保持这些包的单向依赖和现有轻量接入点；通过 `TestEngineImportBoundaries`、现有行情/WAVE/Pine 门禁和重构基准验证。
+- 具体变更、性能实测、人工验收与局限见 [CHAN/WAVE 冻结验收](docs/chan-wave-refactor-acceptance.md)。
+
 ## 当前基线元数据
 
 | 项目 | 值 |
