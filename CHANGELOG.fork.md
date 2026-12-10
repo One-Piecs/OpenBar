@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.17.0.202612102050 (基于上游 v0.17.0)
 
 - **CHAN/WAVE 最小侵入重构**：CHAN 结构、趋势评估、计划、状态识别、校准、完整预测和高周期证据迁入独立 `chanlun` 包；新增 `analysis` 共享输入工具与 `confluence` 独立综合共振引擎。保留 WAVE、Pine、Market 原有算法目录及现有 OHLCV 实时投影、行情恢复、窗口行为和持久化格式。
 - **运行时收敛**：分离图表绘制、配置与异步生命周期；统一 CHAN Engine 数据类型，移除结构复制适配；共用 Replay 代际，普通指标按需分配 CHAN 状态，不再构造无关 Pine 环境。九个原生应用层文件较冻结基线净减少 721 行。

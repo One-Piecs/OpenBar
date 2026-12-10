@@ -149,11 +149,11 @@ jobs:
 
   market-boundary-preview:
     name: Refactor Preview (unsigned)
-    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion')
+    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.ref_name == 'feat/chan-divergence-signals')
     needs: [test, cross-compile]
     runs-on: ubuntu-latest
     env:
-      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || 'chan-wave' }}
+      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || github.ref_name == 'feat/chan-divergence-signals' && 'chan-signals' || 'chan-wave' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
