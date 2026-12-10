@@ -59,7 +59,7 @@ func (w *marketBarWatermark) safe(got []market.Bar, since uint64) []market.Bar {
 
 // A periodic pull catches a missing final push even while the WS stays open.
 // Recovery on focus/restore checks the full recent page. Hub owns rate limits.
-func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb market.Longbridge, sym, iv string, watermark *marketBarWatermark) {
+func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb market.ChartFeed, sym, iv string, watermark *marketBarWatermark) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	// Keep repairing even when the final preview was the last push.
@@ -145,8 +145,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			lastAnchor=0
 		}
 		query, cancel := context.WithTimeout(ctx, timeout)
-		requestFeed:=lb
-		requestFeed.LowPriority=lowPriority&&!pendingSeed&&anchor==0
+		requestFeed := lb.WithChartLowPriority(lowPriority && !pendingSeed && anchor == 0)
 		var got []market.Bar
 		var err error
 		if pendingSeed {

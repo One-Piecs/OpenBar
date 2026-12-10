@@ -581,22 +581,8 @@ func waveAdjustmentTag(a *application, symbol string) string {
 	return waveAdjustmentFor(a,symbol,a.interval)
 }
 
-func waveAdjustmentFor(a *application,symbol,interval string)string{
-	if a!=nil && a.waveFeed==nil {
-		if lb,ok:=a.barFeed(symbol).(market.Longbridge);ok {
-			if lb.Adjust!=""{return lb.Adjust}
-			if market.IsUSStock(symbol){if iv,ok:=market.ParseInterval(interval);ok&&iv.Intraday(){return "none"}}
-			return "forward"
-		}
-	}
-	switch {
-	case market.IsUSStock(symbol) && a.set.HubOff:
-		return "split"
-	case market.IsUSStock(symbol), market.IsEastmoney(symbol):
-		return "forward"
-	default:
-		return "none"
-	}
+func waveAdjustmentFor(a *application, symbol, interval string) string {
+	return marketAnalysisAdjustment(a, symbol, interval)
 }
 
 func (a *application) waveFeedFor(symbol string) market.Feed {

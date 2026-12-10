@@ -11,7 +11,7 @@ import(
 
 // Compare charts share the provider boundary, but never send trading
 // signals. Only the UI thread reads/writes cs.marketSource or cs.Bars.
-func(a *application)followPinnedCompare(ctx context.Context,lb market.Longbridge,sym,iv string,cs *compareSeries,alive func()bool,stop context.CancelFunc){
+func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,sym,iv string,cs *compareSeries,alive func()bool,stop context.CancelFunc){
 	rows,source,err:=lb.ChartSeed(ctx,sym,iv)
 	if ctx.Err()!=nil{return}
 	if err!=nil{

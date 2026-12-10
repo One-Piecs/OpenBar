@@ -318,7 +318,7 @@ func (a *application) fetchCompare(cs *compareSeries) {
 	alive := func() bool {
 		return ctx.Err() == nil && cs.stop != nil && cs.ctx == ctx && slices.Contains(c.compares, cs) && c.interval == iv
 	}
-	if lb,ok:=feed.(market.Longbridge);ok{
+	if lb,ok:=feed.(market.ChartFeed);ok{
 		a.spawn(func(){a.followPinnedCompare(ctx,lb,sym,iv,cs,alive,stop)})
 		return
 	}
@@ -428,9 +428,11 @@ func (a *application) loadOlderCompares() {
 		a.spawn(func() {
 			var got []market.Bar
 			var err error
-			if lb,ok:=feed.(market.Longbridge);ok{
-				if sourceEpoch==nil{err=context.Canceled}else{got,err=lb.ChartKlinesAt(ctx,sym,iv,end,1000,sourceEpoch.source)}
-			}else{got,err=feed.Klines(ctx,sym,iv,end,1000)}
+			if _, pinned := feed.(market.ChartFeed); pinned && sourceEpoch == nil {
+				err = context.Canceled
+			} else {
+				got, err = marketHistoryPage(ctx, feed, sym, iv, end, 1000, sourceEpoch)
+			}
 			if ctx.Err() != nil {
 				return
 			}

@@ -14,7 +14,7 @@ func(a *application)chanMarketIdentity()(scope,source,basis string){
 	if a.cell==nil||a.cell.marketSource==nil{return "","",""}
 	epoch:=a.cell.marketSource
 	if epoch.source==market.ChartHub{
-		basis=waveAdjustmentFor(a,a.symbol,a.interval)
+		basis=marketAnalysisAdjustment(a,a.symbol,a.interval)
 		return "hub-"+basis,"hub",basis
 	}
 	return fmt.Sprintf("fallback-%d",epoch.source),"fallback","unverified"
