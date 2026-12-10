@@ -17,10 +17,10 @@ const MaxVendorVisualBuckets=8
 // updates share the immutable prefix; only rollover allocates a new prefix.
 func NextVendorForming(old *VendorForming,b Bar,at int64)*VendorForming{
 	if old!=nil&&(b.T<old.Bar.T||at<old.At){return nil}
-	p:=&VendorForming{Barb,Atat}
+	p:=&VendorForming{Bar:b,At:at}
 	if old==nil{return p}
 	if b.T==old.Bar.T{p.Previous=old.Previous;return p}
-	prev:=VendorForming{Barold.Bar,Atold.At}
+	prev:=VendorForming{Bar:old.Bar,At:old.At}
 	p.Previous=make([]VendorForming,0,min(len(old.Previous)+1,MaxVendorVisualBuckets-1))
 	p.Previous=append(p.Previous,old.Previous[max(0,len(old.Previous)-(MaxVendorVisualBuckets-2)):]...)
 	p.Previous=append(p.Previous,prev)
