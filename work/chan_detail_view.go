@@ -109,7 +109,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 }
 
 func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palette, forecast chanForecast, fresh bool, series *series) {
-	judgment := chanDisplayedJudgment(forecast,series.forecastDraft)
+	judgment := a.chanCurrentJudgment(series)
 	regimeText := chanForecastRegimeText(judgment.Regime)
 	regimeFG, regimeBG := t.TextMuted, k.bg
 	if judgment.Regime.Status == "ready" {
@@ -132,6 +132,9 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 	})
 
 	selectedTitle, higherTitle := chanForecastTitleParts(judgment, fresh)
+	if fresh && judgment.ModelVersion == "" {
+		selectedTitle = lang.T("正在核对当前周期")
+	}
 	titleColor := k.text
 	if fresh && judgment.Status == "ready" {
 		switch judgment.Direction {
@@ -155,7 +158,9 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		}
 	})
 
-	ui.Text(c, chanForecastSummary(judgment, fresh)).FontSize(11.5).TextColor(t.TextMuted)
+	if !fresh || judgment.ModelVersion != "" {
+		ui.Text(c, chanForecastSummary(judgment, fresh)).FontSize(11.5).TextColor(t.TextMuted)
+	}
 	ui.Text(c, lang.T("收盘K线自动生成与跟踪；多空切换仅用于查看")).FontSize(10.5).TextColor(t.TextMuted)
 	snapshot := series.forecastSnapshot
 	if series.forecastSnapshotKey != "" {
@@ -196,7 +201,7 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 		ui.Text(c, lang.T("方案存储不可用，请检查本地快照文件")).FontSize(10.5).TextColor(k.downInk)
 	}
 	if fresh && series.forecastSnapshotKey != "" {
-		draft := series.forecastDraft
+		draft := judgment
 		if draft.Status == "ready" && (draft.Direction == "long" || draft.Direction == "short") {
 			side := draft.Long
 			if draft.Direction == "short" {
@@ -468,9 +473,13 @@ func (a *application) watchChanConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 			// Tile 3: Higher Timeframe
 			ui.Column(c).MinWidth(0).Padding(7, 9).Gap(2).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
 				ui.Text(c, lang.T("更大周期")).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
-				h:=series.higher
-				tf:=series.forecastDraft.Timeframe
-				ready:=a.chanDataFresh()&&tf.Status!="unavailable"&&tf.HigherAsOf==h.AsOf&&tf.HigherInterval==h.Interval&&h.Status=="ready"
+				h := series.higher
+				judgment := a.chanCurrentJudgment(series)
+				tf := judgment.Timeframe
+				if judgment.ModelVersion == "" {
+					h = chanHigher{}
+				}
+				ready := a.chanDataFresh() && judgment.ModelVersion != "" && tf.Status != "" && tf.Status != "unavailable" && tf.HigherAsOf > 0 && tf.HigherAsOf == h.AsOf && tf.HigherInterval == h.Interval && h.Status == "ready"
 				if ready {
 					dirText, dirCol := lang.T("中性"), k.text
 					if h.Direction > 0 {
@@ -481,7 +490,7 @@ func (a *application) watchChanConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 					ui.Text(c, fmt.Sprintf("%s · %s", h.Interval, dirText)).FontSize(12).FontWeight(600).TextColor(dirCol).SingleLine()
 					ui.Text(c,lang.F("收盘样本 %d",h.Bars)).FontSize(10).TextColor(t.TextMuted)
 				} else {
-					ui.Text(c,chanHigherUnavailableLabel(h,tf,series.planBusy,a.chanDataFresh())).FontSize(10.5).TextColor(t.TextMuted)
+					ui.Text(c,chanHigherUnavailableLabel(h, tf, series.planBusy || judgment.ModelVersion == "", a.chanDataFresh())).FontSize(10.5).TextColor(t.TextMuted)
 				}
 			})
 

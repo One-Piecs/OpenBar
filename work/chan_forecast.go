@@ -259,11 +259,22 @@ func chanForecastHigherText(f chanForecast) string {
 
 // The current judgment and the frozen price plan are distinct views.
 // Never show the old frozen judgment as a current higher-period result.
-func chanDisplayedJudgment(frozen,draft chanForecast)chanForecast{
-	if draft.ModelVersion==""||draft.Context.Symbol!=frozen.Context.Symbol||draft.Context.Interval!=frozen.Context.Interval||draft.Context.Source!=frozen.Context.Source||draft.Context.Adjustment!=frozen.Context.Adjustment{
-		return frozen
+func chanDisplayedJudgment(expected chanForecastContext, draft chanForecast) chanForecast {
+	if draft.ModelVersion == "" || draft.Context.Market != expected.Market ||
+		draft.Context.Symbol != expected.Symbol || draft.Context.Interval != expected.Interval ||
+		draft.Context.Source != expected.Source || draft.Context.Adjustment != expected.Adjustment {
+		return chanForecast{Context: expected, Status: "insufficient", Timeframe: chanTimeframeAssessment{Status: "unavailable", Reason: "current-unavailable"}}
 	}
 	return draft
+}
+
+func (a *application) chanCurrentJudgment(s *series) chanForecast {
+	scope, source, basis := a.chanMarketIdentity()
+	ctx := chanForecastContext{Market: analysisMarketOf(a.symbol), Symbol: a.symbol, Interval: a.interval, Source: source, Adjustment: basis}
+	if s.forecastKey.gen != a.gen || s.forecastKey.marketScope != scope || s.forecastKey.replay != a.replay.active {
+		return chanDisplayedJudgment(ctx, chanForecast{})
+	}
+	return chanDisplayedJudgment(ctx, s.forecastDraft)
 }
 
 func chanHigherUnavailableLabel(h chanHigher,tf chanTimeframeAssessment,busy,fresh bool)string{

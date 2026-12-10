@@ -146,6 +146,7 @@ var en = map[string]string{
 	"发布时判断：%s": "Judgment at publication: %s",
 	"收盘样本 %d": "Closed samples %d",
 	"正在核对高周期": "Checking higher timeframe",
+	"正在核对当前周期": "Checking current timeframe",
 	"高周期请求失败": "Higher timeframe request failed",
 	"高周期数据过期": "Higher timeframe data stale",
 	"收盘样本 %d/35 · 不足": "Closed samples %d/35 · insufficient",
