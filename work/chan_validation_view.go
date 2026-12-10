@@ -94,7 +94,7 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 			ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)
 		}
 		if r.Status == "unvalidated" && r.HigherInterval != "" {
-			ui.Text(c,fmt.Sprintf("%s · %s · %d K",r.HigherInterval,r.HigherMethod,r.HigherCount)).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c,lang.F("高周期 %s · %s · %d 根",r.HigherInterval,chanValidationHigherMethodText(r.HigherMethod),r.HigherCount)).FontSize(10.5).TextColor(t.TextMuted)
 		}
 		for _,w:=range r.Windows{
 			ui.Text(c,lang.F("高周期可用 %d · 不可用 %d",w.HigherReady,w.HigherUnavailable)).FontSize(10.5).TextColor(t.TextMuted)
@@ -103,7 +103,7 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 				x:=summarizeChanValidation(v.rows)
 				ui.Text(c,fmt.Sprintf("#%d %s",w.Number,lang.T(v.label))).FontSize(11).TextColor(k.text)
 				ui.Text(c,lang.F("候选 %d · 完成 %d · 盈利事件 %d",x.Published,x.Completed,x.Wins)).FontSize(10.5).TextColor(t.TextMuted)
-				if x.Completed>0{ui.Text(c,fmt.Sprintf("Mean R %.3f · Mean %% %.3f",x.MeanR,x.MeanPct)).FontSize(10.5).TextColor(t.TextMuted)}
+				if x.Completed>0{ui.Text(c,lang.F("平均 R %.3f · 平均净收益 %.3f%%",x.MeanR,x.MeanPct)).FontSize(10.5).TextColor(t.TextMuted)}
 				if x.Completed<30{ui.Text(c,lang.T("完成样本不足30")).FontSize(10.5).TextColor(k.amber)}
 			}
 		}
@@ -154,4 +154,12 @@ func chanValidationSheets(r chanValidationReport)[]xlsxSheet{
 		}
 	}
 	return []xlsxSheet{meta,summary,outcomes}
+}
+
+func chanValidationHigherMethodText(method string) string {
+	switch method {
+	case "pinned-hub-history": return lang.T("同源 Hub 历史")
+	case "complete-primary-aggregation": return lang.T("完整主周期聚合")
+	default: return lang.T("高周期数据不可用")
+	}
 }

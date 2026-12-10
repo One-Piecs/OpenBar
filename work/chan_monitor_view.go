@@ -39,7 +39,7 @@ func(a *application)watchChanMonitor(c *ui.Context,t *ui.Theme,k palette){
 			ui.Text(c,a.orderBookSymbolName(row.Symbol)+" · "+lang.T(label)).FontSize(11.5).TextColor(k.text)
 			if row.Status=="ready"{
 				ui.Text(c,lang.T(dir)+" · "+a.priceText(row.Symbol,row.Price)+" · "+chanValidationTimestamp(row.AsOf)).FontSize(10.5).TextColor(t.TextMuted)
-				for _,p:=range row.Plans{if p.valid(){ui.Text(c,p.Side+" · "+lang.T(chanForecastSnapshotStatus(p.Status))).FontSize(10.5).TextColor(t.TextMuted)}}
+				for _,p:=range row.Plans{if p.valid(){ui.Text(c,chanReadableSide(p.Side)+" · "+lang.T(chanForecastSnapshotStatus(p.Status))).FontSize(10.5).TextColor(t.TextMuted)}}
 			}
 		}
 		if m.Busy{return}
@@ -76,4 +76,12 @@ func(a *application)watchChanMonitor(c *ui.Context,t *ui.Theme,k palette){
 			})
 		})
 	})
+}
+
+func chanReadableSide(side string) string {
+	switch side {
+	case "long": return lang.T("做多")
+	case "short": return lang.T("做空")
+	default: return lang.T("方向待明")
+	}
 }

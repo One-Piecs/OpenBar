@@ -13,7 +13,7 @@ func(a *application)watchChanDirection(c *ui.Context,t *ui.Theme,k palette,s *se
 	if s.directionErr!=""{ui.Text(c,lang.T("方向统计保存失败")).FontSize(10.5).TextColor(k.downInk)}
 	if len(s.directionBooks)==0{ui.Text(c,lang.T("尚无可核实的方向观察")).FontSize(10.5).TextColor(t.TextMuted)}
 	if len(s.directionBooks)>0{
-		if ui.Button(c.Key("chan-direction-tech"),lang.T("方向统计及技术详情")).Clicked(){s.directionTechOpen=!s.directionTechOpen}
+		if ui.Button(c.Key("chan-direction-tech"),lang.T("方向详细统计")).Clicked(){s.directionTechOpen=!s.directionTechOpen}
 	}
 	for i,b:=range s.directionBooks{
 		chanDivider(c,k)
@@ -25,7 +25,6 @@ func(a *application)watchChanDirection(c *ui.Context,t *ui.Theme,k palette,s *se
 		if b.Gap>0||b.Abstained>0||s.directionTechOpen{
 			ui.Text(c,lang.F("数据断档 %d · 中性 %d",b.Gap,b.Abstained)).FontSize(10.5).TextColor(t.TextMuted)
 		}
-		if s.directionTechOpen{ui.Text(c,b.Version).FontSize(10).TextColor(t.TextMuted)}
 		if b.Pairs>0{
 			ui.Text(c,lang.F("同样本模型 %d/%d · 简单基线 %d/%d",b.PairedHits,b.Pairs,b.BaselineHits,b.Pairs)).FontSize(10.5).TextColor(t.TextMuted)
 			if s.directionTechOpen{ui.Text(c,lang.F("非重叠配对 %d · 仅模型命中 %d · 仅基线命中 %d",b.SeparatePairs,b.WinsOnly,b.LossesOnly)).FontSize(10.5).TextColor(t.TextMuted)}

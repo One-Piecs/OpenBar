@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"time"
 
@@ -32,7 +31,7 @@ func(a *application) watchChanForecastJournal(c *ui.Context,t *ui.Theme,k palett
 		if ui.Button(c.Key("chan-journal-legacy"),lang.F("旧版历史记录（%d）",legacy)).Clicked(){s.journalLegacyOpen=!s.journalLegacyOpen}
 		ui.Text(c,lang.F("旧记录数据异常 %d · 缺失事件不追补",legacyIssues)).FontSize(10.5).TextColor(t.TextMuted)
 	}
-	if ui.Button(c.Key("chan-journal-tech"),lang.T("统计及技术详情")).Clicked(){s.journalTechOpen=!s.journalTechOpen}
+	if ui.Button(c.Key("chan-journal-tech"),lang.T("详细统计")).Clicked(){s.journalTechOpen=!s.journalTechOpen}
 	for i,g:=range groups{
 		if chanLegacyJournalVersion(g.Version)&&!s.journalLegacyOpen{continue}
 		chanDivider(c,k)
@@ -41,9 +40,10 @@ func(a *application) watchChanForecastJournal(c *ui.Context,t *ui.Theme,k palett
 		ui.Text(c,lang.F("确认 %d · 第一目标事件 %d · 第二目标 %d · 止损 %d",g.Triggered,g.Target1,g.Target2,g.Stopped)).FontSize(10.5).TextColor(t.TextMuted)
 		ui.Text(c,lang.F("入场前失效 %d · 数据异常 %d",g.BeforeEntry,g.DataGap)).FontSize(10.5).TextColor(t.TextMuted)
 		if s.journalTechOpen{
-			ui.Text(c,g.Version).FontSize(10).TextColor(t.TextMuted)
-			ui.Text(c,lang.F("记录 %d · 跟踪中 %d · 已结束 %d · 事件不完整 %d",g.Records,g.Active,g.Terminal,g.Partial)).FontSize(10.5).TextColor(t.TextMuted)
-			ui.Text(c,lang.F("顺序不明 %d · 到期 %d · 错过 %d · 入场前失效 %d · 数据异常 %d · 其他 %d",g.Ambiguous,g.Expired,g.Missed,g.BeforeEntry,g.DataGap,g.Other)).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c,lang.F("顺序不明 %d · 到期 %d · 错过 %d",g.Ambiguous,g.Expired,g.Missed)).FontSize(10.5).TextColor(t.TextMuted)
+			if g.Partial>0||g.Other>0 {
+				ui.Text(c,lang.F("事件不完整 %d · 其他 %d",g.Partial,g.Other)).FontSize(10.5).TextColor(t.TextMuted)
+			}
 		}
 	}
 	ui.Text(c,lang.T("价格事件不是方向准确率、成交或收益。")).FontSize(10.5).TextColor(t.TextMuted)
@@ -53,14 +53,6 @@ func(a *application) watchChanForecastJournal(c *ui.Context,t *ui.Theme,k palett
 		side:=lang.T("做多")
 		if r.Side=="short"{side=lang.T("做空")}
 		ui.Text(c,side+" · "+stamp(r.Created)+" · "+lang.T(chanForecastSnapshotStatus(r.Status))).FontSize(11).FontWeight(600).TextColor(k.text)
-		if s.journalTechOpen{
-			if r.Audit!=nil{
-				ui.Text(c,fmt.Sprintf("n=%d · %016x",r.Audit.Count,r.Audit.Hash)).FontSize(10).TextColor(t.TextMuted)
-				ui.Text(c,stamp(r.Audit.First)+" – "+stamp(r.Audit.Last)).FontSize(10).TextColor(t.TextMuted)
-			}else{
-				ui.Text(c,lang.T("旧记录：发布输入指纹不可用")).FontSize(10.5).TextColor(t.TextMuted)
-			}
-		}
 		for _,e:=range r.Events{
 			label:=""
 			switch e.Kind{
