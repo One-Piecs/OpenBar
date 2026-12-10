@@ -65,7 +65,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			s.planReady = false
 			snapshot := slices.Clone(bars)
 			symbol, interval := a.symbol, a.interval
-			mkt := chanMarketOf(symbol)
+			mkt := analysisMarketOf(symbol)
 			higherInterval := chanHigherInterval(mkt, symbol, interval)
 			feed := a.feedOf(symbol)
 			old := ind.Params[0] != 0
@@ -75,7 +75,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				Market:     mkt,
 				Interval:   interval,
 				Symbol:     symbol,
-				Source: source, Adjustment:basis, HistoryHash:chanBarsHash(snapshot),
+				Source: source, Adjustment:basis, HistoryHash:analysisBarsHash(snapshot),
 				Count:      len(snapshot),
 				FirstTime:  snapshot[0].T,
 				LastBar:    snapshot[len(snapshot)-1],
@@ -200,7 +200,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 		fkey := chanForecastCacheKey{
 			gen:        a.gen,
 			marketScope:scope,
-			historyHash:chanBarsHash(bars),
+			historyHash:analysisBarsHash(bars),
 			symbol:     a.symbol,
 			interval:   a.interval,
 			totalBars:  len(a.bars),
@@ -219,7 +219,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 				fbars = append(fbars, chanForecastBar{Bar: b, Open: false})
 			}
 			ctx := chanForecastContext{
-				Market:   chanMarketOf(a.symbol),
+				Market:   analysisMarketOf(a.symbol),
 				Symbol:   a.symbol,
 				Interval: a.interval,
 				Source:source, Adjustment:basis,
@@ -251,3 +251,21 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 		a.syncChanForecastSnapshot(s, bars, ind.Params[0] != 0)
 	}
 }
+
+type chanForecastCacheKey struct {
+	gen        int
+	marketScope string
+	historyHash uint64
+	symbol     string
+	interval   string
+	totalBars  int
+	closedBars int
+	firstTime  int64
+	lastBar    market.Bar
+	lastClosed market.Bar
+	old        bool
+	replay     bool
+	higher     chanHigher
+	higherAsOf int64
+}
+

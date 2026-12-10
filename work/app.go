@@ -678,29 +678,11 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 // view stays put; looking at the newest bar, it follows new ones. In a
 // replay they go behind the cut, shown once it ends.
 func (a *application) addBars(got []market.Bar) {
-	trackWave := (a.interval == "1h" || a.interval == "1d") && a.waveData != nil
+	stamp := a.captureAnalysisInput()
 	if a.replay.active {
-		var beforeLen int
-		var beforeHash uint64
-		if trackWave {
-			before := a.splitWaveLiveClosedBars(a.replay.full)
-			beforeLen, beforeHash = len(before), chanBarsHash(before)
-		}
 		a.replay.full, _ = merge(a.replay.full, got)
-		if trackWave {
-			after := a.splitWaveLiveClosedBars(a.replay.full)
-			if len(after) != beforeLen || chanBarsHash(after) != beforeHash {
-				a.waveData.invalidateInterval(a.symbol, a.interval)
-			}
-		}
+		a.finishAnalysisInput(stamp)
 		return
-	}
-	var beforeLen int
-	var beforeHash uint64
-	if trackWave {
-		// Snapshot closed bars before merge because merge mutates slice entries in place.
-		before := a.splitWaveClosedBars()
-		beforeLen, beforeHash = len(before), chanBarsHash(before)
 	}
 	renkoScrolled := a.view.offset < 0 && a.set.Chart.Type == "renko"
 	beforeN := 0
@@ -710,12 +692,7 @@ func (a *application) addBars(got []market.Bar) {
 	}
 	var added int
 	a.bars, added = merge(a.bars, got)
-	if trackWave {
-		after := a.splitWaveClosedBars()
-		if len(after) != beforeLen || chanBarsHash(after) != beforeHash {
-			a.invalidateWaveInputs(a.symbol, a.interval)
-		}
-	}
+	a.finishAnalysisInput(stamp)
 	if a.view.offset < 0 {
 		if renkoScrolled {
 			if beforeN > 0 {

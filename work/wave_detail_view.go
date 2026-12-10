@@ -314,7 +314,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				label = lang.T("对数(自动)")
 			}
 			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				chanBadge(c, label, k.accent, k.accent.Alpha(0.14))
+				analysisBadge(c, label, k.accent, k.accent.Alpha(0.14))
 				ui.Text(c, lang.T("自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算")).FontSize(10).TextColor(t.TextMuted)
 			})
 		} else if ok && res.ScaleUsed != wave.ScaleLog && res.PriceSpanRatio >= wave.AutoLogPriceRatio {
@@ -322,7 +322,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		}
 
 		if !ok {
-			chanCard(c, k, func() {
+			analysisCard(c, k, func() {
 				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(11.5).TextColor(t.TextMuted)
 				if s.wave != nil && !s.wave.busy && s.wave.err != "" {
 					if detail := waveDiagnosticDetail(s.wave.err); detail != "" {
@@ -338,11 +338,11 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		row := res.Levels[deg]
 
 		// Card 1: Multi-Degree Cascade Hierarchy (3M -> 1M -> 1W -> 1D -> 4H -> 1H).
-		chanCard(c, k, func() {
+		analysisCard(c, k, func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Text(c, lang.T("多周期串联")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
 				ui.Box(c).Grow(1)
-				chanBadge(c, fmt.Sprintf("%s %s", lang.T("最高级"), waveDegreeDisplayName(res.HighestLevel)), k.accent, k.accent.Alpha(0.14))
+				analysisBadge(c, fmt.Sprintf("%s %s", lang.T("最高级"), waveDegreeDisplayName(res.HighestLevel)), k.accent, k.accent.Alpha(0.14))
 			})
 			if res.Chain != "" {
 				chainDisplay := res.Chain
@@ -389,12 +389,12 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 							if lvl.Status == "invalidated" || lvl.Status == "conflict" {
 								col = t.TextMuted
 								ui.Text(c, a.priceText(a.symbol, lvl.Active.Invalidation.Price)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(col).SingleLine().Shrink(0)
-								chanBadge(c, waveStatusLabel(lvl.Status, false), k.downInk, k.downInk.Alpha(0.14))
+								analysisBadge(c, waveStatusLabel(lvl.Status, false), k.downInk, k.downInk.Alpha(0.14))
 							} else {
 								ui.Text(c, a.priceText(a.symbol, lvl.Active.Invalidation.Price)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(col).SingleLine().Shrink(0)
 							}
 						} else {
-							chanBadge(c, waveStatusLabel(lvl.Status, lvl.Skipped), t.TextMuted, k.field)
+							analysisBadge(c, waveStatusLabel(lvl.Status, lvl.Skipped), t.TextMuted, k.field)
 						}
 					})
 				}).Clicked() {
@@ -405,7 +405,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 		if row != nil {
 			// Card 2: Active Wave Stage, Parent Context, Confirmed vs Pending & Diagnostics.
-			chanCard(c, k, func() {
+			analysisCard(c, k, func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s · %s", waveDegreeDisplayName(row.Level), lang.T("波浪状态"))).
 						FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
@@ -419,7 +419,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 					case "invalidated", "conflict":
 						sFG, sBG = k.downInk, k.down.Alpha(0.14)
 					}
-					chanBadge(c, waveStatusLabel(row.Status, row.Skipped), sFG, sBG)
+					analysisBadge(c, waveStatusLabel(row.Status, row.Skipped), sFG, sBG)
 				})
 
 				ui.Grid(c).Columns(2).GapX(8).GapY(6).FillWidth().Children(func() {
@@ -478,7 +478,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 			// Card 3: Auto Fibonacci Summary.
 			if row.Fibonacci != nil {
-				chanCard(c, k, func() {
+				analysisCard(c, k, func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Text(c, lang.T("自动斐波那契")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
 						ui.Box(c).Grow(1)
@@ -486,7 +486,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						if !row.Fibonacci.Confirmed {
 							confLbl = lang.T("暂定")
 						}
-						chanBadge(c, confLbl, k.amber, k.amber.Alpha(0.14))
+						analysisBadge(c, confLbl, k.amber, k.amber.Alpha(0.14))
 					})
 					anchorTxt, posTxt := waveFibSummaryTexts(a, row.Fibonacci)
 					ui.Text(c, anchorTxt).FontSize(11).TextColor(t.TextMuted)
@@ -503,7 +503,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			}
 
 			// Card 4: Three Conditional Scenarios with Visibility Toggles.
-			chanCard(c, k, func() {
+			analysisCard(c, k, func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Text(c, lang.T("条件走势方案")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
 					ui.Box(c).Grow(1)

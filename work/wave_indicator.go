@@ -229,7 +229,7 @@ func (a *application) waveResultMatchesContext(s *waveSeriesState) bool {
 	if s.resultInterval != "" && s.resultInterval != a.interval {
 		return false
 	}
-	if s.resultSession != "" && s.resultSession != waveMarketSessionTag(a, a.symbol) {
+	if s.resultSession != "" && s.resultSession != analysisSessionTag(a, a.symbol) {
 		return false
 	}
 	if s.resultAdjustment != "" && s.resultAdjustment != waveAdjustmentTag(a, a.symbol) {
@@ -1035,13 +1035,13 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		s.wave = &waveSeriesState{}
 	}
 	cfg := waveConfigFromIndicator(ind, a.set.Wave)
-	session := waveMarketSessionTag(a, a.symbol)
+	session := analysisSessionTag(a, a.symbol)
 	adj := waveAdjustmentTag(a, a.symbol)
 	dataSource := waveSourceTag(a, a.symbol)
 	inputEpoch := a.waveData.symbolEpoch(a.symbol)
 	syncKey := fmt.Sprintf("%d|%d|%s|%s|%s|%s|%s|%d|%d|%x|%t|%s",
 		a.gen, a.waveReplayGen, a.symbol, a.interval, session, adj, dataSource,
-		inputEpoch, len(rawClosed), chanBarsHash(rawClosed), a.replay.active, cfg.Hash())
+		inputEpoch, len(rawClosed), analysisBarsHash(rawClosed), a.replay.active, cfg.Hash())
 	if s.wave.syncKey == syncKey {
 		return
 	}
@@ -1129,7 +1129,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	// Check MTF analysis cache first before spawning.
 	aKey := waveAnalysisKey{
 		Symbol:          a.symbol,
-		Market:          chanMarketOf(a.symbol),
+		Market:          analysisMarketOf(a.symbol),
 		Interval:        a.interval,
 		Session:         session,
 		Adjustment:      adj,
@@ -1307,7 +1307,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 
 		res, err := wave.Analyze(wave.AnalysisInput{
 			Symbol:           request.Symbol,
-			Market:           chanMarketOf(request.Symbol),
+			Market:           analysisMarketOf(request.Symbol),
 			Calendar:         calName,
 			Session:          request.Session,
 			Adjustment:       request.Adjustment,
@@ -1397,7 +1397,7 @@ func (a *application) waveFullEnvMeta(sym, ivKey string, bars []market.Bar, env 
 	calName := wave.CalendarForSymbol(sym)
 	session := env.Session
 	if session == "" {
-		session = waveMarketSessionTag(a, sym)
+		session = analysisSessionTag(a, sym)
 	}
 	adj := waveAdjustmentFor(a, sym,ivKey)
 	dataSource := waveSourceTag(a, sym)
@@ -1463,7 +1463,7 @@ func evaluateWaveFullEntry(
 	}
 	states, err := wave.EvaluateFullSeries(wave.FullSeriesInput{
 		Symbol:          fullKey.Symbol,
-		Market:          chanMarketOf(fullKey.Symbol),
+		Market:          analysisMarketOf(fullKey.Symbol),
 		Calendar:        fullKey.Calendar,
 		Session:         fullKey.Session,
 		Adjustment:      fullKey.Adjustment,

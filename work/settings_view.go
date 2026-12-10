@@ -398,7 +398,7 @@ func (a *application) hubMetaCard(c *ui.Context, t *ui.Theme, k palette, meta *m
 			ui.Column(c).FillWidth().Padding(6, 8).Gap(2).Radius(4).Background(k.field).Children(func() {
 				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 					if mkt := market.LongbridgePackageMarket(pkg.Key); mkt != "" {
-						chanBadge(c, hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
+						analysisBadge(c, hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
 					}
 					ui.Text(c, pkg.Name).FontSize(12).FontWeight(600).TextColor(k.text)
 					ui.Box(c).Grow(1)

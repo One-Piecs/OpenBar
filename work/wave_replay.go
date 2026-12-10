@@ -1,49 +1,17 @@
 package main
 
 import (
-	"time"
-
-	"candle/market"
-	"candle/wave"
-)
+	"candle/market")
 
 // splitWaveClosedBars returns closed raw bars strictly visible up to current replay
 // or live wall-clock cutoff, excluding unclosed forming candles or developing sub-step bars.
-func (a *application) splitWaveClosedBars() []market.Bar {
-	if len(a.bars) == 0 {
-		return nil
-	}
-	if a.replay.active {
-		if a.replay.subbed() {
-			r := &a.replay
-			b := r.bucket(r.subCut)
-			hasNextSubInBucket := r.subCut+1 < len(r.sub) && r.bucket(r.subCut+1) == b
-			if hasNextSubInBucket {
-				return a.bars[:len(a.bars)-1]
-			}
-		}
-		return a.bars
-	}
-	return a.splitWaveLiveClosedBars(a.bars)
-}
+func (a *application) splitWaveClosedBars() []market.Bar { return a.analysisClosedBars() }
+
 
 func (a *application) splitWaveLiveClosedBars(bars []market.Bar) []market.Bar {
-	if len(bars) == 0 {
-		return nil
-	}
-	nowMs := time.Now().UnixMilli() + a.clock
-	calName := wave.CalendarForSymbol(a.symbol)
-	session := waveMarketSessionTag(a, a.symbol)
-	last := bars[len(bars)-1]
-	if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(calName, session, a.interval, time.UnixMilli(last.T)); ok {
-		if closeAt.UnixMilli() > nowMs {
-			return bars[:len(bars)-1]
-		}
-		return bars
-	}
-	closed, _ := splitChanBars(bars, a.interval, nowMs, false)
-	return closed
+	return a.analysisLiveClosedBars(bars)
 }
+
 
 // resetWaveReplayState clears ephemeral replay state when exiting or cutting back replay.
 func (a *application) resetWaveReplayState() {

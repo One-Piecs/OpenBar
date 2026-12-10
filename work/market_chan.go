@@ -23,14 +23,14 @@ func(a *application)chanMarketIdentity()(scope,source,basis string){
 func(a *application)chanClosedInput()[]market.Bar{
 	// Replay substeps must not count a partially assembled higher bar as
 	// confirmed. Listed Hub bars use the existing session-aware close helper.
-	if a.replay.active||a.cell.marketSource!=nil{return a.splitWaveClosedBars()}
-	rows,_:=splitChanBars(a.bars,a.interval,time.Now().UnixMilli()+a.clock,false)
+	if a.replay.active||a.cell.marketSource!=nil{return a.analysisClosedBars()}
+	rows,_:=splitAnalysisBars(a.bars,a.interval,time.Now().UnixMilli()+a.clock,false)
 	return rows
 }
 
 func(a *application)chanPlanInputKey(bars []market.Bar,old bool)string{
 	scope,_,_:=a.chanMarketIdentity()
-	return fmt.Sprintf("%d/%d/%p/%s/%t/%t/%d/%x/%t",a.gen,a.waveReplayGen,a.cell.marketSource,scope,a.chanRTH(),old,len(bars),chanBarsHash(bars),a.replay.active)
+	return fmt.Sprintf("%d/%d/%p/%s/%t/%t/%d/%x/%t",a.gen,a.waveReplayGen,a.cell.marketSource,scope,a.chanRTH(),old,len(bars),analysisBarsHash(bars),a.replay.active)
 }
 
 func(a *application)chanPlanRequestCurrent(key string,id int64)bool{
@@ -50,5 +50,5 @@ func chanCheckpointMatches(bars []market.Bar,first,last int64,count int,hash uin
 	if count<=0||first<=0||last<first{return false}
 	i:=sort.Search(len(bars),func(i int)bool{return bars[i].T>=first})
 	j:=sort.Search(len(bars),func(i int)bool{return bars[i].T>=last})
-	return i<len(bars)&&j<len(bars)&&bars[i].T==first&&bars[j].T==last&&j-i+1==count&&chanBarsHash(bars[i:j+1])==hash
+	return i<len(bars)&&j<len(bars)&&bars[i].T==first&&bars[j].T==last&&j-i+1==count&&analysisBarsHash(bars[i:j+1])==hash
 }

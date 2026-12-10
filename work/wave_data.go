@@ -561,20 +561,9 @@ func marketBarsToWaveRawForSession(bars []market.Bar, ivMs int64, source, calend
 }
 
 func waveMarketSessionTag(a *application, symbol string) string {
-	if market.IsUSStock(symbol) {
-		if a.set.StocksETH {
-			return "eth"
-		}
-		return "rth"
-	}
-	if len(symbol) > 4 && symbol[:4] == "CME:" {
-		if a.set.FuturesRTH {
-			return "rth"
-		}
-		return "eth"
-	}
-	return "default"
+	return analysisSessionTag(a, symbol)
 }
+
 
 func waveAdjustmentTag(a *application, symbol string) string {
 	return waveAdjustmentFor(a,symbol,a.interval)

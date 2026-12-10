@@ -164,17 +164,9 @@ func rebuildChanPlans(bars []market.Bar, old bool) [2]chanPlan {
 }
 
 // chanBarsHash detects corrections within the loaded history as well as appends.
-func chanBarsHash(bars []market.Bar) uint64 {
-	h := uint64(14695981039346656037)
-	for _, b := range bars {
-		for _, v := range []uint64{uint64(b.T), math.Float64bits(b.O), math.Float64bits(b.H), math.Float64bits(b.L), math.Float64bits(b.C), math.Float64bits(b.V)} {
-			h = (h ^ v) * 1099511628211
-		}
-		h=(h^uint64(len(b.Session)))*1099511628211
-		for i:=0;i<len(b.Session);i++{h=(h^uint64(b.Session[i]))*1099511628211}
-	}
-	return h
-}
+// chanBarsHash is retained for existing callers and persisted hash compatibility.
+func chanBarsHash(bars []market.Bar) uint64 { return analysisBarsHash(bars) }
+
 
 // resumeChanPlans keeps active frozen plans when a rolling history still
 // contains the last completed candle used to evaluate them.

@@ -511,23 +511,6 @@ func newIndicator(k *indKind, id int64, list []indicator) indicator {
 	return ind
 }
 
-type chanForecastCacheKey struct {
-	gen        int
-	marketScope string
-	historyHash uint64
-	symbol     string
-	interval   string
-	totalBars  int
-	closedBars int
-	firstTime  int64
-	lastBar    market.Bar
-	lastClosed market.Bar
-	old        bool
-	replay     bool
-	higher     chanHigher
-	higherAsOf int64
-}
-
 // series is an indicator's values on the bars, by plot then by bar, NaN
 // where there is none. It remembers what it was worked out from: while the
 // bars before the newest one it had stay the same, only that one and the
@@ -596,7 +579,7 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 	if k.key == "chan" && s.kind == "chan" && s.n > 0 && n >= s.n {
 		// The prior newest bar may legitimately change or become closed.
 		// Only a changed prefix invalidates the normal tail-update contract.
-		if chanBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
+		if analysisBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
 			s.n = 0
 		}
 	}
@@ -613,8 +596,8 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 		from = s.n - 1
 	}
 	if k.key == "chan" {
-		s.chanInputHash = chanBarsHash(bars)
-		s.chanPrefixHash = chanBarsHash(bars[:max(0,n-1)])
+		s.chanInputHash = analysisBarsHash(bars)
+		s.chanPrefixHash = analysisBarsHash(bars[:max(0,n-1)])
 		s.structure = analyzeChan(bars, params[0] != 0)
 		s.bias = assessChan(bars, s.structure)
 		s.remember(k, params, src, bars, gen, from)

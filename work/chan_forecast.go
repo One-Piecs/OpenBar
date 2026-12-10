@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 
 	"candle/lang"
 	"candle/market"
@@ -136,30 +135,14 @@ func blankChanForecastSide(side string) chanForecastSide {
 	}
 }
 
-func chanMarketOf(symbol string) string {
-	switch {
-	case strings.HasPrefix(symbol, "SSE:") || strings.HasPrefix(symbol, "SZSE:"):
-		return "cn"
-	case strings.HasPrefix(symbol, "HKEX:"):
-		return "hk"
-	case strings.HasPrefix(symbol, "US:"):
-		return "us"
-	case !market.IsListed(symbol):
-		return "crypto"
-	default:
-		return "other"
-	}
-}
+func chanMarketOf(symbol string) string { return analysisMarketOf(symbol) }
+
 
 // splitChanBars separates completed bars from an in-progress trailing candle.
 func splitChanBars(bars []market.Bar, interval string, nowMs int64, replay bool) (closed []market.Bar, forming *market.Bar) {
-	if !replay && len(bars) > 0 {
-		if iv, ok := intervalOf(interval); ok && barClose(bars[len(bars)-1].T, iv) > nowMs {
-			return bars[:len(bars)-1], &bars[len(bars)-1]
-		}
-	}
-	return bars, nil
+	return splitAnalysisBars(bars, interval, nowMs, replay)
 }
+
 
 func chanBarAvailableAt(b chanForecastBar, interval string) int64 {
 	if b.T <= 0 {

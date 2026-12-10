@@ -11,15 +11,11 @@ import (
 	"candle/market"
 )
 
-func chanCard(c *ui.Context, k palette, body func()) {
-	ui.Column(c).FillWidth().Padding(11, 12, 11, 12).Gap(8).Radius(8).Background(k.field).Border(1, k.line).Children(body)
-}
+func chanCard(c *ui.Context, k palette, body func()) { analysisCard(c, k, body) }
 
-func chanBadge(c *ui.Context, text string, fg, bg ui.Color) {
-	ui.Row(c).Padding(2, 7).Radius(4).Background(bg).Shrink(0).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
-	})
-}
+
+func chanBadge(c *ui.Context, text string, fg, bg ui.Color) { analysisBadge(c, text, fg, bg) }
+
 
 func chanMetricTile(c *ui.Context, t *ui.Theme, k palette, label, value string, valColor, borderColor ui.Color) {
 	ui.Column(c).MinWidth(0).Padding(7, 9).Gap(2).Radius(6).Background(k.bg).Border(1, borderColor).Children(func() {

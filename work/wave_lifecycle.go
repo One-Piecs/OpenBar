@@ -47,3 +47,46 @@ func (a *application) invalidateWaveInputs(symbol, interval string) {
 		}
 	}
 }
+
+// analysisInputStamp is a pre-merge fingerprint, not an owned candle slice.
+// Keep the same eligibility, timing and replay invalidation policy as addBars.
+type analysisInputStamp struct {
+	tracked bool
+	replay bool
+	count int
+	hash uint64
+}
+
+func (a *application) captureAnalysisInput() analysisInputStamp {
+	stamp := analysisInputStamp{
+		tracked: (a.interval == "1h" || a.interval == "1d") && a.waveData != nil,
+		replay: a.replay.active,
+	}
+	if !stamp.tracked {
+		return stamp
+	}
+	bars := a.analysisClosedBars()
+	if stamp.replay {
+		bars = a.analysisLiveClosedBars(a.replay.full)
+	}
+	stamp.count, stamp.hash = len(bars), analysisBarsHash(bars)
+	return stamp
+}
+
+func (a *application) finishAnalysisInput(stamp analysisInputStamp) {
+	if !stamp.tracked {
+		return
+	}
+	bars := a.analysisClosedBars()
+	if stamp.replay {
+		bars = a.analysisLiveClosedBars(a.replay.full)
+	}
+	if len(bars) == stamp.count && analysisBarsHash(bars) == stamp.hash {
+		return
+	}
+	if stamp.replay {
+		a.waveData.invalidateInterval(a.symbol, a.interval)
+	} else {
+		a.invalidateWaveInputs(a.symbol, a.interval)
+	}
+}

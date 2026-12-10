@@ -502,8 +502,8 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 	}
 	deg := a.selectedWaveDegree(res)
 	row := res.Levels[deg]
-	mkt := chanMarketOf(a.symbol)
-	session := waveMarketSessionTag(a, a.symbol)
+	mkt := analysisMarketOf(a.symbol)
+	session := analysisSessionTag(a, a.symbol)
 	adj := waveAdjustmentTag(a, a.symbol)
 	cfg := waveConfigFromIndicator(ind, a.set.Wave)
 	key := waveSnapshotKey(a.symbol, mkt, a.interval, session, adj, cfg.Hash())
@@ -656,7 +656,7 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 		return
 	}
 	snap := s.wave.snapshot
-	chanCard(c, k, func() {
+	analysisCard(c, k, func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, lang.T("波浪分析快照")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
 			ui.Box(c).Grow(1)
@@ -667,7 +667,7 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 			case "invalidated", "revised":
 				fg, bg = k.downInk, k.down.Alpha(0.14)
 			}
-			chanBadge(c, waveSnapshotStatusLabel(snap.Status), fg, bg)
+			analysisBadge(c, waveSnapshotStatusLabel(snap.Status), fg, bg)
 		})
 		modeLbl := lang.T("实盘快照")
 		if s.wave.usedReplay {

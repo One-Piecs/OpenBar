@@ -543,7 +543,7 @@ func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 		waveDeg = a.selectedWaveDegree(res)
 	}
 	chanS, _ := a.findVisibleChanSeries()
-	bars := a.splitWaveClosedBars()
+	bars := a.analysisClosedBars()
 	var lastT int64
 	var lastC float64
 	if len(bars) > 0 {
@@ -585,11 +585,11 @@ func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 
 	badgeText, noteText, bfg, bbg := waveConfluenceBadgeStyle(cw.Verdict, t, k)
 
-	chanCard(c, k, func() {
+	analysisCard(c, k, func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, lang.T("缠波结构共振")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
 			ui.Box(c).Grow(1)
-			chanBadge(c, badgeText, bfg, bbg)
+			analysisBadge(c, badgeText, bfg, bbg)
 		})
 		ui.Text(c, lang.T("双引擎 · 非胜率")).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
 
