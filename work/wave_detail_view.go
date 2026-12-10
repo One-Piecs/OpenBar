@@ -221,12 +221,16 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 	}
 	s := a.seriesFor(ind)
 	res, ok := a.displayWaveResult(s)
+	page:=a.waveWorkspacePage.normalized()
+	cw:=a.currentWaveConfluence(s)
 
 	col := ui.Column(c.Key("watch-detail-wave")).FillWidth().Padding(10, 14, 10, 14).Gap(10)
 	if hasAbove {
 		col.BorderWidth(1, 0, 0, 0).BorderColor(k.line)
 	}
 	col.Children(func() {
+		if ui.Button(c.Key("wave-workspace-settings"),lang.T("分析设置")).Clicked(){a.waveWorkspaceSettingsOpen=!a.waveWorkspaceSettingsOpen;c.Invalidate()}
+		if a.waveWorkspaceSettingsOpen {
 		// Header + Sensitivity Preset Quick Switch.
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, lang.T("艾略特波浪")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).SingleLine()
@@ -308,6 +312,8 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				}
 			})
 		})
+		}
+		if page==waveWorkspaceOverview || page==waveWorkspaceTracking {
 		if ok && res.ScaleUsed == wave.ScaleLog {
 			label := lang.T("对数")
 			if cur := scaleChoiceOf(ind, scaleIdx); cur == 0 {
@@ -321,6 +327,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			ui.Text(c, fmt.Sprintf(lang.T("历史价格跨度达 %.0f 倍，线性尺度易失真，建议切至对数尺度"), res.PriceSpanRatio)).FontSize(10).TextColor(k.downInk)
 		}
 
+		}
 		if !ok {
 			analysisCard(c, k, func() {
 				ui.Text(c, lang.T(waveAnalysisStatus(s.wave))).FontSize(11.5).TextColor(t.TextMuted)
@@ -334,9 +341,11 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			return
 		}
 
+		if page!=waveWorkspaceStructure{a.watchWaveWorkspaceDegrees(c,t,k,res)}
 		deg := a.selectedWaveDegree(res)
 		row := res.Levels[deg]
 
+		if page==waveWorkspaceStructure {
 		// Card 1: Multi-Degree Cascade Hierarchy (3M -> 1M -> 1W -> 1D -> 4H -> 1H).
 		analysisCard(c, k, func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -403,7 +412,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			}
 		})
 
+		}
 		if row != nil {
+			if page==waveWorkspaceOverview || page==waveWorkspaceTracking {
 			// Card 2: Active Wave Stage, Parent Context, Confirmed vs Pending & Diagnostics.
 			analysisCard(c, k, func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -476,8 +487,9 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				}
 			})
 
+			}
 			// Card 3: Auto Fibonacci Summary.
-			if row.Fibonacci != nil {
+			if (page==waveWorkspaceOverview||page==waveWorkspaceStructure) && row.Fibonacci != nil {
 				analysisCard(c, k, func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Text(c, lang.T("自动斐波那契")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
@@ -502,6 +514,21 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				})
 			}
 
+			if page==waveWorkspaceOverview {
+				// Existing scenario targets only; retain conditions on the scenario page.
+				for _,sc:=range row.Scenarios{
+					if sc.Visible&&sc.Targets!=nil{
+						analysisCard(c,k,func(){
+							title,trigger,_:=waveScenarioTexts(a,sc)
+							ui.Text(c,title).FontSize(11.5).FontWeight(600).TextColor(k.text)
+							ui.Text(c,fmt.Sprintf("%s: %s – %s",lang.T("目标区间"),a.priceText(a.symbol,sc.Targets[0]),a.priceText(a.symbol,sc.Targets[1]))).FontSize(12).FontWeight(600).TextColor(k.accent)
+							ui.Text(c,trigger).FontSize(10.5).TextColor(t.TextMuted)
+						})
+						break
+					}
+				}
+			}
+			if page==waveWorkspaceScenario {
 			// Card 4: Three Conditional Scenarios with Visibility Toggles.
 			analysisCard(c, k, func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -545,11 +572,11 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 					})
 				}
 			})
+			}
 		}
 
-		// Card 5: Wave Snapshots & Chan-Wave Confluence.
-		a.watchWaveSnapshotCard(c, t, k, s)
-		a.watchWaveConfluenceCard(c, t, k, s)
+		if page==waveWorkspaceTracking {a.watchWaveSnapshotCard(c,t,k,s)}
+		if page==waveWorkspaceOverview {a.watchWaveConfluenceResult(c,t,k,cw)}
 	})
 	return true
 }
@@ -561,7 +588,8 @@ func waveDiagnosticDetail(raw string) string {
 		code := strings.TrimPrefix(raw, prefix)
 		switch code {
 		case "AMBIGUOUS_HISTORY", "CONFLICTING_CANDLES", "INVALID_SESSION", "INVALID_OHLCV", "UNVERIFIED_CANDLES", "ENDPOINT_RESYNC", "EMPTY_CANDLES", "HUB_REQUEST_FAILED", "TIMEOUT", "CANCELLED":
-			return lang.F("日线历史数据失败：%s", code)
+			label:=map[string]string{"AMBIGUOUS_HISTORY":"历史数据口径不明确","CONFLICTING_CANDLES":"历史K线相互冲突","INVALID_SESSION":"交易时段不匹配","INVALID_OHLCV":"K线 OHLCV 或时间戳无效","UNVERIFIED_CANDLES":"历史K线未经核验","ENDPOINT_RESYNC":"行情连接正在重新同步","EMPTY_CANDLES":"历史K线为空","HUB_REQUEST_FAILED":"Hub 请求失败","TIMEOUT":"请求超时","CANCELLED":"请求已取消"}[code]
+			return lang.F("日线历史数据失败：%s",lang.T(label))
 		}
 		if strings.HasPrefix(code, "HTTP ") && len(code) >= 8 && code[5] >= '1' && code[5] <= '5' && code[6] >= '0' && code[6] <= '9' && code[7] >= '0' && code[7] <= '9' {
 			return lang.F("日线历史数据失败：%s", code[:8])

@@ -198,12 +198,12 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	if !a.set.WavePane || a.detailTab != detailTabQuote {
 		t.Fatal("Wave launcher must open the independent dock without selecting a detail tab")
 	}
-	for _, want := range []string{"多周期串联", "自动斐波那契", "条件走势方案"} {
-		if !tt.HasText(want) {
-			t.Fatalf("expected right detail panel text %q", want)
-		}
+	for _,tc:=range []struct{tab string;labels []string}{{"总览",[]string{"自动斐波那契","缠波结构共振"}},{"结构",[]string{"多周期串联","自动斐波那契"}},{"推演",[]string{"条件走势方案"}}}{
+		click(t,tt,tc.tab);tt.Frame();tt.Frame()
+		for _,want:=range tc.labels{if !tt.HasText(want){t.Fatalf("missing %s on %s",want,tc.tab)}}
 	}
-
+	click(t,tt,"总览");tt.Frame()
+	click(t,tt,"分析设置");tt.Frame()
 	// Switch sensitivity preset to Fine via right panel button.
 	click(t, tt, "精细")
 	tt.Frame()
@@ -218,15 +218,10 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	defer lang.Set("")
 	tt.Frame()
 	tt.Frame()
-	for _, want := range []string{"Wave", "Multi-Degree Chain", "Auto Fibonacci", "Conditional Scenarios"} {
-		if !tt.HasText(want) {
-			t.Fatalf("expected English detail panel text %q", want)
-		}
-	}
-	for _, s := range tt.Texts() {
-		if han(s) {
-			t.Fatalf("unexpected Chinese text in English detail panel: %q", s)
-		}
+	for _,tc:=range []struct{tab string;labels []string}{{"Overview",[]string{"Wave","Auto Fibonacci"}},{"Structure",[]string{"Multi-Degree Chain","Auto Fibonacci"}},{"Scenarios",[]string{"Conditional Scenarios"}},{"Tracking",[]string{"Wave Status"}}}{
+		click(t,tt,tc.tab);tt.Frame();tt.Frame()
+		for _,want:=range tc.labels{if !tt.HasText(want){t.Fatalf("missing English %q on %s",want,tc.tab)}}
+		for _,text:=range tt.Texts(){if han(text){t.Fatalf("unexpected Chinese text: %q",text)}}
 	}
 
 	// Removing wave while on Wave tab automatically falls back to Quote tab.
@@ -327,7 +322,8 @@ func TestWaveMultiDegreeHoverNoLayoutJitter(t *testing.T) {
 		t.Fatalf("expected multi-degree wave result, ok=%v order=%v", ok, res.Order)
 	}
 	selDeg := a.selectedWaveDegree(res)
-
+	click(t,tt,"结构");tt.Frame()
+	click(t,tt,"分析设置");tt.Frame();tt.Frame()
 	watchLabels := []string{"精细", "标准", "宏观", "自动", "线性", "对数"}
 	var hoverTarget string
 	for _, d := range res.Order {
@@ -423,7 +419,9 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if s.wave == nil || s.wave.hasLocal || !s.wave.hasResult || s.wave.resultRequestID != s.wave.latestRequestID {
 		t.Fatalf("unexpected 1m post-MTF state: %+v", s.wave)
 	}
-	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1M") || !tt.HasText("条件走势方案") {
+	click(t,tt,"结构");tt.Frame()
+	click(t,tt,"分析设置");tt.Frame();tt.Frame()
+	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1M") || !tt.HasText("自动斐波那契") {
 		t.Fatalf("expected full MTF cards on Wave tab, got %v", tt.Texts())
 	}
 
@@ -431,7 +429,7 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 3M card before scroll")
 	}
-	rFib0, ok := tt.Find("条件走势方案")
+	rFib0, ok := tt.Find("自动斐波那契")
 	if !ok {
 		t.Fatal("missing scenario card before scroll")
 	}
@@ -439,7 +437,7 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	rFibScrolled, ok := tt.Find("条件走势方案")
+	rFibScrolled, ok := tt.Find("自动斐波那契")
 	if !ok || rFibScrolled.Y >= rFib0.Y-20 {
 		t.Fatalf("expected detail-content to scroll upward: before=%+v after=%+v ok=%v", rFib0, rFibScrolled, ok)
 	}
@@ -457,10 +455,10 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if got := waveAnalysisStatus(s.wave); got != "波浪结果等待更新" {
 		t.Fatalf("expected pending update status, got %q", got)
 	}
-	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("条件走势方案") {
+	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("自动斐波那契") {
 		t.Fatalf("Wave tab collapsed during busy MTF refresh: %v", tt.Texts())
 	}
-	rFibBusy, ok := tt.Find("条件走势方案")
+	rFibBusy, ok := tt.Find("自动斐波那契")
 	if !ok || math.Abs(float64(rFibBusy.Y-rFibScrolled.Y)) > 1.0 {
 		t.Fatalf("scroll position jumped during busy MTF refresh: scrolled=%+v busy=%+v ok=%v", rFibScrolled, rFibBusy, ok)
 	}
@@ -470,5 +468,20 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	a.gen++
 	if _, ok := a.displayWaveResult(s); ok {
 		t.Fatal("displayWaveResult leaked stale symbol result after symbol switch while busy")
+	}
+}
+
+func TestWaveWorkspaceNavigationPreservesAnalysis(t *testing.T){
+	a:=withIndicators("wave")
+	a.set.WavePane=true
+	tt:=newTester(a,true)
+	tt.Frame();tt.Frame()
+	ind:=a.findIndicatorByKind("wave")
+	state:=a.seriesFor(ind).wave
+	before:=append([]float64(nil),ind.Params...)
+	for _,tc:=range []struct{label string;page waveWorkspacePage}{{"结构",waveWorkspaceStructure},{"推演",waveWorkspaceScenario},{"跟踪",waveWorkspaceTracking},{"总览",waveWorkspaceOverview}}{
+		click(t,tt,tc.label);tt.Frame();tt.Frame()
+		if a.waveWorkspacePage!=tc.page||a.seriesFor(ind).wave!=state||!a.set.WavePane{t.Fatal("navigation reset Wave state")}
+		for i,v:=range before{if ind.Params[i]!=v{t.Fatal("navigation changed indicator parameters")}}
 	}
 }

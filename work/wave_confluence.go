@@ -82,7 +82,7 @@ func waveDirWord(dir int) string {
 	}
 }
 
-func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k palette, s *series) {
+func (a *application) currentWaveConfluence(s *series) chanWaveConfluenceResult {
 	res, hasWaveRes := a.displayWaveResult(s)
 	var wavePtr *wave.AnalysisResult
 	var waveDeg wave.Degree
@@ -131,6 +131,14 @@ func (a *application) watchWaveConfluenceCard(c *ui.Context, t *ui.Theme, k pale
 		s.wave.hasConfluence = cw.Status == "ready"
 	}
 
+	return cw
+}
+
+func (a *application) watchWaveConfluenceCard(c *ui.Context,t *ui.Theme,k palette,s *series) {
+	a.watchWaveConfluenceResult(c,t,k,a.currentWaveConfluence(s))
+}
+
+func (a *application) watchWaveConfluenceResult(c *ui.Context,t *ui.Theme,k palette,cw chanWaveConfluenceResult) {
 	badgeText, noteText, bfg, bbg := waveConfluenceBadgeStyle(cw.Verdict, t, k)
 
 	analysisCard(c, k, func() {

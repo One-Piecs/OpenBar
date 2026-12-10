@@ -678,10 +678,22 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 			modeLbl, stamp, lang.T("防守"), a.priceText(a.symbol, snap.DefensePrice), lang.T("历史记录"), fmt.Sprintf("%d", len(s.wave.snapshotHist)))).
 			FontSize(10.5).TextColor(t.TextMuted)
 		if snap.EndReason != "" {
-			ui.Text(c, fmt.Sprintf("%s: %s", lang.T("结束原因"), snap.EndReason)).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c, fmt.Sprintf("%s: %s", lang.T("结束原因"), waveSnapshotEndReasonText(snap.EndReason))).FontSize(10.5).TextColor(t.TextMuted)
 		}
 		if s.wave.snapshotErr != "" {
 			ui.Text(c, lang.T("快照存储不可用")).FontSize(10.5).TextColor(k.downInk)
 		}
 	})
+}
+
+func waveSnapshotEndReasonText(reason string)string{
+	switch reason{
+	case "defense-target-same-bar":return lang.T("同根K线触及防守与目标，顺序不明")
+	case "defense-breached":return lang.T("结构防守位被突破")
+	case "primary-target-reached":return lang.T("主要目标已到")
+	case "history-unavailable":return lang.T("历史数据不可用")
+	case "history-changed":return lang.T("历史数据发生变化")
+	case "full-mtf-ready":return lang.T("多周期结果就绪，替换本地快照")
+	default:return lang.T("其他结束原因")
+	}
 }

@@ -89,7 +89,8 @@ func (a *application) waveDockPanel(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Text(c, lang.T("请为当前图表启用波浪指标")).FontSize(12.5).TextColor(t.TextMuted).TextAlign(ui.Center)
 			})
 		} else {
-			ui.Scroll(c.Key("wave-dock-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			a.watchWaveWorkspaceTabs(c,t,k)
+			ui.Scroll(c.Key("wave-dock-scroll-"+a.waveWorkspacePage.key())).Grow(1).FillWidth().MinHeight(0).Children(func() {
 				a.watchWaveDetail(c, t, k, false)
 			})
 		}

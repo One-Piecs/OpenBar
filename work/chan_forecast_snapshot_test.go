@@ -370,9 +370,9 @@ func TestForecastSnapshotHistoryInDetailPanel(t *testing.T) {
 	a.chanForecastPick, a.chanForecastGen = 1, a.gen
 	tt := newTester(a, true)
 	openChanPriceDock(t, tt, a, "价位")
-	if !tt.HasText("当前方案（价位已冻结）") || !tt.HasText("方案历史（1）") {
-		t.Fatalf("missing snapshot labels: %v", tt.Texts())
-	}
+	if !tt.HasText("当前方案（价位已冻结）") {t.Fatalf("missing current snapshot: %v",tt.Texts())}
+	click(t,tt,"跟踪");tt.Frame();tt.Frame()
+	if !tt.HasText("方案历史（1）"){t.Fatalf("missing history in tracking page: %v",tt.Texts())}
 	if !tt.HasText("生成 " + time.UnixMilli(ended.Created).In(a.set.Chart.loc()).Format("01-02 15:04") + " · 已失效 · 触及止损") {
 		t.Fatalf("missing history details: %v", tt.Texts())
 	}

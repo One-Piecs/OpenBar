@@ -89,6 +89,8 @@ type cell struct {
 	series           map[int64]*series
 	paneViews        map[int64]*paneView // the indicators' panes' prices
 	chanCellState
+	waveWorkspacePage waveWorkspacePage
+	waveWorkspaceSettingsOpen bool
 	waveDegree         wave.Degree
 	waveScenarioHidden [3]bool
 	waveDetailTab      int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
