@@ -28,6 +28,7 @@ type marketSourceEpoch struct{
 	lastVendorAt int64 // UI-thread application time, even for unchanged rows
 	vendorTailChangedAt int64 // request cut of the last changed official tail
 	vendorAlertClosedThrough int64
+	marketRecoveryState
 	candles marketCandleHealth
 	vendorClosed marketVendorClosed
 	// UI-thread receipt/application timestamps, not exchange event times.
@@ -65,7 +66,6 @@ func(a *application)replaceMarketSource(ctx context.Context,f *sharedFeed,sym,iv
 func(a *application)replaceMarketSourceAt(ctx context.Context,f *sharedFeed,sym,iv string,source market.ChartSource,rows []market.Bar,endpoint *market.ChartEndpointScope,vendor ...bool){
 	if ctx.Err()!=nil{return}
 	token:=f.beginMarketSourceAt(source,endpoint,vendor...)
-	f.recoveryAnchor.Store(0)
 	f.pricePreview.Store(nil)
 	a.post(func(){
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=token{return}

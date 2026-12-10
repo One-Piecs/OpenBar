@@ -41,3 +41,21 @@ func TestMarketIntegrityRepeatNoticeCoalescesUIButKeepsCut(t *testing.T){
 	s.verify([]market.Bar{{T:60_000,O:100,H:102,L:99,C:101,V:20}},cut,300_000,60_000)
 	if !s.uncertain(){t.Fatal("old response cleared repeated notice")}
 }
+
+
+func TestMarketRecoveryStateIsolatedBySourceGeneration(t *testing.T){
+	f:=&sharedFeed{recoverMarket:make(chan struct{},1)}
+	old:=f.beginMarketSource(market.ChartHub)
+	old.integrity.note(market.CandleIntegrityNotice{Unknown:true})
+	f.requireMarketAnchor(60_000)
+	cut:=old.integrity.version()
+	if old.recoveryAnchor.Load()!=60_000||!old.integrity.uncertain(){t.Fatal("old generation lost its protection")}
+	next:=f.beginMarketSource(market.ChartHub,true,true)
+	if next.integrity.uncertain()||next.recoveryAnchor.Load()!=0||!next.vendorSeedPending.Load(){t.Fatal("replacement inherited previous state or lost pending seed gate")}
+	next.integrity.note(market.CandleIntegrityNotice{Times:[]int64{120_000}})
+	f.requireMarketAnchor(120_000)
+	old.integrity.verify([]market.Bar{{T:120_000,O:100,H:102,L:99,C:101,V:20}},cut,300_000,60_000)
+	old.recoveryAnchor.Store(0)
+	if !old.integrity.uncertain()||!next.integrity.uncertain()||next.recoveryAnchor.Load()!=120_000{t.Fatal("old response affected replacement recovery")}
+	if f.recoveryAt(next)!=&next.marketRecoveryState||f.recoveryAt(nil)!=&f.marketRecoveryState{t.Fatal("recovery owner mismatch")}
+}

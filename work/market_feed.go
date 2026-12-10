@@ -76,6 +76,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		onBar := func(bar market.Bar, closed bool, _ int64) {
 			heard.Store(true)
 			sourceEpoch:=f.marketSource.Load()
+			state:=f.recoveryAt(sourceEpoch)
 			recovery.mark(bar.T)
 			a.post(func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
@@ -87,7 +88,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					// arrives later. Re-query conflicts; never replay them.
 					if sealed,conflict:=sourceEpoch.vendorClosed.check(bar);sealed{
 						if conflict{
-							if f.integrity.note(market.CandleIntegrityNotice{Times:[]int64{bar.T}})&&a.share==f{a.resetTradingChartContext()}
+							if state.integrity.note(market.CandleIntegrityNotice{Times:[]int64{bar.T}})&&a.share==f{a.resetTradingChartContext()}
 							f.requestPreviewRecovery(iv,time.Now().UnixMilli())
 						}
 						return
@@ -114,7 +115,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						a.quotes[sym] = q
 					}
 				})
-				if len(liveBars)>0 && !f.integrity.uncertain() && f.recoveryAnchor.Load()==0 && (sourceEpoch==nil||!sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
+				if len(liveBars)>0 && !state.integrity.uncertain() && state.recoveryAnchor.Load()==0 && (sourceEpoch==nil||!sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
 					if wasCandleMissing{
 						// The row that resolves missing history is a recovery
 						// boundary, not a newly discovered trading signal.
@@ -165,11 +166,12 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
 				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)},
 				Integrity:func(n market.CandleIntegrityNotice){
-					if ctx.Err()!=nil||!f.marketSource.Load().endpointCurrent(){return}
-					if !f.integrity.note(n){return}
+					epoch:=f.marketSource.Load()
+					if ctx.Err()!=nil||epoch==nil||epoch.source!=market.ChartHub||!epoch.endpointCurrent(){return}
+					if !epoch.integrity.note(n){return}
 					a.post(func(){
-						if ctx.Err()!=nil || a.feeds[f.key]!=f{return}
-						if a.share==f && f.integrity.uncertain(){a.resetTradingChartContext()}
+						if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=epoch || !epoch.endpointCurrent(){return}
+						if a.share==f && epoch.integrity.uncertain(){a.resetTradingChartContext()}
 					})
 				},
 				Diagnostic:func(reason string){f.marketDiagnostic.Store(&reason)},

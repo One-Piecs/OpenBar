@@ -80,9 +80,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			lastPendingEpoch,lastPendingAttempt=sourceEpoch,time.Now()
 		}
 		rev := watermark.version()
-		integrityCut:=f.integrity.version()
+		integrityCut:=sourceEpoch.integrity.version()
 		requestedAt:=time.Now().UnixMilli()
-		anchor := f.recoveryAnchor.Load()
+		anchor := sourceEpoch.recoveryAnchor.Load()
 		timeout := 20*time.Second
 		if anchor>0 {
 			now:=time.Now()
@@ -149,7 +149,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					sourceEpoch.vendorClosed.verify(got,requestedAt,period.Ms())
 				}
 				sourceEpoch.candles.cover(got)
-				f.recoveryAnchor.Store(0)
+				sourceEpoch.recoveryAnchor.Store(0)
 				if a.waveData!=nil{a.waveData.invalidateSymbol(sym)}
 				a.seedIndicatorAlerts(sym,iv,got)
 				sourceEpoch.vendorSeedPending.Store(false)
@@ -163,7 +163,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			var liveVendorUpdate,historicalVendorChange bool
 			var vendorPeriod int64
 			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){vendorPeriod=p.Ms()}
-			wasUncertain:=f.integrity.uncertain()||f.recoveryAnchor.Load()>0||sourceEpoch.candles.overdue(time.Now().UnixMilli())||sourceEpoch.vendorStale(time.Now().UnixMilli())
+			wasUncertain:=sourceEpoch.integrity.uncertain()||sourceEpoch.recoveryAnchor.Load()>0||sourceEpoch.candles.overdue(time.Now().UnixMilli())||sourceEpoch.vendorStale(time.Now().UnixMilli())
 			allConnected := true
 			a.each(f, func() {
 				if a.cell.marketSource!=sourceEpoch{allConnected=false;return}
@@ -204,7 +204,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				a.seedIndicatorAlerts(sym,iv,recovered)
 			}
 			if anchor>0 && allConnected {
-				f.recoveryAnchor.CompareAndSwap(anchor,0)
+				sourceEpoch.recoveryAnchor.CompareAndSwap(anchor,0)
 			}
 			if allConnected {
 				if sourceEpoch.vendorOHLCV {
@@ -218,7 +218,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					}
 					sourceEpoch.vendorCheckLag(sourceEpoch.lastVendorAt,vendorPeriod)
 					f.marketDiagnostic.Store(nil)
-					continuous:=!wasUncertain&&!sourceEpoch.vendorStale(sourceEpoch.lastVendorAt)&&!historicalVendorChange&&!f.integrity.uncertain()&&!sourceEpoch.candles.overdue(sourceEpoch.lastVendorAt)&&f.recoveryAnchor.Load()==0&&count==5&&anchor==0&&marketVendorContinuous(previousVendorAt,requestedAt)&&vendorPeriod>0
+					continuous:=!wasUncertain&&!sourceEpoch.vendorStale(sourceEpoch.lastVendorAt)&&!historicalVendorChange&&!sourceEpoch.integrity.uncertain()&&!sourceEpoch.candles.overdue(sourceEpoch.lastVendorAt)&&sourceEpoch.recoveryAnchor.Load()==0&&count==5&&anchor==0&&marketVendorContinuous(previousVendorAt,requestedAt)&&vendorPeriod>0
 					if continuous {
 						// Evaluate a newly verified close before the forming
 						// tail. The close-specific path cannot rewind numeric
@@ -238,9 +238,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				}
 				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
 					sourceEpoch.vendorClosed.verify(rows,requestedAt,period.Ms())
-					f.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
+					sourceEpoch.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
 				}
-				if wasUncertain&&!f.integrity.uncertain()&&f.recoveryAnchor.Load()==0&&!sourceEpoch.candles.overdue(time.Now().UnixMilli())&&len(latest)>0{
+				if wasUncertain&&!sourceEpoch.integrity.uncertain()&&sourceEpoch.recoveryAnchor.Load()==0&&!sourceEpoch.candles.overdue(time.Now().UnixMilli())&&len(latest)>0{
 					a.seedIndicatorAlerts(sym,iv,latest)
 				}
 			}
@@ -268,10 +268,11 @@ func marketRecoveryOverlaps(before,got []market.Bar)bool{
 
 func (f *sharedFeed) requireMarketAnchor(anchor int64){
 	if anchor<=0{return}
+	state:=f.recoveryAt(f.marketSource.Load())
 	for {
-		old:=f.recoveryAnchor.Load()
+		old:=state.recoveryAnchor.Load()
 		if old!=0 && old<=anchor{return}
-		if f.recoveryAnchor.CompareAndSwap(old,anchor){
+		if state.recoveryAnchor.CompareAndSwap(old,anchor){
 			select {case f.recoverMarket<-struct{}{}:default:}
 			return
 		}
@@ -280,7 +281,9 @@ func (f *sharedFeed) requireMarketAnchor(anchor int64){
 
 func (a *application) marketHistoryUncertain()bool{
 	_,vendorStale:=a.marketVendorStatus(time.Now().UnixMilli())
-	return a.share!=nil && (a.share.recoveryAnchor.Load()>0 || a.share.integrity.uncertain() || a.marketSourceDegraded() || a.marketCandleMissing() || vendorStale)
+	if a.share==nil{return false}
+	state:=a.share.recoveryAt(a.share.marketSource.Load())
+	return state.recoveryAnchor.Load()>0 || state.integrity.uncertain() || a.marketSourceDegraded() || a.marketCandleMissing() || vendorStale
 }
 
 // Apply Hub history revisions on the UI thread, never through onPrice or

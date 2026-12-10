@@ -209,9 +209,9 @@ type sharedFeed struct {
 	previewRecovery chan struct{}
 	lastPreviewPull atomic.Int64
 	closedThrough int64 // UI thread, explicit closed stream rows per source
-	// Nonzero until an overlapping recovery page reaches this local anchor.
-	recoveryAnchor atomic.Int64
-	integrity marketCandleIntegrity
+	// Unwrapped feeds retain their original recovery namespace. Routed
+	// charts use the state owned by their immutable source generation.
+	marketRecoveryState
 	marketSource atomic.Pointer[marketSourceEpoch]
 	marketDiagnostic atomic.Pointer[string] // sanitized, most recent Hub failure
 }
