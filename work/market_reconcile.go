@@ -173,7 +173,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 					if count<1000 && anchor==0 {
 						select { case f.recoverMarket<-struct{}{}:default: }
 					} else {
-						f.requireMarketAnchor(before[len(before)-1].T)
+						f.requireMarketAnchorAt(sourceEpoch,before[len(before)-1].T)
 						if a.cell==a.activeCell(){a.resetTradingChartContext()}
 					}
 					return
@@ -267,8 +267,12 @@ func marketRecoveryOverlaps(before,got []market.Bar)bool{
 }
 
 func (f *sharedFeed) requireMarketAnchor(anchor int64){
-	if anchor<=0{return}
-	state:=f.recoveryAt(f.marketSource.Load())
+	f.requireMarketAnchorAt(f.marketSource.Load(),anchor)
+}
+
+func (f *sharedFeed) requireMarketAnchorAt(epoch *marketSourceEpoch,anchor int64){
+	if anchor<=0||f.marketSource.Load()!=epoch{return}
+	state:=f.recoveryAt(epoch)
 	for {
 		old:=state.recoveryAnchor.Load()
 		if old!=0 && old<=anchor{return}

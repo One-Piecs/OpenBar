@@ -228,7 +228,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					}
 					if disjoint {
 						if isHub && len(live)>0 {
-							f.requireMarketAnchor(live[len(live)-1].T)
+							f.requireMarketAnchorAt(sourceEpoch,live[len(live)-1].T)
 							if a.cell==a.activeCell(){a.resetTradingChartContext()}
 							return
 						}

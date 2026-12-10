@@ -6,7 +6,7 @@ import (
 
 )
 
-// Per-feed, independent of the window event queue. New notices cannot be
+// Per-source generation, independent of the window event queue. New notices cannot be
 // cleared by an older in-flight HTTP response.
 type CandleIntegrity struct {
 	mu sync.Mutex

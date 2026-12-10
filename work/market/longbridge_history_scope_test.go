@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestMarketHistoryEndpointScopeRejectsMixedPages(t *testing.T) {
@@ -60,4 +61,18 @@ func TestMarketChartScopeCurrentAndPeerIdentity(t *testing.T) {
 	if err:=h.verifyHistoryEndpoint(a.Context(t.Context()),next);!errors.Is(err,errHubResync){t.Fatal("old scope rebound")}
 	c:=&ChartEndpointScope{}
 	if err:=h.verifyHistoryEndpoint(c.Context(t.Context()),next);err!=nil||!c.Current()||a.Same(c){t.Fatal("replacement identity not isolated",err)}
+}
+
+
+func TestMarketLegacyStreamRejectsRetiredScopeBeforeDial(t *testing.T) {
+	old:=LongbridgeEndpoint{Base:"http://127.0.0.1:1",generation:1}
+	next:=LongbridgeEndpoint{Base:"http://127.0.0.1:2",generation:2}
+	r:=&LongbridgeResolver{active:&old,checkedAt:time.Now(),probeTTL:time.Hour,generation:1}
+	h:=Longbridge{Resolver:r}
+	scope:=&ChartEndpointScope{}
+	ctx:=scope.Context(t.Context())
+	if err:=h.verifyHistoryEndpoint(ctx,old);err!=nil{t.Fatal(err)}
+	r.mu.Lock();r.active=&next;r.generation=2;r.checkedAt=time.Now();r.mu.Unlock()
+	err:=h.stream(ctx,map[string]any{"action":"subscribe"},func([]byte)error{t.Error("retired scope delivered message");return nil})
+	if !errors.Is(err,errHubResync){t.Fatalf("expected retired scope error, got %v",err)}
 }
