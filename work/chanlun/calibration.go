@@ -66,7 +66,7 @@ func CalibrateAppend(bars []market.Bar, old bool, current Bias, previous Calibra
 		idx:=(state[0]+1)*9+(state[1]+1)*3+state[2]+1
 		g:=&cache.groups[idx]
 		change:=bars[i+horizon].C/bars[i].C-1
-		if change>.002{g.Up++}else if change<-.002{g.Down++}else{g.Flat++}
+		if change>.002{g.Up++}else if change < -.002{g.Down++}else{g.Flat++}
 		g.Samples++
 	}
 	cache.Count=len(bars)
