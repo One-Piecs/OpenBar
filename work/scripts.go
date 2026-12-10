@@ -194,31 +194,7 @@ func (a *application) pineEnv() (pine.Env, string) {
 			env.LastClosed = nowMs >= a.bars[n-1].T+iv.ms
 		}
 	}
-	var wcfg *wave.Config
-	var waveInd *indicator
-	for i := range a.indicators {
-		if !a.indicators[i].Hidden && a.indicators[i].Kind == "wave" {
-			waveInd = &a.indicators[i]
-			break
-		}
-	}
-	if waveInd == nil {
-		for i := range a.indicators {
-			if a.indicators[i].Kind == "wave" {
-				waveInd = &a.indicators[i]
-				break
-			}
-		}
-	}
-	if waveInd != nil {
-		c := waveConfigFromIndicator(waveInd, a.set.Wave)
-		wcfg = &c
-	} else {
-		c := a.set.Wave.toWaveConfig().Validate()
-		if c.Hash() != wave.DefaultConfig().Hash() {
-			wcfg = &c
-		}
-	}
+	wcfg := a.pineWaveConfig()
 	env.WaveConfig = wcfg
 	cfgHash := ""
 	if wcfg != nil {

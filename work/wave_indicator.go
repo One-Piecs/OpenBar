@@ -220,7 +220,7 @@ func (a *application) waveResultMatchesContext(s *waveSeriesState) bool {
 	if s == nil || !s.hasResult {
 		return false
 	}
-	if s.resultGen != a.gen || s.resultReplayGen != a.waveReplayGen {
+	if s.resultGen != a.gen || s.resultReplayGen != a.analysisReplayGen {
 		return false
 	}
 	if s.resultSymbol != "" && a.symbol != "" && s.resultSymbol != a.symbol {
@@ -296,7 +296,7 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 // Cache and UI state are changed only after the complete request identity matches.
 func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRequest, key waveAnalysisKey, result *wave.AnalysisResult, err error, updatedAt time.Time) bool {
 	if s == nil || s.wave == nil || s.wave.detached || request.RequestID == 0 || request.RequestID != s.wave.latestRequestID ||
-		request.ChartGeneration != a.gen || request.ReplayGeneration != a.waveReplayGen ||
+		request.ChartGeneration != a.gen || request.ReplayGeneration != a.analysisReplayGen ||
 		request.InputEpoch != a.waveData.symbolEpoch(request.Symbol) ||
 		(request.Symbol != "" && a.symbol != "" && request.Symbol != a.symbol) ||
 		(request.Interval != "" && a.interval != "" && request.Interval != a.interval) ||
@@ -1040,7 +1040,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 	dataSource := waveSourceTag(a, a.symbol)
 	inputEpoch := a.waveData.symbolEpoch(a.symbol)
 	syncKey := fmt.Sprintf("%d|%d|%s|%s|%s|%s|%s|%d|%d|%x|%t|%s",
-		a.gen, a.waveReplayGen, a.symbol, a.interval, session, adj, dataSource,
+		a.gen, a.analysisReplayGen, a.symbol, a.interval, session, adj, dataSource,
 		inputEpoch, len(rawClosed), analysisBarsHash(rawClosed), a.replay.active, cfg.Hash())
 	if s.wave.syncKey == syncKey {
 		return
@@ -1108,7 +1108,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		RequestID:        s.wave.requestSeq,
 		IndicatorID:      ind.ID,
 		ChartGeneration:  a.gen,
-		ReplayGeneration: a.waveReplayGen,
+		ReplayGeneration: a.analysisReplayGen,
 		InputEpoch:       a.waveData.symbolEpoch(a.symbol),
 		Symbol:           a.symbol,
 		Interval:         a.interval,
@@ -1195,7 +1195,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 					}
 					cur, exists := cell.series[ind.ID]
 					seriesOK := !s.wave.detached && (!exists || cur == s)
-					if cell.gen == gen && cell.waveReplayGen == rGen && seriesOK {
+					if cell.gen == gen && cell.analysisReplayGen == rGen && seriesOK {
 						if a.acceptWaveAnalysisResult(s, request, cacheKey, result, analysisErr, now) && result != nil {
 							snapAsOf := asOf
 							if result.AsOfMs > 0 {
@@ -1208,7 +1208,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 						s.wave.pendingRequest = nil
 						if !s.wave.busy && seriesOK &&
 							pending.ChartGeneration == cell.gen &&
-							pending.ReplayGeneration == cell.waveReplayGen &&
+							pending.ReplayGeneration == cell.analysisReplayGen &&
 							pending.Symbol == cell.symbol &&
 							pending.Interval == cell.interval {
 							s.wave.syncKey = ""
@@ -1532,7 +1532,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 	inputEpoch:=mgr.symbolEpoch(fullKey.Symbol)
 	cell := a.cell
 	gen := a.gen
-	rGen := a.waveReplayGen
+	rGen := a.analysisReplayGen
 	chartCtx := cell.ctx
 	if chartCtx == nil {
 		chartCtx = context.Background()
@@ -1574,7 +1574,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 		if workerCtx.Err()==nil{mgr.putFullSeriesAtEpoch(fullKey,ent,inputEpoch)}
 		a.post(func() {
 			a.on(cell, func() {
-				if cell.gen == gen && cell.waveReplayGen == rGen && s.pineWaveKey == reqKey {
+				if cell.gen == gen && cell.analysisReplayGen == rGen && s.pineWaveKey == reqKey {
 					s.pineWaveBusy = false
 				}
 			})

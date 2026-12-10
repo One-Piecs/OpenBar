@@ -139,7 +139,7 @@ func TestWaveLatestRequestWins(t *testing.T) {
 func TestWaveStaleResultRejected(t *testing.T) {
 	a := testApp()
 	s := &series{wave: &waveSeriesState{latestRequestID: 2}}
-	request := waveAnalysisRequest{RequestID: 1, ChartGeneration: a.gen, ReplayGeneration: a.waveReplayGen}
+	request := waveAnalysisRequest{RequestID: 1, ChartGeneration: a.gen, ReplayGeneration: a.analysisReplayGen}
 	key := waveAnalysisKey{Symbol: "BTCUSDT", DataRev: "stale"}
 	result := &wave.AnalysisResult{Symbol: "BTCUSDT", DataRevision: "stale"}
 	if a.acceptWaveAnalysisResult(s, request, key, result, nil, time.Now()) {
@@ -153,7 +153,7 @@ func TestWaveStaleResultRejected(t *testing.T) {
 func TestWaveStaleErrorRejected(t *testing.T) {
 	a := testApp()
 	s := &series{wave: &waveSeriesState{latestRequestID: 3, err: "current"}}
-	request := waveAnalysisRequest{RequestID: 2, ChartGeneration: a.gen, ReplayGeneration: a.waveReplayGen}
+	request := waveAnalysisRequest{RequestID: 2, ChartGeneration: a.gen, ReplayGeneration: a.analysisReplayGen}
 	if a.acceptWaveAnalysisResult(s, request, waveAnalysisKey{}, nil, context.DeadlineExceeded, time.Now()) {
 		t.Fatal("stale error was accepted")
 	}
@@ -256,14 +256,14 @@ func TestWaveReplaySwitchWhileBusy(t *testing.T) {
 	a.syncWaveSeries(ind, s, bars)
 
 	// Invoke the real replay reset path while worker 0 is busy.
-	a.resetWaveReplayState()
+	a.resetAnalysisReplayState()
 	if !s.wave.busy {
-		t.Fatal("resetWaveReplayState must preserve busy guard until in-flight worker finishes")
+		t.Fatal("resetAnalysisReplayState must preserve busy guard until in-flight worker finishes")
 	}
 	a.replay.active = true
 	a.replay.cut = len(bars) - 10
 	a.syncWaveSeries(ind, s, bars[:len(bars)-10])
-	if s.wave.pendingRequest == nil || s.wave.pendingRequest.ReplayGeneration != a.waveReplayGen {
+	if s.wave.pendingRequest == nil || s.wave.pendingRequest.ReplayGeneration != a.analysisReplayGen {
 		t.Fatal("replay switch did not replace the pending request context")
 	}
 	jobs[0]()
@@ -341,7 +341,7 @@ func TestWaveSnapshotRejectsStaleResult(t *testing.T) {
 		RequestID:        s.wave.latestRequestID - 1,
 		IndicatorID:      ind.ID,
 		ChartGeneration:  a.gen,
-		ReplayGeneration: a.waveReplayGen,
+		ReplayGeneration: a.analysisReplayGen,
 		Symbol:           a.symbol,
 		Interval:         a.interval,
 	}
@@ -520,7 +520,7 @@ func TestWaveFormingTickDoesNotResyncOrInvalidate(t *testing.T) {
 				latestRequestID: 1,
 				resultRequestID: 1,
 				resultGen:       a.gen,
-				resultReplayGen: a.waveReplayGen,
+				resultReplayGen: a.analysisReplayGen,
 				resultSymbol:    "US:SOXS",
 				resultSession:   "rth",
 				hasResult:       true,
@@ -608,7 +608,7 @@ func TestWaveRefreshingResultRequiresMatchingContext(t *testing.T) {
 	a := testApp()
 	s := &series{wave: &waveSeriesState{
 		hasResult: true, busy: true, latestRequestID: 2, resultRequestID: 1,
-		resultGen: a.gen, resultReplayGen: a.waveReplayGen,
+		resultGen: a.gen, resultReplayGen: a.analysisReplayGen,
 		resultSymbol: a.symbol, resultInterval: a.interval,
 		resultSession:    waveMarketSessionTag(a, a.symbol),
 		resultAdjustment: waveAdjustmentTag(a, a.symbol),

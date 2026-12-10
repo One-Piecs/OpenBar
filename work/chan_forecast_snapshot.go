@@ -420,7 +420,7 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 	s.forecastSnapshotKey = ""
 	s.forecastHistory = nil
 	scope,_,_:=a.chanMarketIdentity()
-	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t|%s|%d", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active,scope,a.waveReplayGen)
+	identity := fmt.Sprintf("%d|%s|%s|%t|%t|%t|%s|%d", a.gen, a.symbol, a.interval, old, a.chanRTH(), a.replay.active,scope,a.analysisReplayGen)
 	if identity != s.forecastSnapshotIdentity {
 		s.forecastSnapshotIdentity = identity
 		s.forecastPreferred = ""

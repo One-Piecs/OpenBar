@@ -92,7 +92,7 @@ type cell struct {
 	waveDegree         wave.Degree
 	waveScenarioHidden [3]bool
 	waveDetailTab      int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
-	waveReplayGen      int
+	analysisReplayGen      int
 	indCollapsed     bool    // the rows of those over the candles folded away
 	legendBox        ui.Rect // the legend over the candles in the chart, as the last frame had it
 

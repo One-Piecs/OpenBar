@@ -202,7 +202,11 @@ func (a *application) seriesFor(ind *indicator) *series {
 		s.n = 0
 		s.barsTag = tag
 	}
-	env, key := a.pineEnv()
+	var env pine.Env
+	var key string
+	if k.script != nil {
+		env, key = a.pineEnv()
+	}
 	if k.key == "chan" {
 		bars=a.chanClosedInput()
 	}

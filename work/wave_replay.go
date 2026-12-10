@@ -1,21 +1,15 @@
 package main
 
-import (
-	"candle/market")
+import "candle/market"
 
-// splitWaveClosedBars returns closed raw bars strictly visible up to current replay
-// or live wall-clock cutoff, excluding unclosed forming candles or developing sub-step bars.
 func (a *application) splitWaveClosedBars() []market.Bar { return a.analysisClosedBars() }
-
 
 func (a *application) splitWaveLiveClosedBars(bars []market.Bar) []market.Bar {
 	return a.analysisLiveClosedBars(bars)
 }
 
-
-// resetWaveReplayState clears ephemeral replay state when exiting or cutting back replay.
-func (a *application) resetWaveReplayState() {
-	a.waveReplayGen++
+// resetWaveReplayInputs clears WAVE-specific ephemeral state after the analysis epoch changes.
+func (a *application) resetWaveReplayInputs() {
 	for _, s := range a.series {
 		if s != nil && s.wave != nil {
 			s.wave.requestSeq++

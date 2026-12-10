@@ -30,7 +30,7 @@ func(a *application)chanClosedInput()[]market.Bar{
 
 func(a *application)chanPlanInputKey(bars []market.Bar,old bool)string{
 	scope,_,_:=a.chanMarketIdentity()
-	return fmt.Sprintf("%d/%d/%p/%s/%t/%t/%d/%x/%t",a.gen,a.waveReplayGen,a.cell.marketSource,scope,a.chanRTH(),old,len(bars),analysisBarsHash(bars),a.replay.active)
+	return fmt.Sprintf("%d/%d/%p/%s/%t/%t/%d/%x/%t",a.gen,a.analysisReplayGen,a.cell.marketSource,scope,a.chanRTH(),old,len(bars),analysisBarsHash(bars),a.replay.active)
 }
 
 func(a *application)chanPlanRequestCurrent(key string,id int64)bool{

@@ -78,10 +78,10 @@ func TestWavePerfRapidSwitchCancellation(t *testing.T) {
 	// Simulate rapid replay generation switching discarding stale callbacks cleanly.
 	a := withIndicators("wave")
 	cell := a.cells[0]
-	oldGen := cell.waveReplayGen
-	a.resetWaveReplayState()
-	if cell.waveReplayGen <= oldGen {
-		t.Fatalf("expected waveReplayGen to increment on reset (%d -> %d)", oldGen, cell.waveReplayGen)
+	oldGen := cell.analysisReplayGen
+	a.resetAnalysisReplayState()
+	if cell.analysisReplayGen <= oldGen {
+		t.Fatalf("expected analysisReplayGen to increment on reset (%d -> %d)", oldGen, cell.analysisReplayGen)
 	}
 }
 
