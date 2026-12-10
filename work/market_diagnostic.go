@@ -99,7 +99,13 @@ func(a *application)marketDataDiagnostic()string{
 		parts=append(parts,fmt.Sprintf("Chart %s %s O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",time.UnixMilli(b.T).UTC().Format("2006-01-02 15:04:05 UTC"),b.Session,b.O,b.H,b.L,b.C,b.V))
 		if e.vendorOHLCV{
 			q:=a.quotes[a.symbol]
-			if q.Last>0{parts=append(parts,fmt.Sprintf("Quote last=%.8g / Candle close=%.8g",q.Last,b.C))}
+			if q.Last>0{
+				parts=append(parts,fmt.Sprintf("Quote last=%.8g / Candle close=%.8g",q.Last,b.C))
+				if q.ExchangeTime>0{parts=append(parts,fmt.Sprintf("Quote event=%s %s",time.UnixMilli(q.ExchangeTime).UTC().Format("15:04:05.000 UTC"),q.HubSession))}
+			}
+			if p:=a.share.pricePreview.Load();p!=nil{
+				parts=append(parts,fmt.Sprintf("Hub price preview %.8g %s event=%s bucket=%s",p.Price,p.Session,time.UnixMilli(p.At).UTC().Format("15:04:05.000 UTC"),time.UnixMilli(p.T).UTC().Format("15:04:05 UTC")))
+			}
 			p:=e.vendorForming.Load()
 			now:=time.Now().UnixMilli()
 			_,_,reason:=marketVendorVisualBars(bars,p,a.share.closedThrough,e.vendorTailChangedAt,a.intervalMs(),now+a.clock,market.IsUSStock(a.symbol)&&a.eth())

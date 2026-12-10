@@ -320,7 +320,21 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		// OHLCV and formal analysis remain on vendor rows.
 		// Pending bootstrap gates formal analysis, not a valid live
 		// observation. It stays visibly provisional until verification.
-		out,changed,_:=marketVendorVisualBars(bars,epoch.vendorForming.Load(),a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,market.IsUSStock(a.symbol)&&a.eth())
+		frame:=epoch.vendorForming.Load()
+		out,changed,_:=marketVendorVisualBars(bars,frame,a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,market.IsUSStock(a.symbol)&&a.eth())
+		// A dedicated Hub preview comes from the same candle subscription
+		// and has already passed the Hub's trade-time/calendar fence. It is
+		// not the independent watchlist quote. Advance only an existing
+		// eligible bucket, and only when it is strictly newer than both
+		// the changed vendor cut and the latest forming-frame receipt.
+		// Never infer O/V, create a bucket or mutate authoritative rows.
+		if market.IsUSStock(a.symbol){
+			if b,ok:=marketVendorPricePreview(out[len(out)-1],frame,a.share.pricePreview.Load(),a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth());ok{
+				if !changed{out=slices.Clone(out)}
+				out[len(out)-1]=b
+				changed=true
+			}
+		}
 		return out,changed
 	}
 	if !market.IsUSStock(a.symbol)||last.T<=a.share.closedThrough{return bars,false}
@@ -344,6 +358,20 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 	out:=slices.Clone(bars)
 	out[len(out)-1]=b
 	return out,true
+}
+
+// A dedicated preview has exchange time (seconds normalized to ms), while
+// forming receipt and the vendor request cut are local times. Requiring it
+// to be strictly newer is deliberately conservative: an equal-second or
+// delayed observation cannot overwrite a newer visible aggregate. The
+// existing validCandlePreview checks also reject future/stale observations.
+func marketVendorPricePreview(last market.Bar,frame *marketVendorForming,p *market.CandlePricePreview,closedThrough,verifiedAt,period,now int64,eth bool)(market.Bar,bool){
+	if p==nil||last.T<=closedThrough||last.Session==""||!validVendorClosed(last){return last,false}
+	cut:=verifiedAt
+	if frame!=nil&&frame.Bar.T>=last.T{cut=max(cut,frame.At)}
+	if cut<=0||p.At<=cut{return last,false}
+	if !eth&&!strings.EqualFold(p.Session,"intraday"){return last,false}
+	return previewCandle(last,*p,period,now)
 }
 
 // Missing dedicated previews must not prevent authoritative recovery.

@@ -420,3 +420,54 @@ func TestMarketVisualBuiltInIndicatorDoesNotMutateCanonical(t *testing.T){
 		if kind!="vol"&&v.out[0][1]!=51{t.Fatalf("%s close=%v",kind,v.out[0][1])}
 	}
 }
+
+
+// Reproduce the reported SOXL night-session divergence using a real
+// dedicated candle preview, not the separate quote mailbox.
+func TestMarketVendorDedicatedPreviewAdvancesOnlyExistingFormingRow(t *testing.T){
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:SOXL","1m")
+	a.set.Chart.Type="candle"
+	loc,err:=time.LoadLocation("America/New_York")
+	if err!=nil{t.Fatal(err)}
+	for _,tc:=range []struct{hour int;session string;eth bool}{{10,"Intraday",false},{10,"Intraday",true},{8,"Pre",true},{17,"Post",true},{21,"Overnight",true}}{
+		a.set.StocksETH=tc.eth
+		at:=time.Date(2026,12,9,tc.hour,15,0,0,loc).UnixMilli()
+		e:=a.share.beginMarketSource(market.ChartHub,true);a.cell.marketSource=e
+		last:=market.Bar{T:at,O:35.20,H:35.42,L:35.10,C:35.36,V:1000,Session:tc.session}
+		a.bars=[]market.Bar{last}
+		a.share.closedThrough=at-60_000
+		e.vendorTailChangedAt=at+10_000
+		b:=last;b.C=35.40;b.V=1200
+		frame:=&marketVendorForming{Bar:b,At:at+15_000}
+		e.vendorForming.Store(frame)
+		q:=market.Ticker{Symbol:a.symbol,Last:35.37,ExchangeTime:at+17_000,HubSession:tc.session}
+		a.quotes[a.symbol]=q
+		p:=market.CandlePricePreview{T:at,At:at+17_000,Price:35.37,Session:tc.session,HasTradeActivity:true}
+		a.share.pricePreview.Store(&p)
+		got,ok:=a.marketPreviewBars(a.bars,at+18_000)
+		if !ok||got[0].C!=35.37||got[0].O!=b.O||got[0].H!=b.H||got[0].L!=b.L||got[0].V!=b.V||a.bars[0]!=last||frame.Bar!=b{t.Fatalf("session=%s visual=%+v canonical=%+v",tc.session,got,a.bars)}
+		if a.marketChartPrice(last,got,ok)!=35.37{t.Fatal("axis did not follow displayed candle")}
+		for _,bad:=range []market.CandlePricePreview{
+			{T:at,At:at+14_000,Price:35.33,Session:tc.session},
+			{T:at,At:at+15_000,Price:35.33,Session:tc.session},
+			{T:at+60_000,At:at+17_000,Price:35.33,Session:tc.session},
+			{T:at,At:at+17_000,Price:35.33,Session:"unknown"},
+		}{
+			a.share.pricePreview.Store(&bad)
+			got,_:=a.marketPreviewBars(a.bars,at+18_000)
+			if got[0].C!=35.40||len(got)!=1{t.Fatal("ineligible preview rewound or invented a bucket",bad)}
+		}
+		a.share.pricePreview.Store(nil)
+		got,_=a.marketPreviewBars(a.bars,at+18_000)
+		if got[0].C!=35.40{t.Fatal("independent quote overwrote candle")}
+		a.share.pricePreview.Store(&p)
+		e.vendorTailChangedAt=at+18_000
+		got,_=a.marketPreviewBars(a.bars,at+19_000)
+		if got[0].C==35.37{t.Fatal("old preview overwrote official cut")}
+		a.share.closedThrough=at
+		got,ok=a.marketPreviewBars(a.bars,at+19_000)
+		if ok||got[0]!=last{t.Fatal("closed row changed")}
+	}
+}
