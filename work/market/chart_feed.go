@@ -71,10 +71,11 @@ func (h Longbridge) WithChartAdjustment(adjust string) ChartFeed {
 type PinnedHistory struct {
 	ChartFeed
 	Source ChartSource
+	Endpoint *ChartEndpointScope
 }
 
 func (h PinnedHistory) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
-	return h.ChartKlinesAt(ctx, symbol, interval, end, limit, h.Source)
+	return h.ChartKlinesAt(h.Endpoint.Context(ctx), symbol, interval, end, limit, h.Source)
 }
 
 var _ Feed = PinnedHistory{}

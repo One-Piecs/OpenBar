@@ -596,7 +596,9 @@ func (a *application) waveFeedFor(symbol string) market.Feed {
 		// The main chart's applied source is authoritative. A fallback's
 		// corporate-action basis is not attested; do not build full MTF on it.
 		if a.waveHubSourceBlocked(symbol){return nil}
-		return market.PinnedHistory{ChartFeed: lb.WithChartAdjustment(waveAdjustmentFor(a,symbol,a.interval)), Source: market.ChartHub}
+		var endpoint *market.ChartEndpointScope
+		if e:=a.waveAppliedEpoch(symbol,a.interval);e!=nil{endpoint=e.endpoint}
+		return market.PinnedHistory{ChartFeed: lb.WithChartAdjustment(waveAdjustmentFor(a,symbol,a.interval)), Source: market.ChartHub, Endpoint: endpoint}
 	}
 	return feed
 }
@@ -615,7 +617,10 @@ func waveSourceTag(a *application, symbol string) string {
 	if market.IsUSStock(symbol) || market.IsEastmoney(symbol) {
 		cfg := a.currentHubConfig()
 		tag += fmt.Sprintf("|hub=%t|embOff=%t|reg=%s|url=%s", !cfg.off, cfg.embeddedOff, cfg.region, cfg.url)
-		if source,known:=a.waveAppliedSource(symbol,a.interval);known{tag+=fmt.Sprintf("|source=%d",source)}
+		if e:=a.waveAppliedEpoch(symbol,a.interval);e!=nil{
+			tag+=fmt.Sprintf("|source=%d",e.source)
+			if e.endpoint!=nil{tag+=fmt.Sprintf("|epoch=%p",e.endpoint)}
+		}
 		tag+="|basis="+waveAdjustmentFor(a,symbol,a.interval)
 	}
 	return tag
@@ -634,8 +639,12 @@ func (a *application) existingBarsSnapshot(symbol, interval string, replayAt int
 	}
 	usable:=func(c *cell)bool{
 		if !strict{return true}
-		return c!=nil&&c.marketSource!=nil&&c.marketSource.source==market.ChartHub&&
-			(c.share==nil||c.share.marketSource.Load()==c.marketSource)
+		if c==nil||c.marketSource==nil||c.marketSource.source!=market.ChartHub||
+			!c.marketSource.endpointCurrent()||(c.share!=nil&&c.share.marketSource.Load()!=c.marketSource){return false}
+		if primary:=a.waveAppliedEpoch(symbol,a.interval);primary!=nil{
+			return primary.endpoint.Same(c.marketSource.endpoint)
+		}
+		return c.marketSource.endpoint==nil
 	}
 	if a.symbol==symbol&&a.interval==interval&&!usable(a.cell){return nil,false}
 	if a.symbol == symbol && a.interval == interval && len(a.bars) > 0 && !a.replay.active {

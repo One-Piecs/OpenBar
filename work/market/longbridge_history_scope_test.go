@@ -43,3 +43,21 @@ func TestMarketHistoryEndpointScopeRejectsRetiredResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMarketChartScopeCurrentAndPeerIdentity(t *testing.T) {
+	old := LongbridgeEndpoint{Base: "http://local", generation: 1}
+	r := &LongbridgeResolver{active: &old}
+	h := Longbridge{Resolver:r}
+	a, b := &ChartEndpointScope{}, &ChartEndpointScope{}
+	if a.Same(b) { t.Fatal("unbound scopes attested peer identity") }
+	for _, scope := range []*ChartEndpointScope{a,b} {
+		if err := h.verifyHistoryEndpoint(scope.Context(t.Context()),old);err!=nil{t.Fatal(err)}
+	}
+	if !a.Current()||!a.Same(b){t.Fatal("matching peer endpoint rejected")}
+	next:=old;next.generation++
+	r.mu.Lock();r.active=&next;r.mu.Unlock()
+	if a.Current()||a.Same(b){t.Fatal("retired peer endpoint accepted")}
+	if err:=h.verifyHistoryEndpoint(a.Context(t.Context()),next);!errors.Is(err,errHubResync){t.Fatal("old scope rebound")}
+	c:=&ChartEndpointScope{}
+	if err:=h.verifyHistoryEndpoint(c.Context(t.Context()),next);err!=nil||!c.Current()||a.Same(c){t.Fatal("replacement identity not isolated",err)}
+}

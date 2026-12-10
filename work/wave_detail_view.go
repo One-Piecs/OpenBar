@@ -560,7 +560,7 @@ func waveDiagnosticDetail(raw string) string {
 	if strings.HasPrefix(raw, prefix) {
 		code := strings.TrimPrefix(raw, prefix)
 		switch code {
-		case "AMBIGUOUS_HISTORY", "CONFLICTING_CANDLES", "INVALID_SESSION", "INVALID_OHLCV", "UNVERIFIED_CANDLES", "EMPTY_CANDLES", "HUB_REQUEST_FAILED", "TIMEOUT", "CANCELLED":
+		case "AMBIGUOUS_HISTORY", "CONFLICTING_CANDLES", "INVALID_SESSION", "INVALID_OHLCV", "UNVERIFIED_CANDLES", "ENDPOINT_RESYNC", "EMPTY_CANDLES", "HUB_REQUEST_FAILED", "TIMEOUT", "CANCELLED":
 			return lang.F("日线历史数据失败：%s", code)
 		}
 		if strings.HasPrefix(code, "HTTP ") && len(code) >= 8 && code[5] >= '1' && code[5] <= '5' && code[6] >= '0' && code[6] <= '9' && code[7] >= '0' && code[7] <= '9' {

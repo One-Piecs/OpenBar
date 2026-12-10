@@ -67,17 +67,22 @@ func(a *application)waveHubSourceBlocked(symbol string)bool{
 		next:=a.cell.share.marketSource.Load()
 		if next!=nil&&next!=a.cell.marketSource{return true}
 	}
-	source,known:=a.waveAppliedSource(symbol,a.interval)
-	return known&&source!=market.ChartHub
+	epoch:=a.waveAppliedEpoch(symbol,a.interval)
+	return epoch!=nil&&(epoch.source!=market.ChartHub||!epoch.endpointCurrent())
+}
+
+func(a *application)waveAppliedEpoch(symbol,interval string)*marketSourceEpoch{
+	if a.symbol==symbol&&a.interval==interval&&a.cell!=nil&&a.cell.marketSource!=nil{
+		return a.cell.marketSource
+	}
+	if f:=a.feeds[a.feedKey(symbol,interval)];f!=nil{
+		for _,c:=range f.cells{if c!=nil&&c.marketSource!=nil{return c.marketSource}}
+	}
+	return nil
 }
 
 func(a *application)waveAppliedSource(symbol,interval string)(market.ChartSource,bool){
-	if a.symbol==symbol&&a.interval==interval&&a.cell!=nil&&a.cell.marketSource!=nil{
-		return a.cell.marketSource.source,true
-	}
-	if f:=a.feeds[a.feedKey(symbol,interval)];f!=nil{
-		for _,c:=range f.cells{if c!=nil&&c.marketSource!=nil{return c.marketSource.source,true}}
-	}
+	if e:=a.waveAppliedEpoch(symbol,interval);e!=nil{return e.source,true}
 	return 0,false
 }
 

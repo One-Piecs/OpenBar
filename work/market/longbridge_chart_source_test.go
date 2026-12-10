@@ -254,3 +254,34 @@ func TestMarketVendorRawNativeScope(t *testing.T){
 		if h.UseVendorOHLCV(symbol,"1m"){t.Fatalf("adjusted scope %s",symbol)}
 	}
 }
+
+func TestMarketChartRetiredEndpointRequiresReplacementSeed(t *testing.T){
+	server:=func(close float64)*httptest.Server{
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+			if r.URL.Path!="/v1/kline"{t.Errorf("unexpected request before replacement: %s",r.URL.Path);w.WriteHeader(503);return}
+			fmt.Fprintf(w,`{"fresh":true,"source":"upstream","candles":[{"time":1796828640,"open":10,"high":30,"low":9,"close":%g,"volume":100,"session":"Intraday"}]}`,close)
+		}))
+	}
+	first,next:=server(11),server(22)
+	defer first.Close();defer next.Close()
+	ep1:=LongbridgeEndpoint{Base:first.URL,Source:LongbridgeSourceLocal,generation:1}
+	ep2:=LongbridgeEndpoint{Base:next.URL,Source:LongbridgeSourceManual,generation:2}
+	r:=&LongbridgeResolver{active:&ep1,checkedAt:time.Now(),probeTTL:time.Hour,generation:1}
+	h:=Longbridge{Resolver:r,Session:"intraday",VendorOHLCV:true}
+	scope:=&ChartEndpointScope{}
+	rows,source,verified,err:=h.ChartSeedWithStatus(scope.Context(t.Context()),"US:AAPL","1m")
+	if err!=nil||source!=ChartHub||!verified||len(rows)!=1||rows[0].C!=11||!scope.Current(){t.Fatalf("initial seed: %v %v %v %v",rows,source,verified,err)}
+	r.mu.Lock();r.active=&ep2;r.generation=2;r.checkedAt=time.Now();r.mu.Unlock()
+	if rows,err:=h.FreshKlines(scope.Context(t.Context()),"US:AAPL","1m",2);err==nil||len(rows)!=0{t.Fatal("retired chart accepted replacement history without reseed")}
+	ctx,cancel:=context.WithTimeout(t.Context(),3*time.Second);defer cancel()
+	switched:=false
+	_ = h.StreamChart(ctx,"US:AAPL","1m",ChartHub,ChartStreamHooks{
+		Endpoint:scope,
+		Bar:func(ChartSource,Bar,bool,int64){t.Error("bar published before replacement")},
+		SwitchEpoch:func(s ChartSource,bars []Bar,verified bool,endpoint *ChartEndpointScope){
+			if s!=ChartHub||!verified||len(bars)!=1||bars[0].C!=22||endpoint==scope||!endpoint.Current()||scope.Current(){t.Errorf("invalid replacement seed: %v %v %v",s,bars,verified)}
+			switched=true;cancel()
+		},
+	})
+	if !switched{t.Fatal("same-provider endpoint change did not reseed")}
+}
