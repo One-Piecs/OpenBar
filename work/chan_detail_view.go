@@ -87,6 +87,8 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 			// Card 2: Combined confluence context.
 			a.watchChanConfluenceCard(c, t, k, series)
+			a.watchChanLinkedPeriods(c,t,k,series,ind)
+			a.watchChanScenarios(c,t,k,series)
 
 			// Card 3: Structural bias with ratio bar and 2x2 factor tiles.
 			a.watchChanBiasCard(c, t, k, bias)

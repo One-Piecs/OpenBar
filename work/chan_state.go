@@ -34,6 +34,8 @@ type chanSeriesState struct {
 	directionInputKey string
 	validation *chanValidationReport
 	validationBusy bool
+	linked chanLinkedState
+	scenariosOpen bool
 	minuteReview chanJournalMinuteResult
 	minuteReviewBusy bool
 	forecastHistoryOpen      bool
