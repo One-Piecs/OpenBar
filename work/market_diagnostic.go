@@ -107,9 +107,9 @@ func(a *application)marketDataDiagnostic()string{
 			if reason==""{reason="ELIGIBLE"}
 			parts=append(parts,"Hub forming: "+reason)
 			if p!=nil{
-				r:=p.bar
+				r:=p.Bar
 				parts=append(parts,fmt.Sprintf("Hub frame %s %s O=%.8g H=%.8g L=%.8g C=%.8g V=%.8g",time.UnixMilli(r.T).UTC().Format("2006-01-02 15:04:05 UTC"),r.Session,r.O,r.H,r.L,r.C,r.V))
-				parts=append(parts,fmt.Sprintf("Hub receipt age=%dms; retained frames=%d; vendor request cut=%s",now-p.at,len(p.previous)+1,time.UnixMilli(e.vendorTailChangedAt).UTC().Format("15:04:05.000 UTC")))
+				parts=append(parts,fmt.Sprintf("Hub receipt age=%dms; retained frames=%d; vendor request cut=%s",now-p.At,len(p.Previous)+1,time.UnixMilli(e.vendorTailChangedAt).UTC().Format("15:04:05.000 UTC")))
 			}
 		}
 		if visual,_,ok:=a.chartDisplayBars();ok{

@@ -18,9 +18,9 @@ type marketPaintLatency struct{
 	samples uint64
 }
 func(m *marketPaintLatency)record(frame *marketVendorForming,drawn market.Bar,now int64){
-	if frame==nil||frame.at<=m.receipt||frame.at>now||frame.bar!=drawn{return}
-	m.receipt,m.painted=frame.at,now
-	m.last=now-frame.at
+	if frame==nil||frame.At<=m.receipt||frame.At>now||frame.Bar!=drawn{return}
+	m.receipt,m.painted=frame.At,now
+	m.last=now-frame.At
 	m.max=max(m.max,m.last)
 	m.samples++
 }

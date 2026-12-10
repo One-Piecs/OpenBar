@@ -44,7 +44,7 @@ func testLiveCandleOffscreen(t *testing.T,vendor bool){
 				e.lastVendorAt=at+14_000
 				b:=a.bars[1]
 				b.H,b.C,b.V=104,104,10 // vendor/Hub volume cut is independent
-				e.vendorForming.Store(&marketVendorForming{bar:b,at:at+11_000})
+				e.vendorForming.Store(&marketVendorForming{Barb,Atat+11_000})
 			}
 			tt.Frame()
 			after:=tt.Image()

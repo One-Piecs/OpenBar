@@ -99,7 +99,7 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 		e.lastVendorAt=70_000
 		e.vendorTailChangedAt=70_000
 		b:=last;b.C=50.15;b.L=50.15;b.V=1500
-		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		e.vendorForming.Store(&marketVendorForming{Barb,At71_000})
 		got,preview:=a.marketPreviewBars(a.bars,72_000)
 		if !preview||got[0].C!=50.15||got[0].V!=b.V||a.bars[0]!=last{t.Fatalf("session=%s preview=%v got=%+v canonical=%+v",session.name,preview,got,a.bars)}
 		e.lastVendorAt=71_000
@@ -118,10 +118,10 @@ func TestMarketVendorFormingDisplayOnly(t *testing.T){
 			{T:60_000,O:50.20,H:50.25,L:50.15,C:50.15,Session:session.name},
 			{T:60_000,O:50.21,H:50.23,L:50.15,C:50.15,Session:session.name},
 		}{
-			e.vendorForming.Store(&marketVendorForming{bar:bad,at:71_000})
+			e.vendorForming.Store(&marketVendorForming{Barbad,At71_000})
 			if _,preview:=a.marketPreviewBars(a.bars,72_000);preview{t.Fatal("incompatible aggregate accepted")}
 		}
-		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		e.vendorForming.Store(&marketVendorForming{Barb,At71_000})
 		if _,preview:=a.marketPreviewBars(a.bars,120_000);preview{t.Fatal("closed candle previewed")}
 		if _,preview:=a.marketPreviewBars(a.bars,82_000);!preview{t.Fatal("quiet current bucket lost its last observation")}
 	}
@@ -163,18 +163,18 @@ func TestMarketVendorNextBucketAndUnchangedSnapshot(t *testing.T){
 	e.vendorTailChangedAt=70_000
 	e.lastVendorAt=73_000 // unchanged official snapshot does not fence a push
 	b:=last;b.C=50.15
-	e.vendorForming.Store(&marketVendorForming{bar:b,at:72_000})
+	e.vendorForming.Store(&marketVendorForming{Barb,At72_000})
 	visual,ok:=a.marketPreviewBars(a.bars,74_000)
 	if !ok||visual[0].C!=50.15{t.Fatal("unchanged poll hid newer preview")}
 	a.quotes[a.symbol]=market.Ticker{Last:50.14,ExchangeTime:73_000,HubSession:"Intraday"}
 	if got:=a.marketChartPrice(last,visual,ok);got!=50.15{t.Fatalf("axis diverged from candle: %v",got)}
 	next:=market.Bar{T:120_000,O:50.15,H:50.16,L:50.14,C:50.14,V:100,Session:"Intraday"}
-	e.vendorForming.Store(&marketVendorForming{bar:next,at:121_000})
+	e.vendorForming.Store(&marketVendorForming{Barnext,At121_000})
 	a.share.closedThrough=last.T
 	visual,ok=a.marketPreviewBars(a.bars,122_000)
 	if !ok||len(visual)!=2||visual[1].C!=50.14||visual[1].V!=next.V||len(a.bars)!=1||a.bars[0]!=last{t.Fatalf("new bucket=%+v ok=%v",visual,ok)}
 	next.T=180_000
-	e.vendorForming.Store(&marketVendorForming{bar:next,at:181_000})
+	e.vendorForming.Store(&marketVendorForming{Barnext,At181_000})
 	if _,ok:=a.marketPreviewBars(a.bars,182_000);ok{t.Fatal("disjoint bucket accepted")}
 }
 
@@ -192,7 +192,7 @@ func TestMarketUnifiedChartSequenceAndZeroMargin(t *testing.T){
 	last:=market.Bar{T:start-60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:1000,Session:"Intraday"}
 	next:=market.Bar{T:start,O:50.22,H:50.23,L:50.14,C:50.15,V:125,Session:"Intraday"}
 	a.bars=[]market.Bar{last}
-	e.vendorForming.Store(&marketVendorForming{bar:next,at:now})
+	e.vendorForming.Store(&marketVendorForming{Barnext,Atnow})
 	a.plotW=600
 	a.boxH=400
 	a.view=defaultView();a.view.offset=0
@@ -242,7 +242,7 @@ func TestMarketVendorRealtimeNotBlockedByIndependentVolume(t *testing.T){
 		b:=last
 		b.C=50.15
 		b.V=1000
-		e.vendorForming.Store(&marketVendorForming{bar:b,at:72_000})
+		e.vendorForming.Store(&marketVendorForming{Barb,At72_000})
 		got,ok:=a.marketPreviewBars(a.bars,76_000)
 		if !ok||got[0]!=b||a.bars[0]!=last{t.Fatalf("session=%s display=%+v ok=%v canonical=%+v",session.name,got,ok,a.bars)}
 		e.vendorTailChangedAt=73_000
@@ -262,7 +262,7 @@ func TestMarketVendorPublicationDoesNotWaitForUI(t *testing.T){
 	a.publishVendorForming(context.Background(),a.share,e,b,71_000)
 	b.C=50.15
 	a.publishVendorForming(context.Background(),a.share,e,b,72_000)
-	if p:=e.vendorForming.Load();p==nil||p.bar!=b||len(queued)!=1{t.Fatalf("publication=%+v queued=%d",p,len(queued))}
+	if p:=e.vendorForming.Load();p==nil||p.Bar!=b||len(queued)!=1{t.Fatalf("publication=%+v queued=%d",p,len(queued))}
 	queued[0]()
 	a.publishVendorForming(context.Background(),a.share,e,market.Bar{},0)
 	if e.vendorForming.Load()!=nil{t.Fatal("disconnect did not clear provisional frame")}
@@ -281,14 +281,14 @@ func TestMarketVendorFirstTradeReplacesZeroVolumePlaceholder(t *testing.T){
 		a.bars=[]market.Bar{last}
 		e.vendorTailChangedAt=70_000
 		b:=market.Bar{T:last.T,O:50.31,H:50.33,L:50.30,C:50.32,V:100,Session:tc.session}
-		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		e.vendorForming.Store(&marketVendorForming{Barb,At71_000})
 		visual,ok:=a.marketPreviewBars(a.bars,72_000)
 		if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatalf("session=%s visual=%+v ok=%v canonical=%+v",tc.session,visual,ok,a.bars)}
 		e.vendorTailChangedAt=72_000
 		if _,ok:=a.marketPreviewBars(a.bars,73_000);ok{t.Fatal("pre-cut frame replaced zero-volume vendor row")}
 		e.vendorTailChangedAt=70_000
 		b.V=0
-		e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+		e.vendorForming.Store(&marketVendorForming{Barb,At71_000})
 		if _,ok:=a.marketPreviewBars(a.bars,72_000);ok{t.Fatal("untraded frame replaced placeholder")}
 	}
 }
@@ -305,7 +305,7 @@ func TestMarketVendorPendingBootstrapAllowsProvisionalDisplayOnly(t *testing.T){
 	b:=last
 	b.C=50.16
 	b.V=120
-	e.vendorForming.Store(&marketVendorForming{bar:b,at:71_000})
+	e.vendorForming.Store(&marketVendorForming{Barb,At71_000})
 	visual,ok:=a.marketPreviewBars(a.bars,72_000)
 	if !ok||visual[0]!=b||a.bars[0]!=last{t.Fatalf("pending display=%+v ok=%v",visual,ok)}
 	if !e.vendorSeedPending.Load()||!a.marketHistoryUncertain(){t.Fatal("provisional display cleared formal verification gate")}
@@ -313,23 +313,23 @@ func TestMarketVendorPendingBootstrapAllowsProvisionalDisplayOnly(t *testing.T){
 
 func TestMarketVendorFormingRejectionReasons(t *testing.T){
 	last:=market.Bar{T:60_000,O:50.21,H:50.25,L:50.15,C:50.22,V:1000,Session:"Intraday"}
-	p:=marketVendorForming{bar:last,at:72_000}
+	p:=marketVendorForming{Barlast,At72_000}
 	check:=func(want string){
 		t.Helper()
 		if got:=marketVendorFormingDisplayRejection(last,&p,0,70_000,60_000,73_000,false);got!=want{t.Fatalf("got %q want %q",got,want)}
 	}
 	check("")
-	p.bar.O=50.20
+	p.Bar.O=50.20
 	check("OPEN_MISMATCH")
 	last.V=0 // non-flat zero volume is not a carry-forward placeholder
 	check("OPEN_MISMATCH")
 	last.O,last.H,last.L,last.C=50.21,50.21,50.21,50.21
 	check("")
-	p.bar=last
-	p.bar.Session="Pre"
+	p.Bar=last
+	p.Bar.Session="Pre"
 	check("SESSION_FILTER")
-	p.bar=last
-	p.bar.T=180_000
+	p.Bar=last
+	p.Bar.T=180_000
 	check("MISSING_BUCKET")
 	if got:=marketVendorFormingDisplayRejection(last,nil,0,70_000,60_000,73_000,false);got!="NO_LIVE_CANDLE"{t.Fatal(got)}
 }
@@ -380,24 +380,24 @@ func TestMarketVendorVisualChainBoundedAndImmutable(t *testing.T){
 		b.T+=60_000
 		p=nextVendorForming(p,b,b.T+1000)
 	}
-	if len(p.previous)!=maxVendorVisualBuckets-1||first.bar.T!=60_000||len(first.previous)!=0{t.Fatal("unbounded or mutated snapshot")}
-	if nextVendorForming(p,first.bar,first.at)!=nil{t.Fatal("old frame rewound chain")}
+	if len(p.Previous)!=maxVendorVisualBuckets-1||first.Bar.T!=60_000||len(first.Previous)!=0{t.Fatal("unbounded or mutated snapshot")}
+	if nextVendorForming(p,first.Bar,first.At)!=nil{t.Fatal("old frame rewound chain")}
 	b.C=50.24
 	q:=nextVendorForming(p,b,b.T+2000)
-	if q==nil||len(q.previous)!=len(p.previous)||q.bar.C!=50.24||p.bar.C==q.bar.C{t.Fatal("same-bucket update mutated prior frame")}
+	if q==nil||len(q.Previous)!=len(p.Previous)||q.Bar.C!=50.24||p.Bar.C==q.Bar.C{t.Fatal("same-bucket update mutated prior frame")}
 }
 
 func TestMarketReceiptToPainterMatchingObservation(t *testing.T){
 	b:=market.Bar{T:60_000,O:50,H:51,L:49,C:50,V:100,Session:"Intraday"}
-	p:=&marketVendorForming{bar:b,at:71_000}
+	p:=&marketVendorForming{Barb,At71_000}
 	var m marketPaintLatency
 	m.record(p,b,71_025)
 	m.record(p,b,72_000)
 	if m.samples!=1||m.last!=25||m.max!=25{t.Fatalf("sample=%+v",m)}
-	next:=*p;next.at=72_000;next.bar.C=51
+	next:=*p;next.At=72_000;next.Bar.C=51
 	m.record(&next,b,72_050)
 	if m.samples!=1{t.Fatal("unpainted frame measured")}
-	m.record(&next,next.bar,72_050)
+	m.record(&next,next.Bar,72_050)
 	if m.samples!=2||m.last!=50||m.max!=50{t.Fatalf("sample=%+v",m)}
 }
 
