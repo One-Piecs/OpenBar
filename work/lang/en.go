@@ -86,6 +86,8 @@ var en = map[string]string{
 	"固定三段、40%预热、单边费用5bp及滑点3bp；无高周期投票，分钟核对限12个母K线。": "Three fixed folds, 40% warmup, 5bp fee and 3bp slippage per side; no higher-period vote; at most 12 parent candles reviewed.",
 	"核对同源1分钟K线": "Review matching-source 1-minute candles",
 	"非重叠配对优势 %.1fpp · 95%%区间 [%.1f, %.1f]": "Disjoint paired advantage %.1fpp · 95%% interval [%.1f, %.1f]",
+	"固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。": "Three fixed folds, 40% warmup, 5bp fee and 3bp slippage per side; at most 12 parent candles reviewed.",
+	"高周期可用 %d · 不可用 %d": "Higher ready %d · unavailable %d",
 	"缠论价位面板": "Chan levels panel",
 	"缠论预判策略": "Chan Outlook Strategy",
 	"正在计算缠论历史回测…": "Calculating historical Chan backtest…",

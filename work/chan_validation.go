@@ -9,7 +9,7 @@ import (
 	"candle/market"
 )
 
-const chanValidationProtocol = "forecast-validation-local-1"
+const chanValidationProtocol = "forecast-validation-local-2"
 const chanValidationMaxBars = 2400
 
 type chanValidationCosts struct { FeeBPS, SlipBPS float64 }
@@ -24,6 +24,7 @@ type chanValidationOutcome struct {
 type chanValidationWindow struct {
 	Number, Start, End int
 	Neutral, Unavailable int
+	HigherReady, HigherUnavailable int
 	Baseline, Shadow []chanValidationOutcome
 }
 type chanValidationReport struct {
@@ -36,6 +37,9 @@ type chanValidationReport struct {
 	First,Last int64
 	Hash uint64
 	Status string
+	HigherInterval,HigherMethod string
+	HigherCount int
+	HigherHash uint64
 	Windows []chanValidationWindow
 }
 type chanValidationStats struct { Published,Completed,Wins int; MeanR,MeanPct float64 }
@@ -132,6 +136,10 @@ func summarizeChanValidation(rows []chanValidationOutcome)chanValidationStats{
 }
 
 func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session string,old bool, review ...func(market.Bar,bool,float64,float64)chanMinuteEvidence)chanValidationReport{
+	return buildChanValidationWithHigher(bars,ctx,session,old,chanValidationHigherInput{},review...)
+}
+
+func buildChanValidationWithHigher(bars []market.Bar,ctx chanForecastContext,session string,old bool,higherInput chanValidationHigherInput,review ...func(market.Bar,bool,float64,float64)chanMinuteEvidence)chanValidationReport{
 	r:=chanValidationReport{Protocol:chanValidationProtocol,Model:chanForecastModelVersion,Analysis:chanAnalysisRuleVersion,Parameters:chanForecastParamVersion,Context:ctx,Session:session,Old:old,Costs:chanValidationCosts{5,3},Count:len(bars),Status:"insufficient-history"}
 	if len(bars)==0{return r}
 	r.First,r.Last,r.Hash=bars[0].T,bars[len(bars)-1].T,chanBarsHash(bars)
@@ -144,6 +152,18 @@ func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session strin
 		return chanBarAvailableAt(chanForecastBar{Bar:b},ctx.Interval)
 	}
 	for _,b:=range bars{if available(b)<=b.T{r.Status="invalid-input";return r}}
+	r.HigherInterval=chanHigherInterval(ctx.Market,ctx.Symbol,ctx.Interval)
+	if higherInput.Interval!=r.HigherInterval{higherInput=chanValidationHigherInput{}}
+	if len(higherInput.Rows)==0{
+		if derived:=deriveChanValidationHigher(bars,ctx,r.HigherInterval);len(derived)>0{
+			higherInput=chanValidationHigherInput{Interval:r.HigherInterval,Method:"complete-primary-aggregation",Rows:derived}
+		}
+	}
+	r.HigherMethod=higherInput.Method
+	if r.HigherMethod==""{r.HigherMethod="unavailable"}
+	r.HigherCount=len(higherInput.Rows)
+	if r.HigherCount>0{r.HigherHash=chanBarsHash(higherInput.Rows)}
+	higherAt:=newChanValidationHigher(higherInput,ctx,session,old)
 	adjacent:=func(a,b market.Bar)bool{return chanBreakoutAdjacent(ctx.Symbol,session,ctx.Source,ctx.Interval,a,b)}
 	fbars:=make([]chanForecastBar,len(bars))
 	for i,b:=range bars{fbars[i]=chanForecastBar{Bar:b}}
@@ -154,9 +174,10 @@ func buildChanValidation(bars []market.Bar,ctx chanForecastContext,session strin
 		var candidates []chanValidationOutcome
 		for i:=start;i<=end;i++{
 			prefix:=bars[:i+1]
-			ch:=analyzeChan(prefix,old)
 			c:=ctx;c.AsOf=available(bars[i])
-			f:=buildChanForecastWithClock(fbars[:i+1],chanForecastAnalysis{Chart:ch,Bias:assessChan(prefix,ch),LastClosedTime:bars[i].T,RuleVersion:chanAnalysisRuleVersion},c,func(b chanForecastBar,_ string)int64{return available(b.Bar)})
+			h:=higherAt(c.AsOf)
+			if h.Status=="ready"{w.HigherReady++}else{w.HigherUnavailable++}
+			f:=buildChanForecastWithClock(fbars[:i+1],chanValidationAnalysis(prefix,c,old,h),c,func(b chanForecastBar,_ string)int64{return available(b.Bar)})
 			r.Regime=f.Regime.Version
 			if f.Status!="ready"||f.Mode!="structure"{w.Unavailable++;continue}
 			if f.Direction=="neutral"{w.Neutral++;continue}
