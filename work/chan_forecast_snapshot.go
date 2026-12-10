@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -296,7 +297,11 @@ func (s *chanForecastSnapshotStore) load(path string) {
 		s.history[key] = records
 	}
 	for key,book:=range file.DirectionBooks {
-		if book.valid(key){s.directionBooks[key]=book}
+		if !book.valid(key) {
+			s.loadErr = fmt.Errorf("invalid forecast direction book")
+			return
+		}
+		s.directionBooks[key]=book
 	}
 	s.prune()
 }
@@ -339,18 +344,28 @@ func (s *chanForecastSnapshotStore) replace(key string, snap chanForecastSnapsho
 	if s.loadErr != nil {
 		return s.loadErr
 	}
+	// Stage the whole transaction. A failed write must not advance the
+	// in-memory checkpoint or append history that was never persisted.
+	next := *s
+	next.entries = maps.Clone(s.entries)
+	next.history = maps.Clone(s.history)
+	if next.entries == nil { next.entries = make(map[string]chanForecastSnapshot) }
+	if next.history == nil { next.history = make(map[string][]chanForecastSnapshot) }
 	if previous != nil {
 		if !previous.valid() || !previous.terminal() {
 			return fmt.Errorf("invalid previous forecast snapshot")
 		}
-		s.history[key] = appendChanForecastHistory(s.history[key], *previous)
+		next.history[key] = appendChanForecastHistory(slices.Clone(s.history[key]), *previous)
 	}
-	s.entries[key] = snap
-	s.prune()
-	return s.save()
+	next.entries[key] = snap
+	next.prune()
+	if err := next.save(); err != nil { return err }
+	*s = next
+	return nil
 }
 
 func (s *chanForecastSnapshotStore) save() error {
+	if s.loadErr != nil { return s.loadErr }
 	if s.path == "" {
 		return nil
 	}
@@ -525,6 +540,8 @@ func (a *application) syncChanForecastSnapshot(s *series, bars []market.Bar, old
 			s.forecastSaveErr = err.Error()
 		} else {
 			s.forecastSaveErr = ""
+			// Successful transaction publishes replacement maps.
+			entries, history = a.forecastStore.entries, a.forecastStore.history
 		}
 	}
 	if !a.replay.active {

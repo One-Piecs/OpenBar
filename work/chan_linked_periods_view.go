@@ -25,7 +25,7 @@ func(a *application)watchChanLinkedPeriods(c *ui.Context,t *ui.Theme,k palette,s
 			r:=s.linked.Rows[i]
 			if period==ctx.Interval{r.Bars=a.chanClosedInput()}
 			if len(r.Bars)==0{ui.Text(c,period+" · "+lang.T("暂无已加载数据")).FontSize(11).TextColor(t.TextMuted);continue}
-			o,ok:=chanLinkedAt(r.Bars,ctx,session,period,cut,ind.Params[0]!=0)
+			o,ok:=s.linked.observation(i,r.Bars,ctx,session,period,cut,ind.Params[0]!=0,period==ctx.Interval)
 			if !ok{ui.Text(c,period+" · "+lang.T("该时点暂无完整K线")).FontSize(11).TextColor(t.TextMuted);continue}
 			label:=lang.T("暂无确认笔")
 			if o.HasPen{label=lang.T("最近确认笔 ↓");if o.Direction>0{label=lang.T("最近确认笔 ↑")}}

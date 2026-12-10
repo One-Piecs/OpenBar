@@ -483,3 +483,28 @@ func TestForecastSnapshotReferencePrecedence(t *testing.T) {
 		})
 	}
 }
+
+
+func TestForecastSnapshotFailedSaveIsTransactional(t *testing.T) {
+	snap,_:=snapshotFixture(t,"long","close-above")
+	key:=chanForecastSnapshotKey(snap.Symbol,snap.Interval,snap.Old,snap.RTH,snap.Side)
+	var store chanForecastSnapshotStore
+	path:=filepath.Join(t.TempDir(),"snapshots.json")
+	store.load(path)
+	if err:=store.put(key,snap);err!=nil{t.Fatal(err)}
+	old:=store.entries[key]
+	ended:=snap
+	ended.end("stop",snap.Last.toMarketBar(),"invalidated")
+	next:=snap
+	next.Created++
+	// A directory cannot be the destination of the atomic file rename.
+	store.path=t.TempDir()
+	if err:=store.replace(key,next,&ended);err==nil{t.Fatal("expected save failure")}
+	if store.entries[key].Created!=old.Created||len(store.history[key])!=0{t.Fatal("failed write mutated published state")}
+	store.path=path
+	if err:=store.replace(key,next,&ended);err!=nil{t.Fatal(err)}
+	if store.entries[key].Created!=next.Created||len(store.history[key])!=1{t.Fatal("retry did not commit exactly once")}
+	var restored chanForecastSnapshotStore
+	restored.load(path)
+	if restored.loadErr!=nil||restored.entries[key].Created!=next.Created||len(restored.history[key])!=1{t.Fatal("disk and memory differ")}
+}

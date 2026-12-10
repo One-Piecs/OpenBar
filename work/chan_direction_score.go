@@ -119,6 +119,7 @@ func advanceChanDirection(b chanDirectionBook,bars []market.Bar,adjacent func(ma
 
 func(a *application)syncChanDirection(s *series,bars []market.Bar,old bool,scope string,fresh bool){
 	store:=&a.forecastStore
+	if store.loadErr!=nil{return}
 	f:=s.forecastDraft
 	session:=analysisSessionTag(a,a.symbol)
 	feed:=fmt.Sprintf("%s|%s|%s|%s|%s",chanPlanStoreKey(a.symbol,a.interval,old,a.chanRTH(),scope),session,f.Context.Market,f.Context.Source,f.Context.Adjustment)

@@ -24,6 +24,33 @@ type chanLinkedState struct {
 	Epoch *marketSourceEpoch
 	LoadedAt int64
 	Rows [3]chanLinkedPeriod
+	Cache [3]chanLinkedCache
+}
+
+type chanLinkedCache struct {
+	Set bool
+	Cutoff int64
+	Hash uint64
+	Old bool
+	Value chanLinkedObservation
+	OK bool
+}
+
+// Loaded history is immutable between explicit refreshes. A forming
+// candle in that response must never become "closed" by wall-clock alone.
+func (s *chanLinkedState) observation(i int, rows []market.Bar, ctx chanForecastContext, session, period string, cut int64, old, primary bool) (chanLinkedObservation,bool) {
+	if !primary {
+		if s.LoadedAt<=0 { return chanLinkedObservation{},false }
+		cut=min(cut,s.LoadedAt)
+	}
+	var hash uint64
+	if primary { hash=analysisBarsHash(rows) }
+	c:=&s.Cache[i]
+	if !c.Set||c.Cutoff!=cut||c.Hash!=hash||c.Old!=old {
+		value,ok:=chanLinkedAt(rows,ctx,session,period,cut,old)
+		*c=chanLinkedCache{Set:true,Cutoff:cut,Hash:hash,Old:old,Value:value,OK:ok}
+	}
+	return c.Value,c.OK
 }
 
 type chanLinkedObservation struct {
@@ -125,6 +152,7 @@ func(a *application) loadChanLinked(s *series,ctx chanForecastContext,session,ke
 			if !trusted||current!=key||cell.marketSource!=epoch||epoch!=nil&&!epoch.endpointCurrent(){return}
 			s.linked.Rows=rows
 			s.linked.LoadedAt=cut
+			s.linked.Cache=[3]chanLinkedCache{}
 		})})
 	})
 }
