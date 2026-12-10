@@ -170,6 +170,14 @@ func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any)
 }
 
 func(h Longbridge)getWithEndpoint(ctx context.Context,path string,q url.Values,out any)(LongbridgeEndpoint,error){
+	ep, err := h.getResolved(ctx, path, q, out)
+	if err == nil && (path == "/v1/kline" || path == "/v1/kline/history") {
+		err = h.verifyHistoryEndpoint(ctx, ep)
+	}
+	return ep, err
+}
+
+func(h Longbridge)getResolved(ctx context.Context,path string,q url.Values,out any)(LongbridgeEndpoint,error){
 	ep,err:=h.resolveEndpoint(ctx)
 	if err!=nil{return ep,err}
 	err=h.getOnce(ctx,ep.Base,ep.Token,path,q,out)
@@ -490,7 +498,7 @@ func (h Longbridge) FreshKlines(ctx context.Context, symbol, interval string, li
 }
 
 func (h Longbridge) hubKlines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
-	return h.hubKlinesDepth(ctx, symbol, interval, end, limit, 0)
+	return h.hubKlinesDepth(withHistoryEndpoint(ctx), symbol, interval, end, limit, 0)
 }
 
 func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string, end int64, limit, depth int) ([]Bar, error) {
@@ -1444,6 +1452,33 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 			}
 		}
 	}
+	ep, err := h.resolveEndpoint(ctx)
+	if err != nil {
+		return err
+	}
+	// Use the same generation fence as quote subscriptions. A previous
+	// socket must not publish after the resolver moves to another tier.
+	session, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var monitor sync.WaitGroup
+	if h.Resolver != nil {
+		monitor.Go(func() {
+			t := time.NewTicker(5 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-session.Done():
+					return
+				case <-t.C:
+					if !h.endpointCurrent(ep) {
+						cancel()
+						return
+					}
+				}
+			}
+		})
+	}
+	defer func() { cancel(); monitor.Wait() }()
 	in, _ := InstrumentOf(symbol)
 	req := map[string]any{"action": "subscribe_candlesticks", "symbol": hs, "period": interval}
 	if s := h.usSession(symbol, interval); s != "" {
@@ -1456,7 +1491,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 	// candles on demand, instead of maintaining a second quote subscription.
 	var hubManaged atomic.Bool
 	var bridgeWG sync.WaitGroup
-	bridgeCtx, stopBridge := context.WithCancel(ctx)
+	bridgeCtx, stopBridge := context.WithCancel(session)
 	defer func() {
 		stopBridge()
 		bridgeWG.Wait()
@@ -1466,7 +1501,7 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, func(b Bar, closed bool, at int64) {
 				repairFence.mu.Lock()
 				defer repairFence.mu.Unlock()
-				if !hubManaged.Load() && !repairFence.sealed(b.T) {emit(b,closed,at)}
+				if session.Err() == nil && h.endpointCurrent(ep) && !hubManaged.Load() && !repairFence.sealed(b.T) {emit(b,closed,at)}
 			})
 		})
 	}
@@ -1486,7 +1521,10 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 			preview[0](CandlePricePreview{})
 		}
 	}
-	return h.stream(ctx, req, func(msg []byte) error {
+	err = h.streamAt(session, ep, req, func(msg []byte) error {
+		if session.Err() != nil || !h.endpointCurrent(ep) {
+			return errHubResync
+		}
 		var v struct {
 			Type      string      `json:"type"`
 			Candle    hubCandle   `json:"candlestick"`
@@ -1615,6 +1653,10 @@ func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, int
 		}
 		return nil
 	},ready)
+	if ctx.Err() == nil && !h.endpointCurrent(ep) {
+		return errHubResync
+	}
+	return err
 }
 func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
 	return h.StreamWithPreview(ctx, symbol, interval, fn, nil)

@@ -15,7 +15,7 @@ func (h Longbridge) FreshKlinesTo(ctx context.Context,symbol,interval string,anc
 	if !slices.Contains(hubPeriods,interval) {
 		return nil,fmt.Errorf("longbridge hub: anchored recovery requires a native interval")
 	}
-	return coverRecoveryAnchor(ctx,anchor,recoveryMaxPages,func(c context.Context,end int64)([]Bar,error){
+	return coverRecoveryAnchor(withHistoryEndpoint(ctx),anchor,recoveryMaxPages,func(c context.Context,end int64)([]Bar,error){
 		if end==0 {return h.FreshKlines(c,symbol,interval,1000)}
 		// History is a direct vendor request. The vendor cursor contract may
 		// be undeclared: require the returned page to contain the boundary.
