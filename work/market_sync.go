@@ -43,6 +43,9 @@ func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify b
 			continue
 		}
 		a.quotes[t.Symbol] = t
+		if market.MarketTraceEnabled(t.Symbol,"")&&(previous.Last!=t.Last||previous.ExchangeTime!=t.ExchangeTime){
+			market.TraceMarket(market.MarketTraceRecord{Kind:"quote_applied",Symbol:t.Symbol,At:now.UnixMilli(),EventAt:t.ExchangeTime,Price:t.Last,Session:t.HubSession,Recovered:!notify})
+		}
 		if t.HubSession!="" && (t.ExchangeTime!=previous.ExchangeTime||t.Last!=previous.Last){
 			a.requestQuoteCandleRecovery(t,now.UnixMilli())
 		}
@@ -321,19 +324,25 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 		// Pending bootstrap gates formal analysis, not a valid live
 		// observation. It stays visibly provisional until verification.
 		frame:=epoch.vendorForming.Load()
-		out,changed,_:=marketVendorVisualBars(bars,frame,a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,market.IsUSStock(a.symbol)&&a.eth())
+		out,changed,reason:=marketVendorVisualBars(bars,frame,a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,market.IsUSStock(a.symbol)&&a.eth())
 		// A dedicated Hub preview comes from the same candle subscription
 		// and has already passed the Hub's trade-time/calendar fence. It is
 		// not the independent watchlist quote. Advance only an existing
 		// eligible bucket, and only when it is strictly newer than both
 		// the changed vendor cut and the latest forming-frame receipt.
 		// Never infer O/V, create a bucket or mutate authoritative rows.
+		pricePreview:=a.share.pricePreview.Load()
 		if market.IsUSStock(a.symbol){
-			if b,ok:=marketVendorPricePreview(out[len(out)-1],frame,a.share.pricePreview.Load(),a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth());ok{
+			if b,ok:=marketVendorPricePreview(out[len(out)-1],frame,pricePreview,a.share.closedThrough,epoch.vendorTailChangedAt,a.intervalMs(),now,a.eth());ok{
 				if !changed{out=slices.Clone(out)}
 				out[len(out)-1]=b
 				changed=true
 			}
+		}
+		if market.MarketTraceEnabled(a.symbol,a.interval){
+			base,visual:=last,out[len(out)-1]
+			q:=a.quotes[a.symbol]
+			market.TraceMarket(market.MarketTraceRecord{Kind:"projection",Symbol:a.symbol,Period:a.interval,Now:now,EventAt:q.ExchangeTime,Price:q.Last,Session:q.HubSession,Bar:&base,Visual:&visual,Frame:frame,Preview:pricePreview,ClosedThrough:a.share.closedThrough,VerifiedAt:epoch.vendorTailChangedAt,ETH:a.eth(),Changed:changed,Reason:reason})
 		}
 		return out,changed
 	}

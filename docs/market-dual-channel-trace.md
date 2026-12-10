@@ -1,0 +1,56 @@
+# Quote / candle dual-channel capture and replay
+
+This diagnostic is opt-in, captures actual existing OpenBar subscriptions, and
+does not alter market routing, OHLCV rules, or create extra subscriptions.
+It records normalized incoming quote/candle/price-preview fields, local receipt
+time, a process-local connection number and wire sequence, accepted quote,
+forming callback, preview callback, and the exact inputs/outputs of the vendor
+visual projection. It never records headers, tokens, account IDs or URLs.
+Capture is bounded (100,000 records, queue of 2,048). Nonzero Dropped means
+the result may be incomplete. Use a new filename for each capture.
+
+## macOS
+
+Quit all existing OpenBar processes first. Unzip the diagnostic candidate,
+then run the actual binary from Terminal (adjust the app path if necessary):
+
+```sh
+OPENBAR_MARKET_TRACE_FILE="$HOME/Desktop/soxl-$(date +%Y%m%d-%H%M%S).jsonl" \
+OPENBAR_MARKET_TRACE_SYMBOL="US:SOXL" \
+OPENBAR_MARKET_TRACE_PERIOD="1m" \
+/Applications/OpenBar.app/Contents/MacOS/OpenBar
+```
+
+Keep the existing Hub unchanged, open SOXL 1m ETH and reproduce the lag.
+Capture about 60–120 seconds; quit normally. Share the JSONL file only if
+comfortable disclosing this symbol, timestamps and market prices. No token or
+account credentials are required. No capture runs by default.
+
+## Windows (PowerShell)
+
+```powershell
+$env:OPENBAR_MARKET_TRACE_FILE = "$HOME\Desktop\soxl-$((Get-Date).ToString('yyyyMMdd-HHmmss')).jsonl"
+$env:OPENBAR_MARKET_TRACE_SYMBOL = "US:SOXL"
+$env:OPENBAR_MARKET_TRACE_PERIOD = "1m"
+& "C:\path\to\OpenBar.exe"
+```
+
+## Replay
+
+From a matching diagnostic source checkout, run in work/:
+
+```sh
+OPENBAR_MARKET_REPLAY=/absolute/path/to/soxl.jsonl go test -run '^TestMarketCapturedProjectionReplay$' -v .
+go test -run '^TestMarketDualChannelSyntheticReplay$' -v .
+```
+
+The replay invokes production projection functions using each captured
+projection's canonical tail, immutable frame chain, dedicated preview,
+closed-through boundary, verified request cut and clock. It compares the
+visible tail and provisional flag with the recorded result, and counts quote
+changes with an unchanged visual tail. This is projection replay, not a
+complete UI/WebSocket simulator. Raw ingress records allow separate analysis
+of missing or rejected events. Equal-second exchange events and local
+millisecond receipt cuts are not the same ordering domain; the synthetic test
+documents one possible existing failure mechanism, not proof of the actual
+SOXL incident. No actual authenticated trace was available in CI.

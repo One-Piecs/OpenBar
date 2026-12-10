@@ -134,6 +134,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				Forming:func(b market.Bar,at int64){
 					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&epoch.endpointCurrent()&&ctx.Err()==nil{
 						a.publishVendorForming(ctx,f,epoch,b,at)
+						if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"forming_received",Symbol:sym,Period:iv,At:at,Bar:&b})}
 						if b.T>0&&b.V>0{
 							epoch.candles.observe(market.CandlePricePreview{T:b.T,Session:b.Session,HasTradeActivity:true},at)
 						}
@@ -161,7 +162,10 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						})
 					})
 				},
-				Preview:func(p market.CandlePricePreview){if f.marketSource.Load().endpointCurrent(){a.publishCandlePreview(ctx,f,iv,p)}},
+				Preview:func(p market.CandlePricePreview){if f.marketSource.Load().endpointCurrent(){
+					a.publishCandlePreview(ctx,f,iv,p)
+					if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"preview_received",Symbol:sym,Period:iv,Preview:&p})}
+				}},
 				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
 				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows)},
 				Integrity:func(n market.CandleIntegrityNotice){

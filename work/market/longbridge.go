@@ -1036,6 +1036,8 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 	timer := time.AfterFunc(12*time.Second, stop)
 	defer timer.Stop()
 	var wire hubWireState
+	var traceConnection uint64
+	if traceConfig.path!=""&&traceConfig.symbol!=""{traceConnection=traceConnections.Add(1)}
 	announced:=false
 	for {
 		_, msg, err := conn.Read(readctx)
@@ -1046,6 +1048,7 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		if err = json.Unmarshal(msg, &envelope); err != nil {
 			return err
 		}
+		if traceConnection!=0{traceHubFrame(request,traceConnection,envelope,msg,time.Now().UnixMilli())}
 		if err = wire.accept(envelope); err != nil {
 			return err
 		}
