@@ -23,3 +23,10 @@
 5. 以 release/upstream-v017 的既有签名工作流发布；推送包含 [upstream-release] 的提交前确认所有门禁与变更说明。不启用 macOS Runner，不改写已发布标签。
 
 准备分支仅用于依赖预检和文档；不会触发正式发布，不更改应用版本、不改行情算法。最终发布时再更新版本号并重跑完整 CI。
+
+## 2026-12-10 release execution
+
+- User confirmed no issues with the latest externally tested candidate; detailed closed-bar reconciliation and a separate real-account embedded-Hub run remain unrecorded.
+- Hub v2.3.6 published from 13afbf9742d290a00b5d29eb698d2d5bc439705e. Release run 48515666360 passed; tag and Latest verified.
+- OpenBar official module upgrade run 48515824596 passed, including integration, race and both cross-builds. The actual generated dependency files and license inventory were committed in 615258f1be2553c55e30830719a63d9117ac434c. No other dependency version changed.
+- Release branch is a strict ancestor of the prepared candidate; advance without force. The existing release workflow runs reusable CI and signed packaging before publication. No market algorithm change in this release-trigger commit.
