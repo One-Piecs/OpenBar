@@ -33,3 +33,40 @@ func TestChanValidationOverlapAndExport(t *testing.T){
 	r:=chanValidationReport{Windows:[]chanValidationWindow{{Number:1,Baseline:got,Shadow:shadow}}}
 	if sheets:=chanValidationSheets(r);len(sheets)!=3{t.Fatal("report incomplete")}else if data,err:=buildXLSX(sheets);err!=nil||len(data)==0{t.Fatalf("export %v",err)}
 }
+
+func TestChanValidationRejectsMaintenanceWindowWithDiagnostic(t *testing.T) {
+	start := chanTimeFixture(t, "2026-12-10T00:53:00Z")
+	bars := make([]market.Bar, 1004)
+	for i := range bars {
+		bars[i] = market.Bar{T:start+int64(i)*60000,O:100,H:101,L:99,C:100,V:1}
+	}
+	ctx := chanForecastContext{Market:"us",Symbol:"US:AVGO",Interval:"1m",Source:"hub",Adjustment:"none"}
+	r := buildChanValidation(bars,ctx,"eth",false)
+	if r.Status != "invalid-input" || r.InputIssue == nil || r.InputIssue.Reason != "invalid-session-close" ||
+		r.InputIssue.Row != 8 || r.InputIssue.Bar.T != chanTimeFixture(t,"2026-12-10T01:00:00Z") || len(r.Windows) != 0 {
+		t.Fatalf("unexpected diagnostic: %+v / %+v",r,r.InputIssue)
+	}
+	if data,err := buildXLSX(chanValidationSheets(r)); err != nil || len(data)==0 { t.Fatalf("diagnostic export: %v",err) }
+	// Removing the synthetic maintenance bars here is a test fixture only;
+	// production continues to reject the original input.
+	eligible := append(append([]market.Bar(nil),bars[:7]...),bars[67:]...)
+	if issue:=chanValidationInvalidInput(eligible,func(b market.Bar)int64{v,_:=chanListedClose(ctx.Symbol,"eth",ctx.Interval,b.T);return v});issue!=nil { t.Fatalf("eligible rows rejected: %+v",issue) }
+}
+
+func TestChanValidationInputDiagnosticReasons(t *testing.T) {
+	first := market.Bar{T:60000,O:100,H:101,L:99,C:100,V:1}
+	second := first; second.T += 60000
+	avail := func(b market.Bar) int64 {return b.T+60000}
+	for _,tc := range []struct{name string; mutate func(*market.Bar); want string}{
+		{"invalid",func(b *market.Bar){b.H=math.NaN()},"invalid-ohlcv"},
+		{"duplicate",func(b *market.Bar){b.T=first.T},"duplicate-time"},
+		{"out of order",func(b *market.Bar){b.T=first.T-1000},"out-of-order"},
+	} {
+		t.Run(tc.name,func(t *testing.T){
+			b:=second;tc.mutate(&b)
+			issue:=chanValidationInvalidInput([]market.Bar{first,b},avail)
+			if issue==nil||issue.Row!=2||issue.Reason!=tc.want||issue.PreviousTime!=first.T{t.Fatalf("diagnostic %+v",issue)}
+		})
+	}
+	if issue:=chanValidationInvalidInput([]market.Bar{first,second},avail);issue!=nil{t.Fatalf("valid input rejected: %+v",issue)}
+}

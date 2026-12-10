@@ -38,12 +38,48 @@ type chanValidationReport struct {
 	First,Last int64
 	Hash uint64
 	Status string
+	InputIssue *chanValidationInputIssue
 	HigherInterval,HigherMethod string
 	HigherCount int
 	HigherHash uint64
 	Windows []chanValidationWindow
 }
 type chanValidationStats struct { Published,Completed,Wins int; MeanR,MeanPct float64 }
+
+// A rejected input is diagnostic only; the original bars are never repaired,
+// reordered, silently discarded or passed to the research simulator.
+type chanValidationInputIssue struct {
+	Reason string
+	Row int // 1-based index in the validation window
+	Bar market.Bar
+	PreviousTime int64
+}
+
+func chanValidationInvalidInput(bars []market.Bar, available func(market.Bar) int64) *chanValidationInputIssue {
+	// Preserve the original two-pass validation order and strictness.
+	for i, b := range bars {
+		reason := ""
+		switch {
+		case !chanBarValidOHLCV(b):
+			reason = "invalid-ohlcv"
+		case i > 0 && b.T == bars[i-1].T:
+			reason = "duplicate-time"
+		case i > 0 && b.T < bars[i-1].T:
+			reason = "out-of-order"
+		}
+		if reason != "" {
+			issue := &chanValidationInputIssue{Reason: reason, Row: i+1, Bar: b}
+			if i > 0 { issue.PreviousTime = bars[i-1].T }
+			return issue
+		}
+	}
+	for i, b := range bars {
+		if available(b) <= b.T {
+			return &chanValidationInputIssue{Reason: "invalid-session-close", Row: i+1, Bar: b}
+		}
+	}
+	return nil
+}
 
 // Research only. Reuse the production condition state machine, then
 // deliberately separate confirmation from the next-bar hypothetical fill.
@@ -152,12 +188,14 @@ func buildChanValidationContext(work context.Context,bars []market.Bar,ctx chanF
 	r.Warmup=max(60,len(bars)*40/100)
 	if len(bars)-r.Warmup<30{return r}
 	if market.IsListed(ctx.Symbol)&&ctx.Source!="hub"{r.Status="unverified-feed";return r}
-	for i,b:=range bars{if !chanBarValidOHLCV(b)||i>0&&b.T<=bars[i-1].T{r.Status="invalid-input";return r}}
 	available:=func(b market.Bar)int64{
 		if market.IsListed(ctx.Symbol){if t,ok:=chanListedClose(ctx.Symbol,session,ctx.Interval,b.T);ok{return t};return 0}
 		return chanBarAvailableAt(chanForecastBar{Bar:b},ctx.Interval)
 	}
-	for _,b:=range bars{if available(b)<=b.T{r.Status="invalid-input";return r}}
+	if issue := chanValidationInvalidInput(bars, available); issue != nil {
+		r.Status, r.InputIssue = "invalid-input", issue
+		return r
+	}
 	r.HigherInterval=chanHigherInterval(ctx.Market,ctx.Symbol,ctx.Interval)
 	if higherInput.Interval!=r.HigherInterval{higherInput=chanValidationHigherInput{}}
 	if len(higherInput.Rows)==0{

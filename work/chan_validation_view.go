@@ -10,6 +10,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func chanValidationStatusText(status string) string {
+	switch status {
+	case "invalid-input": return lang.T("输入校验失败")
+	case "insufficient-history": return lang.T("历史样本不足")
+	case "unverified-feed": return lang.T("行情来源未经核验")
+	case "cancelled": return lang.T("验证已取消")
+	case "unvalidated": return lang.T("历史研究已完成（尚未经前瞻验证）")
+	default: return status
+	}
+}
+
+func chanValidationIssueText(reason string) string {
+	switch reason {
+	case "invalid-ohlcv": return lang.T("K线 OHLCV 或时间戳无效")
+	case "duplicate-time": return lang.T("K线时间戳重复")
+	case "out-of-order": return lang.T("K线时间戳乱序")
+	case "invalid-session-close": return lang.T("无法匹配有效交易时段或收盘时间")
+	default: return reason
+	}
+}
+
 func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *series,ind *indicator){
 	chanCard(c,k,func(){
 		ui.Text(c,lang.T("CHAN 专项验证")).FontSize(12).FontWeight(600).TextColor(k.text)
@@ -53,10 +74,28 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 		if r==nil{return}
 		_,source,basis:=a.chanMarketIdentity()
 		if r.Context.Symbol!=a.symbol||r.Context.Interval!=a.interval||r.Old!=(ind.Params[0]!=0)||r.Context.Source!=source||r.Context.Adjustment!=basis||r.Session!=analysisSessionTag(a,a.symbol){return}
-		ui.Text(c,fmt.Sprintf("%s · %d K · %s",r.Context.Symbol,r.Count,r.Status)).FontSize(10.5).TextColor(t.TextMuted)
-		ui.Text(c,chanValidationTimestamp(r.First)+" – "+chanValidationTimestamp(r.Last)).FontSize(10.5).TextColor(t.TextMuted)
-		ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)
-		ui.Text(c,fmt.Sprintf("%s · %s · %d K",r.HigherInterval,r.HigherMethod,r.HigherCount)).FontSize(10.5).TextColor(t.TextMuted)
+		ui.Text(c,fmt.Sprintf("%s · %s · %d K",r.Context.Symbol,r.Context.Interval,r.Count)).FontSize(10.5).TextColor(t.TextMuted)
+		statusColor := t.TextMuted
+		if r.Status != "unvalidated" { statusColor = k.amber }
+		ui.Text(c,chanValidationStatusText(r.Status)).FontSize(11).FontWeight(600).TextColor(statusColor)
+		if r.Count > 0 {
+			ui.Text(c,chanValidationTimestamp(r.First)+" – "+chanValidationTimestamp(r.Last)).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		if issue := r.InputIssue; issue != nil {
+			ui.Text(c,chanValidationIssueText(issue.Reason)).FontSize(10.5).TextColor(k.amber)
+			ui.Text(c,lang.F("第 %d 根 · %s",issue.Row,chanValidationTimestamp(issue.Bar.T))).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c,lang.F("交易时段 %s · 行情源 %s",r.Session,r.Context.Source)).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Text(c,fmt.Sprintf("O %g · H %g · L %g · C %g · V %g",issue.Bar.O,issue.Bar.H,issue.Bar.L,issue.Bar.C,issue.Bar.V)).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		if r.Status != "unvalidated" {
+			ui.Text(c,lang.T("未生成历史验证结果，可导出诊断报告。")).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		if r.Status == "unvalidated" {
+			ui.Text(c,lang.T("固定三段、40%预热、单边费用5bp及滑点3bp；分钟核对限12个母K线。")).FontSize(10.5).TextColor(t.TextMuted)
+		}
+		if r.Status == "unvalidated" && r.HigherInterval != "" {
+			ui.Text(c,fmt.Sprintf("%s · %s · %d K",r.HigherInterval,r.HigherMethod,r.HigherCount)).FontSize(10.5).TextColor(t.TextMuted)
+		}
 		for _,w:=range r.Windows{
 			ui.Text(c,lang.F("高周期可用 %d · 不可用 %d",w.HigherReady,w.HigherUnavailable)).FontSize(10.5).TextColor(t.TextMuted)
 			chanDivider(c,k)
@@ -68,7 +107,9 @@ func(a *application)watchChanValidation(c *ui.Context,t *ui.Theme,k palette,s *s
 				if x.Completed<30{ui.Text(c,lang.T("完成样本不足30")).FontSize(10.5).TextColor(k.amber)}
 			}
 		}
-		ui.Text(c,lang.T("历史固定规则研究，不是独立前瞻证据，不启用趋势过滤。")).FontSize(10.5).TextColor(t.TextMuted)
+		if r.Status == "unvalidated" {
+			ui.Text(c,lang.T("历史固定规则研究，不是独立前瞻证据，不启用趋势过滤。")).FontSize(10.5).TextColor(t.TextMuted)
+		}
 		if ui.Button(c.Key("chan-validation-export"),lang.T("导出CHAN验证报告")).Clicked(){
 			data,err:=buildXLSX(chanValidationSheets(*r))
 			if err==nil{
@@ -85,6 +126,16 @@ func chanValidationSheets(r chanValidationReport)[]xlsxSheet{
 	meta:=xlsxSheet{Name:"Method",Rows:[][]any{
 		{"Protocol",r.Protocol},{"Symbol",r.Context.Symbol},{"Interval",r.Context.Interval},{"Source",r.Context.Source},{"Adjustment",r.Context.Adjustment},{"Session",r.Session},{"Old pen",fmt.Sprint(r.Old)},{"Model",r.Model},{"Analysis",r.Analysis},{"Parameters",r.Parameters},{"Regime",r.Regime},{"Bars",r.Count},{"Warmup",r.Warmup},{"First UTC",chanValidationTimestamp(r.First)},{"Last UTC",chanValidationTimestamp(r.Last)},{"Input fingerprint",fmt.Sprintf("%016x",r.Hash)},{"Fee bps per side",r.Costs.FeeBPS},{"Slippage bps per side",r.Costs.SlipBPS},{"Status",r.Status},{"Higher interval",r.HigherInterval},{"Higher method",r.HigherMethod},{"Higher count",r.HigherCount},{"Higher fingerprint",fmt.Sprintf("%016x",r.HigherHash)},{"Limitations","Fixed historical folds; higher votes only with completed same-source inputs; minute resolution requires same Hub feed and full parent OHLC; max 12 requests; no portfolio P&L; not prospective evidence."},
 	}}
+	if issue := r.InputIssue; issue != nil {
+		// Text preserves NaN/Inf from rejected OHLCV without writing invalid
+		// numeric cells. The report is not a reconstructed or repaired series.
+		b := issue.Bar
+		meta.Rows = append(meta.Rows, []any{"Input issue",issue.Reason}, []any{"Rejected row (1-based)",issue.Row},
+			[]any{"Rejected UTC",chanValidationTimestamp(b.T)}, []any{"Rejected Unix ms",fmt.Sprint(b.T)},
+			[]any{"Rejected open",fmt.Sprint(b.O)}, []any{"Rejected high",fmt.Sprint(b.H)},
+			[]any{"Rejected low",fmt.Sprint(b.L)}, []any{"Rejected close",fmt.Sprint(b.C)}, []any{"Rejected volume",fmt.Sprint(b.V)},
+			[]any{"Previous Unix ms (0 if not recorded)",fmt.Sprint(issue.PreviousTime)})
+	}
 	summary:=xlsxSheet{Name:"Folds",Rows:[][]any{{"Fold","Variant","Start index","End index","Candidates","Completed","Positive net R","Mean net R","Mean net return %","Neutral","Unavailable","Higher ready","Higher unavailable"}}}
 	outcomes:=xlsxSheet{Name:"Outcomes",Rows:[][]any{{"Fold","Variant","Publication index","Side","Condition index","Entry index","Exit index","Status","Entry","Exit","Net R","Net return %","Zone low","Zone high","Trigger","Stop","T1","T2","Minute status","Minute reason","Minute start UTC ms","Minute raw price"}}}
 	for _,w:=range r.Windows{
