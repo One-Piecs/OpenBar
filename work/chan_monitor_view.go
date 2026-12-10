@@ -16,8 +16,7 @@ func(a *application)watchChanMonitor(c *ui.Context,t *ui.Theme,k palette){
 		ui.Text(c,lang.T("CHAN 自选监测")).FontSize(12).FontWeight(600).TextColor(k.text)
 		syms:=chanWatchSymbols(a.watchedSymbols())
 		key:=a.chanMonitorKey(syms)
-		m:=a.chanMonitor
-		if m!=nil&&(m.Key!=key||!m.Scope.Current()||a.replay.active){a.stopChanMonitor();m=nil}
+		m:=a.currentChanMonitor(syms)
 		if m==nil{
 			if ui.Button(c.Key("chan-monitor-start"),lang.T("启动自选监测")).Clicked()&&!a.replay.active&&len(syms)>0{
 				m=&chanWatchMonitor{Key:key,Interval:a.interval,Scope:&market.ChartEndpointScope{}}
@@ -42,39 +41,7 @@ func(a *application)watchChanMonitor(c *ui.Context,t *ui.Theme,k palette){
 				for _,p:=range row.Plans{if p.valid(){ui.Text(c,chanReadableSide(p.Side)+" · "+lang.T(chanForecastSnapshotStatus(p.Status))).FontSize(10.5).TextColor(t.TextMuted)}}
 			}
 		}
-		if m.Busy{return}
-		if wait:=time.Until(m.Next);wait>0{c.After(wait);return}
-		requests:=a.chanMonitorRequests(syms,m)
-		previous:=slices.Clone(m.Rows)
-		ctx,cancel:=context.WithCancel(context.Background())
-		m.Cancel,m.Busy=cancel,true
-		clock:=a.clock
-		a.spawn(func(){
-			defer cancel()
-			rows:=make([]chanWatchRow,0,len(requests))
-			for _,req:=range requests{
-				if ctx.Err()!=nil{return}
-				var prev chanWatchRow
-				for _,r:=range previous{if r.Symbol==req.Context.Symbol{prev=r;break}}
-				rows=append(rows,loadChanMonitor(ctx,req,prev,clock))
-			}
-			a.post(func(){
-				if a.chanMonitor!=m{return}
-				if !a.set.ChanPricePane||a.replay.active||!a.hasVisibleChanIndicator()||m.Key!=a.chanMonitorKey(chanWatchSymbols(a.watchedSymbols()))||!m.Scope.Current(){a.stopChanMonitor();return}
-				m.Rows,m.Busy,m.Next=rows,false,time.Now().Add(chanMonitorPoll)
-				m.Cancel=nil
-				if !m.Notices{return}
-				for _,row:=range rows{
-					for _,e:=range row.Events{
-						label:=lang.T("已触发")
-						if e.Kind=="target1"{label=lang.T("第一止盈已到")}else if e.Kind=="ended"{label=lang.T(chanForecastSnapshotReason(e.Reason))}
-						msg:=fmt.Sprintf("%s · %s · %s",a.tickerName(row.Symbol),m.Interval,label)
-						a.notify(msg,"")
-						a.notifyDesktop(lang.T("CHAN 自选预判通知"),msg)
-					}
-				}
-			})
-		})
+
 	})
 }
 
@@ -84,4 +51,54 @@ func chanReadableSide(side string) string {
 	case "short": return lang.T("做空")
 	default: return lang.T("方向待明")
 	}
+}
+
+// currentChanMonitor is called by the visible controls and the independent
+// dock frame driver. The selected workspace page is deliberately irrelevant.
+func (a *application) currentChanMonitor(syms []string) *chanWatchMonitor {
+	m:=a.chanMonitor
+	if m!=nil&&(!a.set.ChanPricePane||a.replay.active||!a.hasVisibleChanIndicator()||m.Key!=a.chanMonitorKey(syms)||!m.Scope.Current()) {
+		a.stopChanMonitor()
+		return nil
+	}
+	return m
+}
+
+func (a *application) tickChanMonitor(c *ui.Context) {
+	syms:=chanWatchSymbols(a.watchedSymbols())
+	m:=a.currentChanMonitor(syms)
+	if m==nil{return}
+	if m.Busy{return}
+	if wait:=time.Until(m.Next);wait>0{c.After(wait);return}
+	requests:=a.chanMonitorRequests(syms,m)
+	previous:=slices.Clone(m.Rows)
+	ctx,cancel:=context.WithCancel(context.Background())
+	m.Cancel,m.Busy=cancel,true
+	clock:=a.clock
+	a.spawn(func(){
+		defer cancel()
+		rows:=make([]chanWatchRow,0,len(requests))
+		for _,req:=range requests{
+			if ctx.Err()!=nil{return}
+			var prev chanWatchRow
+			for _,r:=range previous{if r.Symbol==req.Context.Symbol{prev=r;break}}
+			rows=append(rows,loadChanMonitor(ctx,req,prev,clock))
+		}
+		a.post(func(){
+			if a.chanMonitor!=m{return}
+			if !a.set.ChanPricePane||a.replay.active||!a.hasVisibleChanIndicator()||m.Key!=a.chanMonitorKey(chanWatchSymbols(a.watchedSymbols()))||!m.Scope.Current(){a.stopChanMonitor();return}
+			m.Rows,m.Busy,m.Next=rows,false,time.Now().Add(chanMonitorPoll)
+			m.Cancel=nil
+			if !m.Notices{return}
+			for _,row:=range rows{
+				for _,e:=range row.Events{
+					label:=lang.T("已触发")
+					if e.Kind=="target1"{label=lang.T("第一止盈已到")}else if e.Kind=="ended"{label=lang.T(chanForecastSnapshotReason(e.Reason))}
+					msg:=fmt.Sprintf("%s · %s · %s",a.tickerName(row.Symbol),m.Interval,label)
+					a.notify(msg,"")
+					a.notifyDesktop(lang.T("CHAN 自选预判通知"),msg)
+				}
+			}
+		})
+	})
 }

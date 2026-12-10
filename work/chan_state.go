@@ -71,6 +71,7 @@ type chanSeriesState struct {
 type chanCellState struct {
 	chanWorkCtx context.Context
 	chanWorkCancel context.CancelFunc
+	chanWorkspacePage chanWorkspacePage // view-only, per chart cell; zero is overview
 	chanShort        bool
 	chanShowPlan     bool    // false: forward forecast (default); true: frozen trade plan
 	chanForecastPick int     // 0: follow forecast direction, 1: long, -1: short

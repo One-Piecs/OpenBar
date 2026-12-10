@@ -45,6 +45,32 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 			col.BorderWidth(1, 0, 0, 0).BorderColor(k.line)
 		}
 		col.Children(func() {
+			switch a.chanWorkspacePage.normalized() {
+			case chanWorkspaceStructure:
+				a.watchChanBiasCard(c,t,k,bias)
+				a.watchChanCenterCard(c,t,k,series.structure)
+				a.watchChanLinkedPeriods(c,t,k,series,ind)
+				a.watchChanStructureHistory(c,t,k,series)
+				a.watchChanScenarios(c,t,k,series)
+			case chanWorkspaceTracking:
+				chanCard(c,k,func(){
+					ui.Text(c,lang.T("预判跟踪")).FontSize(12).FontWeight(600).TextColor(k.text)
+					a.watchChanForecastHistory(c,t,k,series)
+					a.watchChanForecastJournal(c,t,k,series)
+					a.watchChanDirection(c,t,k,series)
+				})
+				a.watchChanMonitor(c,t,k)
+			case chanWorkspaceResearch:
+				a.watchChanValidation(c,t,k,series,ind)
+				if series.planReady {
+					a.watchChanCalibrationCard(c,t,k,series.calibration)
+				} else {
+					chanCard(c,k,func(){
+						ui.Text(c,lang.T("历史校准")).FontSize(12).FontWeight(600).TextColor(k.text)
+						ui.Text(c,lang.T("正在计算计划")).FontSize(10.5).TextColor(t.TextMuted)
+					})
+				}
+			default:
 			// Subordinate section header + compact mode switch (预判 | 计划).
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, lang.T("缠论分析")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).SingleLine()
@@ -85,23 +111,11 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 				}
 			})
 
-			// Card 2: Combined confluence context.
-			a.watchChanConfluenceCard(c, t, k, series)
-			a.watchChanLinkedPeriods(c,t,k,series,ind)
-			a.watchChanScenarios(c,t,k,series)
-
-			// Card 3: Structural bias with ratio bar and 2x2 factor tiles.
-			a.watchChanBiasCard(c, t, k, bias)
-
-			// Card 4: Latest segment center counts and ZG/ZD levels.
-			a.watchChanCenterCard(c, t, k, series.structure)
-			a.watchChanStructureHistory(c,t,k,series)
-			a.watchChanValidation(c,t,k,series,ind)
-
-			// Card 5: Historical calibration outcomes.
-			if series.planReady {
-				a.watchChanCalibrationCard(c, t, k, series.calibration)
+			// Overview keeps current judgment, levels and confluence first.
+			a.watchChanConfluenceCard(c,t,k,series)
+			a.watchChanBiasCard(c,t,k,bias)
 			}
+
 		})
 		return true
 	}
@@ -212,23 +226,6 @@ func (a *application) watchChanForecastCard(c *ui.Context, t *ui.Theme, k palett
 			}
 		}
 	}
-	if len(series.forecastHistory) > 0 {
-		if ui.Button(c.Key("chan-forecast-history"), lang.F("方案历史（%d）", len(series.forecastHistory))).Clicked() {
-			series.forecastHistoryOpen = !series.forecastHistoryOpen
-		}
-		if series.forecastHistoryOpen {
-			for i := len(series.forecastHistory) - 1; i >= 0; i-- {
-				record := series.forecastHistory[i]
-				side := record.selectedSide()
-				created := time.UnixMilli(record.Created).In(a.set.Chart.loc()).Format("01-02 15:04")
-				ui.Text(c, lang.F("生成 %s · %s · %s", created, lang.T(chanForecastSnapshotStatus(record.Status)), lang.T(chanForecastSnapshotReason(record.Reason)))).FontSize(10.5).TextColor(t.TextMuted)
-				ui.Text(c, lang.F("入场 %s–%s · 止损 %s · 止盈 %s / %s", a.priceText(a.symbol, side.ZoneLow), a.priceText(a.symbol, side.ZoneHigh), a.priceText(a.symbol, side.InvalidationPrice), a.priceText(a.symbol, side.Targets[0].Price), a.priceText(a.symbol, side.Targets[1].Price))).FontSize(10.5).TextColor(t.TextMuted)
-			}
-		}
-	}
-
-	a.watchChanForecastJournal(c,t,k,series)
-	a.watchChanDirection(c,t,k,series)
 
 	if fresh && forecast.Status == "ready" && forecast.Direction != "neutral" {
 		if activeSide, ok := a.activeChanForecastSide(forecast); ok {
@@ -643,4 +640,23 @@ func (a *application) watchChanCalibrationCard(c *ui.Context, t *ui.Theme, k pal
 			})
 		}
 	})
+}
+
+// Tracking page reuses the original immutable forecast history.
+func (a *application) watchChanForecastHistory(c *ui.Context,t *ui.Theme,k palette,series *series){
+	if len(series.forecastHistory) > 0 {
+		if ui.Button(c.Key("chan-forecast-history"), lang.F("方案历史（%d）", len(series.forecastHistory))).Clicked() {
+			series.forecastHistoryOpen = !series.forecastHistoryOpen
+		}
+		if series.forecastHistoryOpen {
+			for i := len(series.forecastHistory) - 1; i >= 0; i-- {
+				record := series.forecastHistory[i]
+				side := record.selectedSide()
+				created := time.UnixMilli(record.Created).In(a.set.Chart.loc()).Format("01-02 15:04")
+				ui.Text(c, lang.F("生成 %s · %s · %s", created, lang.T(chanForecastSnapshotStatus(record.Status)), lang.T(chanForecastSnapshotReason(record.Reason)))).FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c, lang.F("入场 %s–%s · 止损 %s · 止盈 %s / %s", a.priceText(a.symbol, side.ZoneLow), a.priceText(a.symbol, side.ZoneHigh), a.priceText(a.symbol, side.InvalidationPrice), a.priceText(a.symbol, side.Targets[0].Price), a.priceText(a.symbol, side.Targets[1].Price))).FontSize(10.5).TextColor(t.TextMuted)
+			}
+		}
+	}
+
 }

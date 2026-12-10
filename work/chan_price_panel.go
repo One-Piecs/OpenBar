@@ -71,6 +71,7 @@ func (a *application) chanPriceSplitter(c *ui.Context, k palette, w float32) {
 
 func (a *application) toggleChanPricePane() {
 	a.set.ChanPricePane = !a.set.ChanPricePane
+	if !a.set.ChanPricePane { a.stopChanMonitor() }
 	a.save()
 }
 
@@ -103,15 +104,21 @@ func (a *application) chanPricePanel(c *ui.Context, t *ui.Theme, k palette) {
 			}
 		})
 		if !a.hasVisibleChanIndicator() {
+			a.stopChanMonitor()
 			ui.Column(c.Key("chan-price-empty")).Grow(1).FillWidth().Padding(24, 18).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Text(c, lang.T("请为当前图表启用缠论指标")).FontSize(12.5).TextColor(t.TextMuted).TextAlign(ui.Center)
 			})
 		} else {
-			ui.Scroll(c.Key("chan-price-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-				a.watchChanMonitor(c,t,k)
+			a.watchChanWorkspaceTabs(c,t,k)
+			// Per-page scroll identity avoids carrying a deep scroll offset into
+			// another page. The selected tab never owns the analysis state.
+			ui.Scroll(c.Key("chan-price-scroll-"+a.chanWorkspacePage.key())).Grow(1).FillWidth().MinHeight(0).Children(func() {
 				a.watchChanDetail(c, t, k, false)
 			})
+			// Drive the existing monitor once per visible dock frame, even
+			// when its controls are on a different page.
+			a.tickChanMonitor(c)
 		}
 		if bottom {
 			a.analysisDockSplitter(c, k, "chan")

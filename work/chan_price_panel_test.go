@@ -271,3 +271,25 @@ func TestChanDetailLauncherVisibility(t *testing.T) {
 		t.Fatal("hidden Chan must not expose launcher")
 	}
 }
+
+func TestChanWorkspacePagesPreserveDock(t *testing.T) {
+	a:=withIndicators("chan")
+	a.file=filepath.Join(t.TempDir(),"settings.json")
+	a.set.Chart.WatchDetail=false
+	tt:=newTester(a,true)
+	openChanPriceDock(t,tt,a,"价位")
+	tt.Frame();tt.Frame()
+	ind:=a.findIndicatorByKind("chan")
+	before:=a.seriesFor(ind).chanSeriesState
+	for _,tc:=range []struct{tab,visible string; page chanWorkspacePage}{
+		{"结构","历史信号与中枢",chanWorkspaceStructure},
+		{"跟踪","方向计分板 · 未来12根收盘K线",chanWorkspaceTracking},
+		{"研究","CHAN 专项验证",chanWorkspaceResearch},
+		{"总览","后续走势预判",chanWorkspaceOverview},
+	}{
+		click(t,tt,tc.tab);tt.Frame();tt.Frame()
+		if a.chanWorkspacePage!=tc.page||!tt.HasText(tc.visible){t.Fatalf("page %s not rendered",tc.tab)}
+		if a.seriesFor(ind).chanSeriesState!=before||!a.set.ChanPricePane||!chanShowCallouts(ind.Params){t.Fatal("page switch reset analysis or dock")}
+	}
+	if chanWorkspacePage(255).key()!="overview"{t.Fatal("invalid tab must fall back to overview")}
+}
