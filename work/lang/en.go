@@ -34,6 +34,7 @@ var en = map[string]string{
 	"缠论结构":              "Chan structures", "笔规则": "Stroke rules", "新笔": "New strokes", "老笔": "Old strokes",
 	"显示分型": "Show fractals", "显示笔": "Show strokes", "显示线段": "Show segments", "显示笔中枢": "Show stroke centers", "显示线段中枢": "Show segment centers",
 	"显示类三买卖": "Show third buy/sell candidates", "类三买候选": "Third buy candidate", "类三卖候选": "Third sell candidate",
+	"显示力度减弱与背驰": "Show momentum weakening and divergence", "顶部力度减弱": "Upside weakening", "底部力度减弱": "Downside weakening", "顶背驰信号": "Bearish divergence", "底背驰信号": "Bullish divergence",
 	"缠论价位面板": "Chan levels panel",
 	"缠论预判策略": "Chan Outlook Strategy",
 	"正在计算缠论历史回测…": "Calculating historical Chan backtest…",

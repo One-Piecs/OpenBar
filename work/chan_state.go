@@ -1,11 +1,15 @@
 package main
 
-import "candle/market"
+import (
+	"candle/chanlun"
+	"candle/market"
+)
 
 // chanSeriesState contains Chan-only runtime state, allocated on first CHAN use.
 // Once allocated, it stays with the series for its existing lifetime.
 type chanSeriesState struct {
 	structure                chanChart
+	divergenceSignals        []chanlun.DivergenceSignal
 	bias                     chanBias
 	evidence                 chanConfluence
 	higher                   chanHigher
@@ -72,5 +76,6 @@ func (s *chanSeriesState) updateChanStructure(bars []market.Bar, old bool) {
 	s.chanInputHash = analysisBarsHash(bars)
 	s.chanPrefixHash = analysisBarsHash(bars[:max(0,len(bars)-1)])
 	s.structure = analyzeChan(bars, old)
+	s.divergenceSignals = chanlun.DivergenceSignals(bars, s.structure)
 	s.bias = assessChan(bars, s.structure)
 }
