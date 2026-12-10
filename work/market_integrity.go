@@ -25,6 +25,7 @@ func (w *marketBarWatermark) safe(rows []market.Bar, cut uint64) []market.Bar { 
 type marketRecoveryState struct {
 	recoveryAnchor atomic.Int64
 	integrity marketCandleIntegrity
+	watermark marketBarWatermark
 }
 
 func(f *sharedFeed) recoveryAt(epoch *marketSourceEpoch) *marketRecoveryState {

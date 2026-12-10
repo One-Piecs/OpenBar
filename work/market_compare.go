@@ -21,7 +21,6 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 	}
 	var mu sync.Mutex
 	var epoch *marketSourceEpoch
-	var watermark marketBarWatermark
 	seed:=func(s market.ChartSource,bars []market.Bar,_ bool,endpoint *market.ChartEndpointScope){
 		mu.Lock()
 		defer mu.Unlock()
@@ -40,7 +39,7 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 	apply:=func(token *marketSourceEpoch,bars []market.Bar,rev uint64){
 		a.post(func(){
 			if !alive()||cs.marketSource!=token||!token.endpointCurrent(){return}
-			safe:=watermark.safe(bars,rev)
+			safe:=token.watermark.safe(bars,rev)
 			if len(safe)>0{cs.Bars,_=merge(cs.Bars,safe)}
 		})
 	}
@@ -52,7 +51,7 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 		for{
 			select{case <-ctx.Done():return;case <-tick.C:case <-repair:}
 			mu.Lock()
-			token,rev:=epoch,watermark.version()
+			token,rev:=epoch,epoch.watermark.version()
 			mu.Unlock()
 			if token.source!=market.ChartHub{continue}
 			query,cancel:=context.WithTimeout(token.endpoint.Context(ctx),20*time.Second)
@@ -63,7 +62,7 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 				a.post(func(){
 					if !alive()||cs.marketSource!=token||!token.endpointCurrent(){return}
 					if !marketRecoveryOverlaps(cs.Bars,got){cs.Bars=slices.Clone(got);cs.AtStart=len(got)<1000;return}
-					safe:=watermark.safe(got,rev)
+					safe:=token.watermark.safe(got,rev)
 					if len(safe)>0{cs.Bars,_=merge(cs.Bars,safe)}
 				})
 			}
@@ -79,16 +78,16 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 				mu.Lock()
 				defer mu.Unlock()
 				if epoch.source!=s||ctx.Err()!=nil||!epoch.endpointCurrent(){return}
-				watermark.mark(b.T)
-				apply(epoch,[]market.Bar{b},watermark.version())
+				epoch.watermark.mark(b.T)
+				apply(epoch,[]market.Bar{b},epoch.watermark.version())
 			},
 			SwitchEpoch:seed,
 			Repair:requestRepair,
 			Correction:func(bars []market.Bar){
 				mu.Lock();defer mu.Unlock()
 				if epoch.source!=market.ChartHub||ctx.Err()!=nil||!epoch.endpointCurrent(){return}
-				for _,b:=range bars{watermark.mark(b.T)}
-				apply(epoch,bars,watermark.version())
+				for _,b:=range bars{epoch.watermark.mark(b.T)}
+				apply(epoch,bars,epoch.watermark.version())
 			},
 			Integrity:func(market.CandleIntegrityNotice){requestRepair()},
 		})

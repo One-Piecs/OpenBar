@@ -59,3 +59,20 @@ func TestMarketRecoveryStateIsolatedBySourceGeneration(t *testing.T){
 	if !old.integrity.uncertain()||!next.integrity.uncertain()||next.recoveryAnchor.Load()!=120_000{t.Fatal("old response affected replacement recovery")}
 	if f.recoveryAt(next)!=&next.marketRecoveryState||f.recoveryAt(nil)!=&f.marketRecoveryState{t.Fatal("recovery owner mismatch")}
 }
+
+
+func TestMarketRecoveryWatermarkBelongsToRetainedSeries(t *testing.T){
+	f:=&sharedFeed{}
+	old:=f.beginMarketSource(market.ChartHub)
+	old.watermark.mark(60_000)
+	cut:=old.watermark.version()
+	next:=f.beginMarketSource(market.ChartHub)
+	if next.watermark.version()!=0{t.Fatal("new generation inherited old watermark")}
+	nextCut:=next.watermark.version()
+	old.watermark.mark(120_000)
+	row:=market.Bar{T:120_000,O:100,H:102,L:99,C:101,V:20}
+	if len(old.watermark.safe([]market.Bar{row},cut))!=0{t.Fatal("old push fence lost")}
+	if got:=next.watermark.safe([]market.Bar{row},nextCut);len(got)!=1||got[0]!=row{t.Fatal("retired push suppressed new endpoint history")}
+	next.watermark.mark(row.T)
+	if len(next.watermark.safe([]market.Bar{row},nextCut))!=0{t.Fatal("new push lost protection")}
+}

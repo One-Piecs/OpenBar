@@ -62,9 +62,8 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	if err != nil {
 		return
 	}
-	var recovery marketBarWatermark
 	if lb, ok := feed.(market.ChartFeed); ok {
-		go a.reconcileMarketBars(ctx, f, lb, sym, iv, &recovery)
+		go a.reconcileMarketBars(ctx, f, lb, sym, iv)
 		// Verify the recent closed tail soon after initial cache-first seed.
 		if initialSource!=nil&&initialSource.source==market.ChartHub{
 			select{case f.previewRecovery<-struct{}{}:default:}
@@ -77,7 +76,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			heard.Store(true)
 			sourceEpoch:=f.marketSource.Load()
 			state:=f.recoveryAt(sourceEpoch)
-			recovery.mark(bar.T)
+			state.watermark.mark(bar.T)
 			a.post(func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
 					return
@@ -164,7 +163,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				},
 				Preview:func(p market.CandlePricePreview){if f.marketSource.Load().endpointCurrent(){a.publishCandlePreview(ctx,f,iv,p)}},
 				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
-				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows,&recovery)},
+				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows)},
 				Integrity:func(n market.CandleIntegrityNotice){
 					epoch:=f.marketSource.Load()
 					if ctx.Err()!=nil||epoch==nil||epoch.source!=market.ChartHub||!epoch.endpointCurrent(){return}

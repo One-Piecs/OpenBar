@@ -11,13 +11,14 @@ import (
 
 // A periodic pull catches a missing final push even while the WS stays open.
 // Recovery on focus/restore checks the full recent page. Hub owns rate limits.
-func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb market.ChartFeed, sym, iv string, watermark *marketBarWatermark) {
+func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb market.ChartFeed, sym, iv string) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	// Keep repairing even when the final preview was the last push.
 	healthTick:=time.NewTicker(5*time.Second)
 	defer healthTick.Stop()
 	var lastAnchor int64
+	var lastAnchorEpoch *marketSourceEpoch
 	var lastAnchorAttempt time.Time
 	var lastPendingEpoch *marketSourceEpoch
 	var lastPendingAttempt time.Time
@@ -79,6 +80,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			if lastPendingEpoch==sourceEpoch&&time.Since(lastPendingAttempt)<30*time.Second{continue}
 			lastPendingEpoch,lastPendingAttempt=sourceEpoch,time.Now()
 		}
+		watermark := &sourceEpoch.watermark
 		rev := watermark.version()
 		integrityCut:=sourceEpoch.integrity.version()
 		requestedAt:=time.Now().UnixMilli()
@@ -88,10 +90,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			now:=time.Now()
 			// Rapid preview events must not turn an unavailable history
 			// entitlement into a five-page retry every few seconds.
-			if lastAnchor==anchor && now.Sub(lastAnchorAttempt)<time.Minute {
+			if lastAnchorEpoch==sourceEpoch && lastAnchor==anchor && now.Sub(lastAnchorAttempt)<time.Minute {
 				continue
 			}
-			lastAnchor,lastAnchorAttempt=anchor,now
+			lastAnchorEpoch,lastAnchor,lastAnchorAttempt=sourceEpoch,anchor,now
 			timeout=45*time.Second
 		} else {
 			lastAnchor=0
@@ -293,9 +295,10 @@ func (a *application) marketHistoryUncertain()bool{
 // Apply Hub history revisions on the UI thread, never through onPrice or
 // checkIndicatorAlerts. A newer push received before the UI consumes the
 // correction wins, as it does for an in-flight recovery snapshot.
-func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFeed,sym,iv string,rows []market.Bar,w *marketBarWatermark){
+func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFeed,sym,iv string,rows []market.Bar){
 	sourceEpoch:=f.marketSource.Load()
 	if sourceEpoch==nil || sourceEpoch.source!=market.ChartHub || !sourceEpoch.endpointCurrent(){return}
+	w := &sourceEpoch.watermark
 	for _,row:=range rows {w.mark(row.T)}
 	rev:=w.version()
 	a.post(func(){
