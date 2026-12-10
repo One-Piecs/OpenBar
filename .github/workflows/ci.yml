@@ -41,7 +41,7 @@ jobs:
       - name: Core Package Tests (Linux)
         if: runner.os == 'Linux'
         working-directory: work
-        run: go test -count=1 ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+        run: go test -count=1 ./chanlun ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
 
       - name: Market Data Correctness Gate
         working-directory: work
@@ -71,7 +71,7 @@ jobs:
       - name: Race Detector (core packages)
         if: runner.os != 'Windows'
         working-directory: work
-        run: go test -race -count=1 ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+        run: go test -race -count=1 ./chanlun ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
 
       - name: Wave Async & Bilingual Race Gate (macOS)
         if: runner.os == 'macOS'
