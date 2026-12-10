@@ -14,6 +14,15 @@
 - 以后合并上游时优先保持这些包的单向依赖和现有轻量接入点；通过 `TestEngineImportBoundaries`、现有行情/WAVE/Pine 门禁和重构基准验证。
 - 具体变更、性能实测、人工验收与局限见 [CHAN/WAVE 冻结验收](docs/chan-wave-refactor-acceptance.md)。
 
+## 2026-12-10 CHAN 功能冻结与发布前核验
+
+冻结源码 `500e6233f1c243da3ea2ce9d4a99c4ffdc687a68`，正式发布基线 `f007a136`（v0.17.0.202612102050），21个提交，74个文件，+3817/-120（包含测试、工具、翻译及文档）。本次冻结的上游共同祖先仍为 `892bbe0`；核验时上游 main 已前进至 `cb0160d`（13个新增提交），不纳入已验收版本。
+
+- CHAN 新增功能集中于 `work/chan*`、`work/chanlun/`；独立停靠由 `work/analysis_dock.go` 与既有 CHAN/WAVE 面板适配。工具菜单复用原有开关，未增加通用菜单框架。
+- 原有通用接入文件 app.go、view.go、layout.go、settings.go、analysis_replay.go、topbar.go 合计 +22/-10。market_chan.go +3/-3 是分析适配；`work/market/`、`work/wave/`、`work/pine/`、Go 依赖清单无变化。
+- 后续上游同步应单独评估 app.go、view.go、settings.go、lang/en.go 等重合文件以及 Bitget、新交易界面及指标拖拽对冻结行为的影响；不得把本次实机通过直接继承给未验收的上游合并。
+- 兼容与数据限制、Linux 微基准、实机确认范围、发布门禁见 [CHAN 功能冻结验收](docs/chan-signals-acceptance.md)。
+
 ## 当前基线元数据
 
 | 项目 | 值 |
