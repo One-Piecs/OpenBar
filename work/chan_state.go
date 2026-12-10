@@ -29,6 +29,9 @@ type chanSeriesState struct {
 	forecastHistory          []chanForecastSnapshot
 	forecastJournal []chanForecastSnapshot
 	forecastJournalOpen bool
+	journalLegacyOpen bool
+	journalTechOpen bool
+	directionTechOpen bool
 	directionBooks []chanDirectionBook
 	directionOpen bool
 	directionErr string
