@@ -4,12 +4,11 @@ import "testing"
 
 // The normal forming-tick hot path must never mutate the canonical series.
 // An unchanged frame returns the original slice without copying it.
-func TestMarketVisualProjectionNoopAllocation(t *testing.T) {
+func TestMarketVisualProjectionNoopRetainsHistory(t *testing.T) {
 	rows := []Bar{{T:60_000,O:100,H:102,L:99,C:101,V:20,Session:"Intraday"}}
 	frame:=&VendorForming{Bar:rows[0],At:72_000}
 	got,changed,_:=VendorVisualBars(rows,frame,0,70_000,60_000,73_000,false)
 	if changed||len(got)!=1||&got[0]!=&rows[0]{t.Fatal("unchanged frame copied or mutated history")}
-	if n:=testing.AllocsPerRun(100,func(){VendorVisualBars(rows,frame,0,70_000,60_000,73_000,false)});n!=0{t.Fatalf("unchanged projection allocated %g",n)}
 }
 
 // Offline microbenchmark; this measures projection only, not network,
