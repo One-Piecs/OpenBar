@@ -58,3 +58,17 @@
 - 当前正式 Latest 仍为 v0.17.0.202612102050。发布说明已准备在 CHANGELOG.fork.md 的未发布章节；暂不修改版本号、不创建标签、不推进正式分支。
 - 用户明确批准正式发布后，才允许将冻结候选及纯文档提交以非强制方式推进至正式发布线，并通过既有 [upstream-release] 触发路径运行完整 reusable CI、签名构建和 manifest/SHA256 校验。不跳过测试，不覆盖旧标签。
 - 签名 secret 当前是否有效只能由正式 Release 门禁验证；无签名候选包不是正式自动更新资产。发布后需核对新标签、Latest、安装包、签名更新清单及校验值。
+
+
+## 高周期方向与同输入对账（诊断扩展）
+
+固定参考仍为 `6c2bcd9d9c6e904dd78e844f3e424880381f78c4`。原有20组结构对照继续保留，同时对照4项偏向权重、总多头评分与高周期结构分数。实际参考结构在有界前缀搜索中出现非零且绝对值小于7时，额外保留见证样本并打印 HIGHER_RULE_DIFFERENCE。无见证并不证明不存在差异。当前 OpenBar 非零即判方向，参考实现绝对值至少7才判方向；诊断不修改该阈值或模型版本。
+
+真实输入可通过第四个命令行参数提供，JSON 格式为数组，每项包含 name（唯一）、old（布尔）、bars（35至5000根已确认、严格升序的 `{T,O,H,L,C,V}`，T 为 Unix 毫秒且整秒对齐）。不上传账户、凭据或私有行情到公开仓库，不排序、不补K、不推断闭合或聚合。必须从各软件实际使用的分析输入截取并先验证同标的、周期、复权、来源、时段、截止时点；普通图表导出不能证明高周期分析输入相同。
+
+```sh
+node --experimental-strip-types tools/chan_reference_compare.mjs /path/to/pinned-trend-workbench /tmp/chan-reference.json /path/to/captured-closed-inputs.json
+(cd work && CHAN_REFERENCE_FIXTURE=/tmp/chan-reference.json go test -v -count=1 -run '^TestChanLatestReferenceParity$' ./chanlun)
+```
+
+本诊断对比结构与评分，不证明实际行情路由、收盘可用时间、共振完整输入或预判价位已经一致。不得据此直接调整实时行情、冻结价位或发布。
