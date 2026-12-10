@@ -188,3 +188,32 @@ func TestMarketWatchReferenceRejectsOldTradingDate(t *testing.T){
 	if _,ok:=s.enrich("2026-12-09",99);ok{t.Fatal("old trading day reference published")}
 	if got,ok:=s.enrich("2026-12-10",101);!ok||got.Open!=101||got.ExchangeTime!=q.Time*1000{t.Fatalf("current enrichment %+v %v",got,ok)}
 }
+
+
+func TestMarketWatchReadySocketRetriesBeforeFallback(t *testing.T){
+	var calls atomic.Int32
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path!="/v1/stream"{w.WriteHeader(http.StatusServiceUnavailable);return}
+		c,err:=websocket.Accept(w,r,nil);if err!=nil{return};defer c.CloseNow()
+		var req map[string]any
+		if wsjson.Read(r.Context(),c,&req)!=nil{return}
+		n:=calls.Add(1)
+		if wsjson.Write(r.Context(),c,map[string]any{"type":"quote_snapshot","symbol":"700.HK","data":map[string]any{"symbol":"700.HK","lastDone":100+n,"prevClose":99,"time":1796825100}})!=nil{return}
+		if n==1{return} // unexpected transport loss after a valid snapshot
+		_,_,_ = c.Read(r.Context())
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client()}
+	ctx,cancel:=context.WithTimeout(t.Context(),10*time.Second)
+	defer cancel()
+	got:=make(chan Ticker,8)
+	done:=make(chan error,1)
+	go func(){done<-h.Watch(ctx,[]string{"HKEX:00700"},func(q Ticker){select{case got<-q:case <-ctx.Done():}})}()
+	defer func(){cancel();<-done}()
+	for _,want:=range []float64{101,102}{
+		select{
+		case q:=<-got:if q.Last!=want{t.Fatalf("quote=%+v want=%v",q,want)}
+		case <-ctx.Done():t.Fatalf("ready batch did not reconnect before 30s fallback (calls=%d)",calls.Load())
+		}
+	}
+}

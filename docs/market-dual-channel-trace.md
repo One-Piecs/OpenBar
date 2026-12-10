@@ -144,3 +144,31 @@ placeholder projections from five frame/cut pairs. Valid overnight price
 mismatches 9,546 -> 8,946; longest continuous mismatch 5,093 -> 3,890 ms;
 quote changes with unchanged visual close remain 50. These are offline
 candidate results, not a new live test. No new Hub build is needed.
+
+
+## Sixth capture: same-second REST cut and independent watch recovery
+
+The paired recovery capture contained 31,623 valid overnight projections.
+A conservative offline port of the current projection produced zero
+baseline differences. Restricting the REST exception to a whole-second
+event in the same second as the cut, later receipt, positive trade activity,
+same bucket and strictly later reliable sequence on the same connection
+changed 969 projections: 733 previously unequal quote comparisons became
+equal, and 110 previously equal comparisons became unequal. Net mismatches
+10,469 -> 9,846, longest 6,975 -> 6,181 ms, quote-change/unchanged-close
+58 -> 51. These are counterfactual projection results, not a live test
+or proof that the independent quote is authoritative. Earlier seconds,
+legacy messages, closed rows and missing buckets remain blocked.
+
+The capture also showed a failed watch socket followed by six rejected
+fallback quotes and a new subscription approximately 31 seconds later.
+Allow one early retry after a ready socket fails while its endpoint remains
+current. The retry waits one second and is limited to one per 30 seconds
+per batch; application errors, initial connection failures and repeated
+failures retain the existing fallback/capacity policy. Synthetic socket
+test covers a successful retry; actual recovery duration is unmeasured.
+
+Keep preview clearing on subsequent candle frames unchanged: the trace
+does not establish an exchange trade watermark sufficient to distinguish
+a delayed aggregate from a newer actual trade. No Hub change or request
+cadence change in this patch. No raw traces are committed.

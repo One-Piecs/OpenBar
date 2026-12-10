@@ -324,3 +324,32 @@ func TestMarketSameMillisecondReliablePreviewOrder(t *testing.T){
 	if _,ok:=marketVendorPricePreview(base,frame,&p,base.T,70_000,60_000,76_000,true);ok{t.Fatal("closed candle changed")}
 	if _,ok:=marketVendorPricePreview(base,frame,&p,0,75_000,60_000,76_000,true);ok{t.Fatal("official cut bypassed")}
 }
+
+
+func TestMarketPreviewSameSecondRESTCut(t *testing.T){
+	// Reduced recovery capture: exchange second 63.000, REST cut 63.249,
+	// later received dedicated preview on the same reliable candle socket.
+	for _,session:=range []string{"Intraday","Pre","Post","Overnight"}{
+		base:=market.Bar{T:60_000,O:34.33,H:34.35,L:34.32,C:34.33,V:208,Session:session}
+		frame:=&marketVendorForming{Bar:base,At:63_300,Order:market.CandleStreamOrder{Connection:5,Sequence:65}}
+		p:=market.CandlePricePreview{T:60_000,At:63_000,ReceivedAt:63_353,Price:34.34,Session:session,HasTradeActivity:true,Order:market.CandleStreamOrder{Connection:5,Sequence:66}}
+		got,ok:=marketVendorPricePreview(base,frame,&p,0,63_249,60_000,64_149,true)
+		if !ok||got.C!=34.34||got.O!=base.O||got.V!=base.V||got.H!=base.H||got.L!=base.L{t.Fatalf("%s: display preview lost or modified OHLCV: %+v",session,got)}
+		for _,tc:=range []struct{name string; mutate func(*market.CandlePricePreview)}{
+			{"older second",func(x *market.CandlePricePreview){x.At=62_000}},
+			{"receipt before cut",func(x *market.CandlePricePreview){x.ReceivedAt=63_248}},
+			{"legacy",func(x *market.CandlePricePreview){x.Order=market.CandleStreamOrder{}}},
+			{"different connection",func(x *market.CandlePricePreview){x.Order.Connection++}},
+			{"old sequence",func(x *market.CandlePricePreview){x.Order.Sequence=65}},
+			{"no trade activity",func(x *market.CandlePricePreview){x.HasTradeActivity=false}},
+			{"different bucket",func(x *market.CandlePricePreview){x.T+=60_000}},
+			{"different session",func(x *market.CandlePricePreview){x.Session="unknown"}},
+		}{
+			bad:=p;tc.mutate(&bad)
+			if got,ok:=marketVendorPricePreview(base,frame,&bad,0,63_249,60_000,64_149,true);ok||got!=base{t.Fatalf("%s %s bypassed guard: %+v",session,tc.name,got)}
+		}
+		if _,ok:=marketVendorPricePreview(base,frame,&p,base.T,63_249,60_000,64_149,true);ok{t.Fatal("sealed row changed")}
+		if _,ok:=marketVendorPricePreview(base,nil,&p,0,63_249,60_000,64_149,true);ok{t.Fatal("preview without reliable forming evidence")}
+		if _,ok:=marketVendorPricePreview(base,frame,&p,0,63_249,60_000,120_000,true);ok{t.Fatal("elapsed row changed")}
+	}
+}

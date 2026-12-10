@@ -213,6 +213,7 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 		bySymbol[m.hub]=append(bySymbol[m.hub],m)
 	}
 	request:=map[string]any{"action":"subscribe","symbols":names,"channels":[]string{"quote"}}
+	var lastFastRetry time.Time
 	for ctx.Err()==nil{
 		session,cancel:=context.WithCancel(ctx)
 		ep,resolveErr:=h.resolveEndpoint(session)
@@ -246,6 +247,7 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 			workers.Wait()
 		})
 		err:=resolveErr
+		ready:=false
 		if err==nil{err=h.streamAt(session,ep,request,func(msg []byte)error{
 			if !h.endpointCurrent(ep){return errHubResync}
 			v,err:=decodeHubWatchQuote(msg)
@@ -257,7 +259,7 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 			if hs==""&&len(names)==1{hs=names[0]} // legacy single-symbol endpoints
 			for _,m:=range bySymbol[hs]{m.consume(session,v,pool,fn)}
 			return nil
-		})}
+		},func(){ready=true})}
 		if resolveErr==nil&&h.Resolver!=nil&&!h.endpointCurrent(ep)&&session.Err()!=nil&&ctx.Err()==nil{err=errHubResync}
 		cancel()
 		for _,m:=range members{m.end()}
@@ -271,6 +273,18 @@ func(h Longbridge)watchBatch(ctx context.Context,members []*hubWatchMember,pool 
 		if split&&!cooldown&&len(members)>1{
 			h.splitWatchBatch(ctx,members,pool,fn,seedWait)
 			return
+		}
+		// A formerly ready socket may break while the same Hub continues
+		// serving history/candles. Give that batch one early retry per
+		// 30s; application rejections and repeated failures keep the
+		// existing fallback/capacity cooldown. Never retire peer groups.
+		var serverErr hubStreamError
+		now:=time.Now()
+		if ready&&err!=nil&&resolveErr==nil&&h.endpointCurrent(ep)&&
+			!errors.As(err,&serverErr)&&(lastFastRetry.IsZero()||now.Sub(lastFastRetry)>=30*time.Second){
+			lastFastRetry=now
+			if !hubWatchPause(ctx,time.Second){return}
+			continue
 		}
 		// Only this failed group falls back. Each worker remains independent.
 		fallback,stop:=context.WithTimeout(ctx,30*time.Second)

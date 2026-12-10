@@ -396,10 +396,20 @@ func (a *application) marketPreviewBars(bars []market.Bar, now int64) ([]market.
 // subsequent candle frames. Legacy observations retain the old guard.
 func marketVendorPricePreview(last market.Bar,frame *marketVendorForming,p *market.CandlePricePreview,closedThrough,verifiedAt,period,now int64,eth bool)(market.Bar,bool){
 	if p==nil||last.T<=closedThrough||last.Session==""||!validVendorClosed(last){return last,false}
-	if verifiedAt<=0||p.At<=verifiedAt{return last,false}
+	if verifiedAt<=0{return last,false}
 	receivedAt:=p.ReceivedAt
 	if receivedAt==0{receivedAt=p.At}
 	if receivedAt<=verifiedAt||receivedAt>now+2_000{return last,false}
+	if p.At<=verifiedAt{
+		// The vendor's whole-second event time cannot order two events
+		// within the REST request's millisecond. Admit only a later,
+		// reliable, trade-active preview within that same second and
+		// bucket. This is display evidence, not an official trade cut.
+		if p.At==verifiedAt||p.At%1000!=0||p.At/1000!=verifiedAt/1000||
+			!p.HasTradeActivity||frame==nil||frame.Bar.T!=last.T||
+			!p.Order.Valid()||!frame.Order.Valid()||
+			p.Order.Connection!=frame.Order.Connection||p.Order.Sequence<=frame.Order.Sequence{return last,false}
+	}
 	if frame!=nil&&frame.Bar.T>=last.T{
 		// Prefer proven connection-local order. A reconnect cannot compare
 		// its sequence with a former socket. Legacy frames retain the
