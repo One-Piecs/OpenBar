@@ -17,6 +17,7 @@ type Bar struct {
 	T          int64
 	O, H, L, C float64
 	V          float64
+	Session    string // Longbridge trading session, when supplied
 	Buy        float64
 }
 

@@ -35,6 +35,8 @@ const (
 // Tencent to ask, a test's Eastmoney's.
 func (e Eastmoney) tencent() (bars, prices string) {
 	switch {
+	case e.chartNoTencent:
+		return "", ""
 	case e.Tencent != "":
 		return e.Tencent, e.Tencent
 	case e.His == "" && e.Push == "":
