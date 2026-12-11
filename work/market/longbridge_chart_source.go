@@ -89,31 +89,81 @@ func(h Longbridge)FreshChartSeed(ctx context.Context,symbol,interval string,limi
 	return nil,failures
 }
 
-// A daily vendor page rejection is a data-scope failure, not evidence
+// A vendor page rejection is a data-scope failure, not evidence
 // that the provider is unavailable. Only the chart seed boundary may
 // request a smaller independently verified page. Pinned history callers
 // still receive the original error, and adjusted streaming is unchanged.
 func(h Longbridge)chartSeedAt(ctx context.Context,symbol,interval string,source ChartSource)([]Bar,error){
+	if source==ChartHub{ctx=withHistoryEndpoint(ctx)}
 	rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
-	if source!=ChartHub||interval!="1d"||h.VendorOHLCV||!dailyVendorPageRejected(err)||ctx.Err()!=nil{return rows,err}
+	if source!=ChartHub||h.VendorOHLCV||!chartVendorPageRejected(err)||ctx.Err()!=nil{return rows,err}
+	if _,ok:=ParseInterval(interval);!ok{return rows,err}
 	ctx,cancel:=context.WithTimeout(ctx,10*time.Second)
 	defer cancel()
 	var failures error=err
 	for _,count:=range []int{500,200}{
 		if ctx.Err()!=nil{break}
 		q,stop:=context.WithTimeout(ctx,5*time.Second)
-		rows,err=h.FreshKlines(q,symbol,interval,count)
+		rows,err=h.shortChartSeed(q,symbol,interval,count)
 		stop()
 		if err==nil&&len(rows)>0{return rows,nil}
-		if err==nil{err=fmt.Errorf("empty fresh daily seed")}
+		if err==nil{err=fmt.Errorf("empty fresh chart seed")}
 		failures=errors.Join(failures,err)
-		if !dailyVendorPageRejected(err){break}
+		if !chartVendorPageRejected(err){break}
 	}
 	return nil,failures
 }
-func dailyVendorPageRejected(err error)bool{
+func chartVendorPageRejected(err error)bool{
 	var status hubStatusError
 	return errors.As(err,&status)&&status.status==502&&status.code=="INVALID_VENDOR_CANDLES"&&status.upstreamCode==0
+}
+
+// shortChartSeed bounds the number of base rows, not output buckets.
+// A single independently verified native page is sufficient for a chart
+// bootstrap; it is not a complete-history guarantee.
+func(h Longbridge)shortChartSeed(ctx context.Context,symbol,interval string,count int)([]Bar,error){
+	in,ok:=InstrumentOf(symbol)
+	if !ok{return nil,fmt.Errorf("unsupported market")}
+	if slices.Contains(hubPeriods,interval){return h.freshChartSeedPage(ctx,symbol,interval,count)}
+	if g,ok:=calendarGrouping(interval,in.clock());ok{
+		raw,err:=h.freshChartSeedPage(ctx,symbol,g.base,count)
+		if err!=nil{return nil,err}
+		// Never build a recovery bucket across a missing base period.
+		// For daily bases, conservatively treat every missing weekday as
+		// a boundary, including possible holidays. No holiday is inferred.
+		raw=shortSeedCalendarSuffix(raw,g)
+		return discardShortSeedFirstBucket(g.group(raw)),nil
+	}
+	g,grouped,err:=groupingOf(interval,hubPeriods,in.clock())
+	if err!=nil||!grouped||!g.iv.Intraday(){return nil,fmt.Errorf("unsupported interval")}
+	raw,err:=h.freshChartSeedPage(ctx,symbol,"1m",count)
+	if err!=nil{return nil,err}
+	if len(raw)==0{return nil,nil}
+	// Keep the most recent uninterrupted minute sequence. A session
+	// break is also a boundary; do not guess missing trade minutes.
+	start:=0
+	for j:=1;j<len(raw);j++{if raw[j].T-raw[j-1].T!=60_000{start=j}}
+	return discardShortSeedFirstBucket(groupHubIntraday(in,g,raw[start:])),nil
+}
+func shortSeedCalendarSuffix(raw []Bar,g grouping)[]Bar{
+	start:=0
+	base,_:=ParseInterval(g.base)
+	for j:=1;j<len(raw);j++{
+		prev:=time.UnixMilli(base.bucket(raw[j-1].T+g.shift,g.loc,g.weekdays)).In(g.loc)
+		next:=prev.AddDate(0,0,1)
+		switch g.iv.Unit{
+		case 'M': next=prev.AddDate(0,1,0)
+		case 'w': next=prev.AddDate(0,0,7)
+		case 'd':
+			for next.Weekday()==time.Saturday||next.Weekday()==time.Sunday{next=next.AddDate(0,0,1)}
+		}
+		if base.bucket(raw[j].T+g.shift,g.loc,g.weekdays)!=next.UnixMilli(){start=j}
+	}
+	return raw[start:]
+}
+func discardShortSeedFirstBucket(bars []Bar)[]Bar{
+	if len(bars)<=1{return nil}
+	return bars[1:]
 }
 
 func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval string,sources []ChartSource,diagnose ...func(string))([]Bar,ChartSource,bool,error){

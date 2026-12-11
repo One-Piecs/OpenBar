@@ -118,3 +118,7 @@ SOXS 500 根独立日线请求成功后检测 RECENT_GAP 2026-07-14。面板恢�
 ### 日线主图独立恢复
 
 正式发布 a45e575 与候选 2a04b67 的行情源切换文件完全一致，用户确认旧 release 同样日线回落。旧 chart seed 在非 VendorOHLCV 路径固定 1000 根，INVALID_VENDOR_CANDLES 直接尝试备用源。仅 chart seed 边界在 1d/502 INVALID_VENDOR_CANDLES 时尝试 500，若仍是相同错误才尝试 200；要求 fresh upstream，保持原复权、endpoint scope 及严格校验，失败时保留原回落。ChartSeed 与 ChartSeedWithStatus（含备用源恢复）一致；PinnedHistory、实时推送、分钟线策略、WAVE/CHAN、Hub 不改。实际日线源恢复、历史加载与实时行情待实机验收。
+
+### 全周期行情初始化容错
+
+将日线专项 seed 恢复收敛到所有非 VendorOHLCV 的支持周期。仅明确 502 INVALID_VENDOR_CANDLES 启用 500/200 根 fresh upstream 基础页，最多两次、10 秒恢复预算。原生周期直接读取；聚合周期按基础页而非输出根数限制，禁止恢复页递归分页，复用原有聚合函数并保守舍弃最早桶。多周/月只保留最后基础周期缺口后的连续段；多日将缺失工作日（包括未独立核验的假日）作为边界，自定义分钟/小时只保留最近连续分钟段，样本不足按原备用源策略处理。正常历史查询、原生 VendorOHLCV 路径、实时推送、源/复权语义、Hub、CHAN 和 WAVE 均不改。注意这不是完整历史保证，不修复原始异常 K 线；长自定义周期可能无法用 500 根基础页恢复。新增全原生周期及代表性聚合回归测试，实际各市场可用性待验收。

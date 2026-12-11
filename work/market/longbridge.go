@@ -541,19 +541,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 			if len(source) == 0 {
 				return nil, nil
 			}
-			var bars []Bar
-			if in.Loc == shanghai || in.Loc == hongKong {
-				bars = in.group(source, in.starts(time.Duration(g.iv.Ms())*time.Millisecond, 1))
-			} else {
-				sessionStart := func(t int64) int64 {
-					start := in.SessionStart(t)
-					if t < start {
-						start -= ((start - t + g.iv.Ms() - 1) / g.iv.Ms()) * g.iv.Ms()
-					}
-					return start
-				}
-				bars = groupBars(source, int(g.iv.Ms()/60_000), 60_000, sessionStart, source[0].T)
-			}
+			bars := groupHubIntraday(in,g,source)
 			return bars[max(0, len(bars)-limit):], nil
 		}
 		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
@@ -667,6 +655,31 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 		}
 	}
 	return bars[max(0, len(bars)-limit):], nil
+}
+
+// Only chart-seed recovery bypasses further pagination. All normal history
+// calls keep the existing depth and filtering policy.
+func(h Longbridge)freshChartSeedPage(ctx context.Context,symbol,interval string,count int)([]Bar,error){
+	if !slices.Contains(hubPeriods,interval)||count<=0||count>500{return nil,fmt.Errorf("invalid short chart seed page")}
+	h.freshSnapshot=true
+	return h.hubKlinesDepth(withHistoryEndpoint(ctx),symbol,interval,0,count,2)
+}
+func groupHubIntraday(in Instrument,g grouping,source []Bar)[]Bar{
+	if len(source)==0{return nil}
+	var bars []Bar
+	if in.Loc == shanghai || in.Loc == hongKong {
+		bars = in.group(source, in.starts(time.Duration(g.iv.Ms())*time.Millisecond, 1))
+	} else {
+		sessionStart := func(t int64) int64 {
+			start := in.SessionStart(t)
+			if t < start {
+				start -= ((start - t + g.iv.Ms() - 1) / g.iv.Ms()) * g.iv.Ms()
+			}
+			return start
+		}
+		bars = groupBars(source, int(g.iv.Ms()/60_000), 60_000, sessionStart, source[0].T)
+	}
+	return bars
 }
 
 type hubOnly struct{ Longbridge }

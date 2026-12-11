@@ -318,7 +318,8 @@ func TestMarketDailySeedRecoversVendorRejectedPageOnly(t *testing.T){
 		{"daily200","1d","INVALID_VENDOR_CANDLES",502,true,true,"[1000 500 200]",ChartHub},
 		{"unverified","1d","INVALID_VENDOR_CANDLES",502,false,false,"[1000 500]",ChartFallback},
 		{"ordinary503","1d","UPSTREAM_ERROR",503,true,false,"[1000]",ChartFallback},
-		{"weekly","1w","INVALID_VENDOR_CANDLES",502,true,false,"[1000]",ChartFallback},
+		{"weekly","1w","INVALID_VENDOR_CANDLES",502,true,false,"[1000 500]",ChartHub},
+		{"monthly","1M","INVALID_VENDOR_CANDLES",502,true,false,"[1000 500]",ChartHub},
 	}{
 		t.Run(tc.name,func(t *testing.T){
 			for _,withStatus:=range []bool{false,true}{
@@ -360,4 +361,70 @@ func TestMarketDailyFallbackPromotionUsesVerifiedShortSeed(t *testing.T){
 	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{}}
 	rows,source,verified,err:=h.chartSeedWithCachePolicy(t.Context(),"US:SOXS","1d",[]ChartSource{ChartHub},false)
 	if err!=nil||source!=ChartHub||!verified||len(rows)!=1||fmt.Sprint(calls)!="[1000 500]"{t.Fatalf("promotion: rows=%v source=%v verified=%v err=%v calls=%v",rows,source,verified,err,calls)}
+}
+
+func TestMarketAdjustedNativeSeedRecoveryAllPeriods(t *testing.T){
+	for _,period:=range hubPeriods{
+		t.Run(period,func(t *testing.T){
+			var counts []string
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				q:=r.URL.Query();counts=append(counts,q.Get("count"))
+				if q.Get("adjust")!="forward"||q.Get("period")!=period{t.Errorf("changed basis: %s",q.Encode())}
+				if q.Get("count")=="1000"{w.WriteHeader(502);fmt.Fprint(w,`{"error":{"code":"INVALID_VENDOR_CANDLES"}}`);return}
+				if q.Get("fresh")!="1"{t.Error("not a fresh seed")}
+				fmt.Fprint(w,`{"fresh":true,"source":"upstream","candles":[{"time":1796101200,"open":10,"high":12,"low":9,"close":11,"volume":3}]}`)
+			}))
+			defer srv.Close()
+			fallback:=&hubFallback{}
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Adjust:"forward",Session:"all"}
+			rows,source,verified,err:=h.ChartSeedWithStatus(t.Context(),"US:SOXS",period)
+			if err!=nil||source!=ChartHub||!verified||len(rows)!=1||fallback.calls.Load()!=0||fmt.Sprint(counts)!="[1000 500]"{t.Fatalf("seed: %v %v %v %v %v",rows,source,verified,err,counts)}
+		})
+	}
+}
+func TestMarketGroupedSeedRecoveryBoundsBasePage(t *testing.T){
+	for _,tc:=range []struct{period,base string;unit byte;step,n int}{
+		{"3M","1M",'M',1,9},{"12M","1M",'M',1,36},{"2w","1w",'w',7,8},{"2d","1d",'d',1,8},{"6m","1m",'m',1,30},
+	}{
+		t.Run(tc.period,func(t *testing.T){
+			var counts []string
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				q:=r.URL.Query();counts=append(counts,q.Get("count"))
+				if q.Get("period")!=tc.base||q.Get("adjust")!="forward"{t.Errorf("changed base: %s",q.Encode())}
+				if q.Get("count")=="1000"{w.WriteHeader(502);fmt.Fprint(w,`{"error":{"code":"INVALID_VENDOR_CANDLES"}}`);return}
+				if q.Get("count")!="500"||q.Get("fresh")!="1"||r.URL.Path!="/v1/kline"{t.Errorf("unexpected recovery page: %s",r.URL.String())}
+				fmt.Fprint(w,`{"fresh":true,"source":"upstream","candles":[`)
+				start:=time.Date(2024,1,1,9,30,0,newYork)
+				if tc.unit=='d'{start=time.Date(2026,12,1,9,30,0,newYork)}
+				if tc.unit=='m'{start=time.Date(2026,12,1,9,30,0,newYork)}
+				for j,at:=0,start;j<tc.n;j++{
+					if j>0{fmt.Fprint(w,",")}
+					fmt.Fprintf(w,`{"time":%d,"open":10,"high":12,"low":9,"close":11,"volume":3}`,at.Unix())
+					switch tc.unit{
+					case 'M':at=at.AddDate(0,1,0)
+					case 'w':at=at.AddDate(0,0,tc.step)
+					case 'd':at=at.AddDate(0,0,1);for at.Weekday()==time.Saturday||at.Weekday()==time.Sunday{at=at.AddDate(0,0,1)}
+					default:at=at.Add(time.Duration(tc.step)*time.Minute)
+					}
+				}
+				fmt.Fprint(w,"]}")
+			}))
+			defer srv.Close()
+			fallback:=&hubFallback{}
+			h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Adjust:"forward",Session:"all"}
+			rows,source,verified,err:=h.ChartSeedWithStatus(t.Context(),"US:SOXS",tc.period)
+			if err!=nil||source!=ChartHub||!verified||len(rows)==0||fallback.calls.Load()!=0||fmt.Sprint(counts)!="[1000 500]"{t.Fatalf("grouped seed: rows=%v source=%v verified=%v err=%v calls=%v",rows,source,verified,err,counts)}
+		})
+	}
+}
+func TestMarketShortCalendarSeedDoesNotBridgeMissingMonth(t *testing.T){
+	g,_:=calendarGrouping("3M",newYork)
+	raw:=[]Bar{}
+	for _,month:=range []time.Month{1,2,4,5,6,7,8,9}{
+		raw=append(raw,Bar{T:time.Date(2026,month,1,9,30,0,newYork).UnixMilli(),O:10,H:12,L:9,C:11,V:1})
+	}
+	suffix:=shortSeedCalendarSuffix(raw,g)
+	if len(suffix)!=6||suffix[0]!=raw[2]{t.Fatalf("bad suffix: %v",suffix)}
+	out:=discardShortSeedFirstBucket(g.group(suffix))
+	if len(out)!=1||out[0].V!=3{t.Fatalf("incomplete group or gap bridged: %v",out)}
 }
