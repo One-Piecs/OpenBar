@@ -279,3 +279,119 @@ func TestChanAdvancedAcceptanceReplayJumpAndLiveStores(t *testing.T) {
 		}
 	}
 }
+
+// The linked queue is bounded: one active job per period, one latest pending,
+// a cached key spawns nothing, and cancellation retires pending work plus the
+// cache without ever resurrecting on later consumer ticks.
+func TestChanAdvancedAcceptanceQueueAndFeedLifetime(t *testing.T) {
+	for _, action := range []string{"cancel", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			a, c, s, _, workers, posts := advancedLinkedRuntimeFixture(t, false)
+			ind := &c.indicators[0]
+			a.refreshChanAdvancedLinked(ind, s)
+			if len(*workers) != 1 {
+				t.Fatal("initial refresh must spawn exactly one worker")
+			}
+			slot := s.advancedLinked.slots["1m"]
+			if slot == nil || slot.work.active == nil {
+				t.Fatal("missing initial active slot")
+			}
+			for range 30 {
+				a.refreshChanAdvancedLinked(ind, s)
+			}
+			if len(*workers) != 1 || slot.work.pending != nil {
+				t.Fatal("same active key spawned duplicate work")
+			}
+			(*workers)[0]()
+			(*posts)[0]()
+			first := a.visibleChanAdvancedLinked(ind, s, "1m")
+			if first.result == nil || slot.work.active != nil {
+				t.Fatal("initial result did not settle")
+			}
+			for range 30 {
+				a.refreshChanAdvancedLinked(ind, s)
+			}
+			if len(*workers) != 1 {
+				t.Fatal("cached key spawned duplicate work")
+			}
+
+			a.cross.from, a.cross.t = c, c.bars[7].T
+			a.refreshChanAdvancedLinked(ind, s)
+			active := slot.work.active
+			if len(*workers) != 2 || active == nil ||
+				active.request.key == first.key {
+				t.Fatal("distinct idle key must spawn exactly one worker")
+			}
+			(*workers)[1]() // Hold completed computation before the UI post.
+
+			for i := range 30 {
+				a.cross.t = c.bars[1].T + int64(i)*60_000
+				a.refreshChanAdvancedLinked(ind, s)
+				pending := slot.work.pending
+				if len(*workers) != 2 || slot.work.active != active ||
+					pending == nil ||
+					pending.request.key.Scope.LinkedCutoff != a.cross.t {
+					t.Fatalf("queue bound or latest pending violated at burst %d", i)
+				}
+				if a.visibleChanAdvancedLinked(ind, s, "1m").result != nil {
+					t.Fatalf("obsolete result visible at burst %d", i)
+				}
+			}
+			latest := slot.work.pending.request.key
+			(*posts)[1]()
+			if len(*workers) != 3 || slot.work.active == nil ||
+				slot.work.active.request.key != latest ||
+				slot.work.pending != nil || slot.work.result != nil {
+				t.Fatal("completion must start only the latest pending job")
+			}
+
+			active = slot.work.active
+			(*workers)[2]() // Delay another actual computation result.
+			a.cross.t = c.bars[8].T
+			a.refreshChanAdvancedLinked(ind, s)
+			if len(*workers) != 3 || slot.work.active != active ||
+				slot.work.pending == nil {
+				t.Fatal("missing active and pending cancellation fixture")
+			}
+			id := ind.ID
+			switch action {
+			case "cancel":
+				a.cancelChanWork()
+			case "delete":
+				a.opening = true
+				a.deleteIndicator(id)
+				if c.series[id] != nil {
+					t.Fatal("deleted indicator retained its series")
+				}
+			}
+			if active.ctx.Err() == nil || slot.work.pending != nil ||
+				slot.work.result != nil || slot.work.hasDesired ||
+				len(slot.cache) != 0 {
+				t.Fatal("cancellation did not retire pending work and cache")
+			}
+
+			// Drain the delayed callback after cancellation.
+			(*posts)[2]()
+			if len(*workers) != 3 || len(*posts) != 3 ||
+				slot.work.active != nil || slot.work.pending != nil ||
+				slot.work.result != nil || slot.work.request != nil {
+				t.Fatal("cancelled callback spawned work or retained a slot")
+			}
+
+			// Read-only consumer ticks, without a new explicit refresh.
+			for tick := range 30 {
+				if a.visibleChanAdvancedLinked(ind, s, "1m").result != nil {
+					t.Fatalf("cancelled result resurrected at tick %d", tick)
+				}
+				if len(*workers) != 3 || len(*posts) != 3 {
+					t.Fatalf("worker/post count grew at tick %d", tick)
+				}
+				if slot.work.active != nil || slot.work.pending != nil ||
+					slot.work.result != nil || len(slot.cache) != 0 ||
+					slot.latest != nil || slot.desiredSnapshot != nil {
+					t.Fatalf("retired slot retained resources at tick %d", tick)
+				}
+			}
+		})
+	}
+}
