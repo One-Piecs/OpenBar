@@ -1617,3 +1617,26 @@ func TestMarketETHPrePostQuoteBridge(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketRegularAndExtendedQuoteReferencesRemainSeparate(t *testing.T) {
+	ptr:=func(x float64)*float64{return &x}
+	stamp:=func(day,hour int)int64{return time.Date(2026,12,day,hour,0,0,0,newYork).Unix()}
+	regular:=hubQuote{Time:stamp(10,16),Last:ptr(54.81),Prev:ptr(47.62)}
+	regular.Overnight=&hubQuote{Time:stamp(10,21),Last:ptr(57.98)}
+	snapshot,ok:=regular.ticker("US:SOXS")
+	if !ok||snapshot.Last!=57.98||snapshot.RegularLast!=54.81||snapshot.RegularPrev!=47.62{t.Fatalf("snapshot=%+v",snapshot)}
+	var s hubWatchQuoteState
+	reference:=func(day string)float64{if day=="2026-12-11"{return 54.81};return 47.62}
+	q,ok:=s.accept("US:SOXS","quote_snapshot",regular,reference)
+	if !ok||q.Open!=54.81||q.RegularLast!=54.81||q.RegularPrev!=47.62||q.Ext==nil||q.Ext.Base!=54.81{t.Fatalf("overnight snapshot=%+v",q)}
+	for _,session:=range []string{"Overnight","Pre"}{
+		at:=stamp(11,2);if session=="Pre"{at=stamp(11,8)}
+		q,ok=s.accept("US:SOXS","quote",hubQuote{Time:at,Last:ptr(58),Prev:ptr(54.81),Session:session},reference)
+		if !ok||q.Last!=58||q.Open!=54.81||q.RegularLast!=54.81||q.RegularPrev!=47.62||q.Ext==nil||q.Ext.Base!=54.81{t.Fatalf("%s=%+v",session,q)}
+	}
+	q,ok=s.accept("US:SOXS","quote",hubQuote{Time:stamp(11,10),Last:ptr(59),Session:"Intraday"},reference)
+	if !ok||q.RegularLast!=59||q.RegularPrev!=54.81||q.Ext!=nil{t.Fatalf("new regular day=%+v",q)}
+	s.reset()
+	q,ok=s.accept("US:SOXS","quote_snapshot",hubQuote{Time:stamp(11,21),Last:ptr(60),Session:"Overnight"},reference)
+	if !ok||q.RegularLast!=0||q.RegularPrev!=0{t.Fatalf("extended-only snapshot invented RTH: %+v",q)}
+}

@@ -23,6 +23,8 @@ func decodeHubWatchQuote(msg []byte)(hubWatchQuoteFrame,error){
 type hubWatchQuoteState struct{
 	lastAt int64
 	prev,reference,regularClose float64
+	regularPrev float64
+	regularDay string
 	day string
 	last Ticker
 	lastKind string
@@ -38,10 +40,21 @@ func(s *hubWatchQuoteState)accept(id,kind string,q hubQuote,reference func(strin
 	latest,_:=q.latest()
 	if latest.Time>0&&latest.Time<s.lastAt{return Ticker{},false}
 	if latest.Last!=nil&&*latest.Last>0&&latest.Time>s.lastAt{s.lastAt=latest.Time}
-	if kind=="quote_snapshot"{
-		s.prev,s.regularClose=0,0
-		if q.Last!=nil&&*q.Last>0{s.regularClose=*q.Last}
-	}else if strings.EqualFold(q.Session,"intraday")&&q.Last!=nil&&*q.Last>0{s.regularClose=*q.Last}
+	if kind=="quote_snapshot" {
+		s.prev=0
+		// Full snapshots supersede the former regular observation. A
+		// flattened extended snapshot must not masquerade as RTH.
+		s.regularClose,s.regularPrev,s.regularDay=0,0,""
+	}
+	if IsUSStock(id) && (kind=="quote_snapshot" || strings.EqualFold(q.Session,"intraday")) {
+		if last,prev:=q.regularQuote();last>0 {
+			regularDay:=""
+			if q.Time>0 { regularDay=usRegularQuoteDay(q.Time) }
+			if regularDay!=s.regularDay { s.regularPrev=0 }
+			s.regularDay,s.regularClose=regularDay,last
+			if prev>0 { s.regularPrev=prev }
+		}
+	}
 	if q.Prev!=nil&&*q.Prev>0{s.prev=*q.Prev}
 	if q.Prev==nil&&s.prev>0{
 		// Use a copy, not a pointer to mutable decoder state.
@@ -56,10 +69,20 @@ func(s *hubWatchQuoteState)accept(id,kind string,q hubQuote,reference func(strin
 	if IsUSStock(id){
 		if day!=""&&s.reference==0&&reference!=nil{s.reference=reference(day)}
 		t.Open=s.reference
+		s.applyRegular(&t)
 		s.extended(&t,kind,q)
 	}
 	s.last,s.lastKind,s.lastData=t,kind,q
 	return t,true
+}
+
+// Only use the historical reference for the same regular trading day.
+// A next-day overnight reference must never replace yesterday's RTH baseline.
+func(s *hubWatchQuoteState)applyRegular(t *Ticker){
+	if s.regularClose>0 && s.regularPrev==0 && s.regularDay!="" && s.regularDay==s.day && s.reference>0 {
+		s.regularPrev=s.reference
+	}
+	t.RegularLast,t.RegularPrev=s.regularClose,s.regularPrev
 }
 
 func(s *hubWatchQuoteState)extended(t *Ticker,kind string,q hubQuote){
@@ -82,6 +105,7 @@ func(s *hubWatchQuoteState)enrich(day string,close float64)(Ticker,bool){
 	s.reference=close
 	t:=s.last
 	t.Open=close
+	s.applyRegular(&t)
 	s.extended(&t,s.lastKind,s.lastData)
 	s.last=t
 	return t,true

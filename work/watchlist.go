@@ -908,7 +908,7 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 		ui.Scroll(c.Key("watch-detail-body")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				ui.Text(c, a.describe(a.symbol)).FontSize(12).TextColor(t.TextMuted).SingleLine().FillWidth().Padding(0, 14)
-				last, from, _, ok, moved := a.lastPrice()
+				last, from, _, ok, moved := a.detailPrice()
 				ui.Row(c).FillWidth().Padding(6, 14, 0, 14).Gap(6).AlignItems(ui.End).Children(func() {
 					if !ok {
 						ui.Text(c, "—").FontSize(26).FontWeight(700).TextColor(t.TextMuted)
@@ -998,4 +998,26 @@ func (a *application) detailStats(from float64, moved bool) (out [][2]string) {
 		out = append(out, [2]string{lang.F("%s成交量", iv.name()), strings.TrimSpace(formatVolume(bars[len(bars)-1].V) + " " + a.volumeUnit(sym))})
 	}
 	return out[:min(len(out), 4)]
+}
+
+// The original detail panel separates RTH price/change from the extended
+// session row. Do not change lastPrice: chart and watchlist consumers need
+// the latest session's trade and its own reference.
+func (a *application) detailPrice() (last, from, chg float64, ok, moved bool) {
+	if market.IsUSStock(a.symbol) {
+		q := a.quotes[a.symbol]
+		if q.RegularLast > 0 {
+			last,from=q.RegularLast,q.RegularPrev
+			if from>0 { return last,from,last/from-1,true,true }
+			return last,0,0,true,false
+		}
+		switch strings.ToLower(q.HubSession) {
+		case "pre","post","overnight":
+			// A flattened extended-only quote lacks a verified regular
+			// price. Leave the main value unknown instead of duplicating
+			// the extended price or inventing the previous close.
+			return 0,0,0,false,false
+		}
+	}
+	return a.lastPrice()
 }

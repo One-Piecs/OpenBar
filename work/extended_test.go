@@ -367,3 +367,22 @@ func TestLiveOvernightQuoteUpdatesChartHeaderDetailAndExt(t *testing.T) {
 		t.Fatalf("opening non-watchlist symbol did not sync watchQuotes: stopped=%d watched=%v", stopped.Load(), a.watchedQuoted)
 	}
 }
+
+func TestMarketDetailSeparatesRegularAndExtendedPrice(t *testing.T) {
+	a:=yahooApp("US:SOXS","1m",60_000)
+	a.spawn=func(func()){}
+	a.set.Chart.WatchDetail=true
+	a.set.StocksETH=true
+	a.infos[a.symbol]=market.Symbol{Name:a.symbol,Base:"SOXS",Quote:"USD",Tick:.01}
+	a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:57.98,Open:54.81,RegularLast:54.81,RegularPrev:47.62,HubSession:"Overnight",ExchangeTime:time.Now().UnixMilli()}
+	a.ext[a.symbol]=extState{q:market.ExtQuote{Session:market.SessionOvernight,Price:57.98,Base:54.81},ok:true,asked:time.Now()}
+	last,from,_,ok,moved:=a.detailPrice()
+	if !ok||!moved||last!=54.81||from!=47.62{t.Fatalf("detail=%v %v %v %v",last,from,ok,moved)}
+	if live,_,_,_,_:=a.lastPrice();live!=57.98{t.Fatal("live price changed")}
+	tt:=newTester(a,true)
+	for _,want:=range []string{"54.81","57.98","+15.10%","+5.78%","47.62","夜盘"}{
+		if !tt.HasText(want){t.Fatalf("missing %s: %v",want,tt.Texts())}
+	}
+	q:=a.quotes[a.symbol];q.RegularLast,q.RegularPrev=0,0;a.quotes[a.symbol]=q
+	if _,_,_,ok,_:=a.detailPrice();ok{t.Fatal("extended-only quote repeated in RTH detail")}
+}

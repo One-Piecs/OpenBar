@@ -836,6 +836,17 @@ func (h Longbridge) News(ctx context.Context, id, lang string, refresh bool) ([]
 	return r.Items, nil
 }
 
+// regularQuote returns the regular quote from a full snapshot or an
+// explicitly regular push. Never treat an explicitly extended tick as RTH.
+func (q hubQuote) regularQuote() (last, prev float64) {
+	if _, extended := parseHubExtSession(q.Session); extended { return 0, 0 }
+	if q.Last != nil && *q.Last > 0 && !math.IsNaN(*q.Last) && !math.IsInf(*q.Last,0) {
+		last = *q.Last
+		if q.Prev != nil && *q.Prev > 0 && !math.IsNaN(*q.Prev) && !math.IsInf(*q.Prev,0) { prev = *q.Prev }
+	}
+	return
+}
+
 func (q hubQuote) ticker(id string) (Ticker, bool) {
 	latest, _ := q.latest()
 	if latest.Last == nil || *latest.Last <= 0 {
@@ -843,6 +854,7 @@ func (q hubQuote) ticker(id string) (Ticker, bool) {
 	}
 	t := Ticker{Symbol: id, Last: *latest.Last, ExchangeTime: latest.Time * 1000}
 	if IsUSStock(id)&&latest.Time>0{
+		t.RegularLast,t.RegularPrev=q.regularQuote()
 		t.HubSession=latest.Session
 		if t.HubSession==""&&USSession(t.ExchangeTime)==SessionRegular{t.HubSession="Intraday"}
 	}
@@ -857,6 +869,10 @@ func (q hubQuote) ticker(id string) (Ticker, bool) {
 
 // usQuoteDay is the trading date whose previous regular close is the
 // comparison baseline. Overnight quotes belong to the following date.
+func usRegularQuoteDay(seconds int64) string {
+	return time.Unix(seconds,0).In(newYork).Format("2006-01-02")
+}
+
 func usQuoteDay(q hubQuote) string {
 	latest, overnight := q.latest()
 	if latest.Time <= 0 {

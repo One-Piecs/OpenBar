@@ -141,6 +141,10 @@ type Ticker struct {
 	ExchangeTime int64
 	// HubSession is the actual quote session, independent of reference price.
 	HubSession string
+	// RegularLast/RegularPrev belong to the same US regular trading day.
+	// Keep them separate from Last/Open (latest session and its baseline).
+	// Zero means unknown; these fields are for the detail presentation only.
+	RegularLast, RegularPrev float64
 }
 
 // Change is the move over the 24 hours, as a fraction.
