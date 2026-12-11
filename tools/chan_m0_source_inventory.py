@@ -38,7 +38,8 @@ def main():
                "work/chanlun/bsp_causal.go", "work/chanlun/bsp_causal_test.go", "work/chanlun/advanced_prelim_test.go", "work/chanlun/advanced_optimization_test.go", "work/chanlun/bsp_matched_reference_test.go", "work/chanlun/bsp_high_load_test.go", "work/chanlun/advanced_p95_test.go", "work/chan_state.go",
                "work/chan_advanced_state.go", "work/chan_advanced_state_test.go",
                "work/chan_advanced_input.go", "work/chan_advanced_input_test.go",
-               "work/chan_runtime.go", "work/market/vendor_closed.go"}
+               "work/chan_runtime.go", "work/market/vendor_closed.go",
+               "work/chan_advanced_linked.go", "work/chan_advanced_linked_test.go"}
     unexpected = sorted(set(changed) - allowed)
     if unexpected:
         raise SystemExit("unexpected M0 work tree changes: " + str(unexpected))

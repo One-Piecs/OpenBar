@@ -24,6 +24,12 @@ type chanAdvancedScope struct {
 	Replay bool
 	Symbol, Interval, Scope, Source, Session, Adjustment, Provenance string
 	Cutoff int64
+	// Peer-only identity. Primary requests leave these zero. Do not submit
+	// peer requests to the primary chart coordinator.
+	PeerCell *cell
+	PeerEpoch *marketSourceEpoch
+	PeerGeneration int
+	LoadedAt int64
 	Offset int
 	DegradedReason string
 }
