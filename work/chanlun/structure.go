@@ -73,7 +73,11 @@ type chanFractalTailVersion struct {
 // Preserve the original admission, merge direction and tie handling.
 // record observes the exact tail after each accepted raw bar.
 func chanMergeBars(bars []market.Bar, record func(int, chanMergedBar)) []chanMergedBar {
-	var merged []chanMergedBar
+	if len(bars) == 0 {
+		return nil
+	}
+	// Merge output is internal; a bounded hint avoids repeated growth.
+	merged := make([]chanMergedBar, 0, min(len(bars), 512))
 	var firstClose float64
 	var prevTime int64
 	for i, b := range bars {
@@ -101,6 +105,9 @@ func chanMergeBars(bars []market.Bar, record func(int, chanMergedBar)) []chanMer
 		if record != nil {
 			record(len(merged), merged[len(merged)-1])
 		}
+	}
+	if len(merged) == 0 {
+		return nil
 	}
 	return merged
 }
