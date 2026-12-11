@@ -67,6 +67,49 @@ func chanAdvancedVerifiedSuffix(scope chanAdvancedScope, rows []market.Bar, cuto
 	return rows[start:end], at, start, reason
 }
 
+// Replay uses original provider rows, never the chart's developing
+// aggregate. The displayed timestamps must still map one-to-one to the
+// raw prefix; a history insertion or truncation can invalidate that mapping.
+// No future row or future substep is examined to establish closure.
+func chanAdvancedReplayPrefix(scope chanAdvancedScope, r *replayState, displayed []market.Bar) ([]market.Bar, int64, string) {
+	if r == nil || !r.active || len(displayed) == 0 || len(displayed) > len(r.full) ||
+		r.cut != len(displayed)-1 {
+		return nil, 0, "invalid Replay cursor"
+	}
+	raw := r.full[:len(displayed)]
+	for i, b := range displayed {
+		if b.T != raw[i].T || (i > 0 && b.T <= displayed[i-1].T) {
+			return nil, 0, "Replay raw index mapping changed"
+		}
+	}
+	last := raw[len(raw)-1]
+	end, ok := chanAdvancedClose(scope, last)
+	if !ok { return nil, 0, "unknown Replay cursor close" }
+	if !r.subbed() { return raw, end, "" }
+	if r.subCut < 0 || r.subCut >= len(r.sub) {
+		return nil, 0, "invalid Replay substep cursor"
+	}
+	sub := r.sub[r.subCut]
+	if sub.T < last.T || sub.T >= end {
+		return nil, 0, "Replay substep outside main bar"
+	}
+	mainPeriod, mainOK := market.ParseInterval(scope.Interval)
+	subPeriod, subOK := market.ParseInterval(r.step)
+	if !mainOK || !subOK || !mainPeriod.Intraday() || !subPeriod.Intraday() || subPeriod.Ms() >= mainPeriod.Ms() {
+		return nil, 0, "unknown Replay substep interval"
+	}
+	subScope := scope
+	subScope.Interval = r.step
+	subEnd, ok := chanAdvancedClose(subScope, sub)
+	if !ok || subEnd <= sub.T || subEnd > end {
+		return nil, 0, "unknown Replay substep close"
+	}
+	// Only use the cursor's time, never its OHLCV. If it reaches the
+	// main close, the raw main bar can enter only through the independent
+	// exact-seal and availability checks in chanAdvancedVerifiedSuffix.
+	return raw, subEnd, ""
+}
+
 // Current admission uses only the already-applied vendor fence. Sources
 // without exact row-level evidence (including unwrapped 24/7, other Hub
 // intervals and fallback) remain unavailable rather than inventing seals.
@@ -84,7 +127,10 @@ func (a *application) deriveChanAdvancedRequest(ind *indicator, rows []market.Ba
 		!periodOK || !period.Intraday() || !market.IsListed(a.symbol) {
 		return nil, "source has no verified row-level seal"
 	}
-	if !a.chanDataFresh() || e.lastVendorAt <= 0 {
+	// Legacy intentionally treats a historical Replay as fresh even when
+	// the live stream is reconnecting. Advanced requires a current trusted
+	// backing source for both Replay and live, without changing Legacy.
+	if !a.chanDataFresh() || a.loading || a.err != "" || a.stream == reconnecting || e.lastVendorAt <= 0 {
 		return nil, "market history not trusted"
 	}
 	name, source, basis := a.chanMarketIdentity()
@@ -95,31 +141,16 @@ func (a *application) deriveChanAdvancedRequest(ind *indicator, rows []market.Ba
 		Scope: name, Source: source, Session: analysisSessionTag(a, a.symbol), Adjustment: basis,
 		Provenance: "vendor-exact-seal/historical-close-model",
 	}
-	// The supplied Legacy closed input is a raw-chart prefix, never a source
-	// of seal evidence. Confirm the mapping before computing an offset.
-	if len(rows) == 0 || len(rows) > len(a.bars) || !slices.Equal(rows, a.bars[:len(rows)]) {
-		return nil, "no raw closed prefix"
-	}
+	// Live consumes the existing raw closed prefix. Replay has its own
+	// authoritative raw backing history: addBars repairs replay.full while
+	// the visible historical copy (including a synthetic substep) may lag.
 	cutoff := min(time.Now().UnixMilli()+a.clock, e.lastVendorAt+a.clock) - 15_000
 	if a.replay.active {
-		r := &a.replay
-		if r.subbed() {
-			if r.subCut < 0 || r.subCut >= len(r.sub) || len(a.bars) < 2 {
-				return nil, "invalid Replay cursor"
-			}
-			subScope := scope
-			subScope.Interval = r.step
-			end, ok := chanAdvancedClose(subScope, r.sub[r.subCut])
-			if !ok { return nil, "unknown Replay substep close" }
-			cutoff = min(cutoff, end)
-			// The displayed substep tail is synthetic, even at the last
-			// available sub-bar. Never pass it to the Advanced core.
-			rows = rows[:min(len(rows), len(a.bars)-1)]
-		} else {
-			end, ok := chanAdvancedClose(scope, a.bars[len(a.bars)-1])
-			if !ok { return nil, "unknown Replay cursor close" }
-			cutoff = min(cutoff, end)
-		}
+		raw, cursor, reason := chanAdvancedReplayPrefix(scope, &a.replay, a.bars)
+		if raw == nil { return nil, reason }
+		rows, cutoff = raw, min(cutoff, cursor)
+	} else if len(rows) == 0 || len(rows) > len(a.bars) || !slices.Equal(rows, a.bars[:len(rows)]) {
+		return nil, "no raw closed prefix"
 	}
 	bars, at, offset, reason := chanAdvancedVerifiedSuffix(scope, rows, cutoff, e.vendorClosed.MatchesSealed)
 	if len(bars) == 0 { return nil, reason }
