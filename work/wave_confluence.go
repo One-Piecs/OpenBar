@@ -84,6 +84,10 @@ func waveDirWord(dir int) string {
 
 func (a *application) currentWaveConfluence(s *series) chanWaveConfluenceResult {
 	res, hasWaveRes := a.displayWaveResult(s)
+	if hasWaveRes&&res.HistoryLimited{
+		if s!=nil&&s.wave!=nil{s.wave.hasConfluence=false;s.wave.hasConfluenceRes=false}
+		return chanWaveConfluenceResult{Status:"history_limited"}
+	}
 	var wavePtr *wave.AnalysisResult
 	var waveDeg wave.Degree
 	if hasWaveRes {
@@ -139,6 +143,13 @@ func (a *application) watchWaveConfluenceCard(c *ui.Context,t *ui.Theme,k palett
 }
 
 func (a *application) watchWaveConfluenceResult(c *ui.Context,t *ui.Theme,k palette,cw chanWaveConfluenceResult) {
+	if cw.Status=="history_limited"{
+		analysisCard(c,k,func(){
+			ui.Text(c,lang.T("缠波结构共振")).FontSize(12).FontWeight(600).TextColor(k.text)
+			ui.Text(c,lang.T("历史受限，暂停共振评分")).FontSize(11).TextColor(k.amber)
+		})
+		return
+	}
 	badgeText, noteText, bfg, bbg := waveConfluenceBadgeStyle(cw.Verdict, t, k)
 
 	analysisCard(c, k, func() {

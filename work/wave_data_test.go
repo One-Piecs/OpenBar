@@ -849,3 +849,33 @@ func TestWaveSnapshotViewContextGuard(t *testing.T){
 		{"US:SOXS","4h","eth","none","cfg",true},
 	}{if waveSnapshotMatchesView(snap,tc.sym,tc.tf,tc.session,tc.adj,tc.cfg,false,tc.replay){t.Fatalf("cross-context snapshot %+v",tc)}}
 }
+
+func TestWaveRecentDailyRecoveryPolicy(t *testing.T){
+	for _,tc:=range []struct{err string;want bool}{
+		{"HTTP 502 INVALID_VENDOR_CANDLES | seed count=1000 cursor=0 retry=0",true},
+		{"HTTP 502 INVALID_VENDOR_CANDLES",true},
+		{"HTTP 503 HISTORY_QUOTA_EXCEEDED",false},
+		{"HTTP 502 UPSTREAM_ERROR",false},
+		{"ENDPOINT_RESYNC",false},
+		{"HTTP 502 INVALID_VENDOR_CANDLES extra",false},
+	}{if waveCanRecoverRecentDaily(tc.err)!=tc.want{t.Fatalf("unexpected policy for %q",tc.err)}}
+	key:=waveBarKey{Symbol:"US:SOXS",Interval:"1d"}
+	recent:=key;recent.RecentOnly=true
+	if key==recent{t.Fatal("recent history shares full cache key")}
+}
+func TestWaveRecentDailyWindowRejectsGaps(t *testing.T){
+	cal:=wave.LookupCalendar("XNYS")
+	var raw []wave.RawBar
+	start:=time.Date(2026,1,5,12,0,0,0,cal.Loc)
+	for day:=start;len(raw)<65;day=day.AddDate(0,0,1){
+		window,ok:=cal.SessionWindowFor(day);if !ok{continue}
+		raw=append(raw,wave.RawBar{Time:time.Date(day.Year(),day.Month(),day.Day(),0,0,0,0,time.UTC).UnixMilli(),CloseTime:window.Close.UnixMilli(),Open:11.9,High:12.47,Low:11.8,Close:12.3,Volume:48695578})
+	}
+	asOf:=time.UnixMilli(raw[len(raw)-1].CloseTime)
+	if bars,ok:=waveRecentDailyWindow(raw,"XNYS",asOf);!ok||len(bars)!=65{t.Fatal("valid recent history rejected")}
+	gap:=append(append([]wave.RawBar{},raw[:20]...),raw[21:]...)
+	if _,ok:=waveRecentDailyWindow(gap,"XNYS",asOf);ok{t.Fatal("missing session accepted")}
+	bad:=append([]wave.RawBar{},raw...);bad[20].Low=12.05
+	if _,ok:=waveRecentDailyWindow(bad,"XNYS",asOf);ok{t.Fatal("SOXS invalid OHLC accepted")}
+	if _,ok:=waveRecentDailyWindow(raw[:64],"XNYS",asOf);ok{t.Fatal("stale tail accepted")}
+}

@@ -162,7 +162,7 @@ type waveAnalysisRequest struct {
 
 func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
 	res, ok := a.displayWaveResult(s)
-	if !ok || *lo >= *hi {
+	if !ok || res.HistoryLimited || *lo >= *hi {
 		return
 	}
 	row := res.Levels[a.selectedWaveDegree(res)]
@@ -272,6 +272,7 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 		return s.waitReason
 	}
 	if s.hasResult && s.resultRequestID == s.latestRequestID {
+		if s.result.HistoryLimited{return "波浪历史受限 · 仅供参考"}
 		return "波浪多周期分析就绪"
 	}
 	if s.busy {
@@ -330,12 +331,12 @@ func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRe
 	s.wave.resultSession = request.Session
 	s.wave.resultAdjustment = request.Adjustment
 	s.wave.resultDataSource = request.DataSource
-	s.wave.mtfLoaded = true
+	s.wave.mtfLoaded = !result.HistoryLimited
 	s.wave.err = ""
 	s.wave.retryKey = ""
 	s.wave.retryAfter = time.Time{}
 	s.wave.updatedAt = updatedAt
-	a.waveData.putCachedAnalysis(key, *result)
+	if !result.HistoryLimited {a.waveData.putCachedAnalysis(key, *result)}
 	return true
 }
 
@@ -1223,6 +1224,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		var hourlyRaw []wave.RawBar
 		var dailyObs, hourlyObs time.Time
 		var dailyErr string
+		historyLimited:=false
 
 		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
 		// fetch deeper history unless the snapshot is already deep.
@@ -1237,7 +1239,23 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			}
 			ent := mgr.fetchBarsWithDedupe(workerCtx, feed, dKey, endMs, 2200, 86_400_000, time.Minute, now)
 			dailyErr = ent.err
-			if ent.err == "" && len(ent.bars) > 0 {
+			// Only the interactive panel may request a shorter verified
+			// suffix. A distinct key excludes it from full history consumers.
+			if pinned,ok:=feed.(market.PinnedHistory);ok&&pinned.Source==market.ChartHub&&!replaying&&waveCanRecoverRecentDaily(ent.err){
+				recentKey:=dKey
+				recentKey.RecentOnly=true
+				recent:=mgr.fetchBarsWithDedupe(workerCtx,feed,recentKey,0,waveRecentDailyLimit,86_400_000,time.Minute,now)
+				if recent.err==""{
+					if closed,ok:=waveRecentDailyWindow(recent.bars,wave.CalendarForSymbol(symbol),request.AsOf);ok{
+						dailyRaw=closed
+						dailyObs=recent.observedAt
+						historyLimited=true
+					}
+				}
+				// A failed reduced request must not claim full MTF from
+				// a shared chart snapshot after a vendor-rejected page.
+				if !historyLimited{analysisErr=fmt.Errorf("wave daily history: %s",dailyErr);return}
+			}else if ent.err == "" && len(ent.bars) > 0 {
 				dailyRaw = ent.bars
 				dailyObs = ent.observedAt
 			} else if len(existingDaily) > 0 {
@@ -1296,7 +1314,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			wave.CalendarVersion, request.Session, request.Adjustment, cacheBoundaryMs,
 		)
 		cacheKey.AsOfMs = cacheBoundaryMs
-		if cached, ok := mgr.getCachedAnalysisForScale(cacheKey, request.Config.ScaleMode); ok {
+		if cached, ok := mgr.getCachedAnalysisForScale(cacheKey, request.Config.ScaleMode); ok && !historyLimited {
 			cachedCopy := cached
 			cachedCopy.AsOf = wave.UTCLabel(request.AsOf)
 			cachedCopy.AsOfMs = request.AsOf.UnixMilli()
@@ -1324,6 +1342,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			analysisErr = err
 			return
 		}
+		res.HistoryLimited=historyLimited
 		cacheKey.EffectiveScale = res.ScaleUsed
 		result = &res
 	})

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 // waveBarKey identifies a cached raw kline dataset per market, timeframe, session, data source, and replay cutoff.
 type waveBarKey struct {
+	RecentOnly bool // panel-only recovery; never consumed by full/Pine callers
 	Symbol     string
 	Interval   string
 	Session    string
@@ -860,4 +862,53 @@ func (m *waveDataManager) fetchAndCacheBars(
 	}
 	m.mu.Unlock()
 	return ent
+}
+
+// Recover only the exact safe diagnostic from a vendor-rejected daily page.
+// Transport errors, auth, quota, endpoint retirement and arbitrary messages
+// do not trigger this reduced-history request.
+func waveCanRecoverRecentDaily(err string)bool{
+	code,_,_:=strings.Cut(err," | ")
+	return code=="HTTP 502 INVALID_VENDOR_CANDLES"
+}
+const waveRecentDailyLimit=500
+
+// Verify the closed suffix against the existing exchange calendar. Do not
+// stitch across a missing trading date, infer holidays, or use forming bars.
+// No source row is repaired, synthesized or silently skipped.
+func waveRecentDailyWindow(raw []wave.RawBar,calendar string,asOf time.Time)([]wave.RawBar,bool){
+	cal:=wave.LookupCalendar(calendar)
+	if cal.Loc==nil||len(raw)==0||asOf.IsZero(){return nil,false}
+	closed:=make([]wave.RawBar,0,len(raw))
+	for _,b:=range raw{
+		if b.CloseTime<=0||b.Volume<0{return nil,false}
+		if b.CloseTime<=asOf.UnixMilli(){closed=append(closed,b)}
+	}
+	if len(closed)<60{return nil,false}
+	normalized,q:=wave.NormalizeBars(closed,false,cal.Loc)
+	if len(normalized)!=len(closed)||q.InvalidDropped!=0||q.DuplicateDropped!=0||q.OutOfOrderFixed!=0{return nil,false}
+	var prev time.Time
+	for _,b:=range normalized{
+		u:=time.UnixMilli(b.Time).UTC()
+		day:=time.Date(u.Year(),u.Month(),u.Day(),12,0,0,0,cal.Loc)
+		status:=cal.SessionStatus(day)
+		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,false}
+		if !prev.IsZero(){
+			for next:=prev.AddDate(0,0,1);next.Before(day);next=next.AddDate(0,0,1){
+				status:=cal.SessionStatus(next)
+				if status!=wave.SessionClosedWeekend&&status!=wave.SessionClosedHoliday{return nil,false}
+			}
+		}
+		prev=day
+	}
+	now:=asOf.In(cal.Loc)
+	today:=time.Date(now.Year(),now.Month(),now.Day(),12,0,0,0,cal.Loc)
+	for next:=prev.AddDate(0,0,1);!next.After(today);next=next.AddDate(0,0,1){
+		status:=cal.SessionStatus(next)
+		if status==wave.SessionClosedWeekend||status==wave.SessionClosedHoliday{continue}
+		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,false}
+		window,ok:=cal.SessionWindowFor(next)
+		if !ok||!window.Close.After(asOf){return nil,false}
+	}
+	return closed,true
 }

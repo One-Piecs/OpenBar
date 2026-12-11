@@ -48,7 +48,7 @@ func(h Longbridge)getHistoryPage(ctx context.Context,path string,q url.Values,ou
 	// caller cancellation, vendor codes and validation failures fail closed.
 	if recovery.remaining>0 && ctx.Err()==nil && transientHistoryGateway(err) && ep.Base!="" && h.endpointCurrent(ep) {
 		scope,_:=ctx.Value(historyEndpointKey{}).(*ChartEndpointScope)
-		if scope.Current(){
+		if scope.Current()&&h.verifyHistoryEndpoint(ctx,ep)==nil{
 			recovery.remaining--
 			retries=1
 			err=h.getOnce(ctx,ep.Base,ep.Token,path,q,out)

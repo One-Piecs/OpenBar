@@ -411,6 +411,7 @@ type HourlyCoverage struct {
 
 // AnalysisResult is the complete multi-degree Elliott Wave analysis output.
 type AnalysisResult struct {
+	HistoryLimited bool `json:"history_limited,omitempty"` // panel-only reduced daily history
 	Symbol              string                  `json:"symbol"`
 	Market              string                  `json:"market,omitempty"`
 	Calendar            string                  `json:"calendar"`

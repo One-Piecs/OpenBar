@@ -225,7 +225,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 	res, ok := a.displayWaveResult(s)
 	page:=a.waveWorkspacePage.normalized()
 	cw:=a.currentWaveConfluence(s)
-	fullCurrent:=s.wave!=nil&&s.wave.hasResult&&s.wave.resultRequestID==s.wave.latestRequestID&&a.waveResultMatchesContext(s.wave)
+	fullCurrent:=s.wave!=nil&&s.wave.hasResult&&s.wave.resultRequestID==s.wave.latestRequestID&&a.waveResultMatchesContext(s.wave)&&!res.HistoryLimited
 	refreshing:=a.waveResultRefreshing(s.wave)
 
 	col := ui.Column(c.Key("watch-detail-wave")).FillWidth().Padding(10, 14, 10, 14).Gap(10)
@@ -342,6 +342,14 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 			return
 		}
 
+		if res.HistoryLimited{
+			analysisCard(c,k,func(){
+				ui.Text(c,lang.T("波浪历史受限 · 仅供参考")).FontSize(11.5).FontWeight(600).TextColor(k.amber)
+				ui.Text(c,lang.F("日线覆盖：%s 至 %s",res.EarliestDate,res.LatestDate)).FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c,lang.T("供应商历史校验失败，仅使用近期连续日线；完整推演、快照及共振暂停。")).FontSize(10.5).TextColor(t.TextMuted)
+				a.waveRetryButton(c,t,k,s.wave)
+			})
+		}
 		if page!=waveWorkspaceStructure{a.watchWaveWorkspaceDegrees(c,t,k,res)}
 		deg := a.selectedWaveDegree(res)
 		row := res.Levels[deg]
@@ -454,7 +462,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						}
 						defVal = a.priceText(a.symbol, row.Active.Invalidation.Price)
 					}
-					parentVal := waveParentMissingLabel(row.Level,fullCurrent||refreshing)
+					parentVal := waveParentMissingLabel(row.Level,(fullCurrent||refreshing)&&!res.HistoryLimited)
 					if row.Parent != nil {
 						pDir := lang.T("多")
 						if row.Parent.Direction <= 0 {
@@ -482,7 +490,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 						FontSize(10.5).TextColor(k.amber)
 				}
 				srcTag:=lang.T("本地分析 · 多周期未同步")
-				if fullCurrent{srcTag=lang.T("多周期串联已同步")}else if refreshing{srcTag=lang.T("上次多周期结果 · 更新中")}
+				if res.HistoryLimited{srcTag=lang.T("波浪历史受限 · 仅供参考")}else if fullCurrent{srcTag=lang.T("多周期串联已同步")}else if refreshing{srcTag=lang.T("上次多周期结果 · 更新中")}
 				stamp:=res.AsOf
 				if res.AsOfMs>0{stamp=time.UnixMilli(res.AsOfMs).In(a.set.Chart.loc()).Format("01-02 15:04:05")}
 				ui.Text(c,fmt.Sprintf("%s · %s",srcTag,stamp)).FontSize(10).TextColor(t.TextMuted)
@@ -491,7 +499,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 			}
 			// Card 3: Auto Fibonacci Summary.
-			if (page==waveWorkspaceOverview||page==waveWorkspaceStructure) && row.Fibonacci != nil {
+			if !res.HistoryLimited && (page==waveWorkspaceOverview||page==waveWorkspaceStructure) && row.Fibonacci != nil {
 				analysisCard(c, k, func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Text(c, lang.T("自动斐波那契")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
@@ -516,7 +524,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				})
 			}
 
-			if page==waveWorkspaceOverview {
+			if page==waveWorkspaceOverview && !res.HistoryLimited {
 				// Existing scenario targets only; retain conditions on the scenario page.
 				for _,sc:=range row.Scenarios{
 					if sc.Visible&&sc.Targets!=nil{
@@ -530,7 +538,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 					}
 				}
 			}
-			if page==waveWorkspaceScenario {
+			if page==waveWorkspaceScenario && !res.HistoryLimited {
 			// Card 4: Three Conditional Scenarios with Visibility Toggles.
 			analysisCard(c, k, func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {

@@ -493,7 +493,7 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 		return
 	}
 	res, ok := a.activeWaveResult(s)
-	if !ok {
+	if !ok || res.HistoryLimited {
 		return
 	}
 	sourceMode := "local"
@@ -655,6 +655,7 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 	if s == nil || s.wave == nil || s.wave.snapshot == nil {
 		return
 	}
+	if res,ok:=a.displayWaveResult(s);ok&&res.HistoryLimited{return}
 	snap := s.wave.snapshot
 	ind:=a.activeWaveIndicator()
 	if ind==nil{return}
