@@ -17,25 +17,35 @@ import (
 // detail, the latest pre-market or after-hours price as a dashed line and
 // its move from the regular close.
 
-// The sessions' colors: TradingView's orange for the pre-market, blue after.
+// The sessions' colors: TradingView's orange for the pre-market, blue after,
+// purple for Longbridge Hub's overnight session.
 var (
-	preColor  = ui.Hex("#fb8c00")
-	postColor = ui.Hex("#2962ff")
+	preColor       = ui.Hex("#fb8c00")
+	postColor      = ui.Hex("#2962ff")
+	overnightColor = ui.Hex("#ab47bc")
 )
 
 func sessionColor(s market.Session) ui.Color {
-	if s == market.SessionPre {
+	switch s {
+	case market.SessionPre:
 		return preColor
+	case market.SessionOvernight:
+		return overnightColor
+	default:
+		return postColor
 	}
-	return postColor
 }
 
-// sessionName is 盘前 or 盘后.
+// sessionName is 盘前, 盘后 or 夜盘.
 func sessionName(s market.Session) string {
-	if s == market.SessionPre {
+	switch s {
+	case market.SessionPre:
 		return lang.T("盘前")
+	case market.SessionOvernight:
+		return lang.T("夜盘")
+	default:
+		return lang.T("盘后")
 	}
-	return lang.T("盘后")
 }
 
 // eth is whether the chart shows a US stock's extended hours: the setting is
@@ -51,8 +61,8 @@ type extState struct {
 	asked time.Time
 }
 
-// askExtended asks, a minute apart, for the pre-market or after-hours price
-// of a US stock on the chart.
+// askExtended asks, a minute apart, for the pre-market, after-hours or
+// overnight price of a US stock on the chart.
 func (a *application) askExtended(sym string) {
 	if !market.IsUSStock(sym) {
 		return
@@ -63,16 +73,26 @@ func (a *application) askExtended(sym string) {
 	}
 	e.asked = time.Now()
 	a.ext[sym] = e
-	y := a.yahoo
+	requestedAt := e.asked
+	feed := a.feedOf(sym)
 	a.spawn(func() {
+		ex, ok := feed.(interface {
+			Extended(context.Context, string) (market.ExtQuote, bool, error)
+		})
+		if !ok {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		q, ok, err := y.Extended(ctx, sym)
+		q, ok, err := ex.Extended(ctx, sym)
 		if err != nil {
 			return
 		}
 		a.post(func() {
 			e := a.ext[sym]
+			if e.asked != requestedAt {
+				return // a live quote or newer query has already updated the state
+			}
 			e.q, e.ok = q, ok
 			a.ext[sym] = e
 		})

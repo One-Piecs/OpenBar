@@ -1,9 +1,16 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"image"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,23 +40,29 @@ func usDayBars(days int) []market.Bar {
 	return out
 }
 
-// A US stock's chart chooses its hours as a future's does: ETH reloads the
-// bars with the pre-market and the after-hours, shaded orange and blue.
+// A US stock's chart chooses its hours as a future's does: ETH by default,
+// RTH hides the pre-market and the after-hours and persists across restarts.
 func TestStockSessionButtons(t *testing.T) {
 	a := yahooApp("US:AAPL", "15m", 900_000)
+	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.spawn = func(func()) {}
 	tt := newTester(a, true)
 	if !tt.HasText("ETH") || !tt.HasText("RTH") {
 		t.Fatal("no ETH and RTH buttons on a US stock's chart")
 	}
-	gen := a.gen
-	click(t, tt, "ETH")
-	if !a.set.StocksETH || a.gen == gen || !a.loading {
-		t.Fatalf("ETH chosen: setting %v, reloaded %v", a.set.StocksETH, a.gen != gen)
+	if !a.set.StocksETH {
+		t.Fatal("US stocks should default to ETH")
 	}
-	if y, ok := a.barFeed("US:AAPL").(market.Yahoo); !ok || !y.ETH || y.RTH {
+	if lb, ok := a.barFeed("US:AAPL").(market.Longbridge); !ok || lb.Session != "all" {
 		t.Fatalf("the bars come from %+v", a.barFeed("US:AAPL"))
+	} else if y, ok := lb.Fallback.(market.Yahoo); !ok || !y.ETH || y.RTH {
+		t.Fatalf("the fallback comes from %+v", lb.Fallback)
 	}
+	a.set.HubOff = true
+	if y, ok := a.barFeed("US:AAPL").(market.Yahoo); !ok || !y.ETH || y.RTH {
+		t.Fatalf("with HubOff the bars come from %+v", a.barFeed("US:AAPL"))
+	}
+	a.set.HubOff = false
 	if !strings.HasSuffix(a.feedKey("US:AAPL", "15m"), " eth") || strings.HasSuffix(a.feedKey("CME:NQ", "15m"), " eth") {
 		t.Fatal("feeds with and without the extended hours are not told apart")
 	}
@@ -75,22 +88,51 @@ func TestStockSessionButtons(t *testing.T) {
 	}
 	shot(t, tt, "stock-eth")
 
+	gen := a.gen
 	click(t, tt, "RTH")
-	if a.set.StocksETH {
-		t.Fatal("RTH not chosen back")
+	if a.set.StocksETH || a.gen == gen || !a.loading {
+		t.Fatalf("RTH chosen: setting %v, reloaded %v", a.set.StocksETH, a.gen != gen)
 	}
+	if lb, ok := a.barFeed("US:AAPL").(market.Longbridge); !ok || lb.Session != "intraday" {
+		t.Fatalf("RTH's bars come from %+v", a.barFeed("US:AAPL"))
+	} else if y, ok := lb.Fallback.(market.Yahoo); !ok || y.ETH {
+		t.Fatalf("RTH's fallback bars still come with extended hours: %+v", lb.Fallback)
+	}
+	a.set.HubOff = true
 	if y := a.barFeed("US:AAPL").(market.Yahoo); y.ETH {
-		t.Fatal("RTH's bars still come with the extended hours")
+		t.Fatal("with HubOff RTH's bars still come with the extended hours")
+	}
+	a.set.HubOff = false
+	if loadSettings(a.file).StocksETH {
+		t.Fatal("RTH choice was not persisted")
+	}
+	if !parseSettings([]byte("{}")).StocksETH {
+		t.Fatal("legacy settings without StocksETH should default to ETH")
+	}
+
+	gen = a.gen
+	click(t, tt, "ETH")
+	if !a.set.StocksETH || a.gen == gen || !a.loading {
+		t.Fatalf("ETH chosen: setting %v, reloaded %v", a.set.StocksETH, a.gen != gen)
+	}
+	if lb, ok := a.barFeed("US:AAPL").(market.Longbridge); !ok || lb.Session != "all" {
+		t.Fatalf("ETH's bars come from %+v", a.barFeed("US:AAPL"))
+	} else if y, ok := lb.Fallback.(market.Yahoo); !ok || !y.ETH || y.RTH {
+		t.Fatalf("ETH's fallback bars missing extended hours: %+v", lb.Fallback)
+	}
+	if !loadSettings(a.file).StocksETH {
+		t.Fatal("ETH choice was not persisted")
 	}
 }
 
-// With RTH the after-hours price is a dashed line labeled on the price axis,
-// and the market's detail tells it and its move; with ETH the candles show
-// it, so no line.
+// With RTH the pre-market, after-hours or overnight price is a dashed line
+// labeled on the price axis, and the market's detail tells it and its move;
+// with ETH the candles show it, so no line.
 func TestExtendedPrice(t *testing.T) {
 	a := yahooApp("US:AAPL", "15m", 900_000)
 	a.spawn = func(func()) {}
 	a.set.Chart.WatchDetail = true
+	a.set.StocksETH = false
 	last := a.bars[len(a.bars)-1].C
 	a.ext["US:AAPL"] = extState{q: market.ExtQuote{Session: market.SessionPre, Price: last * 1.002, Base: last}, ok: true, asked: time.Now()}
 	tt := newTester(a, true)
@@ -111,12 +153,86 @@ func TestExtendedPrice(t *testing.T) {
 		t.Fatal("the detail lost the pre-market price")
 	}
 
+	// Overnight quote from Longbridge Hub also shows in detail and on the RTH axis.
+	a.set.StocksETH = false
+	a.ext["US:AAPL"] = extState{q: market.ExtQuote{Session: market.SessionOvernight, Price: last * 1.003, Base: last}, ok: true, asked: time.Now()}
+	tt.Frame()
+	if !tt.HasText("夜盘") || !tt.HasText("+0.30%") {
+		t.Fatalf("no overnight line in the detail: %v", tt.Texts())
+	}
+	if !axisHas(tt, a, overnightColor) {
+		t.Fatal("no overnight price on the price axis")
+	}
+	a.set.StocksETH = true
+	tt.Frame()
+	if axisHas(tt, a, overnightColor) {
+		t.Fatal("an overnight line over candles that show extended hours")
+	}
+	if !tt.HasText("夜盘") {
+		t.Fatal("the detail lost the overnight price")
+	}
+
 	// During the regular hours there is none.
 	a.ext["US:AAPL"] = extState{asked: time.Now()}
 	a.set.StocksETH = false
 	tt.Frame()
-	if tt.HasText("盘前") || tt.HasText("盘后") || axisHas(tt, a, preColor) {
+	if tt.HasText("盘前") || tt.HasText("盘后") || tt.HasText("夜盘") || axisHas(tt, a, preColor) || axisHas(tt, a, overnightColor) {
 		t.Fatal("an extended-hours price during the regular session")
+	}
+}
+
+func TestAskExtendedRoutesViaLongbridgeHub(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
+
+	var hubHits, yahooHits atomic.Int32
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer hub-tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/meta":
+			fmt.Fprint(w, `{"ready":true,"status":"connected"}`)
+		case "/v1/quote":
+			hubHits.Add(1)
+			fmt.Fprint(w, `{"quotes":[{"symbol":"AAPL.US","time":1000,"lastDone":200,"prevClose":195,"overnightQuote":{"time":1200,"lastDone":205.5}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hubSrv.Close()
+
+	yahooSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		yahooHits.Add(1)
+		fmt.Fprint(w, `{"chart":{"result":[{"meta":{"regularMarketPrice":200,"tradingPeriods":{"pre":[[{"start":1000,"end":2000}]]}},"timestamp":[1500],"indicators":{"quote":[{"close":[201.5]}]}}]}}`)
+	}))
+	defer yahooSrv.Close()
+
+	a := yahooApp("US:AAPL", "15m", 900_000)
+	a.set.HubURL, a.set.HubToken = hubSrv.URL, "hub-tok"
+	a.set.HubEmbeddedOff = true
+	a.syncHubConfig()
+	a.yahoo.Base = yahooSrv.URL
+	a.yahoo.HTTP = yahooSrv.Client()
+	a.spawn = func(f func()) { f() }
+
+	a.askExtended("US:AAPL")
+	if q, ok := a.extQuote("US:AAPL"); !ok || q.Session != market.SessionOvernight || q.Price != 205.5 || q.Base != 200 {
+		t.Fatalf("hub extended = %+v ok=%v", q, ok)
+	}
+	if hubHits.Load() != 1 || yahooHits.Load() != 0 {
+		t.Fatalf("hits hub=%d yahoo=%d, want 1 and 0", hubHits.Load(), yahooHits.Load())
+	}
+
+	delete(a.ext, "US:AAPL")
+	a.set.HubOff = true
+	a.askExtended("US:AAPL")
+	if q, ok := a.extQuote("US:AAPL"); !ok || q.Session != market.SessionPre || q.Price != 201.5 || q.Base != 200 {
+		t.Fatalf("yahoo fallback extended = %+v ok=%v", q, ok)
+	}
+	if yahooHits.Load() != 1 {
+		t.Fatalf("yahoo hits = %d, want 1", yahooHits.Load())
 	}
 }
 
@@ -134,4 +250,120 @@ func axisHas(tt *ui.Tester, a *application, col ui.Color) bool {
 		}
 	}
 	return false
+}
+
+type fakeExtQuoteFeed struct {
+	watchFn func(context.Context, []string, func(market.Ticker)) error
+}
+
+func (f *fakeExtQuoteFeed) Klines(context.Context, string, string, int64, int) ([]market.Bar, error) {
+	return nil, nil
+}
+func (f *fakeExtQuoteFeed) Stream(ctx context.Context, _ string, _ string, _ func(market.Bar, bool, int64)) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (f *fakeExtQuoteFeed) Symbols(context.Context, ...string) ([]market.Symbol, error) {
+	return nil, nil
+}
+func (f *fakeExtQuoteFeed) Watch(ctx context.Context, syms []string, fn func(market.Ticker)) error {
+	if f.watchFn != nil {
+		return f.watchFn(ctx, syms, fn)
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestLiveOvernightQuoteUpdatesChartHeaderDetailAndExt(t *testing.T) {
+	ny, _ := time.LoadLocation("America/New_York")
+	prevDelay := followFlushDelay
+	followFlushDelay = 5 * time.Millisecond
+	t.Cleanup(func() { followFlushDelay = prevDelay })
+
+	a := yahooApp("US:SOXL", "1m", 60_000)
+	a.set.Watch = []string{"US:SOXL"}
+	a.set.Chart.WatchDetail = true
+	a.set.StocksETH = true
+	a.infos["US:SOXL"] = market.Symbol{Name: "US:SOXL", Base: "SOXL", Quote: "USD", Tick: 0.01}
+
+	t2105 := time.Date(2026, 12, 6, 21, 5, 0, 0, ny).UnixMilli()
+	a.bars = []market.Bar{
+		{T: t2105 - 60_000, O: 38.24, H: 38.29, L: 38.10, C: 38.20, V: 66641, Session: "Overnight"},
+		{T: t2105, O: 38.20, H: 38.20, L: 38.20, C: 38.20, V: 100, Session: "Overnight"},
+	}
+	a.quotes["US:SOXL"] = market.Ticker{Symbol: "US:SOXL", Open: 38.20, Last: 38.20}
+	a.ext["US:SOXL"] = extState{
+		q:     market.ExtQuote{Session: market.SessionOvernight, Price: 38.20, Base: 38.20},
+		ok:    true,
+		asked: time.Now(),
+	}
+
+	tt := newTester(a, true)
+	delivered := make(chan struct{}, 1)
+	a.post = func(f func()) {
+		f()
+		select {
+		case delivered <- struct{}{}:
+		default:
+		}
+	}
+
+	feed := &fakeExtQuoteFeed{
+		watchFn: func(ctx context.Context, syms []string, fn func(market.Ticker)) error {
+			fn(market.Ticker{
+				Symbol:   "US:SOXL",
+				Open:     38.20,
+				Last:     38.45,
+				Ext:      &market.ExtQuote{Session: market.SessionOvernight, Price: 38.45, Base: 38.20, At: t2105 + 15_000},
+				ExtKnown: true,
+			})
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		a.follow(ctx, feed, []string{"US:SOXL"})
+		close(done)
+	}()
+
+	select {
+	case <-delivered:
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("timed out waiting for live extended quote batch")
+	}
+	cancel()
+	<-done
+
+	if got := a.ext["US:SOXL"]; !got.ok || got.q.Session != market.SessionOvernight || got.q.Price != 38.45 {
+		t.Fatalf("a.ext[US:SOXL] = %+v, want Overnight 38.45", got)
+	}
+	// When live Overnight candle bar advances in sync, headline + detail show the updated price and % move.
+	a.bars[len(a.bars)-1].C = 38.45
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("38.45") || !tt.HasText("+0.65%") {
+		t.Fatalf("updated overnight price/move missing from UI: %v", tt.Texts())
+	}
+
+	// quotedSymbols includes active chart symbol when outside watchlist, and syncWatchQuotes avoids redundant restarts.
+	var stopped atomic.Int32
+	a.stopWatch = func() { stopped.Add(1) }
+	a.watchedQuoted = slices.Clone(a.quotedSymbols())
+	a.open("US:SOXL", "5m")
+	if stopped.Load() != 0 {
+		t.Fatalf("switching interval on already-watched symbol restarted watchQuotes (%d)", stopped.Load())
+	}
+
+	a.open("US:NVDA", "1m")
+	if !slices.Contains(a.quotedSymbols(), "US:NVDA") {
+		t.Fatalf("quotedSymbols() = %v, missing active non-watchlist symbol US:NVDA", a.quotedSymbols())
+	}
+	if stopped.Load() != 1 || !slices.Contains(a.watchedQuoted, "US:NVDA") {
+		t.Fatalf("opening non-watchlist symbol did not sync watchQuotes: stopped=%d watched=%v", stopped.Load(), a.watchedQuoted)
+	}
 }

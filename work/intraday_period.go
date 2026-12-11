@@ -31,6 +31,7 @@ func intradayFeedOf(f market.Feed, iv string) market.Feed {
 	if iv != intradayKey {
 		return f
 	}
+	if chart, ok := f.(market.ChartFeed); ok { return intradayChartFeed{chart} }
 	return intradayFeed{f}
 }
 
@@ -44,6 +45,25 @@ func (f intradayFeed) Klines(ctx context.Context, sym, iv string, end int64, lim
 func (f intradayFeed) Stream(ctx context.Context, sym, iv string, fn func(market.Bar, bool, int64)) error {
 	return f.Feed.Stream(ctx, sym, intradayOf(iv), fn)
 }
+
+
+// intradayChartFeed keeps optional provider capabilities while translating only the interval.
+type intradayChartFeed struct { market.ChartFeed }
+var _ market.ChartFeed = intradayChartFeed{}
+func (f intradayChartFeed) Klines(ctx context.Context, sym, iv string, end int64, limit int) ([]market.Bar, error) { return f.ChartFeed.Klines(ctx,sym,intradayOf(iv),end,limit) }
+func (f intradayChartFeed) Stream(ctx context.Context, sym, iv string, fn func(market.Bar, bool, int64)) error { return f.ChartFeed.Stream(ctx,sym,intradayOf(iv),fn) }
+func (f intradayChartFeed) UseVendorOHLCV(sym, iv string) bool { return f.ChartFeed.UseVendorOHLCV(sym,intradayOf(iv)) }
+func (f intradayChartFeed) ChartAdjustment(sym, iv string) string { return f.ChartFeed.ChartAdjustment(sym,intradayOf(iv)) }
+func (f intradayChartFeed) ChartSeed(ctx context.Context,sym,iv string) ([]market.Bar,market.ChartSource,error) { return f.ChartFeed.ChartSeed(ctx,sym,intradayOf(iv)) }
+func (f intradayChartFeed) ChartSeedWithStatus(ctx context.Context,sym,iv string, status ...func(string)) ([]market.Bar,market.ChartSource,bool,error) { return f.ChartFeed.ChartSeedWithStatus(ctx,sym,intradayOf(iv),status...) }
+func (f intradayChartFeed) ChartKlinesAt(ctx context.Context,sym,iv string,end int64,limit int,src market.ChartSource) ([]market.Bar,error) { return f.ChartFeed.ChartKlinesAt(ctx,sym,intradayOf(iv),end,limit,src) }
+func (f intradayChartFeed) StreamChart(ctx context.Context,sym,iv string,src market.ChartSource,hooks market.ChartStreamHooks) error { return f.ChartFeed.StreamChart(ctx,sym,intradayOf(iv),src,hooks) }
+func (f intradayChartFeed) FreshChartSeed(ctx context.Context,sym,iv string,limit int) ([]market.Bar,error) { return f.ChartFeed.FreshChartSeed(ctx,sym,intradayOf(iv),limit) }
+func (f intradayChartFeed) FreshKlines(ctx context.Context,sym,iv string,limit int) ([]market.Bar,error) { return f.ChartFeed.FreshKlines(ctx,sym,intradayOf(iv),limit) }
+func (f intradayChartFeed) FreshKlinesTo(ctx context.Context,sym,iv string,end int64) ([]market.Bar,error) { return f.ChartFeed.FreshKlinesTo(ctx,sym,intradayOf(iv),end) }
+func (f intradayChartFeed) WithChartVendorOHLCV(v bool) market.ChartFeed { return intradayChartFeed{f.ChartFeed.WithChartVendorOHLCV(v)} }
+func (f intradayChartFeed) WithChartLowPriority(v bool) market.ChartFeed { return intradayChartFeed{f.ChartFeed.WithChartLowPriority(v)} }
+func (f intradayChartFeed) WithChartAdjustment(v string) market.ChartFeed { return intradayChartFeed{f.ChartFeed.WithChartAdjustment(v)} }
 
 func intradayOf(iv string) string {
 	if iv == intradayKey {

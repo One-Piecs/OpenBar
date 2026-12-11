@@ -59,7 +59,7 @@ var (
 
 func (a *application) render(c *ui.Context) {
 	c.SetZoom(float32(a.uiZoom()))
-	a.winW, _ = c.Size()
+	a.winW, a.winH = c.Size()
 	theme := *c.Theme()
 	k := paletteFor(theme.Dark)
 	k.up, k.down = a.set.Chart.Up.or(k.up), a.set.Chart.Down.or(k.down)
@@ -267,7 +267,14 @@ func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 		last, ok = bars[len(bars)-1].C, true
 	}
 	chg, moved = a.change(a.symbol, q)
-	return last, q.Last / (1 + chg), chg, ok, moved && hasQ
+	if moved && hasQ && q.Last > 0 && 1+chg > 0 {
+		from = q.Last / (1 + chg)
+		if ok && last > 0 {
+			chg = last/from - 1
+		}
+		return last, from, chg, ok, true
+	}
+	return last, 0, 0, ok, false
 }
 
 // fresherThanQuote is whether b, the chart's newest bar, is closer to the
@@ -277,7 +284,7 @@ func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 // its day at 317.18), and its pre-market's and after-hours' bars are not
 // its regular price.
 func (a *application) fresherThanQuote(b market.Bar) bool {
-	if a.rth() {
+	if a.rth() || a.quotes[a.symbol].ExchangeTime > 0 {
 		return false
 	}
 	if !market.IsUSStock(a.symbol) {
@@ -347,7 +354,7 @@ func (a *application) sessionButtons(c *ui.Context, t *ui.Theme, k palette) {
 	stockRTH := !a.set.StocksETH
 	if stock {
 		rth = &stockRTH
-		ethTip = lang.T("延长时段：加上纽约时间 4:00–9:30 的盘前和 16:00–20:00 的盘后，盘前盘后底色不同（雅虎没有 20:00 到 4:00 的夜盘）")
+		ethTip = lang.T("延长时段：加上纽约时间 4:00–9:30 的盘前和 16:00–20:00 的盘后；使用 Longbridge Hub 时还含 21:00–4:00 的夜盘（20:00–21:00 休市，雅虎回落源无夜盘），各时段底色不同")
 		rthTip = lang.F("常规时段：纽约时间 9:30–16:00（你这里 %s）", local(6*time.Hour+30*time.Minute))
 	}
 	opts := [2]pairOption{{"ETH", ethTip, false}, {"RTH", rthTip, true}}
@@ -445,7 +452,10 @@ func (a *application) status(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Text(c, text).FontSize(12).TextColor(t.TextMuted).SingleLine()
 		}
 	})
-	if d := a.delay(); d > 0 {
+	if source:=a.marketSourceTooltip();source!=""&&!a.replay.active{
+		if folded{source=text+"\n"+source}
+		row.Tooltip(source)
+	}else if d := a.delay(); d > 0 {
 		row.Tooltip(lang.F("%s的行情免费的都晚 %d 分钟：价格是交易所的真实成交，只是晚到", lateWhat(a.symbol), int(d.Minutes())))
 	}
 }
@@ -454,15 +464,26 @@ func (a *application) status(c *ui.Context, t *ui.Theme, k palette) {
 // 晚 10 分, 连接中.
 func (a *application) streamState(t *ui.Theme, k palette) (string, ui.Color) {
 	text, col := lang.T("连接中"), k.muted
+	vendorActive,vendorStale:=a.marketVendorStatus(time.Now().UnixMilli())
 	switch {
 	case a.err != "":
 		text, col = lang.T("加载失败"), k.down
-	case a.stream == live && a.delay() > 0:
-		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
-	case a.stream == live:
-		text, col = lang.T("实时"), paletteFor(t.Dark).up // green whichever way the bars are colored
+	case a.marketSourceDegraded():
+		text,col=lang.T("备用行情"),k.amber
+	case a.share!=nil&&(a.share.integrity.uncertain()||a.share.recoveryAnchor.Load()>0):
+		text,col=lang.T("行情待补数"),k.amber
+	case a.marketCandleMissing():
+		text,col=lang.T("K线待同步"),k.amber
+	case vendorStale:
+		text,col=lang.T("权威K线待更新"),k.amber
 	case a.stream == reconnecting:
 		text, col = lang.T("重连中"), k.amber
+	case (a.stream==live||a.stream==subscribed) && a.delay()>0:
+		text, col = lang.F("晚 %d 分", int(a.delay().Minutes())), k.amber
+	case a.stream==live || (a.stream==subscribed&&(vendorActive||a.marketPollingCandles(time.Now().UnixMilli()))):
+		text, col = lang.T("实时"), paletteFor(t.Dark).up // green whichever way the bars are colored
+	case a.stream == subscribed:
+		text, col = lang.T("已连接，等待K线"), k.muted
 	}
 	return text, col
 }
@@ -820,6 +841,11 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 	if !math.IsNaN(price) && m.Item(lang.F("复制价格 %s", a.commaPrice(a.symbol, price))).ID("copy-price").Chosen() {
 		a.copyText(a.priceText(a.symbol, price))
 	}
+	if !a.replay.active && a.marketSourceTooltip()!="" && a.copyText!=nil {
+		if m.Item(lang.T("复制行情诊断")).ID("copy-market-diagnostic").Chosen(){
+			a.copyText(a.marketDataDiagnostic())
+		}
+	}
 	if m.Item(lang.T("重置图表")).ID("reset").Chosen() {
 		a.resetView()
 	}
@@ -889,15 +915,19 @@ func (a *application) resetView() {
 	a.syncTime()
 }
 
-// chartInput pans on a drag and zooms on the wheel, around the pointer, a
-// mouse wheel's notches easing in (glide); a sideways swipe pans. Over the
-// price axis the wheel, and a drag up or down, scale the prices, which then
-// stay put, the chart dragging them up and down too, until a double click:
-// on the axis that only fits them to the bars again, on the chart it goes
-// back to the newest bar as well. On a chart of days a double click in a
-// day's column opens its minutes, and so does a click when the settings say
-// so. An indicator's pane is the same (paneInput), its prices scaled on
-// their own; the time is the same for all panes.
+func validZoomScale(scale float32) bool {
+	return scale > 0 && !math.IsNaN(float64(scale)) && !math.IsInf(float64(scale), 0)
+}
+
+// chartInput pans on a drag and zooms on the wheel or touchpad pinch, around
+// the pointer, a mouse wheel's notches easing in (glide); a sideways swipe on
+// a touchpad pans. Over the price axis the wheel, touchpad pinch, and a drag up
+// or down scale the prices, which then stay put, the chart dragging them up and
+// down too, until a double click: on the axis that only fits them to the bars
+// again, on the chart it goes back to the newest bar as well. On a chart of
+// days a double click in a day's column opens its minutes, and so does a click
+// when the settings say so. An indicator's pane is the same (paneInput), its
+// prices scaled on their own; the time is the same for all panes.
 func (a *application) chartInput(ev ui.InputEvent) bool {
 	bars, _ := a.displayBars()
 	n := len(bars)
@@ -1001,6 +1031,18 @@ func (a *application) chartInput(ev ui.InputEvent) bool {
 		default:
 			a.view.zoom(float32(f), ev.X, a.plotW, n, a.widest())
 		}
+	case ui.InputZoom:
+		if corner || paneAxis || !validZoomScale(ev.Scale) {
+			return false
+		}
+		if onAxis {
+			if !a.manualScale() {
+				return false
+			}
+			a.scale.zoom(1/float64(ev.Scale), a.scale.at(ev.Y, a.axis), a.axis)
+			return true
+		}
+		a.view.zoom(ev.Scale, ev.X, a.plotW, n, a.widest())
 	default:
 		return false
 	}
@@ -1609,7 +1651,7 @@ func (a *application) quoteRow(c *ui.Context, t *ui.Theme, k palette, sym string
 		if hasQ {
 			price = a.commaPrice(sym, q.Last)
 			// The watchlist's moves count from when the day began, the search's over 24 hours.
-			chg, ok := q.Change(), true
+			chg, ok := q.Change(), q.Open > 0 && q.Last > 0
 			if kind == rowWatched {
 				chg, ok = a.change(sym, q)
 			}

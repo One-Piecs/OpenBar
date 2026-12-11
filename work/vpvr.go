@@ -220,8 +220,22 @@ func (a *application) visibleSpan() (from, to int, ok bool) {
 	return from, to, true
 }
 
+// chartVisibleSpan is the displayed range, distinct from the canonical
+// span used by analysis or history management.
+func(a *application)chartVisibleSpan()(from,to int,ok bool){
+	bars,_,_:=a.chartDisplayBars()
+	n:=len(bars)
+	if n==0{return 0,-1,false}
+	w:=a.plotW
+	if w<=0{w=a.bounds.W-axisW}
+	if w<=0{return 0,n-1,true}
+	v:=a.chartDisplayView(n,w)
+	from,to=v.span(w,n)
+	return from,to,to>=from
+}
+
 func (a *application) vpvrProfile(ind *indicator, from, to int) vpvrProfile {
-	bars, _ := a.displayBars()
+	bars, _, _ := a.chartDisplayBars()
 	if from < 0 || to < from || to >= len(bars) {
 		return vpvrProfile{}
 	}
@@ -268,9 +282,9 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 			}
 		}
 
-		maxBarW := plot.W * float32(widthPct/100)
+		maxBarW := plot.W * float32(widthPct) / 100
 		for idx, bin := range prof.Bins {
-			if bin.Total <= 0 {
+			if bin.Total <= 0 || maxBarW <= 0 {
 				continue
 			}
 			yTop := snap(y(bin.Hi))
@@ -294,7 +308,7 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 				}
 			}
 
-			totalW := max(maxBarW*float32(bin.Total/prof.MaxVol), px)
+			totalW := min(max(maxBarW*float32(bin.Total/prof.MaxVol), px), maxBarW)
 			upW := totalW * float32(bin.Up/bin.Total)
 			xLeft := snap(rightEdge - totalW)
 			xMid := snap(rightEdge - upW)

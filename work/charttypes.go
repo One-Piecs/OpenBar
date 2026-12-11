@@ -25,12 +25,13 @@ func heikinAshiBars(bars []market.Bar) []market.Bar {
 			o = (ha[i-1].O + ha[i-1].C) / 2
 		}
 		ha[i] = market.Bar{
-			T: b.T,
-			O: o,
-			H: max(b.H, max(o, c)),
-			L: min(b.L, min(o, c)),
-			C: c,
-			V: b.V,
+			T:       b.T,
+			O:       o,
+			H:       max(b.H, max(o, c)),
+			L:       min(b.L, min(o, c)),
+			C:       c,
+			V:       b.V,
+			Session: b.Session,
 		}
 	}
 	return ha
@@ -99,20 +100,14 @@ func renkoBars(bars []market.Bar, boxSize float64) (bricks []market.Bar, brickSi
 			for b.C >= top+brickSize-eps && len(bricks) < maxRenkoBricks {
 				next := top + brickSize
 				bricks = append(bricks, market.Bar{
-					O: top,
-					H: next,
-					L: top,
-					C: next,
+					O: top, H: next, L: top, C: next, Session: b.Session,
 				})
 				bot, top = top, next
 			}
 			for b.C <= bot-brickSize+eps && len(bricks) < maxRenkoBricks {
 				next := bot - brickSize
 				bricks = append(bricks, market.Bar{
-					O: bot,
-					H: bot,
-					L: next,
-					C: next,
+					O: bot, H: bot, L: next, C: next, Session: b.Session,
 				})
 				top, bot = bot, next
 			}
@@ -134,12 +129,13 @@ func renkoBars(bars []market.Bar, boxSize float64) (bricks []market.Bar, brickSi
 	if len(bricks) == 0 {
 		o, c := bars[0].C, bars[len(bars)-1].C
 		bricks = []market.Bar{{
-			T: bars[len(bars)-1].T,
-			O: o,
-			H: max(o, c),
-			L: min(o, c),
-			C: c,
-			V: accVol,
+			T:       bars[len(bars)-1].T,
+			O:       o,
+			H:       max(o, c),
+			L:       min(o, c),
+			C:       c,
+			V:       accVol,
+			Session: bars[len(bars)-1].Session,
 		}}
 	} else if accVol > 0 {
 		bricks[len(bricks)-1].V += accVol

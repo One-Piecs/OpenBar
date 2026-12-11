@@ -119,12 +119,16 @@ func (a *application) moveSep(i int, y float32) {
 }
 
 // paneInput drags the lines between panes, and scales a pane's prices on
-// its price axis as the candles' axis does theirs: the wheel, and a drag up
-// or down, until a double click there. It reports whether it took the event.
+// its price axis as the candles' axis does theirs: the wheel, a touchpad
+// pinch, and a drag up or down, until a double click there. It reports
+// whether it took the event.
 func (a *application) paneInput(ev ui.InputEvent) bool {
 	switch ev.Kind {
-	case ui.InputPointerDown, ui.InputScroll:
+	case ui.InputPointerDown, ui.InputScroll, ui.InputZoom:
 		if ev.Kind == ui.InputPointerDown && ev.Button != 0 {
+			return false
+		}
+		if ev.Kind == ui.InputZoom && !validZoomScale(ev.Scale) {
 			return false
 		}
 		if i := a.sepAt(ev.Y); i >= 0 && ev.Kind == ui.InputPointerDown {
@@ -142,6 +146,10 @@ func (a *application) paneInput(ev ui.InputEvent) bool {
 		case ev.Kind == ui.InputScroll:
 			if holdPrices(&pv.scale, pv.shown) {
 				pv.scale.zoom(math.Pow(zoomPerNotch, float64(ev.DY/notch)), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
+			}
+		case ev.Kind == ui.InputZoom:
+			if holdPrices(&pv.scale, pv.shown) {
+				pv.scale.zoom(1/float64(ev.Scale), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
 			}
 		case ev.Clicks >= 2:
 			pv.scale = prices{}
@@ -228,12 +236,48 @@ func (ind *indicator) width(j int) float32 {
 	return 1
 }
 
+// Only pure built-in calculations are eligible for provisional display.
+// Never run a script, plan, forecast, strategy or alert on this path.
+func visualIndicator(k *indKind)bool{
+	return k!=nil&&k.calc!=nil&&k.script==nil&&k.broken==""&&k.key!="vpvr"
+}
+
+func(a *application)chartSeriesFor(ind *indicator)*series{
+	s:=a.seriesFor(ind)
+	k,ok:=kindOf(ind.Kind)
+	if !ok||!visualIndicator(k)||len(s.out)==0{return s}
+	bars,_,provisional:=a.chartDisplayBars()
+	if !provisional||len(bars)==0||s.n<=0{return s}
+	if f:=a.chartFrame;f!=nil{
+		if cached:=f.indicators[ind.ID];cached!=nil{return cached}
+	}
+	out:=make([][]float64,len(s.out))
+	for i,values:=range s.out{
+		out[i]=make([]float64,len(bars))
+		copy(out[i],values)
+	}
+	from:=max(0,min(s.n,len(bars))-1)
+	k.calc(bars,source(bars,ind.Source),ind.Params,out,from)
+	visual:=*s
+	visual.out=out
+	visual.n=len(bars)
+	result:=&visual
+	if f:=a.chartFrame;f!=nil{
+		if f.indicators==nil{f.indicators=make(map[int64]*series)}
+		f.indicators[ind.ID]=result
+	}
+	return result
+}
+
 // plotBarColor is the color of plot j's bar i: a histogram's by its side of
 // zero, paler while it shrinks, as TradingView's MACD has it; volume's by
 // whether the candle rose.
 func (a *application) plotBarColor(ind *indicator, k *indKind, j int, vals []float64, i int) ui.Color {
 	if k.plots[j].style == plotVolume {
-		bars, _ := a.displayBars()
+		bars,_:=a.displayBars()
+		// Historical rows cannot differ. Avoid cloning the full series
+		// once per historical volume column outside the painter scope.
+		if k.key=="vol"&&i>=len(bars)-1{bars,_,_=a.chartDisplayBars()}
 		if i >= 0 && i < len(bars) && a.barRising(bars, i) {
 			return ind.color(k, j)
 		}
@@ -274,7 +318,7 @@ func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if k, ok := kindOf(ind.Kind); ok && (!k.pane || k.script != nil && k.script.ForceOverlay) && !ind.Hidden {
-			fn(ind, k, a.seriesFor(ind))
+			fn(ind, k, a.chartSeriesFor(ind))
 		}
 	}
 }
@@ -286,6 +330,10 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 		if k.key == "vpvr" {
 			return
 		}
+		display, _ := a.displayBars()
+		to:=to
+		if !visualIndicator(k){to=min(to,len(display)-1)}
+		if from>to{return}
 		if k.script != nil {
 			l, h := scriptRangeFor(ind, k, s, from, to, math.Inf(1), math.Inf(-1), true)
 			if l <= h && (!log || l > 0) {
@@ -338,6 +386,14 @@ func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, to
 func (a *application) drawOverlays(cv canvas) {
 	p, x, y, from, to := cv.p, cv.x, cv.y, cv.from, cv.to
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
+		cv:=cv
+		to:=to
+		if !visualIndicator(k){
+			base,_:=a.displayBars()
+			to=min(to,len(base)-1)
+			cv.to=to
+		}
+		if from>to{return}
 		if k.key == "vpvr" {
 			return
 		}
@@ -387,7 +443,7 @@ func (a *application) overlayTags(y func(float64) float32, text func(float64) st
 	if a.set.Chart.IndValues {
 		a.overlays(func(ind *indicator, k *indKind, s *series) {
 			if k.key == "vpvr" {
-				if from, to, ok := a.visibleSpan(); ok {
+				if from, to, ok := a.chartVisibleSpan(); ok {
 					if prof := a.vpvrProfile(ind, from, to); len(prof.Bins) > 0 {
 						if yy := y(prof.POC); yy >= top && yy <= bottom {
 							tags = append(tags, axisTag{yy, text(prof.POC), ind.color(k, 1)})
@@ -422,6 +478,7 @@ type newest struct {
 func (a *application) newestTags(ind *indicator, k *indKind, s *series, main bool) []newest {
 	var out []newest
 	bars, _ := a.displayBars()
+	if visualIndicator(k){bars,_,_=a.chartDisplayBars()}
 	last := len(bars) - 1
 	for j, pl := range k.plots {
 		if plotNotIn(ind, k, s, j, pine.DisplayPriceScale) || k.script != nil && onCandles(k.pane, k.script.Plots[j].ForceOverlay) != main {
@@ -566,10 +623,10 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	var s *series
 	lo, hi := math.Inf(1), math.Inf(-1)
 	if !ind.Hidden && kind.script != nil {
-		s = a.seriesFor(ind)
+		s = a.chartSeriesFor(ind)
 		lo, hi = scriptRangeFor(ind, kind, s, from, to, lo, hi, false)
 	} else if !ind.Hidden && kind.broken == "" {
-		s = a.seriesFor(ind)
+		s = a.chartSeriesFor(ind)
 		for plIdx, pl := range kind.plots {
 			if ind.plotHidden(kind, plIdx) {
 				continue
@@ -730,7 +787,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 // hoverBar is the bar under the pointer at x, y in the chart, in any pane;
 // else the newest one.
 func (a *application) hoverBar(x, y float32, over bool) int {
-	bars, _ := a.displayBars()
+	bars, _, _ := a.chartDisplayBars()
 	n := len(bars)
 	if !over || n == 0 || x < 0 || x >= a.plotW || y < 0 || y >= a.boxH-timeH {
 		return n - 1
@@ -743,10 +800,9 @@ func (a *application) hoverBar(x, y float32, over bool) int {
 // time: a bar's, or past either end the one a bar would open at there. The
 // chart has bars.
 func (a *application) hoverSlot(x float32) (int, int64) {
-	bars, _ := a.displayBars()
+	bars, _, _ := a.chartDisplayBars()
 	n := len(bars)
-	v := a.view
-	a.clampView(&v, a.plotW, n)
+	v := a.chartDisplayView(n,a.plotW)
 	slot := int(math.Round(float64(v.index(x, a.plotW, n))))
 	return slot, timeAt(bars, float32(slot), a.intervalMs())
 }

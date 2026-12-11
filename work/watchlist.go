@@ -929,6 +929,9 @@ func (a *application) watchDetail(c *ui.Context, t *ui.Theme, k palette) {
 				ui.Row(c).Padding(4, 14, 0, 14).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(7, 7).Radius(3.5).Background(col)
 					ui.Text(c, text).FontSize(12).TextColor(col).SingleLine()
+					if name:=a.marketSourceLabel(false);name!=""{
+						ui.Text(c, name).FontSize(12).TextColor(t.TextMuted).SingleLine().Tooltip(a.marketSourceTooltip())
+					}
 				})
 				if stats := a.detailStats(from, moved); len(stats) > 0 {
 					ui.Grid(c).Columns(2).GapX(16).GapY(8).FillWidth().Padding(12, 14, 12, 14).Children(func() {

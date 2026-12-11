@@ -440,13 +440,25 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			p.Line(r.X, yy, r.X+r.W, yy, px, k.line)
 		}
 	}
-	bars, _ := a.displayBars()
+	canonical, _ := a.displayBars()
+	var paintEpoch *marketSourceEpoch
+	var paintObservation *marketVendorForming
+	if a.share!=nil{
+		if e:=a.share.marketSource.Load();e!=nil&&e==a.cell.marketSource&&e.vendorOHLCV{
+			paintEpoch=e
+			paintObservation=e.vendorForming.Load()
+		}
+	}
+	bars, brick, previewing := a.chartDisplayBars()
+	cell:=a.cell
+	previousFrame:=cell.chartFrame
+	cell.chartFrame=&marketChartFrame{bars:bars,brick:brick,provisional:previewing}
+	defer func(){cell.chartFrame=previousFrame}()
 	n := len(bars)
 	if n == 0 || plot.W <= 0 || plot.H <= 0 {
 		return
 	}
-	v := a.view
-	a.clampView(&v, plot.W, n)
+	v := a.chartDisplayView(n,plot.W)
 	from, to := v.span(plot.W, n)
 	if to < from {
 		return
@@ -458,10 +470,17 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	bandTop, bandBottom := st.band()
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}
 	a.axis = ax
+	analysisTo:=min(to,len(canonical)-1)
+	displayLast:=bars[n-1]
+	displayPrice:=a.marketChartPrice(canonical[len(canonical)-1],bars,previewing)
+	if previewing{p.After(500*time.Millisecond)} // expire a silent provisional row
 	sc := a.scale
 	if !sc.manual {
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
-		sc.lo, sc.hi = a.overlayRange(from, to, sc.lo, sc.hi, ax.log)
+		if to == n-1 && displayPrice > 0 {
+			sc.lo, sc.hi = min(sc.lo, displayPrice), max(sc.hi, displayPrice)
+		}
+		sc.lo, sc.hi = a.overlayRange(from,to,sc.lo,sc.hi,ax.log)
 		sc.lo, sc.hi = compareRange(cmps, from, to, sc.lo, sc.hi, ax.log)
 		sc.lo, sc.hi = a.intradayScale(bars, from, to, sc.lo, sc.hi)
 	}
@@ -469,8 +488,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	dm := mapper{v: v, w: plot.W, h: plot.H, bars: bars, iv: a.intervalMs(), sc: sc, ax: ax}
 	y := func(price float64) float32 { return plot.Y + sc.y(price, ax) }
 	priceAt := func(py float32) float64 { return sc.at(py-plot.Y, ax) }
-	last := bars[n-1]
-	d := a.chartDecimals(last.C)
+	d := a.chartDecimals(displayPrice)
 	ivMs := a.intervalMs()
 	axisX := plot.X + plot.W + 8
 	size, textCol := float32(st.TextSize), st.TextColor.or(k.muted)
@@ -487,12 +505,12 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	var taken [][2]float32
 	showValue := st.LastPrice == "" || st.LastPrice == "value"
 	showLine := st.LastPrice == "" || st.LastPrice == "line"
-	ly := min(max(mid(y(last.C)), plot.Y+10), plot.Y+plot.H-24)
+	ly := min(max(mid(y(displayPrice)), plot.Y+10), plot.Y+plot.H-24)
 	now := time.Now().UnixMilli() + a.clock
 	iv, _ := intervalOf(a.interval)
-	closeAt := barClose(last.T, iv)
+	closeAt := barClose(displayLast.T, iv)
 	// No countdown in a replay or Renko: bricks do not close on a fixed clock.
-	running := showValue && st.Countdown && st.Type != "renko" && now >= last.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
+	running := showValue && st.Countdown && st.Type != "renko" && now >= displayLast.T && now < closeAt && a.countsDown(ivMs) && !a.replay.active
 	lh := float32(20)
 	if running {
 		lh = 34
@@ -507,7 +525,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		lastCol = st.Line.or(k.accent)
 	case "baseline":
 		ki := k.withInk(st, st.Background.or(k.bg))
-		if last.C >= basePrice {
+		if displayPrice >= basePrice {
 			lastCol = ki.upInk
 		} else {
 			lastCol = ki.downInk
@@ -634,7 +652,11 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	bg := st.Background.or(k.bg)
 	volUp, volDown := readable(k.up, ui.Hex(barUp), bg, ui.Hex(barUp)), readable(k.down, ui.Hex(barDown), bg, ui.Hex(barDown))
 	p.Clip(plot, 0, func() {
-		a.shadeSessions(p, plot, bars, from, to, func(i int) float32 { return mid(xAt(i)) }, v.spacing)
+		if !a.replay.picking && market.IsUSStock(a.symbol) && a.intervalMs() < 86_400_000 && hasExplicitSession(bars, from, to) {
+			drawSessionBands(p, plot, bars, from, to, v, n, bg)
+		} else {
+			a.shadeSessions(p, plot, bars, from, to, func(i int) float32 { return mid(xAt(i)) }, v.spacing)
+		}
 		for i := from; i <= to && st.Volume && maxVol > 0; {
 			xc := mid(plot.X + v.x(i, plot.W, n))
 			vol, j := bars[i].V, i
@@ -659,6 +681,17 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		if !a.drawIntraday(p, plot, bars, v, from, to, y, k) {
 			a.drawBars(p, plot, k, bars, v, from, to, y, basePrice, bw, px, mid, snap)
 		}
+		if previewing&&paintEpoch!=nil&&to==n-1{
+			paintEpoch.vendorPaint.record(paintObservation,bars[n-1],time.Now().UnixMilli())
+		}
+		if previewing {
+			// Mark every unverified displayed row, not only the newest.
+			for i:=max(from,len(canonical)-1);i<=to;i++{
+				if i>=len(canonical)||bars[i]!=canonical[i]{
+					label(p,mid(xAt(i)),mid(y(bars[i].H))-9,span("~",size,k.muted,600),alignCenter)
+				}
+			}
+		}
 		a.drawOverlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
 			hx: r.X + hx, hy: r.Y + hy, over: over})
 		a.drawLiqBubbles(p, plot, bars, from, to, xAt, y, k)
@@ -666,7 +699,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		a.drawGEXLevels(p, plot, y, mid, px, k)
 		a.drawBookWalls(p, plot, y, k)
 		if showLine {
-			dash(p, plot.X, mid(y(last.C)), plot.X+plot.W, mid(y(last.C)), px, lastCol, "")
+			dash(p, plot.X, mid(y(displayPrice)), plot.X+plot.W, mid(y(displayPrice)), px, lastCol, "")
 		}
 		for _, e := range extremes {
 			dash(p, plot.X, mid(y(e)), plot.X+plot.W, mid(y(e)), px, k.cross, "dotted")
@@ -685,6 +718,8 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			}
 		}
 		a.drawDrawings(p, plot, dm, k, hx, hy, over)
+		// Paper overlays are visual only; orders/signals retain their own
+		// canonical inputs. Use displayed coordinates for their time anchors.
 		a.drawPaper(p, plot, bars, v, from, to, y, k, size, px, mid)
 		a.drawRealTrading(p, plot, y, k)
 		a.drawMeasure(p, plot, dm, k)
@@ -702,7 +737,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
 	if showValue {
 		p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
-		label(p, axisX, ly, span(priceText(last.C), size+0.5, onColor(lastCol), 600), alignStart)
+		label(p, axisX, ly, span(priceText(displayPrice), size+0.5, onColor(lastCol), 600), alignStart)
 	}
 	a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)
 	if running {
@@ -713,13 +748,16 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 
 	scales := make([]paneScale, len(panes))
 	for i, pn := range panes {
-		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, to, k, bw, px, mid)
+		end:=analysisTo
+		if k,ok:=kindOf(a.indicators[pn.idx].Kind);ok&&visualIndicator(k){end=to}
+		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, end, k, bw, px, mid)
 	}
 
 	// The crosshair runs down every pane; its line across, and the label on
 	// the axis, are in the pane the pointer is in.
 	if over && hx >= 0 && hx < plot.W && hy >= 0 && r.Y+hy < bottom {
-		slot, t := a.hoverSlot(hx)
+		slot:=int(math.Round(float64(v.index(hx,plot.W,n))))
+		t:=timeAt(bars,float32(slot),ivMs)
 		cx, cy := mid(plot.X+v.x(slot, plot.W, n)), mid(r.Y+hy)
 		cross := st.Cross.or(k.cross)
 		dash(p, cx, plot.Y, cx, bottom, px, cross, st.CrossStyle)
@@ -956,7 +994,7 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 // status line settings pick the parts.
 func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 	st := &a.set.Chart
-	bars, brickSize := a.displayBars()
+	bars, brickSize, provisional := a.chartDisplayBars()
 	if len(bars) == 0 {
 		return nil, nil
 	}
@@ -995,6 +1033,10 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 		}
 	}
 	if st.Values {
+		if provisional{
+			base,_:=a.displayBars()
+			if i>=len(base)||bars[i]!=base[i]{spans=append(spans,span("~ ",12,k.muted,600))}
+		}
 		col := a.barInkColor(bars, i, k)
 		for _, f := range []struct {
 			name string
