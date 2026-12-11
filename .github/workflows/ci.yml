@@ -155,6 +155,22 @@ jobs:
           set -euo pipefail
           python3 tools/chanpy_reference.py .chan-python-reference "$RUNNER_TEMP/chan-m0/python-smoke"
 
+      - name: M0 pinned source inventory and Legacy raw baseline
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=d88d74942de5704be2d5eee567616aea5dd2547e
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --no-tags --unshallow origin; fi
+          git fetch --no-tags origin "$baseline"
+          out="$RUNNER_TEMP/chan-m0"
+          python3 tools/chan_m0_source_inventory.py "$out/source-inventory.json"
+          tmp=$(mktemp -d)
+          trap 'git worktree remove "$tmp/base"; rmdir "$tmp"' EXIT
+          git worktree add --detach "$tmp/base" "$baseline"
+          (cd "$tmp/base/work" && go run "$GITHUB_WORKSPACE/tools/chan_legacy_baseline.go" "$out/legacy-raw-baseline.json")
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
         with:
