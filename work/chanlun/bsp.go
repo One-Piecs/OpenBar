@@ -13,18 +13,16 @@ func advancedB1Eligibility(bars []market.Bar,availableAt []int64,pens,segments [
 func advancedB1EligibilityCached(bars []market.Bar,availableAt []int64,pens,segments []Leg,zones []ZoneMeta,h []float64,cfg AdvancedConfig,refs advancedLegRefCache) []BSP {
 	id,err:=cfg.Identity()
 	if err!=nil||len(bars)==0||len(availableAt)!=len(bars)||len(h)!=len(bars){return nil}
+	return advancedB1EligibilityPrepared(bars,availableAt,advancedPrepareRuns(pens,segments,bars,refs),zones,h,cfg,id)
+}
+func advancedB1EligibilityPrepared(bars []market.Bar,availableAt []int64,runs []advancedPreparedRun,zones []ZoneMeta,h []float64,cfg AdvancedConfig,id AlgorithmIdentity)[]BSP{
+	if len(bars)==0||len(availableAt)!=len(bars)||len(h)!=len(bars){return nil}
 	var out []BSP
-	// Same confirmed-run partition as M1. Never skip an invalid pen and
-	// join its neighbors. Reuse exact owner resolution and stable leg IDs.
-	for start:=0;start<len(pens);{
-		if !advancedValidLeg(pens[start],len(bars)){start++;continue}
-		end:=start+1
-		for end<len(pens)&&advancedValidLeg(pens[end],len(bars))&&connectedLegs(pens[end-1],pens[end]){end++}
-		run:=make([]advancedLeg,end-start)
-		for i,l:=range pens[start:end]{run[i]=advancedLeg{Leg:l,ref:refs.ref(l,bars,"pen"),owner:-1}}
-		owners:=advancedOwnersCached(run,segments,bars,refs)
-		positions:=make(map[string]int,len(run))
-		for i,l:=range run{positions[l.ref.ID]=i}
+	for i:=range runs{
+		r:=&runs[i]
+		run,owners:=r.legs,r.owners
+		if len(owners)==0{continue}
+		positions:=r.positionMap()
 		for oi,o:=range owners{
 			// Last confirmed owner member must be the segment endpoint.
 			x:=o.last
@@ -78,7 +76,6 @@ func advancedB1EligibilityCached(bars []market.Bar,availableAt []int64,pens,segm
 				id,"pen",kind,side,b.LegID,b.ZoneID,b.RelatedBSP})
 			out=append(out,b)
 		}
-		start=end
 	}
 	return out
 }

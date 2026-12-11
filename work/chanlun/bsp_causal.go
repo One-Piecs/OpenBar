@@ -20,6 +20,7 @@ const advancedHistoricalProbeLimit = 8
 type advancedProofSnapshot struct{
 	chart Chart
 	zones []ZoneMeta
+	runs []advancedPreparedRun
 	first []BSP
 	firstReady bool
 	proved []BSP
@@ -47,7 +48,8 @@ func (c *advancedProofContext) snapshot(k int)*advancedProofSnapshot{
 	c.probes++
 	b:=c.bars[:k+1]
 	ch:=advancedNativeStructure(b,c.cfg.Old)
-	s:=&advancedProofSnapshot{chart:ch,zones:advancedCentersCached(ch.Pens,ch.Segments,b,c.id,c.cfg.ZoneMode,c.refs)}
+	runs:=advancedPrepareRuns(ch.Pens,ch.Segments,b,c.refs)
+	s:=&advancedProofSnapshot{chart:ch,runs:runs,zones:advancedCentersFromRuns(runs,c.id,c.cfg.ZoneMode)}
 	c.snapshots[k]=s
 	return s
 }
@@ -192,7 +194,7 @@ func (c *advancedProofContext) evidenceFor(p BSP,s *advancedProofSnapshot,anchor
 func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[]BSP{
 	if s.firstReady{return s.first}
 	s.firstReady=true
-	s.first=advancedB1EligibilityCached(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.chart.Segments,s.zones,c.h[:k+1],c.cfg,c.refs)
+	s.first=advancedB1EligibilityPrepared(c.bars[:k+1],c.at[:k+1],s.runs,s.zones,c.h[:k+1],c.cfg,c.id)
 	// Do not serialize every unrelated historical point just to check
 	// whether a single requested dependency is present in this prefix.
 	// Deterministic order independent of caller map order.
@@ -259,7 +261,7 @@ func (c *advancedProofContext) followEligibility(k int,s *advancedProofSnapshot)
 	if !complete{return nil,false}
 	hashes:=map[string]string{}
 	for _,p:=range anchors{if p.Status=="confirmed"{hashes[p.ID]=p.EvidenceHash}}
-	s.follow=advancedFollowEligibilityCached(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.zones,anchors,c.cfg,c.refs)
+	s.follow=advancedFollowEligibilityPrepared(c.bars[:k+1],c.at[:k+1],s.runs,s.zones,anchors,c.cfg,c.id)
 	for i:=range s.follow{
 		p:=&s.follow[i]
 		p.EvidenceHash=c.evidenceFor(*p,s,hashes[p.RelatedBSP])
@@ -282,12 +284,19 @@ func advancedCausalBSPCached(bars []market.Bar,at []int64,ch Chart,zones []ZoneM
 	return advancedCausalBSPTracked(bars,at,ch,zones,cfg,id,limit,refs,nil)
 }
 func advancedCausalBSPTracked(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity,limit int,refs advancedLegRefCache,probes *int)([]BSP,string){
+	if len(zones)==0||len(bars)<advancedMomentumWarmup{
+		if probes!=nil{*probes=0}
+		return nil,""
+	}
+	return advancedCausalBSPPrepared(bars,at,ch,zones,advancedPrepareRuns(ch.Pens,ch.Segments,bars,refs),cfg,id,limit,refs,probes)
+}
+func advancedCausalBSPPrepared(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,runs []advancedPreparedRun,cfg AdvancedConfig,id AlgorithmIdentity,limit int,refs advancedLegRefCache,probes *int)([]BSP,string){
 	if probes!=nil{*probes=0}
 	if len(zones)==0||len(bars)<advancedMomentumWarmup{return nil,""}
 	h,ok:=advancedHistogram(bars)
 	if !ok{return nil,"invalid_advanced_momentum"}
 	k:=len(bars)-1
-	s:=&advancedProofSnapshot{chart:ch,zones:zones}
+	s:=&advancedProofSnapshot{chart:ch,zones:zones,runs:runs}
 	c:=advancedProofContext{bars:bars,at:at,h:h,cfg:cfg,id:id,limit:max(0,limit),
 		snapshots:map[int]*advancedProofSnapshot{k:s},refs:refs}
 	if refs!=nil{

@@ -16,17 +16,14 @@ func advancedFollowEligibility(bars []market.Bar, availableAt []int64, pens []Le
 func advancedFollowEligibilityCached(bars []market.Bar, availableAt []int64, pens []Leg, zones []ZoneMeta, anchors []BSP, cfg AdvancedConfig,refs advancedLegRefCache) []BSP {
 	id,err:=cfg.Identity()
 	if err!=nil||len(bars)==0||len(bars)!=len(availableAt){return nil}
+	return advancedFollowEligibilityPrepared(bars,availableAt,advancedPrepareRuns(pens,nil,bars,refs),zones,anchors,cfg,id)
+}
+func advancedFollowEligibilityPrepared(bars []market.Bar,availableAt []int64,runs []advancedPreparedRun,zones []ZoneMeta,anchors []BSP,cfg AdvancedConfig,id AlgorithmIdentity)[]BSP{
+	if len(bars)==0||len(bars)!=len(availableAt)||len(anchors)==0{return nil}
 	var out []BSP
-	for start:=0;start<len(pens);{
-		if !advancedValidLeg(pens[start],len(bars)){start++;continue}
-		end:=start+1
-		for end<len(pens)&&advancedValidLeg(pens[end],len(bars))&&connectedLegs(pens[end-1],pens[end]){end++}
-		run:=make([]advancedLeg,end-start)
-		positions:=make(map[string]int,len(run))
-		for i,l:=range pens[start:end]{
-			run[i]=advancedLeg{Leg:l,ref:refs.ref(l,bars,"pen"),owner:-1}
-			positions[run[i].ref.ID]=i
-		}
+	for i:=range runs{
+		r:=&runs[i]
+		run,positions:=r.legs,r.positionMap()
 		for _,anchor:=range anchors{
 			x,ok:=positions[anchor.LegID]
 			if !ok||!advancedAnchorValid(anchor,run[x],bars,availableAt,id){continue}
@@ -55,7 +52,6 @@ func advancedFollowEligibilityCached(bars []market.Bar, availableAt []int64, pen
 			if !ok||u!=last+1||u<=x||advancedFirstBreak(run,u,anchor.Side,first)!=u{continue}
 			if q,ok:=advancedThird(anchor,first,"3a",u,run,bars,availableAt,id);ok{out=append(out,q)}
 		}
-		start=end
 	}
 	return advancedChooseFollow(out,zones)
 }

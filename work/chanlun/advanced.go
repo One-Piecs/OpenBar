@@ -117,13 +117,14 @@ func analyzeAdvancedWithLimit(bars []market.Bar,availableAt []int64,cfg Advanced
 	ch:=advancedNativeStructure(bars,cfg.Old)
 	ch.SegmentZones=Zones(ch.Segments)
 	refs:=make(advancedLegRefCache)
-	zones:=advancedCentersCached(ch.Pens,ch.Segments,bars,id,cfg.ZoneMode,refs)
+	runs:=advancedPrepareRuns(ch.Pens,ch.Segments,bars,refs)
+	zones:=advancedCentersFromRuns(runs,id,cfg.ZoneMode)
 	ch.PenZones=nil
 	for _,z:=range zones {
 		ch.PenZones=append(ch.PenZones,Zone{First:z.FirstLeg.From,Last:z.LastLeg.To,
 			Low:z.ZD,High:z.ZG,Broken:z.State=="closed"&&z.Exit!=nil})
 	}
-	points,diagnostic:=advancedCausalBSPTracked(bars,availableAt,ch,zones,cfg,id,limit,refs,probes)
+	points,diagnostic:=advancedCausalBSPPrepared(bars,availableAt,ch,zones,runs,cfg,id,limit,refs,probes)
 	return AdvancedResult{Identity:id,Chart:ch,Zones:zones,BSPs:points,Status:"core_ready",Diagnostic:diagnostic,
 		AsOf:availableAt[len(availableAt)-1],
 		InputFingerprint:stableAdvancedHash(struct{Bars []market.Bar; AvailableAt []int64}{bars,availableAt})},nil

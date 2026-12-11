@@ -135,3 +135,39 @@ func TestChanAdvancedProofMemoRevision(t *testing.T){
 	if got,w:=c.evidenceFor(p,x,""),advancedEvidenceHash(p,revised,z,"");got!=w||got==want{t.Fatal("memo reused revised evidence")}
 	if got:=c.evidenceFor(p,s,"");got!=want{t.Fatal("memo failed original snapshot recovery")}
 }
+
+
+// One immutable snapshot can share the prepared runs, but cannot share
+// them with another input cutoff. Include disconnected/provisional pens
+// and ambiguous owners, not only the common single-run case.
+func TestChanAdvancedPreparedRunReuse(t *testing.T){
+	b,p,s:=m1Structure([]float64{90,120,95,110,100,123,102,135,130,140},[]int{6})
+	for _,variant:=range []string{"full","unconfirmed","gap","ambiguous","no-owner"}{
+		pens:=append([]Leg(nil),p...)
+		segs:=append([]Leg(nil),s...)
+		switch variant{
+		case "unconfirmed":pens[3].Confirmed=false
+		case "gap":pens[3].From.Index++
+		case "ambiguous":segs=append(segs,segs[0])
+		case "no-owner":segs=nil
+		}
+		refs:=make(advancedLegRefCache)
+		runs:=advancedPrepareRuns(pens,segs,b,refs)
+		cfg:=DefaultAdvancedConfig();id,e:=cfg.Identity();if e!=nil{t.Fatal(e)}
+		for _,mode:=range []string{ZoneNormal,ZoneOverSeg}{
+			cfg.ZoneMode=mode;id,e=cfg.Identity();if e!=nil{t.Fatal(e)}
+			got:=advancedCentersFromRuns(runs,id,mode)
+			want:=advancedCenters(pens,segs,b,id,mode)
+			if !reflect.DeepEqual(got,want){t.Fatalf("center reuse %s %s",variant,mode)}
+			a:=make([]int64,len(b));for i,x:=range b{a[i]=x.T+60000}
+			h,ok:=advancedHistogram(b);if !ok{t.Fatal("histogram")}
+			x:=advancedB1EligibilityPrepared(b,a,runs,got,h,cfg,id)
+			y:=advancedB1Eligibility(b,a,pens,segs,want,h,cfg)
+			if !reflect.DeepEqual(x,y){t.Fatalf("first reuse %s %s",variant,mode)}
+			ch:=Chart{Pens:pens,Segments:segs}
+			x,d:=advancedCausalBSPPrepared(b,a,ch,got,runs,cfg,id,len(b),refs,nil)
+			y,f:=advancedCausalBSPWithLimit(b,a,ch,want,cfg,id,len(b))
+			if d!=f||!reflect.DeepEqual(x,y){t.Fatalf("causal reuse %s %s",variant,mode)}
+		}
+	}
+}

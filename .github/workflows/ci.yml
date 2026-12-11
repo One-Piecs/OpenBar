@@ -189,10 +189,10 @@ jobs:
           python3 tools/chanpy_m2_bsp_raw.py .chan-python-reference "$out/m2-bsp-prefix-evidence.json" "$out/m2-bsp-raw-reference.json" || ref_status=$?
           perf_status=0
           (cd work && CHAN_ADVANCED_PRELIM_REPORT="$out/m2-preliminary-full-core.json" go test -v -count=1 -run '^TestChanAdvancedPreliminaryFullCore$' ./chanlun) | tee "$out/m2-preliminary-full-core.log" || perf_status=$?
-          equivalence_status=0
-          python3 tools/chan_m2_optimization_equivalence.py "$out" || equivalence_status=$?
           high_load_status=0
           (cd work && CHAN_ADVANCED_HIGH_LOAD_REPORT="$out/m2-high-load-proof-audit.json" go test -v -count=1 -run '^TestChanAdvancedHighLoadProofAudit$' ./chanlun) | tee "$out/m2-high-load-proof-audit.log" || high_load_status=$?
+          equivalence_status=0
+          python3 tools/chan_m2_optimization_equivalence.py "$out" || equivalence_status=$?
           profile_status=0
           # Same production core, separate from preliminary timings.
           for case in Dense Trend; do

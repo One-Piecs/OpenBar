@@ -80,8 +80,23 @@ func advancedOwnersCached(run []advancedLeg,segments []Leg,bars []market.Bar,ref
 func advancedCenters(pens,segments []Leg,bars []market.Bar,id AlgorithmIdentity,mode string) []ZoneMeta {
 	return advancedCentersCached(pens,segments,bars,id,mode,nil)
 }
-func advancedCentersCached(pens,segments []Leg,bars []market.Bar,id AlgorithmIdentity,mode string,refs advancedLegRefCache) []ZoneMeta {
-	var out []ZoneMeta
+// Prepared runs belong to one exact native snapshot, never to a later
+// prefix or another analysis. Center formation and BSP eligibility consume
+// the same admitted legs/owners; they never mutate that structure.
+type advancedPreparedRun struct {
+	legs []advancedLeg
+	owners []advancedOwner
+	positions map[string]int
+}
+func (r *advancedPreparedRun) positionMap()map[string]int{
+	if r.positions==nil{
+		r.positions=make(map[string]int,len(r.legs))
+		for i,l:=range r.legs{r.positions[l.ref.ID]=i}
+	}
+	return r.positions
+}
+func advancedPrepareRuns(pens,segments []Leg,bars []market.Bar,refs advancedLegRefCache) []advancedPreparedRun {
+	var out []advancedPreparedRun
 	start:=0
 	for start<len(pens) {
 		if !advancedValidLeg(pens[start],len(bars)){start++;continue}
@@ -89,11 +104,22 @@ func advancedCentersCached(pens,segments []Leg,bars []market.Bar,id AlgorithmIde
 		for end<len(pens)&&advancedValidLeg(pens[end],len(bars))&&connectedLegs(pens[end-1],pens[end]) {end++}
 		run:=make([]advancedLeg,end-start)
 		for i,l:=range pens[start:end] {run[i]=advancedLeg{Leg:l,ref:refs.ref(l,bars,"pen"),owner:-1}}
-		owners:=advancedOwnersCached(run,segments,bars,refs)
-		if mode==ZoneNormal {out=append(out,advancedNormal(run,owners,id)...)} else {out=append(out,advancedOverSeg(run,owners,id)...)}
+		var owners []advancedOwner
+		if len(segments)>0{owners=advancedOwnersCached(run,segments,bars,refs)}
+		out=append(out,advancedPreparedRun{legs:run,owners:owners})
 		start=end
 	}
 	return out
+}
+func advancedCentersFromRuns(runs []advancedPreparedRun,id AlgorithmIdentity,mode string)[]ZoneMeta{
+	var out []ZoneMeta
+	for _,r:=range runs{
+		if mode==ZoneNormal {out=append(out,advancedNormal(r.legs,r.owners,id)...)} else {out=append(out,advancedOverSeg(r.legs,r.owners,id)...)}
+	}
+	return out
+}
+func advancedCentersCached(pens,segments []Leg,bars []market.Bar,id AlgorithmIdentity,mode string,refs advancedLegRefCache) []ZoneMeta {
+	return advancedCentersFromRuns(advancedPrepareRuns(pens,segments,bars,refs),id,mode)
 }
 
 func advancedOverlap(l advancedLeg,lo,hi float64)bool {
