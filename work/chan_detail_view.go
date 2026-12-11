@@ -47,12 +47,15 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 		col.Children(func() {
 			switch a.chanWorkspacePage.normalized() {
 			case chanWorkspaceStructure:
+				a.watchChanAdvancedWorkspace(c,t,k,ind,series)
+				ui.Text(c,lang.T("旧结构评分及情景 · Legacy")).FontSize(11).TextColor(t.TextMuted)
 				a.watchChanBiasCard(c,t,k,bias)
 				a.watchChanCenterCard(c,t,k,series.structure)
 				a.watchChanLinkedPeriods(c,t,k,series,ind)
 				a.watchChanStructureHistory(c,t,k,series)
 				a.watchChanScenarios(c,t,k,series)
 			case chanWorkspaceTracking:
+				ui.Text(c,lang.T("跟踪模型：Legacy")).FontSize(11).TextColor(t.TextMuted)
 				chanCard(c,k,func(){
 					ui.Text(c,lang.T("预判跟踪")).FontSize(12).FontWeight(600).TextColor(k.text)
 					a.watchChanForecastHistory(c,t,k,series)
@@ -61,6 +64,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 				})
 				a.watchChanMonitor(c,t,k)
 			case chanWorkspaceResearch:
+				ui.Text(c,lang.T("验证与校准：Legacy")).FontSize(11).TextColor(t.TextMuted)
 				a.watchChanValidation(c,t,k,series,ind)
 				if series.planReady {
 					a.watchChanCalibrationCard(c,t,k,series.calibration)
@@ -71,6 +75,7 @@ func (a *application) watchChanDetail(c *ui.Context, t *ui.Theme, k palette, has
 					})
 				}
 			default:
+			ui.Text(c,lang.T("预判/计划/评分 · Legacy")).FontSize(11).TextColor(t.TextMuted)
 			// Subordinate section header + compact mode switch (预判 | 计划).
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, lang.T("缠论分析")).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted).SingleLine()

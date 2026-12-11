@@ -40,7 +40,8 @@ def main():
                "work/chan_advanced_input.go", "work/chan_advanced_input_test.go",
                "work/chan_runtime.go", "work/market/vendor_closed.go",
                "work/chan_advanced_linked.go", "work/chan_advanced_linked_test.go",
-               "work/chan_overlay.go", "work/chan_advanced_draw_test.go", "work/lang/en.go"}
+               "work/chan_overlay.go", "work/chan_advanced_draw_test.go", "work/lang/en.go",
+               "work/chan_detail_view.go", "work/chan_advanced_workspace_view.go", "work/chan_advanced_workspace_test.go"}
     unexpected = sorted(set(changed) - allowed)
     if unexpected:
         raise SystemExit("unexpected M0 work tree changes: " + str(unexpected))

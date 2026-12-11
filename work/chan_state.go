@@ -11,6 +11,7 @@ import (
 type chanSeriesState struct {
 	advanced *chanAdvancedState // opt-in display-only; never replaces Legacy state
 	advancedLinked *chanAdvancedLinkedState // allocated only by explicit refresh
+	advancedSettingsOpen bool // structure-page disclosure, view only
 	structure                chanChart
 	divergenceSignals        []chanlun.DivergenceSignal
 	bias                     chanBias
