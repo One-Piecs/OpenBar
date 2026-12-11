@@ -10,10 +10,20 @@ import (
 
 // Real rendering regression: without a dedicated preview the candle body
 // must move with the price, rather than only the horizontal price marker.
-func TestQuoteCandleOffscreen(t *testing.T){testLiveCandleOffscreen(t,false)}
-func TestVendorCandleOffscreen(t *testing.T){testLiveCandleOffscreen(t,true)}
+func TestQuoteCandleOffscreen(t *testing.T){testLiveCandleOffscreen(t,false,false)}
+func TestVendorCandleOffscreen(t *testing.T){testLiveCandleOffscreen(t,true,false)}
 
-func testLiveCandleOffscreen(t *testing.T,vendor bool){
+// The retained-layer path must receive the same actual delivery notifications,
+// not merely pass a direct-painter test or a coincident quote repaint.
+func TestMarketRetainedCandleOffscreen(t *testing.T) {
+	t.Run("quote",func(t *testing.T){testLiveCandleOffscreen(t,false,true)})
+	t.Run("vendor",func(t *testing.T){testLiveCandleOffscreen(t,true,true)})
+}
+
+func testLiveCandleOffscreen(t *testing.T,vendor,cache bool){
+	previous:=testChartCanvas
+	testChartCanvas=cache
+	defer func(){testChartCanvas=previous}()
 	loc,err:=time.LoadLocation("America/New_York")
 	if err!=nil{t.Fatal(err)}
 	for _,tc:=range []struct{hour int;session string;eth bool}{{10,"Intraday",false},{10,"Intraday",true},{8,"Pre",true},{17,"Post",true},{21,"Overnight",true}}{
@@ -36,10 +46,16 @@ func testLiveCandleOffscreen(t *testing.T,vendor bool){
 			a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:101,ExchangeTime:at+10_000,HubSession:tc.session}
 			tt:=newTester(a,false)
 			defer tt.Close()
+			if cache {
+				tt.Frame()
+				tt.Frame()
+				state:=a.renderState()
+				if !state.active||state.paints==0{t.Fatal("retained chart never activated")}
+			}
+			paintBefore:=a.renderState().paints
 			before:=tt.Image()
 			bounds:=before.Bounds()
 			pixels:=append([]byte(nil),before.Pix...)
-			a.applyMarketQuotes(map[string]market.Ticker{a.symbol:{Symbol:a.symbol,Last:104,ExchangeTime:at+11_000,HubSession:tc.session}})
 			if vendor{
 				e:=a.cell.marketSource
 				e.vendorTailChangedAt=at+10_000
@@ -47,8 +63,15 @@ func testLiveCandleOffscreen(t *testing.T,vendor bool){
 				b:=a.bars[1]
 				b.H,b.C,b.V=104,104,10 // vendor/Hub volume cut is independent
 				a.publishVendorForming(context.Background(),a.share,e,b,at+11_000)
+			}else{
+				a.applyMarketQuotes(map[string]market.Ticker{a.symbol:{Symbol:a.symbol,Last:104,ExchangeTime:at+11_000,HubSession:tc.session}})
 			}
 			tt.Frame()
+			if cache{
+				tt.Frame()
+				state:=a.renderState()
+				if !state.active||state.paints<=paintBefore{t.Fatal("retained base stayed stale after delivery")}
+			}
 			after:=tt.Image()
 			changedRows:=0
 			for y:=max(bounds.Min.Y,int(chartTop(a))+4);y<min(bounds.Max.Y,int(chartTop(a)+a.plotH*.76));y++{
