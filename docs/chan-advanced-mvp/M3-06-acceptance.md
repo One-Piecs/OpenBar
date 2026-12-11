@@ -89,6 +89,14 @@ Two further slices were measured, and one was rejected on evidence:
 - Pooling the shared hash buffer behind `json.NewEncoder` cut allocations 13% but made every call 15-18% slower, so it was reverted. The digests stayed identical, so the idea is sound but not worth it.
 - Preallocating the fractal and pen result slices cuts bytes per op from 5.91 MB to **5.72 MB**, but only if the empty case still returns nil: an empty non-nil slice serializes as `[]` where the reference emits `null`, which broke the M1/M2 Python parity gate until it was restored.
 
-Running total for the dense profile, back-to-back on one machine: 7.34 MB / 4.62-5.07 ms before, **5.72 MB / 3.48 ms** after, digests unchanged (`input=ff0c7436…`, `result=d4b63428…`), 1727 offline tests and the reference suites green.
+Running total for the dense profile, back-to-back on one machine: 7.34 MB / 4.62-5.07 ms before, **5.67 MB / 3.48 ms** after, digests unchanged (`input=ff0c7436…`, `result=d4b63428…`), 1727 offline tests and the reference suites green.
+
+### G9 campaign status: still failing, parked by decision
+
+Two back-to-back formal runs on the same commit (`a26e051`, 144 sessions each) fail on **the same six combinations**, all `dense_consolidation` with `ZoneMode=normal`, in the 4.96-5.12 ms band against the 5.000 ms limit: run 1 had 14 failing sessions with a 5.104 ms maximum, run 2 had 18 with 5.118 ms. `trend` and `inclusion_alternation` pass 48/48 in both runs. The gap is therefore stable at roughly 2% and is not run-to-run variance.
+
+Three further ideas were measured and rejected rather than assumed: pooling the shared hash buffer behind `json.NewEncoder` (-13% allocations, +15-18% time), pooling the large fingerprint buffer (zero change), and replacing only the fingerprint with a hand-written byte-identical encoder (zero change). The last one shows the JSON cost is spread across every `stableAdvancedHash` call site, so only a whole-chain rewrite could move it, and that touches the identifier path.
+
+Work is parked here by operator decision; the remaining 2% needs either the whole hash-chain rewrite or the frozen primary device. G9 stays FAIL and blocking: M3 exit, M4 and any release remain gated on it.
 
 This does not by itself close G9: the failing sessions were 5.5–13.5 ms P95 and must be re-measured with the formal sampler before the gate verdict changes. G9 remains FAIL until that run passes.
