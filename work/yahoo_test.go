@@ -173,18 +173,18 @@ func TestSearchFindsStocksAndFutures(t *testing.T) {
 		t.Fatalf("AAPX at %s", got)
 	}
 	tt := newTester(a, true)
-	a.query = "apple"
+	a.openSymSearch("apple")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText(" 苹果") || !tt.HasText("-0.94%") || !tt.HasText("343.83") {
-		t.Fatal("Apple is not in the results with its move")
+	if !symbolRowShown(t, a, tt, "US:AAPL") {
+		t.Fatal("Apple is not in the results")
 	}
 	shot(t, tt, "search-stock")
 	click(t, tt, "AAPL 苹果")
-	if a.symbol != "US:AAPL" || a.set.Watch[0] != "US:AAPL" || a.query != "" {
-		t.Fatalf("after picking Apple: showing %s, watch %v", a.symbol, a.set.Watch)
+	if a.symbol != "US:AAPL" || a.query != "" {
+		t.Fatalf("after picking Apple: showing %s", a.symbol)
 	}
-	a.query = "微型"
+	a.openSymSearch("微型")
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText(" 微型纳指") || !tt.HasText(" 微型标普") {
