@@ -473,7 +473,20 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 	analysisTo:=min(to,len(canonical)-1)
 	displayLast:=bars[n-1]
 	displayPrice:=a.marketChartPrice(canonical[len(canonical)-1],bars,previewing)
-	if previewing{p.After(500*time.Millisecond)} // expire a silent provisional row
+	if previewing || (to == n-1 && a.marketLiveRepaintNeeded(paintEpoch,canonical[len(canonical)-1],time.Now().UnixMilli())) {
+		p.After(500*time.Millisecond) // bounded local repaint, never an HTTP request
+	}
+	if paintEpoch != nil && to == n-1 {
+		started := time.Now()
+		defer func() {
+			m := &paintEpoch.vendorPaint
+			m.lastPass = time.Now().UnixMilli()
+			m.passMs = time.Since(started).Milliseconds()
+			m.passes++
+			m.lastClose = displayLast.C
+			m.provisional = previewing
+		}()
+	}
 	sc := a.scale
 	if !sc.manual {
 		sc.lo, sc.hi = priceRange(bars[from : to+1])

@@ -86,6 +86,9 @@ func(a *application)marketDataDiagnostic()string{
 		if e.lastVendorAt>0{parts=append(parts,"Received "+time.UnixMilli(e.lastVendorAt).UTC().Format("15:04:05 UTC"))}
 		if e.vendorQuoteAt>0{parts=append(parts,"Quote "+time.UnixMilli(e.vendorQuoteAt).UTC().Format("15:04:05 UTC"))}
 		if e.vendorLagging(time.Now().UnixMilli()){parts=append(parts,"Quote ahead of vendor candle; not verified current")}
+		if m:=e.vendorPaint;m.passes>0{
+			parts=append(parts,fmt.Sprintf("Painter last=%s duration=%dms passes=%d displayed close=%.8g provisional=%t",time.UnixMilli(m.lastPass).UTC().Format("15:04:05.000 UTC"),m.passMs,m.passes,m.lastClose,m.provisional))
+		}
 		if m:=e.vendorPaint;m.samples>0{
 			parts=append(parts,fmt.Sprintf("Receipt-to-painter last=%dms max=%dms samples=%d (not screen-present latency)",m.last,m.max,m.samples))
 		}

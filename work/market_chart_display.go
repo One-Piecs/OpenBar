@@ -16,6 +16,10 @@ type marketChartFrame struct{
 type marketPaintLatency struct{
 	receipt,painted,last,max int64
 	samples uint64
+	lastPass, passMs int64
+	passes uint64
+	lastClose float64
+	provisional bool
 }
 func(m *marketPaintLatency)record(frame *marketVendorForming,drawn market.Bar,now int64){
 	if frame==nil||frame.At<=m.receipt||frame.At>now||frame.Bar!=drawn{return}
@@ -47,4 +51,23 @@ func(a *application)chartDisplayView(n int,w float32)view{
 	if extra:=n-len(base);extra>0&&v.offset<0{v.offset-=float32(extra)}
 	a.clampView(&v,w,n)
 	return v
+}
+
+// A bounded repaint watchdog is independent of whether the latest provisional
+// observation passes the projection fence. Never poll a provider here; just
+// sample the immutable mailbox again on an active chart at the live edge.
+func (a *application) marketLiveRepaintNeeded(e *marketSourceEpoch, last market.Bar, now int64) bool {
+	if e == nil || a.share == nil || a.share.marketSource.Load() != e ||
+		a.cell.marketSource != e || !e.vendorOHLCV || !e.endpointCurrent() ||
+		a.set.HubOff || a.replay.active || a.replay.picking ||
+		a.set.Chart.Type == "renko" || a.set.Chart.Type == "heikin" ||
+		a.intervalMs() >= 86_400_000 || a.intervalMs() <= 0 {
+		return false
+	}
+	if marketVendorRecentlyActive(e.vendorActivity.Load(),now) { return true }
+	// A current official candle can precede the first push after subscribe.
+	// Use the local clock for the receive watchdog, not a foreign exchange
+	// clock offset; a quiet/closed chart does not refresh indefinitely.
+	return (a.stream == live || a.stream == subscribed) &&
+		last.T <= now && now < last.T+a.intervalMs()
 }

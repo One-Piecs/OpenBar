@@ -428,3 +428,53 @@ func TestMarketShortCalendarSeedDoesNotBridgeMissingMonth(t *testing.T){
 	out:=discardShortSeedFirstBucket(g.group(suffix))
 	if len(out)!=1||out[0].V!=3{t.Fatalf("incomplete group or gap bridged: %v",out)}
 }
+
+func TestMarketVendorSnapshotPublishesOnlyCurrentForming(t *testing.T) {
+	oldNow := hubNow
+	at := time.Date(2026, 12, 9, 10, 5, 20, 0, newYork)
+	hubNow = func() time.Time { return at }
+	t.Cleanup(func(){ hubNow = oldNow })
+	for _, current := range []bool{false, true} {
+		t.Run(fmt.Sprint(current), func(t *testing.T) {
+			bucket := at.Truncate(time.Minute).Unix()
+			if !current { bucket -= 60 }
+			row := func(ts int64, price float64) map[string]any {
+				return map[string]any{"time":ts,"open":price,"high":price,"low":price,"close":price,"volume":100,"session":"Intraday"}
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/stream" { t.Error("unexpected HTTP recovery"); w.WriteHeader(503); return }
+				c, err := websocket.Accept(w,r,nil); if err != nil { return }; defer c.CloseNow()
+				var req map[string]any
+				if wsjson.Read(r.Context(),c,&req) != nil { return }
+				frames := []map[string]any{
+					{"type":"capabilities","protocol":"reliable-v1","sequenceScope":"connection"},
+					{"type":"candlesticks_snapshot","watermark":"2","candlesticks":[]any{row(bucket-60,13.5),row(bucket,13.6)}},
+				}
+				for i, frame := range frames {
+					frame["connectionId"],frame["streamEpoch"],frame["sequence"]="c","e",fmt.Sprint(i+1)
+					if wsjson.Write(r.Context(),c,frame)!=nil { return }
+				}
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			h := Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{},Session:"intraday",VendorOHLCV:true}
+			ctx,cancel := context.WithTimeout(t.Context(),3*time.Second); defer cancel()
+			var frames []Bar
+			hints:=0
+			_ = h.StreamChart(ctx,"US:MUU","1m",ChartHub,ChartStreamHooks{
+				FormingOrdered:func(b Bar,_ int64,o CandleStreamOrder){
+					if b.T==0 { return }
+					if !o.Valid() { t.Error("snapshot lost reliable order") }
+					frames=append(frames,b)
+				},
+				Activity:func(){ hints++; if hints==2 { cancel() } },
+				Bar:func(ChartSource,Bar,bool,int64){ t.Error("snapshot modified canonical vendor rows") },
+				Switch:func(ChartSource,[]Bar){ t.Error("unexpected provider switch") },
+			})
+			if hints!=2 { t.Fatalf("activity=%d",hints) }
+			if current {
+				if len(frames)!=1 || frames[0].T!=bucket*1000 || frames[0].C!=13.6 { t.Fatalf("current snapshot not projected: %+v",frames) }
+			} else if len(frames)!=0 { t.Fatalf("closed snapshot projected: %+v",frames) }
+		})
+	}
+}

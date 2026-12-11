@@ -1334,6 +1334,7 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 		}
 		if v.Type == "candlesticks_snapshot" {
 			var toEmit []Bar
+			var snapshotForming Bar
 			repairFence.mu.Lock()
 			defer repairFence.mu.Unlock()
 			// Also report flagged historical rows in the seed, even though
@@ -1359,8 +1360,22 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 				state.hasCurBar = true
 				state.curQuoteTime = 0
 				toEmit = append(toEmit, b)
+				// A subscription/reconnect snapshot may already contain the
+				// current forming candle. Forward only a valid, unambiguous,
+				// unelapsed row to the display-only hook, never historical
+				// rows or the canonical vendor series.
+				if forming != nil && !c.Ambiguous {
+					if iv, ok := ParseInterval(interval); ok && iv.Intraday() &&
+						b.T <= nowMs && nowMs < b.T+iv.Ms() &&
+						(v.Symbol == "" || v.Symbol == hs) && (v.Period == "" || v.Period == interval) {
+						snapshotForming = b
+					}
+				}
 			}
 			state.mu.Unlock()
+			if snapshotForming.T > 0 && len(toEmit) > 0 && snapshotForming.T == toEmit[len(toEmit)-1].T {
+				forming(snapshotForming, nowMs, order)
+			}
 			for _, b := range toEmit {
 				clearPreview(b.T)
 				emit(b, false, nowMs)

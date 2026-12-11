@@ -550,3 +550,23 @@ func TestMarketVendorReliablePlaceholderAcrossRESTCut(t *testing.T){
 		}
 	}
 }
+
+func TestMarketVendorRepaintWatchdogDoesNotDependOnEligiblePreview(t *testing.T) {
+	a:=testApp()
+	a.set.HubOff=false
+	a.open("US:MUU","1m")
+	a.set.Chart.Type="candle"
+	e:=a.share.beginMarketSource(market.ChartHub,true)
+	a.cell.marketSource=e
+	last:=market.Bar{T:60_000,O:50,H:51,L:49,C:50,V:100,Session:"Intraday"}
+	a.stream=subscribed
+	if !a.marketLiveRepaintNeeded(e,last,75_000) { t.Fatal("quiet initial forming bucket lacks repaint watchdog") }
+	e.vendorActivity.Store(130_000)
+	if !a.marketLiveRepaintNeeded(e,last,150_000) { t.Fatal("active stream with stale canonical candle lacks repaint watchdog") }
+	if a.marketLiveRepaintNeeded(e,last,260_001) { t.Fatal("quiet closed chart keeps repainting") }
+	a.replay.active=true
+	if a.marketLiveRepaintNeeded(e,last,150_000) { t.Fatal("replay should not use live repaint watchdog") }
+	a.replay.active=false
+	a.share.beginMarketSource(market.ChartFallback)
+	if a.marketLiveRepaintNeeded(e,last,150_000) { t.Fatal("retired epoch should not use repaint watchdog") }
+}
