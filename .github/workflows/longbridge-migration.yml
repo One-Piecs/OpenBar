@@ -1,0 +1,41 @@
+name: Longbridge migration core
+
+on:
+  push:
+    branches: [refactor/longbridge-only-v0171]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: longbridge-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  market:
+    name: Market package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+      - name: Verify modules
+        working-directory: work
+        run: go mod verify
+      - name: Market tests
+        working-directory: work
+        run: go test -count=1 ./market
+      - name: Market race tests
+        if: runner.os == 'Linux'
+        working-directory: work
+        run: go test -race -count=1 ./market
+      - name: Longbridge transport parity tool tests
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
