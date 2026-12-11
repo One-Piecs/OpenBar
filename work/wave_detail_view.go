@@ -346,7 +346,11 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 		if res.HistoryLimited{
 			analysisCard(c,k,func(){
 				ui.Text(c,lang.T("波浪历史受限 · 仅供参考")).FontSize(11.5).FontWeight(600).TextColor(k.amber)
-				ui.Text(c,lang.F("日线覆盖：%s 至 %s",res.EarliestDate,res.LatestDate)).FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c,lang.F("日线覆盖：%s 至 %s · %d 根",res.HistoryLimitedStart,res.HistoryLimitedEnd,res.HistoryLimitedBars)).FontSize(10.5).TextColor(t.TextMuted)
+				if res.HistoryLimitedGap!=""{
+					ui.Text(c,lang.F("最后缺口：%s；仅使用缺口后的连续历史",res.HistoryLimitedGap)).FontSize(10.5).TextColor(k.amber)
+				}
+				ui.Text(c,lang.T("历史起始周、月、季可能不完整；仅作结构参考。")).FontSize(10.5).TextColor(t.TextMuted)
 				ui.Text(c,lang.T("供应商历史校验失败，仅使用近期连续日线；完整推演、快照及共振暂停。")).FontSize(10.5).TextColor(t.TextMuted)
 				a.waveRetryButton(c,t,k,s.wave)
 			})
@@ -614,7 +618,7 @@ func wavePageDetail(parts []string)string{
 }
 // Display only known diagnostic codes, never a raw transport/server error.
 var waveRecentDiagnosticPattern=regexp.MustCompile(`^wave recent daily (500|200): (.*)$`)
-var waveRecentDatePattern=regexp.MustCompile(`^(RECENT_GAP|RECENT_STALE) ([0-9]{4}-[0-9]{2}-[0-9]{2})$`)
+var waveRecentDatePattern=regexp.MustCompile(`^(RECENT_GAP|RECENT_STALE|RECENT_SUFFIX_TOO_SHORT) ([0-9]{4}-[0-9]{2}-[0-9]{2})$`)
 func waveDiagnosticDetail(raw string) string {
 	first,rest,hasMore:=strings.Cut(raw,"\n")
 	if hasMore{

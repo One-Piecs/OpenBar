@@ -889,3 +889,25 @@ func TestWaveVendorFailureReferenceGuardAndRecoveryDiagnostic(t *testing.T){
 	if !strings.Contains(msg,"500")||!strings.Contains(msg,"RECENT_GAP 2026-11-16"){t.Fatalf("recent failure lost: %s",msg)}
 	if strings.Contains(waveDiagnosticDetail(raw+"\nwave recent daily 200: https://private.example/?token=secret"),"secret"){t.Fatal("unsafe recovery detail")}
 }
+
+func TestWaveRecentDailySuffixTrimsLastGapWithoutJoining(t *testing.T){
+	cal:=wave.LookupCalendar("XNYS")
+	var raw []wave.RawBar
+	for day:=time.Date(2026,3,2,12,0,0,0,cal.Loc);len(raw)<180;day=day.AddDate(0,0,1){
+		window,ok:=cal.SessionWindowFor(day);if !ok{continue}
+		raw=append(raw,wave.RawBar{Time:time.Date(day.Year(),day.Month(),day.Day(),0,0,0,0,time.UTC).UnixMilli(),CloseTime:window.Close.UnixMilli(),Open:11.9,High:12.47,Low:11.8,Close:12.3,Volume:48695578})
+	}
+	asOf:=time.UnixMilli(raw[len(raw)-1].CloseTime)
+	gapIndex:=-1
+	for j,b:=range raw{if waveRecentDailyLabel(b,"XNYS")=="2026-07-14"{gapIndex=j;break}}
+	if gapIndex<0||len(raw)-gapIndex-1<60{t.Fatal("fixture missing observed gap or adequate tail")}
+	gapped:=append(append(append([]wave.RawBar{},raw[:10]...),raw[11:gapIndex]...),raw[gapIndex+1:]...)
+	suffix,gap,reason:=waveRecentDailySuffix(gapped,"XNYS",asOf,true)
+	if reason!=""||gap!="2026-07-14"||len(suffix)!=len(raw)-gapIndex-1||suffix[0]!=raw[gapIndex+1]||suffix[len(suffix)-1]!=raw[len(raw)-1]{t.Fatalf("incorrect suffix: gap=%s reason=%s len=%d",gap,reason,len(suffix))}
+	if _,_,reason:=waveRecentDailySuffix(gapped,"XNYS",asOf,false);!strings.HasPrefix(reason,"RECENT_GAP "){t.Fatal("strict path accepted gaps")}
+	short:=append(append([]wave.RawBar{},raw[:150]...),raw[151:]...)
+	if _,_,reason:=waveRecentDailySuffix(short,"XNYS",asOf,true);!strings.HasPrefix(reason,"RECENT_SUFFIX_TOO_SHORT "){t.Fatalf("short tail accepted: %s",reason)}
+	if _,_,reason:=waveRecentDailySuffix(gapped[:len(gapped)-1],"XNYS",asOf,true);!strings.HasPrefix(reason,"RECENT_STALE "){t.Fatal("stale tail accepted")}
+	bad:=append([]wave.RawBar{},gapped...);bad[20].Low=12.05
+	if _,_,reason:=waveRecentDailySuffix(bad,"XNYS",asOf,true);reason!="RECENT_INVALID_ROWS"{t.Fatalf("invalid input accepted: %s",reason)}
+}

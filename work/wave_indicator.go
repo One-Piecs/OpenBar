@@ -1236,6 +1236,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		var dailyObs, hourlyObs time.Time
 		var dailyErr string
 		historyLimited:=false
+		historyGap:=""
 
 		// A shared feed holds at most ~1000 daily bars (~3.9y), too few for 3M;
 		// fetch deeper history unless the snapshot is already deep.
@@ -1263,7 +1264,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 					reason:=recent.err
 					if reason==""{
 						var closed []wave.RawBar
-						closed,reason=waveRecentDailyWindowDiagnostic(recent.bars,wave.CalendarForSymbol(symbol),request.AsOf)
+						closed,historyGap,reason=waveRecentDailySuffix(recent.bars,wave.CalendarForSymbol(symbol),request.AsOf,true)
 						if reason==""{dailyRaw=closed;dailyObs=recent.observedAt;historyLimited=true;break}
 					}
 					recoveryDetails=append(recoveryDetails,fmt.Sprintf("wave recent daily %d: %s",count,reason))
@@ -1363,6 +1364,12 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			return
 		}
 		res.HistoryLimited=historyLimited
+		if historyLimited{
+			res.HistoryLimitedStart=waveRecentDailyLabel(dailyRaw[0],calName)
+			res.HistoryLimitedEnd=waveRecentDailyLabel(dailyRaw[len(dailyRaw)-1],calName)
+			res.HistoryLimitedBars=len(dailyRaw)
+			res.HistoryLimitedGap=historyGap
+		}
 		cacheKey.EffectiveScale = res.ScaleUsed
 		result = &res
 	})

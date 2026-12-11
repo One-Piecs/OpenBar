@@ -888,30 +888,38 @@ func waveRecentDailyWindow(raw []wave.RawBar,calendar string,asOf time.Time)([]w
 	return bars,reason==""
 }
 func waveRecentDailyWindowDiagnostic(raw []wave.RawBar,calendar string,asOf time.Time)([]wave.RawBar,string){
+	bars,_,reason:=waveRecentDailySuffix(raw,calendar,asOf,false)
+	return bars,reason
+}
+func waveRecentDailySuffix(raw []wave.RawBar,calendar string,asOf time.Time,allowTrim bool)([]wave.RawBar,string,string){
 	cal:=wave.LookupCalendar(calendar)
-	if cal.Loc==nil||asOf.IsZero(){return nil,"RECENT_CALENDAR_UNVERIFIED"}
-	if len(raw)==0{return nil,"RECENT_EMPTY"}
+	if cal.Loc==nil||asOf.IsZero(){return nil,"","RECENT_CALENDAR_UNVERIFIED"}
+	if len(raw)==0{return nil,"","RECENT_EMPTY"}
 	closed:=make([]wave.RawBar,0,len(raw))
 	for _,b:=range raw{
-		if b.CloseTime<=0{return nil,"RECENT_BAR_CLOSE_UNVERIFIED"}
-		if b.Volume<0{return nil,"RECENT_INVALID_OHLCV"}
+		if b.CloseTime<=0{return nil,"","RECENT_BAR_CLOSE_UNVERIFIED"}
+		if b.Volume<0{return nil,"","RECENT_INVALID_OHLCV"}
 		if b.CloseTime<=asOf.UnixMilli(){closed=append(closed,b)}
 	}
-	if len(closed)<60{return nil,"RECENT_TOO_SHORT"}
+	if len(closed)<60{return nil,"","RECENT_TOO_SHORT"}
 	normalized,q:=wave.NormalizeBars(closed,false,cal.Loc)
-	if len(normalized)!=len(closed)||q.InvalidDropped!=0||q.DuplicateDropped!=0||q.OutOfOrderFixed!=0{return nil,"RECENT_INVALID_ROWS"}
+	if len(normalized)!=len(closed)||q.InvalidDropped!=0||q.DuplicateDropped!=0||q.OutOfOrderFixed!=0{return nil,"","RECENT_INVALID_ROWS"}
 	var prev time.Time
-	for _,b:=range normalized{
+	start:=0
+	lastGap:=""
+	for idx,b:=range normalized{
 		u:=time.UnixMilli(b.Time).UTC()
 		day:=time.Date(u.Year(),u.Month(),u.Day(),12,0,0,0,cal.Loc)
 		status:=cal.SessionStatus(day)
-		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"RECENT_CALENDAR_UNVERIFIED"}
+		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"","RECENT_CALENDAR_UNVERIFIED"}
 		if !prev.IsZero(){
 			for next:=prev.AddDate(0,0,1);next.Before(day);next=next.AddDate(0,0,1){
 				status:=cal.SessionStatus(next)
 				if status!=wave.SessionClosedWeekend&&status!=wave.SessionClosedHoliday{
-					if status==wave.SessionOpen||status==wave.SessionHalfDay{return nil,"RECENT_GAP "+next.Format("2006-01-02")}
-					return nil,"RECENT_CALENDAR_UNVERIFIED"
+					if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"","RECENT_CALENDAR_UNVERIFIED"}
+					lastGap=next.Format("2006-01-02")
+					if !allowTrim{return nil,"","RECENT_GAP "+lastGap}
+					start=idx
 				}
 			}
 		}
@@ -922,10 +930,20 @@ func waveRecentDailyWindowDiagnostic(raw []wave.RawBar,calendar string,asOf time
 	for next:=prev.AddDate(0,0,1);!next.After(today);next=next.AddDate(0,0,1){
 		status:=cal.SessionStatus(next)
 		if status==wave.SessionClosedWeekend||status==wave.SessionClosedHoliday{continue}
-		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"RECENT_CALENDAR_UNVERIFIED"}
+		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"","RECENT_CALENDAR_UNVERIFIED"}
 		window,ok:=cal.SessionWindowFor(next)
-		if !ok{return nil,"RECENT_CALENDAR_UNVERIFIED"}
-		if !window.Close.After(asOf){return nil,"RECENT_STALE "+next.Format("2006-01-02")}
+		if !ok{return nil,"","RECENT_CALENDAR_UNVERIFIED"}
+		if !window.Close.After(asOf){return nil,"","RECENT_STALE "+next.Format("2006-01-02")}
 	}
-	return closed,""
+	if len(closed)-start<60{
+		if lastGap!=""{return nil,"","RECENT_SUFFIX_TOO_SHORT "+lastGap}
+		return nil,"","RECENT_TOO_SHORT"
+	}
+	return closed[start:],lastGap,""
+}
+
+func waveRecentDailyLabel(b wave.RawBar,calendar string)string{
+	at:=time.UnixMilli(b.Time)
+	if b.Time%86_400_000==0{return at.UTC().Format("2006-01-02")}
+	return at.In(wave.LookupCalendar(calendar).Loc).Format("2006-01-02")
 }
