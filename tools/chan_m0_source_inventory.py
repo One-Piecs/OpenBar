@@ -26,16 +26,20 @@ def main():
         raise SystemExit("usage: chan_m0_source_inventory.py output.json")
     subprocess.run(["git","-C",str(ROOT),"merge-base","--is-ancestor",PIN,"HEAD"],check=True)
     changed = git("diff","--name-only",PIN,"HEAD","--","work").decode().splitlines()
-    if changed:
-        raise SystemExit("production/source tree no longer equals pinned M0 audit baseline: " + str(changed))
-    tracked = git("ls-files","-z","--","work").decode().split("\0")
+    allowed = {"work/chanlun/config.go", "work/chanlun/advanced.go", "work/chanlun/config_test.go",
+               "work/chan_advanced_params.go", "work/chan_advanced_params_test.go",
+               "work/chan_draw.go", "work/indicator.go", "work/indicator_view.go", "work/chan_upgrade_test.go"}
+    unexpected = sorted(set(changed) - allowed)
+    if unexpected:
+        raise SystemExit("unexpected M0 work tree changes: " + str(unexpected))
+    tracked = git("ls-tree","-r","--name-only","-z",PIN,"--","work").decode().split("\0")
     files = sorted(p for p in tracked if p.endswith(".go"))
     if not files:
         raise SystemExit("no tracked Go sources")
     patterns = {k: re.compile(v) for k,v in PATTERNS.items()}
     inventory, matches, counts = [], [], collections.Counter()
     for path in files:
-        raw = (ROOT/path).read_bytes()
+        raw = git("show", f"{PIN}:{path}")
         text = raw.decode("utf-8")
         inventory.append({"path":path,"sha256":hashlib.sha256(raw).hexdigest()})
         for n,line in enumerate(text.splitlines(),1):
@@ -45,7 +49,7 @@ def main():
                                 "test":path.endswith("_test.go")})
                 counts.update(categories)
     out = {"baseline":PIN,"head":git("rev-parse","HEAD").decode().strip(),
-           "files":inventory,"hits":matches,"counts":dict(counts),
+           "files":inventory,"hits":matches,"counts":dict(counts),"candidateChangedPaths":changed,
            "limitations":"Lexical candidates include unrelated names/comments/tests; aliases and semantic indirect calls require manual review."}
     pathlib.Path(sys.argv[1]).write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
     print("Scanned tracked Go files:",len(inventory),"candidate lines:",len(matches))

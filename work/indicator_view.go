@@ -649,7 +649,7 @@ func (a *application) indicatorDialog(c *ui.Context, t *ui.Theme, k palette) {
 			ui.Scroll(c.Key("ind-settings-" + id)).Grow(1).FillWidth().MinHeight(0).MaxHeight(max(0, height-headerH-footerH-2)).Children(func() {
 				ui.Column(c).FillWidth().Padding(0, 28, 16, 24).Children(func() {
 					group := "\x00" // the one headed last, none yet
-					for _, line := range paramLines(kind.params) {
+					for _, line := range paramLines(chanVisibleParamDefs(kind)) {
 						if g := kind.params[line[0]].group; g != group {
 							section(c, t, cmp.Or(g, "参数"))
 							group = g

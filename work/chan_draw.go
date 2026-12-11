@@ -8,7 +8,7 @@ import (
 
 var chanIndicator = indKind{
 	key: "chan", short: "Chan", name: "缠论结构", alias: "缠论 分型 笔 线段 中枢 chanlun chan theory", category: "趋势", decimals: -1,
-	params: []paramDef{
+	params: append([]paramDef{
 		{name: "笔规则", kind: paramChoice, opts: []option{{"0", "新笔"}, {"1", "老笔"}}},
 		{name: "显示分型", kind: paramBool, def: 1},
 		{name: "显示笔", kind: paramBool, def: 1},
@@ -19,7 +19,7 @@ var chanIndicator = indKind{
 		{name: "显示预判价位", kind: paramBool, def: 1},
 		{name: "显示力度减弱与背驰", kind: paramBool, def: 1},
 		{name: "显示中枢突破VWAP", kind: paramBool, def: 0},
-	},
+	}, chanAdvancedParamDefs()...),
 }
 
 func chanShowCallouts(params []float64) bool {

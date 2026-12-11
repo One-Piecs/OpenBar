@@ -23,7 +23,7 @@ func TestChanUpgradeFromV017Settings(t *testing.T) {
 		}
 		if len(s.Charts)!=1||len(s.Charts[0].Indicators)!=1{t.Fatal("legacy indicator missing")}
 		ind:=s.Charts[0].Indicators[0]
-		if ind.ID!=7||ind.Kind!="chan"||!slices.Equal(ind.Params,[]float64{1,0,1,0,1,0,1,0,1,0}){
+		if ind.ID!=7||ind.Kind!="chan"||!slices.Equal(ind.Params,[]float64{1,0,1,0,1,0,1,0,1,0,0,0,0,0.85,1,0}){
 			t.Fatalf("legacy indicator changed: %+v",ind)
 		}
 	}

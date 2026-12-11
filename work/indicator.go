@@ -253,7 +253,7 @@ type indicator struct {
 // input.bool, in order.
 func (k *indKind) switches() []int {
 	var out []int
-	for j, pd := range k.params {
+	for j, pd := range chanVisibleParamDefs(k) {
 		if pd.kind == paramBool {
 			out = append(out, j)
 		}
@@ -350,6 +350,9 @@ func (ind *indicator) fix() bool {
 		if j < len(ind.Params) && !math.IsNaN(ind.Params[j]) {
 			ps[j] = pd.fit(ind.Params[j])
 		}
+	}
+	if ind.Kind == "chan" {
+		normalizeChanAdvancedParams(ind.Params, ps)
 	}
 	ind.Params = ps
 	cs, ds, ws := make([]hexColor, len(k.plots)), make([]hexColor, len(k.plots)), make([]float64, len(k.plots))
@@ -543,6 +546,8 @@ func (s *series) update(k *indKind, params []float64, src string, bars []market.
 	n := len(bars)
 	from := 0
 	if k.key == "chan" {
+		// The reserved Advanced settings never invalidate Legacy computation.
+		params = chanLegacyParams(params)
 		s.ensureChanState()
 		s.validateChanPrefix(bars)
 	}
