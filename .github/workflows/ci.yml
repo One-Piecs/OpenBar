@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion, feat/chan-divergence-signals, fix/chan-forecast-stability, fix/chan-higher-rule-parity, refactor/chan-panel-workspace]
+    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion, feat/chan-divergence-signals, fix/chan-forecast-stability, fix/chan-higher-rule-parity, refactor/chan-panel-workspace, feat/chan-advanced-mvp]
   pull_request:
   workflow_call:
 
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))) || (github.head_ref == 'feat/chan-divergence-signals' || (github.head_ref == 'fix/chan-forecast-stability' || (github.head_ref == 'fix/chan-higher-rule-parity' || github.head_ref == 'refactor/chan-panel-workspace')))) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
+        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp'))) || (github.head_ref == 'feat/chan-divergence-signals' || (github.head_ref == 'fix/chan-forecast-stability' || (github.head_ref == 'fix/chan-higher-rule-parity' || github.head_ref == 'refactor/chan-panel-workspace' || github.head_ref == 'feat/chan-advanced-mvp')))) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -79,7 +79,7 @@ jobs:
           (cd work && go test -run '^$' -bench '^BenchmarkChanEngine$' -benchmem -benchtime=200ms ./chanlun)
 
       - name: Checkout pinned Chan reference
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
         uses: actions/checkout@v4
         with:
           repository: One-Piecs/trend-workbench
@@ -88,24 +88,73 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@v4
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
         with:
           node-version: '24'
 
       - name: Chan calibration performance baseline
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
         shell: bash
         run: |
           cd work
           go test -run '^$' -bench '^BenchmarkChanCalibrationAppend$' -benchmem -benchtime=200ms -count=3 ./chanlun
 
       - name: Latest Chan reference parity
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
         shell: bash
         run: |
           node --experimental-strip-types tools/chan_reference_compare.mjs .chan-reference "$RUNNER_TEMP/chan-reference.json"
           cd work
           CHAN_REFERENCE_FIXTURE="$RUNNER_TEMP/chan-reference.json" go test -v -count=1 -run '^TestChanLatestReferenceParity$' ./chanlun
+
+      # Development-only M0 evidence. Do not alter the existing parity or
+      # release gates; the frozen Advanced profile is a separate prerequisite.
+      - name: Checkout pinned chan.py (M0 reference only)
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-advanced-mvp'
+        uses: actions/checkout@v4
+        with:
+          repository: Vespa314/chan.py
+          ref: 7d123abd085e00a2949667d5fe6abfe4f6c934d7
+          path: .chan-python-reference
+          persist-credentials: false
+
+      - name: Record M0 baseline evidence
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-advanced-mvp'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/chan-m0"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/chan-reference.json" "$out/legacy-fixture.json"
+          python3 tools/chan_advanced_default_profile.py .chan-python-reference > "$out/chanpy-default-profile.json"
+          git -C .chan-reference rev-parse HEAD > "$out/trend-workbench.sha"
+          test "$(cat "$out/trend-workbench.sha")" = 6c2bcd9d9c6e904dd78e844f3e424880381f78c4
+          git rev-parse HEAD > "$out/openbar.sha"
+          git grep -nE '(^|[^[:alnum:]_])(structure|bias|divergenceSignals|analyzeChan|assessChan|chanlun\\.Analyze|chanlun\\.Assess|chanClosedInput|chanWorkspacePage|chanLinkedState)([^[:alnum:]_]|$)' -- work > "$out/consumer-grep.txt"
+          python3 - "$out/legacy-fixture.json" <<'PY'
+          import collections, json, pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          rows = json.loads(p.read_text())
+          counts = collections.Counter(r["kind"] for r in rows)
+          assert counts["baseline"] == 20, counts
+          manifest = {
+              "fixture": p.name,
+              "counts": dict(counts),
+              "cases": [{"name": r["name"], "kind": r["kind"], "bars": len(r["bars"])} for r in rows],
+              "captured_status": "PENDING" if counts["captured"] == 0 else "PRESENT",
+              "advanced_reference_status": "PENDING",
+          }
+          p.with_name("legacy-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+          (cd "$out" && sha256sum *.json *.sha consumer-grep.txt > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-advanced-mvp'
+        with:
+          name: chan-m0-baseline-${{ github.sha }}
+          path: ${{ runner.temp }}/chan-m0/*
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
         working-directory: work
