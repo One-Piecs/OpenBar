@@ -79,7 +79,7 @@ jobs:
           (cd work && go test -run '^$' -bench '^BenchmarkChanEngine$' -benchmem -benchtime=200ms ./chanlun)
 
       - name: Checkout pinned Chan reference
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
+        if: runner.os == 'Linux' && ((github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp'))) || github.head_ref == 'feat/chan-advanced-mvp')
         uses: actions/checkout@v4
         with:
           repository: One-Piecs/trend-workbench
@@ -88,19 +88,19 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@v4
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
+        if: runner.os == 'Linux' && ((github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp'))) || github.head_ref == 'feat/chan-advanced-mvp')
         with:
           node-version: '24'
 
       - name: Chan calibration performance baseline
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
+        if: runner.os == 'Linux' && ((github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp'))) || github.head_ref == 'feat/chan-advanced-mvp')
         shell: bash
         run: |
           cd work
           go test -run '^$' -bench '^BenchmarkChanCalibrationAppend$' -benchmem -benchtime=200ms -count=3 ./chanlun
 
       - name: Latest Chan reference parity
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp')))
+        if: runner.os == 'Linux' && ((github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace' || github.ref_name == 'feat/chan-advanced-mvp'))) || github.head_ref == 'feat/chan-advanced-mvp')
         shell: bash
         run: |
           node --experimental-strip-types tools/chan_reference_compare.mjs .chan-reference "$RUNNER_TEMP/chan-reference.json"
@@ -110,7 +110,7 @@ jobs:
       # Development-only M0 evidence. Do not alter the existing parity or
       # release gates; the frozen Advanced profile is a separate prerequisite.
       - name: Checkout pinned chan.py (M0 reference only)
-        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-advanced-mvp'
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
         uses: actions/checkout@v4
         with:
           repository: Vespa314/chan.py
@@ -119,7 +119,7 @@ jobs:
           persist-credentials: false
 
       - name: Record M0 baseline evidence
-        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-advanced-mvp'
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
         shell: bash
         run: |
           set -euo pipefail
@@ -148,11 +148,18 @@ jobs:
           PY
           (cd "$out" && sha256sum *.json *.sha consumer-grep.txt > SHA256SUMS)
 
+      - name: Frozen chan.py profile and synthetic prefix smoke (M0)
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/chanpy_reference.py .chan-python-reference "$RUNNER_TEMP/chan-m0/python-smoke"
+
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && github.ref_name == 'feat/chan-advanced-mvp'
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
         with:
           name: chan-m0-baseline-${{ github.sha }}
-          path: ${{ runner.temp }}/chan-m0/*
+          path: ${{ runner.temp }}/chan-m0/
           if-no-files-found: error
           retention-days: 30
 

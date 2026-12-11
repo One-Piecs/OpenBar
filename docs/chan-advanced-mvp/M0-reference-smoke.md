@@ -1,0 +1,10 @@
+# M0-04 / M0-07 — frozen reference smoke and PR gating
+
+Partial work only; G0 remains FAIL (missing captured evidence), M1 locked.
+Source: frozen implementation ZIP SHA256 17861ef1104c6c2bb9441c1d7b9b104580f8f66e6c527e9221502f6ab523b804; REFERENCE_CONFIG.json raw SHA256 4de924bdd0a127821bcbe02951c687c66f6d07a29b7f0fdec2d18838c1cc5513. The 45-key chanpy_explicit_profile is extracted to tools/chanpy_mvp_profile.json; its sorted compact JSON SHA256 is 9e4f58d39275be08247fdfff4aa892de84936e9880c236c8eed59be57c6d5a3f (not Advanced canonical config hash).
+Read pinned Chan.py, ChanConfig.py, KLine/KLine_Unit.py, KLine/KLine_List.py, Common/CTime.py, Common/CEnum.py, Bi/Bi.py, Seg/Seg.py, ZS/ZS.py, BuySellPoint/BS_Point.py and Math/MACD.py. Use single-level CChan trigger_load with trigger_step=true; no live API. CChanConfig consumes its argument, deep-copy before use; CTime auto=false under UTC, raw bar labels remain start timestamps, synthetic close labels are supplied separately. The 96-bar synthetic smoke compares a persistent step instance against a new instance loaded with each complete prefix for both modes and the three mapped reference metrics. Differences are recorded, not hidden or assumed equal. The reference's sure flags are not causal confirmation claims. Independent full_area oracle, real captured evidence, metric per-leg extraction, matching-domain fixtures and prefix first-appearance identity registration are not yet completed. This smoke is not an Advanced parity gate.
+Run from repository root:
+```sh
+python3 tools/chanpy_reference.py .chan-python-reference /tmp/chan-m0-smoke
+```
+CI extends only this branch's existing ref_name guards to head_ref; retains old branches, original tests, no push preview/release change. New step checks exact SHA/profile and emits evidence within existing M0 artifact. No test pass claimed until actual CI evidence is inspected. Local git network unavailable; no local pinned execution. No new Go code or dependency; M0-05/06 remain dependent on M0-02/04, M0-07 exit dependent on G0 and smoke.
