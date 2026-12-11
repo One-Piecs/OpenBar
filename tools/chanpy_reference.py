@@ -242,7 +242,9 @@ def smoke(p, bars, zone_mode, metric, interval="1m"):
                 for b in k.bs_point_lst.getSortedBspList()]
         return {"pens": pens, "segments": segs, "zones": zones, "bsps": bsps,
                 "fractals": [{"mergedIndex": c.idx, "type": c.fx.name,
-                              "rawIndices": [u.idx for u in c.lst]} for c in k if c.fx.name != "UNKNOWN"],
+                              "rawIndices": [u.idx for u in c.lst],
+                              "point": point(c.get_peak_klu(c.fx.name == "TOP"), c.high if c.fx.name == "TOP" else c.low)}
+                             for c in k if c.fx.name != "UNKNOWN"],
                 "macd": [u.macd.macd for u in raw]}
 
     step = new()

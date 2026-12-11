@@ -178,7 +178,8 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/chan-m0"
           python3 tools/chanpy_matched_centers.py .chan-python-reference "$out/m1-matched-centers.json"
-          (cd work && CHAN_ADVANCED_MATCHED_FIXTURE="$out/m1-matched-centers.json" go test -v -count=1 -run '^TestChanAdvanced' ./chanlun) | tee "$out/m1-core-tests.log"
+          python3 tools/chanpy_m1_raw.py .chan-python-reference "$out/m1-raw-reference.json"
+          (cd work && CHAN_ADVANCED_MATCHED_FIXTURE="$out/m1-matched-centers.json" CHAN_ADVANCED_RAW_FIXTURE="$out/m1-raw-reference.json" CHAN_ADVANCED_RAW_REPORT="$out/m1-raw-differences.json" CHAN_ADVANCED_CAUSAL_REPORT="$out/m1-first-visible.json" go test -v -count=1 -run '^TestChanAdvanced' ./chanlun) | tee "$out/m1-core-tests.log"
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
