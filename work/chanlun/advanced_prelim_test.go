@@ -1,0 +1,100 @@
+package chanlun
+
+import (
+	"encoding/json"
+	"os"
+	"runtime"
+	"sort"
+	"testing"
+	"time"
+
+	"candle/market"
+)
+
+const m2BenchBars=2400
+
+// Identical frozen synthetic data generator to tools/chan_legacy_baseline.go.
+// M2 preliminary sampling only, not the M4/G9 3x1000 protocol.
+func m2BenchTriangle(i, period int) int {
+	p := i % period
+	if p > period/2 { p = period-p }
+	return p
+}
+func m2BenchFixture(name string) []market.Bar {
+	bars := make([]market.Bar, m2BenchBars)
+	for i := range bars {
+		var cents, width int
+		switch name {
+		case "trend":
+			cents = 10000+2*i+m2BenchTriangle(i, 32)*25+m2BenchTriangle(i, 180)*20
+			width = 14
+		case "dense_consolidation":
+			cents = 20000+m2BenchTriangle(i, 24)*36+m2BenchTriangle(i, 112)*11
+			width = 12
+		case "inclusion_alternation":
+			cents = 18000+m2BenchTriangle(i, 44)*32+m2BenchTriangle(i, 220)*8
+			width = 20
+			if i%4 == 1 { cents -= 20; width = 75 }
+			if i%4 == 2 { cents -= 20; width = 8 }
+			if i >= m2BenchBars-4 { cents += (i-(m2BenchBars-4))*40 }
+		default:
+			panic("unknown dataset")
+		}
+		c := float64(cents)/100
+		o := c
+		if i%2 == 0 { o -= 0.03 } else { o += 0.03 }
+		w := float64(width)/100
+		bars[i] = market.Bar{T:1704067200000+int64(i)*60000,O:o,H:max(o,c)+w,L:min(o,c)-w,C:c,V:float64(1000+i%31)}
+	}
+	return bars
+}
+
+func TestChanAdvancedPreliminaryFullCore(t *testing.T){
+	path:=os.Getenv("CHAN_ADVANCED_PRELIM_REPORT")
+	if path==""{t.Skip("preliminary M2 measurement is opt-in")}
+	type sample struct{
+		Dataset,InputSHA256,ResultSHA256 string
+		Config AdvancedConfig
+		SamplesNS []int64
+		P95NS,MaxNS int64
+		Pens,Segments,Zones,Confirmed,Candidates int
+		Diagnostic string
+	}
+	var results []sample
+	for _,name:=range []string{"trend","dense_consolidation","inclusion_alternation"}{
+		b:=m2BenchFixture(name)
+		a:=make([]int64,len(b));for i,x:=range b{a[i]=x.T+60000}
+		input:=stableAdvancedHash(b)
+		for _,old:=range []bool{false,true}{
+			for _,mode:=range []string{ZoneNormal,ZoneOverSeg}{
+				for _,metric:=range []string{MomentumDirectionalArea,MomentumPeak,MomentumFullArea,MomentumSlope}{
+					cfg:=DefaultAdvancedConfig();cfg.Old=old;cfg.ZoneMode=mode;cfg.Momentum=metric
+					want,e:=AnalyzeAdvanced(b,a,cfg);if e!=nil{t.Fatal(e)}
+					if len(want.Chart.Pens)==0||len(want.Chart.Segments)==0{t.Fatal("degenerate benchmark")}
+					s:=sample{Dataset:name,InputSHA256:input,ResultSHA256:stableAdvancedHash(want),Config:cfg,
+						Pens:len(want.Chart.Pens),Segments:len(want.Chart.Segments),Zones:len(want.Zones),Diagnostic:want.Diagnostic}
+					for _,p:=range want.BSPs{if p.Status=="confirmed"{s.Confirmed++}else{s.Candidates++}}
+					for i:=0;i<5;i++{r,e:=AnalyzeAdvanced(b,a,cfg);if e!=nil||stableAdvancedHash(r)!=s.ResultSHA256{t.Fatal("warmup mismatch")}}
+					for i:=0;i<20;i++{
+						start:=time.Now()
+						r,e:=AnalyzeAdvanced(b,a,cfg)
+						ns:=time.Since(start).Nanoseconds()
+						s.SamplesNS=append(s.SamplesNS,ns)
+						if e!=nil||stableAdvancedHash(r)!=s.ResultSHA256{t.Fatal("nondeterministic result")}
+					}
+					sorted:=append([]int64(nil),s.SamplesNS...)
+					sort.Slice(sorted,func(i,j int)bool{return sorted[i]<sorted[j]})
+					s.P95NS,s.MaxNS=sorted[18],sorted[19]
+					t.Logf("M2 PRELIM %s old=%t mode=%s metric=%s p95_ns=%d max_ns=%d points=%d/%d diagnostic=%q",name,old,mode,metric,s.P95NS,s.MaxNS,s.Confirmed,s.Candidates,s.Diagnostic)
+					results=append(results,s)
+				}
+			}
+		}
+		if stableAdvancedHash(b)!=input{t.Fatal("benchmark input mutated")}
+	}
+	if len(results)!=48{t.Fatal("missing combination")}
+	raw,e:=json.MarshalIndent(map[string]any{"purpose":"M2 preliminary full-core only, NOT G9","bars":m2BenchBars,"warmup":5,"measured":20,"sessions":1,
+		"go":runtime.Version(),"os":runtime.GOOS,"arch":runtime.GOARCH,"gomaxprocs":runtime.GOMAXPROCS(0),"GOGC":os.Getenv("GOGC"),"results":results},"","  ");if e!=nil{t.Fatal(e)}
+	if e=os.WriteFile(path,raw,0644);e!=nil{t.Fatal(e)}
+	t.Logf("M2 PRELIM combinations=%d timed=%d",len(results),len(results)*20)
+}

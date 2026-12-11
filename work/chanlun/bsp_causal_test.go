@@ -24,6 +24,31 @@ func m2RawMirrored(b []market.Bar)[]market.Bar{
 	return out
 }
 
+// Preserve the actual dense B1 witness through anchor and first rebound.
+// The original low at raw 120 is 112.70 (inside/below the core); raise
+// only the following retest trough by four, taper to unchanged pivots
+// 108 and 132. This is explicitly synthetic, no observed market altered.
+func m2DenseRetest(laterCenter bool)([]market.Bar,[]int64){
+	b,a:=m1OracleBars("trend_dense",360)
+	for i:=109;i<132;i++{
+		d:=4.0*float64(min(i-108,132-i))/12
+		b[i].O+=d;b[i].H+=d;b[i].L+=d;b[i].C+=d
+	}
+	if laterCenter {
+		// Try a distinct subsequent normal center with an up owner,
+		// then a high retest and strong subsequent down feature.
+		// Still only raw OHLCV; no hand-injected structures.
+		turns:=[]float64{b[132].C,118.5,133.5,127.5,129.5,112.5,124.5,110.5,122.5,108.5,120.5,106.5,118.5,104.5,116.5,102.5,114.5,101.5,113.5,100.5}
+		for i:=133;i<len(b);i++{
+			j:=min((i-132)/12,len(turns)-2)
+			f:=float64(i-132-j*12)/12
+			c:=turns[j]+(turns[j+1]-turns[j])*f
+			b[i].O,b[i].C,b[i].H,b[i].L=c,c,c+.5,c-.5
+		}
+	}
+	return b,a
+}
+
 func m2RawCases()[]m2RawCase{
 	var out []m2RawCase
 	// Prior actual native evidence contains B1 structural eligibility
@@ -34,6 +59,13 @@ func m2RawCases()[]m2RawCase{
 			cfg:=DefaultAdvancedConfig();cfg.ZoneMode=mode
 			bars:=b;if mirror{bars=m2RawMirrored(b)}
 			out=append(out,m2RawCase{fmt.Sprintf("dense/%s/%t",mode,mirror),bars,a,cfg})
+		}
+	}
+	for _,laterCenter:=range []bool{false,true}{
+		b,a:=m2DenseRetest(laterCenter)
+		for _,mirror:=range []bool{false,true}{
+			bars:=b;if mirror{bars=m2RawMirrored(b)}
+			out=append(out,m2RawCase{fmt.Sprintf("dense-retest/later-center=%t/mirror=%t",laterCenter,mirror),bars,a,DefaultAdvancedConfig()})
 		}
 	}
 	// Retest variants are explicit synthetic OHLCV paths, not captured
@@ -86,14 +118,21 @@ func m2ValidateBSP(t *testing.T,p BSP,n int,at []int64){
 // Exhaustive oracle in tests only. Track first appearance of the exact
 // identity + signature, independent of production's claimed time. Require
 // the actual production prefix to contain a confirmed exact point there.
-func m2CheckOracle(t *testing.T,c m2RawCase)(map[string]int,int){
+type m2PrefixEvidence struct{
+	Prefix int
+	Points []BSP
+	Diagnostic string
+}
+func m2CheckOracle(t *testing.T,c m2RawCase)(map[string]int,int,[]m2PrefixEvidence){
 	t.Helper()
 	seen:=map[string]int{}
 	confirmedAt:=map[string]int{}
 	types:=map[string]int{}
 	n:=len(c.Bars)
+	trace:=make([]m2PrefixEvidence,0,n)
 	for k:=1;k<=n;k++{
 		r,e:=AnalyzeAdvanced(c.Bars[:k],c.At[:k],c.Config);if e!=nil{t.Fatal(e)}
+		trace=append(trace,m2PrefixEvidence{k,r.BSPs,r.Diagnostic})
 		anchors:=map[string]BSP{}
 		for _,p:=range r.BSPs{if p.Status=="confirmed"&&(p.Type=="B1"||p.Type=="S1"){anchors[p.ID]=p}}
 		for _,p:=range r.BSPs{
@@ -123,7 +162,7 @@ func m2CheckOracle(t *testing.T,c m2RawCase)(map[string]int,int){
 	future[cut].H+=50
 	after,_:=AnalyzeAdvanced(future[:cut],c.At[:cut],c.Config)
 	if !reflect.DeepEqual(before,after){t.Fatal("future mutation changed prefix")}
-	return types,n
+	return types,n,trace
 }
 func TestChanAdvancedBSPCausalRawOracle(t *testing.T){
 	cases:=m2RawCases()
@@ -133,7 +172,7 @@ func TestChanAdvancedBSPCausalRawOracle(t *testing.T){
 	// by deterministic full-input scan, then independently check prefixes.
 	for i,c:=range cases{
 		r,e:=AnalyzeAdvanced(c.Bars,c.At,c.Config);if e!=nil{t.Fatal(e)}
-		use:=i<10
+		use:=i<14
 		for _,p:=range r.BSPs{
 			if p.Status!="confirmed"{continue}
 			key:=p.Type;if p.Variant!=""{key+="/"+p.Variant}
@@ -143,14 +182,15 @@ func TestChanAdvancedBSPCausalRawOracle(t *testing.T){
 	}
 	coverage:=map[string]int{}
 	prefixes:=0
-	var evidence []struct{Name string;Config AdvancedConfig;Prefixes int;Coverage map[string]int;Bars []market.Bar;At []int64}
+	type evidenceCase struct{Name string;Config AdvancedConfig;Prefixes int;Coverage map[string]int;Bars []market.Bar;At []int64;Trace []m2PrefixEvidence}
+	var evidence []evidenceCase
 	for _,c:=range selected{
 		t.Run(c.Name,func(t *testing.T){
-			m,n:=m2CheckOracle(t,c)
+			m,n,trace:=m2CheckOracle(t,c)
 			for key,v:=range m{coverage[key]+=v}
 			prefixes+=n
 			t.Logf("raw causal %s prefixes=%d confirmed=%v",c.Name,n,m)
-			evidence=append(evidence,struct{Name string;Config AdvancedConfig;Prefixes int;Coverage map[string]int;Bars []market.Bar;At []int64}{c.Name,c.Config,n,m,c.Bars,c.At})
+			evidence=append(evidence,evidenceCase{c.Name,c.Config,n,m,c.Bars,c.At,trace})
 		})
 	}
 	t.Logf("M2 raw discovery inputs=%d selected=%d prefixes=%d confirmed=%v",len(cases),len(selected),prefixes,coverage)
@@ -175,5 +215,43 @@ func TestChanAdvancedBSPProofBudget(t *testing.T){
 	if len(p)==0{t.Fatal("vacuous budget test")}
 	for _,x:=range p{
 		if x.KnownIndex<len(b)-1&&(x.Status!="candidate"||x.ConfirmedIndex!=-1||x.ConfirmedAt!=0){t.Fatalf("budget backfilled history %+v",x)}
+	}
+}
+
+
+// Counterfactual pair: same raw anchor and rebound; the only changed
+// retest trough must cause a 3b difference. Compare actual proof-verified
+// results, not merely structural eligibility. This is an additional hard
+// gate; the all-six-types raw oracle is retained unchanged.
+func TestChanAdvancedThirdPointRawRetestPair(t *testing.T){
+	for _,mirror:=range []bool{false,true}{
+		b,a:=m1OracleBars("trend_dense",360)
+		good,ga:=m2DenseRetest(false)
+		if mirror{b=m2RawMirrored(b);good=m2RawMirrored(good)}
+		cfg:=DefaultAdvancedConfig()
+		badResult,e:=AnalyzeAdvanced(b,a,cfg);if e!=nil{t.Fatal(e)}
+		goodResult,e:=AnalyzeAdvanced(good,ga,cfg);if e!=nil{t.Fatal(e)}
+		first,third:="B1","B3";if mirror{first,third="S1","S3"}
+		var anchorBad,anchorGood *BSP
+		for i:=range badResult.BSPs{p:=&badResult.BSPs[i];if p.Type==first&&p.EndIndex==96&&p.Status=="confirmed"{anchorBad=p}}
+		for i:=range goodResult.BSPs{p:=&goodResult.BSPs[i];if p.Type==first&&p.EndIndex==96&&p.Status=="confirmed"{anchorGood=p}}
+		if anchorBad==nil||anchorGood==nil||anchorBad.ID!=anchorGood.ID{t.Fatalf("changed original anchor mirror=%t",mirror)}
+		var got *BSP
+		for i:=range goodResult.BSPs{
+			p:=&goodResult.BSPs[i]
+			if p.Type==third&&p.Variant=="3b"&&p.RelatedBSP==anchorGood.ID&&p.EndIndex==120&&p.Status=="confirmed"{got=p}
+		}
+		if got==nil{t.Fatalf("missing raw first-retest proof mirror=%t points=%+v",mirror,goodResult.BSPs)}
+		for _,p:=range badResult.BSPs{
+			if p.Type==third&&p.Variant=="3b"&&p.RelatedBSP==anchorBad.ID{t.Fatalf("failed first retest was skipped: %+v",p)}
+		}
+		before,e:=AnalyzeAdvanced(good[:got.ConfirmedIndex],ga[:got.ConfirmedIndex],cfg);if e!=nil{t.Fatal(e)}
+		for _,p:=range before.BSPs{
+			if p.ID==got.ID&&p.Status=="confirmed"{t.Fatal("third point before claimed proof")}
+		}
+		at,e:=AnalyzeAdvanced(good[:got.ConfirmedIndex+1],ga[:got.ConfirmedIndex+1],cfg);if e!=nil{t.Fatal(e)}
+		seen:=false;for _,p:=range at.BSPs{if p.ID==got.ID&&p.EvidenceHash==got.EvidenceHash&&p.Status=="confirmed"{seen=true}}
+		if !seen{t.Fatal("third point missing at claimed proof")}
+		t.Logf("raw 3b mirror=%t anchor=%d retest=%d confirmed=%d",mirror,anchorGood.EndIndex,got.EndIndex,got.ConfirmedIndex)
 	}
 }
