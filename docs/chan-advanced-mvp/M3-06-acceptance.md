@@ -84,4 +84,11 @@ Measured on macOS arm64 / Go 1.27.4, `BenchmarkChanAdvancedProfileDense`, back-t
 
 Digests are unchanged, which is the guard that the optimisation did not move any identifier: `input=ff0c7436…`, `result=d4b63428…`. `go test ./chanlun` (reference/golden suites) and the full offline suite stay green.
 
+Two further slices were measured, and one was rejected on evidence:
+
+- Pooling the shared hash buffer behind `json.NewEncoder` cut allocations 13% but made every call 15-18% slower, so it was reverted. The digests stayed identical, so the idea is sound but not worth it.
+- Preallocating the fractal and pen result slices cuts bytes per op from 5.91 MB to **5.72 MB**, but only if the empty case still returns nil: an empty non-nil slice serializes as `[]` where the reference emits `null`, which broke the M1/M2 Python parity gate until it was restored.
+
+Running total for the dense profile, back-to-back on one machine: 7.34 MB / 4.62-5.07 ms before, **5.72 MB / 3.48 ms** after, digests unchanged (`input=ff0c7436…`, `result=d4b63428…`), 1727 offline tests and the reference suites green.
+
 This does not by itself close G9: the failing sessions were 5.5–13.5 ms P95 and must be re-measured with the formal sampler before the gate verdict changes. G9 remains FAIL until that run passes.
