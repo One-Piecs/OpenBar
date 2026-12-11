@@ -30,6 +30,7 @@ type chanAdvancedScope struct {
 	PeerEpoch *marketSourceEpoch
 	PeerGeneration int
 	LoadedAt int64
+	LinkedCutoff int64 // requested common cutoff, even when LoadedAt clips it
 	Offset int
 	DegradedReason string
 }

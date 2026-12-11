@@ -190,11 +190,15 @@ func (a *application) syncChanAdvanced(ind *indicator, s *series, rows []market.
 	st := s.advanced
 	r, reason := a.deriveChanAdvancedRequest(ind, rows, st.request)
 	if r == nil {
+		if s.advancedLinked != nil { s.advancedLinked.invalidate(reason) }
 		if st.hasDesired || st.result != nil || st.status != "unavailable" || st.reason != reason {
 			st.invalidate(reason)
 		}
 		return
 	}
+	// Invalidation only. Neither this path nor the display selector can
+	// capture a peer or enqueue its analysis; that is manual-refresh only.
+	if s.advancedLinked != nil { a.reconcileChanAdvancedLinked(s, ind.ID, r) }
 	a.submitChanAdvanced(s, r)
 }
 

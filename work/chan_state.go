@@ -10,6 +10,7 @@ import (
 // Once allocated, it stays with the series for its existing lifetime.
 type chanSeriesState struct {
 	advanced *chanAdvancedState // opt-in display-only; never replaces Legacy state
+	advancedLinked *chanAdvancedLinkedState // allocated only by explicit refresh
 	structure                chanChart
 	divergenceSignals        []chanlun.DivergenceSignal
 	bias                     chanBias
@@ -133,7 +134,7 @@ func (a *application) cancelChanWork() {
 }
 
 func (s *series) invalidateChanAdvanced(reason string) {
-	if s != nil && s.chanSeriesState != nil && s.advanced != nil {
-		s.advanced.invalidate(reason)
-	}
+	if s == nil || s.chanSeriesState == nil { return }
+	if s.advanced != nil { s.advanced.invalidate(reason) }
+	if s.advancedLinked != nil { s.advancedLinked.invalidate(reason) }
 }

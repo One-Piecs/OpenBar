@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"sort"
 	"time"
@@ -147,4 +148,331 @@ func (a *application) chanAdvancedPeerSnapshotCurrent(s *chanAdvancedPeerSnapsho
 		if why=="" {why="peer window limited"}
 	}
 	return offset==q.Offset&&why==q.DegradedReason&&slices.Equal(b,s.bars)&&slices.Equal(at,s.at)
+}
+
+const chanAdvancedLinkedCacheLimit = 4
+
+// The owner excludes the moving cutoff and prefix, which belong to each
+// row key. A template/config/source/lifetime change invalidates all rows.
+type chanAdvancedLinkedOwner struct {
+	scope chanAdvancedScope
+	identity chanlun.AlgorithmIdentity
+	periods [3]string
+	template float64
+}
+
+type chanAdvancedLinkedEntry struct {
+	key chanAdvancedKey
+	snapshot *chanAdvancedPeerSnapshot // nil for historical primary
+	result *chanlun.AdvancedResult
+}
+
+type chanAdvancedLinkedSlot struct {
+	work chanAdvancedState
+	latest, desiredSnapshot *chanAdvancedPeerSnapshot
+	cache []chanAdvancedLinkedEntry
+}
+
+type chanAdvancedLinkedState struct {
+	owner chanAdvancedLinkedOwner
+	valid bool
+	primary *chanAdvancedRequest
+	slots map[string]*chanAdvancedLinkedSlot
+}
+
+// Only existing slots are invalidated. Retain the active slot until its
+// actual worker exits, even across rapid template A/B/A or cell reuse.
+func (slot *chanAdvancedLinkedSlot) invalidate(reason string) {
+	slot.work.invalidate(reason)
+	slot.latest, slot.desiredSnapshot = nil, nil
+	slot.cache = nil
+}
+
+func (s *chanAdvancedLinkedState) invalidate(reason string) {
+	s.valid=false
+	s.primary=nil
+	for period, slot := range s.slots {
+		slot.invalidate(reason)
+		if slot.work.active==nil { delete(s.slots,period) }
+	}
+}
+
+func (a *application) chanAdvancedLinkedContext(s *series, id int64, primary *chanAdvancedRequest) (chanAdvancedLinkedOwner,int64,bool) {
+	if s==nil || s.chanSeriesState==nil || primary==nil || !primary.runtime ||
+		primary.key.Scope.Cell!=a.cell || primary.key.Scope.IndicatorID!=id ||
+		!a.chanAdvancedContextCurrent(s,primary.key) {
+		return chanAdvancedLinkedOwner{},0,false
+	}
+	for i:=range a.indicators {
+		ind:=&a.indicators[i]
+		if ind.ID!=id||ind.Kind!="chan" {continue}
+		periods,ok:=chanAdvancedLinkedTemplate(ind.Params)
+		if !ok {return chanAdvancedLinkedOwner{},0,false}
+		var template float64
+		if len(ind.Params)>chanParamLinkedTemplate {template=ind.Params[chanParamLinkedTemplate]}
+		scope:=primary.key.Scope
+		scope.Cutoff,scope.Offset,scope.DegradedReason=0,0,""
+		return chanAdvancedLinkedOwner{scope:scope,identity:primary.key.Identity,periods:periods,template:template},
+			a.currentChanAdvancedLinkedCutoff(primary),true
+	}
+	return chanAdvancedLinkedOwner{},0,false
+}
+
+// The same historical prefix can be shortened/extended without clearing
+// its cache. Corrections, prepend/truncation and changed availability
+// invalidate historical-primary entries rather than reusing old results.
+func chanAdvancedLinkedPrefixCompatible(a,b *chanAdvancedRequest) bool {
+	if a==nil||b==nil {return true}
+	n:=min(len(a.bars),len(b.bars))
+	return a.key.Scope.Offset==b.key.Scope.Offset && slices.Equal(a.bars[:n],b.bars[:n]) && slices.Equal(a.at[:n],b.at[:n])
+}
+
+func chanAdvancedLinkedRequest(primary *chanAdvancedRequest, period string, cut int64, snap *chanAdvancedPeerSnapshot) (*chanAdvancedRequest,bool,string) {
+	if primary==nil||cut<=0 {return nil,false,"no trusted linked cutoff"}
+	if period==primary.key.Scope.Interval {
+		r,why:=chanAdvancedCurrentLinkedRequest(primary,cut)
+		return r,false,why
+	}
+	r,stale,why:=snap.request(cut,primary.config)
+	if r!=nil {
+		// The common cursor is distinct from the effective clipped cutoff.
+		// This modifies only the newly allocated request, never the snapshot
+		// or primary. Two stale observations at different cursors are distinct.
+		r.key.Scope.LinkedCutoff=cut
+	}
+	return r,stale,why
+}
+
+// Full-key cache, FIFO eviction. The immutable snapshot used for each
+// cached observation remains available for exact historical cutoff hits.
+// At most four entries, one latest snapshot and one desired snapshot.
+func (slot *chanAdvancedLinkedSlot) remember(r *chanAdvancedRequest, result *chanlun.AdvancedResult) {
+	if r==nil||result==nil {return}
+	for _, entry:=range slot.cache {if entry.key==r.key {return}}
+	slot.cache=append(slot.cache,chanAdvancedLinkedEntry{r.key,slot.desiredSnapshot,result})
+	if len(slot.cache)>chanAdvancedLinkedCacheLimit {
+		copy(slot.cache,slot.cache[1:])
+		slot.cache[len(slot.cache)-1]=chanAdvancedLinkedEntry{}
+		slot.cache=slot.cache[:chanAdvancedLinkedCacheLimit]
+	}
+}
+
+func (slot *chanAdvancedLinkedSlot) cached(primary *chanAdvancedRequest, period string, cut int64) (*chanAdvancedLinkedEntry,bool) {
+	for i:=len(slot.cache)-1;i>=0;i-- {
+		entry:=&slot.cache[i]
+		// Cheap cursor check before hashing an actual candidate; the
+		// cache match below still requires the entire chanAdvancedKey.
+		cursor:=entry.key.Scope.LinkedCutoff
+		if period==primary.key.Scope.Interval {cursor=entry.key.Scope.Cutoff}
+		if cursor!=cut {continue}
+		r,stale,_:=chanAdvancedLinkedRequest(primary,period,cut,entry.snapshot)
+		if r!=nil&&r.key==entry.key {return entry,stale}
+	}
+	return nil,false
+}
+
+// No capture, spawn, fetch, or calculation in reconciliation. The existing
+// primary sync, explicit refresh, display and completion boundaries all
+// use this guard. Keep valid past-cutoff cache entries when only time moves.
+func (a *application) reconcileChanAdvancedLinked(s *series, id int64, primary *chanAdvancedRequest) (int64,bool) {
+	ls:=s.advancedLinked
+	owner,cut,ok:=a.chanAdvancedLinkedContext(s,id,primary)
+	if !ok||cut<=0 {
+		ls.invalidate("linked context unavailable")
+		return 0,false
+	}
+	if !ls.valid||ls.owner!=owner {
+		ls.invalidate("linked identity changed")
+		ls.owner,ls.valid=owner,true
+	}
+	for period,slot:=range ls.slots {
+		if !slices.Contains(owner.periods[:],period) {
+			slot.invalidate("template changed")
+			if slot.work.active==nil {delete(ls.slots,period)}
+			continue
+		}
+		if period==owner.scope.Interval {
+			if !chanAdvancedLinkedPrefixCompatible(ls.primary,primary) {slot.invalidate("primary history revised")}
+		} else {
+			// Validate each distinct origin/window once, including older
+			// cache entries retained across a successful manual refresh.
+			seen:=map[*chanAdvancedPeerSnapshot]bool{}
+			valid:=func(snap *chanAdvancedPeerSnapshot)bool{
+				if snap==nil||seen[snap] {return true}
+				seen[snap]=true
+				return a.chanAdvancedPeerSnapshotCurrent(snap,primary)
+			}
+			current:=valid(slot.latest)&&valid(slot.desiredSnapshot)
+			for _,entry:=range slot.cache {
+				if !current||!valid(entry.snapshot) {current=false;break}
+			}
+			if !current {slot.invalidate("peer history or source changed")}
+		}
+		if slot.work.hasDesired {
+			// For a peer, unchanged owner + exact snapshot revalidation
+			// + identical common cutoff prove its request is unchanged.
+			// Avoid rebuilding and hashing all peer requests in primary sync.
+			current:=slot.work.desired.Scope.LinkedCutoff==cut
+			if period==owner.scope.Interval {
+				r,_,_:=chanAdvancedLinkedRequest(primary,period,cut,nil)
+				current=r!=nil&&r!=primary&&r.key==slot.work.desired
+			}
+			if !current {
+				slot.work.invalidate("linked cutoff changed")
+				slot.desiredSnapshot=nil
+			}
+		}
+	}
+	ls.primary=primary
+	return cut,true
+}
+
+func (a *application) chanAdvancedLinkedPrimary(s *series,id int64) *chanAdvancedRequest {
+	if s==nil||s.chanSeriesState==nil||a.cell==nil {return nil}
+	var previous *chanAdvancedRequest
+	if s.advanced!=nil {previous=s.advanced.request}
+	r,_:=a.currentChanAdvancedRequest(id,previous)
+	if r==nil||!a.chanAdvancedContextCurrent(s,r.key) {return nil}
+	return r
+}
+
+// Sole peer-analysis admission point, for the future explicit Refresh
+// action. No render/primary sync calls this function. The historical
+// current-period row is also explicitly requested here. No REST/WS.
+func (a *application) refreshChanAdvancedLinked(ind *indicator,s *series) {
+	if ind==nil||s==nil||s.chanSeriesState==nil {return}
+	primary:=a.chanAdvancedLinkedPrimary(s,ind.ID)
+	_,_,ok:=a.chanAdvancedLinkedContext(s,ind.ID,primary)
+	if !ok {
+		if s.advancedLinked!=nil {s.advancedLinked.invalidate("linked context unavailable")}
+		return
+	}
+	if s.advancedLinked==nil {
+		s.advancedLinked=&chanAdvancedLinkedState{slots:make(map[string]*chanAdvancedLinkedSlot)}
+	}
+	ls:=s.advancedLinked
+	cut,ok:=a.reconcileChanAdvancedLinked(s,ind.ID,primary)
+	if !ok {return}
+	// Do not acquire/replace the primary chanWorkContext from this path.
+	// The existing cancelChanWork/deleteIndicator hooks cancel both owners.
+	parent:=a.ctx
+	if parent==nil {parent=context.Background()}
+	for _,period:=range ls.owner.periods {
+		if period==primary.key.Scope.Interval&&cut==primary.key.AsOf {continue}
+		slot:=ls.slots[period]
+		if slot==nil {slot=&chanAdvancedLinkedSlot{};ls.slots[period]=slot}
+		entry,stale:=slot.cached(primary,period,cut)
+		if entry!=nil&&!stale {
+			// Exact, current cache hit: no task, including no pending task.
+			if slot.work.hasDesired&&slot.work.desired!=entry.key {slot.work.invalidate("cached cutoff");slot.desiredSnapshot=nil}
+			continue
+		}
+		snap:=slot.latest
+		if period!=primary.key.Scope.Interval&&(snap==nil||cut>snap.scope.LoadedAt) {
+			fresh,why:=a.captureChanAdvancedPeer(primary,period)
+			if fresh!=nil {snap=fresh;slot.latest=fresh
+			} else if snap==nil {slot.work.invalidate(why);continue}
+			// A failed newer capture can keep a current old snapshot,
+			// explicitly stale, never extrapolated to the new cutoff.
+		}
+		r,_,why:=chanAdvancedLinkedRequest(primary,period,cut,snap)
+		if r==nil {slot.work.invalidate(why);slot.desiredSnapshot=nil;continue}
+		if r==primary {continue}
+		hit:=false
+		for _, cached:=range slot.cache {if cached.key==r.key {hit=true;break}}
+		if hit {
+			if slot.work.hasDesired&&slot.work.desired!=r.key {slot.work.invalidate("cached cutoff");slot.desiredSnapshot=nil}
+			continue
+		}
+		slot.desiredSnapshot=snap
+		if job:=slot.work.offer(parent,r);job!=nil {a.runChanAdvancedLinked(s,ls,period,slot,job)}
+	}
+}
+
+func (a *application) runChanAdvancedLinked(s *series, ls *chanAdvancedLinkedState, period string, slot *chanAdvancedLinkedSlot, job *chanAdvancedJob) {
+	r:=job.request
+	a.spawn(func(){
+		var result chanlun.AdvancedResult
+		err:=job.ctx.Err()
+		if err==nil {result,err=chanlun.AnalyzeAdvanced(r.bars,r.at,r.config)}
+		a.post(func(){
+			if slot.work.active!=job {return}
+			c:=r.key.Scope.Cell
+			if !slices.Contains(a.cells,c)||s.chanSeriesState==nil||s.advancedLinked!=ls {
+				slot.invalidate("linked owner removed")
+				slot.work.finish(job,chanlun.AdvancedResult{},context.Canceled,false)
+				return
+			}
+			a.on(c,func(){
+				primary:=a.chanAdvancedLinkedPrimary(s,r.key.Scope.IndicatorID)
+				cut,ok:=a.reconcileChanAdvancedLinked(s,r.key.Scope.IndicatorID,primary)
+				// Reconciliation checks all origin snapshots. Rederive the
+				// desired (possibly pending) complete key before publishing,
+				// not merely the active job's key or its last candle.
+				current:=ok&&ls.slots[period]==slot&&slot.work.hasDesired
+				if current {
+					req,_,_:=chanAdvancedLinkedRequest(primary,period,cut,slot.desiredSnapshot)
+					current=req!=nil&&req!=primary&&req.key==slot.work.desired
+				}
+				next:=slot.work.finish(job,result,err,current)
+				if accepted,_,ok:=slot.work.visible(r.key);ok&&job.serial==slot.work.serial {
+					slot.remember(r,accepted)
+				}
+				if next!=nil {a.runChanAdvancedLinked(s,ls,period,slot,next)
+				} else if !ls.valid||!slices.Contains(ls.owner.periods[:],period) {
+					if ls.slots[period]==slot {delete(ls.slots,period)}
+				}
+			})
+		})
+	})
+}
+
+// Read-only in the scheduling sense: never captures or starts work.
+// Revalidation may invalidate stale state, including cached results.
+// The UI can display key.AsOf, LoadedAt, status and reason without guessing.
+type chanAdvancedLinkedView struct {
+	key chanAdvancedKey
+	result *chanlun.AdvancedResult
+	status,reason string
+	stale bool
+}
+
+func (a *application) visibleChanAdvancedLinked(ind *indicator,s *series,period string) chanAdvancedLinkedView {
+	unavailable:=chanAdvancedLinkedView{status:"unavailable",reason:"manual refresh required"}
+	if ind==nil||s==nil||s.chanSeriesState==nil {return unavailable}
+	primary:=a.chanAdvancedLinkedPrimary(s,ind.ID)
+	owner,cut,ok:=a.chanAdvancedLinkedContext(s,ind.ID,primary)
+	ls:=s.advancedLinked
+	if ls!=nil {cut,ok=a.reconcileChanAdvancedLinked(s,ind.ID,primary)}
+	if !ok||!slices.Contains(owner.periods[:],period)||cut<=0 {unavailable.reason="linked context unavailable";return unavailable}
+	if period==primary.key.Scope.Interval&&cut==primary.key.AsOf {
+		r,_,ready:=a.visibleChanAdvanced(ind,s)
+		if ready {
+			status:="ready"
+			if primary.key.Scope.DegradedReason!="" {status="degraded"}
+			return chanAdvancedLinkedView{key:primary.key,result:r,status:status,reason:primary.key.Scope.DegradedReason}
+		}
+		if s.advanced!=nil&&s.advanced.hasDesired&&s.advanced.desired==primary.key {
+			return chanAdvancedLinkedView{key:primary.key,status:s.advanced.status,reason:s.advanced.reason}
+		}
+		return unavailable
+	}
+	if ls==nil {return unavailable}
+	slot:=ls.slots[period]
+	if slot==nil {return unavailable}
+	// A pending refresh on a newer snapshot wins over an old cached row.
+	if slot.work.hasDesired {
+		r,stale,_:=chanAdvancedLinkedRequest(primary,period,cut,slot.desiredSnapshot)
+		if r!=nil&&r.key==slot.work.desired {
+			result,_,_:=slot.work.visible(r.key)
+			return chanAdvancedLinkedView{key:r.key,result:result,status:slot.work.status,reason:slot.work.reason,stale:stale}
+		}
+	}
+	if entry,stale:=slot.cached(primary,period,cut);entry!=nil {
+		status:="ready"
+		if entry.key.Scope.DegradedReason!="" {status="degraded"}
+		return chanAdvancedLinkedView{key:entry.key,result:entry.result,status:status,reason:entry.key.Scope.DegradedReason,stale:stale}
+	}
+	if slot.work.reason!="" {unavailable.reason=slot.work.reason}
+	return unavailable
 }
