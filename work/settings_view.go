@@ -766,11 +766,11 @@ func (a *application) dataPage(t *ui.Theme, k palette) {
 	})
 	row("服务地址",func(){
 		value:=ui.NewSignal(a.set.HubURL)
-		ui.TextInput(value).OnChange(func(){a.set.HubURL=value.Peek();a.publishUI()}).Key("hub-url").Placeholder("http://127.0.0.1:44130").Style(s.Width(260),s.Height(28),s.FontSize(13),s.Background(k.field)).Label(lang.T("Longbridge Hub 地址"))
+		ui.TextInput(value).OnChange(func(){a.set.HubURL=value.Peek();a.publishUI()}).Placeholder("http://127.0.0.1:44130").Key("hub-url").Style(s.Width(260),s.Height(28),s.FontSize(13),s.Background(k.field)).Label(lang.T("Longbridge Hub 地址"))
 	})
 	row("访问令牌",func(){
 		value:=ui.NewSignal(a.set.HubToken)
-		ui.TextInput(value).OnChange(func(){a.set.HubToken=value.Peek();a.publishUI()}).Key("hub-token").Password(true).Placeholder(lang.T("留空自动读取本地配置")).Style(s.Width(260),s.Height(28),s.FontSize(13),s.Background(k.field)).Label(lang.T("Longbridge Hub 令牌"))
+		ui.TextInput(value).OnChange(func(){a.set.HubToken=value.Peek();a.publishUI()}).Password(true).Placeholder(lang.T("留空自动读取本地配置")).Key("hub-token").Style(s.Width(260),s.Height(28),s.FontSize(13),s.Background(k.field)).Label(lang.T("Longbridge Hub 令牌"))
 	})
 	row("内嵌服务",func(){
 		on:=ui.NewSignal(!a.set.HubEmbeddedOff)
