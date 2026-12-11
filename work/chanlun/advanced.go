@@ -37,6 +37,9 @@ type BSP struct {
 	LegID, ZoneID, RelatedBSP string
 	OwnerID string
 	EvidenceLegIDs []string
+	ZoneSeedIDs []string // frozen anchor/target seed evidence
+	ZoneZD, ZoneZG float64
+	RatioKind string // momentum_ratio, retrace_ratio, or empty
 	Trend bool // B1/S1 only; never inferred from a single center
 	Price float64
 	EndIndex, KnownIndex, ConfirmedIndex int

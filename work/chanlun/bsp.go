@@ -67,6 +67,7 @@ func advancedB1Eligibility(bars []market.Bar,availableAt []int64,pens,segments [
 			}
 			b:=BSP{Type:kind,Side:side,LegID:run[x].ref.ID,ZoneID:z.ID,OwnerID:o.id,
 				EvidenceLegIDs:append(append([]string{run[entry].ref.ID},z.MemberIDs...),run[x].ref.ID),
+				ZoneSeedIDs:append([]string(nil),z.SeedIDs...),ZoneZD:z.ZD,ZoneZG:z.ZG,RatioKind:"momentum_ratio",
 				Trend:trend,Price:xLeg.To.Price,EndIndex:xLeg.To.Index,KnownIndex:known,
 				ConfirmedIndex:-1,EndAt:bars[xLeg.To.Index].T,KnownAt:availableAt[known],
 				Status:"candidate",MetricName:cfg.Momentum,Ratio:&ratio}
