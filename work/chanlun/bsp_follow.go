@@ -11,6 +11,9 @@ import (
 // This private stage revalidates current anchor evidence and never promotes
 // a candidate. M2 causal proof integration is a separate step.
 func advancedFollowEligibility(bars []market.Bar, availableAt []int64, pens []Leg, zones []ZoneMeta, anchors []BSP, cfg AdvancedConfig) []BSP {
+	return advancedFollowEligibilityCached(bars,availableAt,pens,zones,anchors,cfg,nil)
+}
+func advancedFollowEligibilityCached(bars []market.Bar, availableAt []int64, pens []Leg, zones []ZoneMeta, anchors []BSP, cfg AdvancedConfig,refs advancedLegRefCache) []BSP {
 	id,err:=cfg.Identity()
 	if err!=nil||len(bars)==0||len(bars)!=len(availableAt){return nil}
 	var out []BSP
@@ -21,7 +24,7 @@ func advancedFollowEligibility(bars []market.Bar, availableAt []int64, pens []Le
 		run:=make([]advancedLeg,end-start)
 		positions:=make(map[string]int,len(run))
 		for i,l:=range pens[start:end]{
-			run[i]=advancedLeg{Leg:l,ref:advancedLegRef(l,bars,"pen"),owner:-1}
+			run[i]=advancedLeg{Leg:l,ref:refs.ref(l,bars,"pen"),owner:-1}
 			positions[run[i].ref.ID]=i
 		}
 		for _,anchor:=range anchors{

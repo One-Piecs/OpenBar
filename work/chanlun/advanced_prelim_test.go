@@ -112,10 +112,13 @@ func m2ProfileFullCore(b *testing.B,name string,cfg AdvancedConfig){
 	input:=stableAdvancedHash(bars)
 	want,e:=AnalyzeAdvanced(bars,at,cfg);if e!=nil{b.Fatal(e)}
 	hash:=stableAdvancedHash(want)
-	if len(want.Chart.Pens)==0||len(want.Zones)==0{b.Fatal("profile input lacks structure")}
+	if len(want.Chart.Pens)==0||len(want.Chart.Segments)==0{b.Fatal("profile input lacks native structure")}
+	// The frozen default trend/normal combination legitimately has no
+	// advanced center. Only the dense hotspot must exercise BSP proofs.
+	if name=="dense_consolidation"&&(len(want.Zones)==0||len(want.BSPs)==0){b.Fatal("dense profile lacks center/BSP work")}
 	confirmed,candidates:=0,0
 	for _,p:=range want.BSPs{if p.Status=="confirmed"{confirmed++}else{candidates++}}
-	b.Logf("profile dataset=%s config=%+v input=%s result=%s confirmed=%d candidates=%d diagnostic=%s",name,cfg,input,hash,confirmed,candidates,want.Diagnostic)
+	b.Logf("profile dataset=%s config=%+v input=%s result=%s pens=%d segments=%d zones=%d confirmed=%d candidates=%d diagnostic=%s",name,cfg,input,hash,len(want.Chart.Pens),len(want.Chart.Segments),len(want.Zones),confirmed,candidates,want.Diagnostic)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i:=0;i<b.N;i++{

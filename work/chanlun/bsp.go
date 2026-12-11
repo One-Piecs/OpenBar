@@ -8,6 +8,9 @@ import "candle/market"
 // Keeping this private also prevents M1 callers from interpreting unfinished
 // historical reconstruction as confirmed signals.
 func advancedB1Eligibility(bars []market.Bar,availableAt []int64,pens,segments []Leg,zones []ZoneMeta,h []float64,cfg AdvancedConfig) []BSP {
+	return advancedB1EligibilityCached(bars,availableAt,pens,segments,zones,h,cfg,nil)
+}
+func advancedB1EligibilityCached(bars []market.Bar,availableAt []int64,pens,segments []Leg,zones []ZoneMeta,h []float64,cfg AdvancedConfig,refs advancedLegRefCache) []BSP {
 	id,err:=cfg.Identity()
 	if err!=nil||len(bars)==0||len(availableAt)!=len(bars)||len(h)!=len(bars){return nil}
 	var out []BSP
@@ -18,8 +21,8 @@ func advancedB1Eligibility(bars []market.Bar,availableAt []int64,pens,segments [
 		end:=start+1
 		for end<len(pens)&&advancedValidLeg(pens[end],len(bars))&&connectedLegs(pens[end-1],pens[end]){end++}
 		run:=make([]advancedLeg,end-start)
-		for i,l:=range pens[start:end]{run[i]=advancedLeg{Leg:l,ref:advancedLegRef(l,bars,"pen"),owner:-1}}
-		owners:=advancedOwners(run,segments,bars)
+		for i,l:=range pens[start:end]{run[i]=advancedLeg{Leg:l,ref:refs.ref(l,bars,"pen"),owner:-1}}
+		owners:=advancedOwnersCached(run,segments,bars,refs)
 		positions:=make(map[string]int,len(run))
 		for i,l:=range run{positions[l.ref.ID]=i}
 		for oi,o:=range owners{

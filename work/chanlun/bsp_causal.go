@@ -29,6 +29,7 @@ type advancedProofContext struct{
 	cfg AdvancedConfig
 	id AlgorithmIdentity
 	snapshots map[int]*advancedProofSnapshot
+	refs advancedLegRefCache // local to one AnalyzeAdvanced call
 	probes,limit int
 	limited bool
 }
@@ -39,7 +40,7 @@ func (c *advancedProofContext) snapshot(k int)*advancedProofSnapshot{
 	c.probes++
 	b:=c.bars[:k+1]
 	ch:=Analyze(b,c.cfg.Old)
-	s:=&advancedProofSnapshot{chart:ch,zones:advancedCenters(ch.Pens,ch.Segments,b,c.id,c.cfg.ZoneMode)}
+	s:=&advancedProofSnapshot{chart:ch,zones:advancedCentersCached(ch.Pens,ch.Segments,b,c.id,c.cfg.ZoneMode,c.refs)}
 	c.snapshots[k]=s
 	return s
 }
@@ -73,11 +74,9 @@ func advancedEvidenceHash(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)stri
 func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[]BSP{
 	if s.firstReady{return s.first}
 	s.firstReady=true
-	s.first=advancedB1Eligibility(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.chart.Segments,s.zones,c.h[:k+1],c.cfg)
-	for i:=range s.first{
-		p:=&s.first[i]
-		p.EvidenceHash=advancedEvidenceHash(*p,s.chart,s.zones,"")
-	}
+	s.first=advancedB1EligibilityCached(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.chart.Segments,s.zones,c.h[:k+1],c.cfg,c.refs)
+	// Do not serialize every unrelated historical point just to check
+	// whether a single requested dependency is present in this prefix.
 	// Deterministic order independent of caller map order.
 	sort.Slice(s.first,func(i,j int)bool{
 		a,b:=s.first[i],s.first[j]
@@ -85,6 +84,21 @@ func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[
 		return a.ID<b.ID
 	})
 	return s.first
+}
+// Preserve the exact existing wire hash and full dependency set. Only
+// move computation after the cheap identity/time filter. No hash is
+// reused between different snapshots, owners or Known boundaries.
+func (c *advancedProofContext) firstEvidence(s *advancedProofSnapshot,i int)BSP{
+	p:=&s.first[i]
+	if p.EvidenceHash=="" {p.EvidenceHash=advancedEvidenceHash(*p,s.chart,s.zones,"")}
+	return *p
+}
+func (c *advancedProofContext) matchFirstEvidence(p BSP,k int,s *advancedProofSnapshot)bool{
+	if p.EvidenceHash==""{return false}
+	for i,x:=range c.firstEligibility(k,s){
+		if x.ID==p.ID&&x.KnownIndex==p.KnownIndex&&x.KnownAt==p.KnownAt&&c.firstEvidence(s,i).EvidenceHash==p.EvidenceHash{return true}
+	}
+	return false
 }
 func advancedMatchEvidence(p BSP,rows []BSP)bool{
 	if p.EvidenceHash==""{return false}
@@ -97,14 +111,15 @@ func advancedMatchEvidence(p BSP,rows []BSP)bool{
 func (c *advancedProofContext) proveFirst(k int,s *advancedProofSnapshot)([]BSP,bool){
 	if s.provedReady{return s.proved,s.provedComplete}
 	s.provedReady=true;s.provedComplete=true
-	for _,p:=range c.firstEligibility(k,s){
+	for i:=range c.firstEligibility(k,s){
+		p:=c.firstEvidence(s,i)
 		bound:=p.KnownIndex
 		target:=c.snapshot(bound)
 		p.ProofDiagnostic="dependency_not_reproduced"
 		if target==nil{
 			p.ProofDiagnostic="historical_probe_budget"
 			s.provedComplete=false
-		}else if bound<=k&&advancedMatchEvidence(p,c.firstEligibility(bound,target)){
+		}else if bound<=k&&c.matchFirstEvidence(p,bound,target){
 			// All exact dependencies carry Known<=bound, including at
 			// least one at bound. The independent native prefix actually
 			// reproduces the same complete signature and winner there.
@@ -126,7 +141,7 @@ func (c *advancedProofContext) followEligibility(k int,s *advancedProofSnapshot)
 	if !complete{return nil,false}
 	hashes:=map[string]string{}
 	for _,p:=range anchors{if p.Status=="confirmed"{hashes[p.ID]=p.EvidenceHash}}
-	s.follow=advancedFollowEligibility(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.zones,anchors,c.cfg)
+	s.follow=advancedFollowEligibilityCached(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.zones,anchors,c.cfg,c.refs)
 	for i:=range s.follow{
 		p:=&s.follow[i]
 		p.EvidenceHash=advancedEvidenceHash(*p,s.chart,s.zones,hashes[p.RelatedBSP])
@@ -143,13 +158,16 @@ func advancedCausalBSP(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cf
 	return advancedCausalBSPWithLimit(bars,at,ch,zones,cfg,id,advancedHistoricalProbeLimit)
 }
 func advancedCausalBSPWithLimit(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity,limit int)([]BSP,string){
+	return advancedCausalBSPCached(bars,at,ch,zones,cfg,id,limit,make(advancedLegRefCache))
+}
+func advancedCausalBSPCached(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity,limit int,refs advancedLegRefCache)([]BSP,string){
 	if len(zones)==0||len(bars)<advancedMomentumWarmup{return nil,""}
 	h,ok:=advancedHistogram(bars)
 	if !ok{return nil,"invalid_advanced_momentum"}
 	k:=len(bars)-1
 	s:=&advancedProofSnapshot{chart:ch,zones:zones}
 	c:=advancedProofContext{bars:bars,at:at,h:h,cfg:cfg,id:id,limit:max(0,limit),
-		snapshots:map[int]*advancedProofSnapshot{k:s}}
+		snapshots:map[int]*advancedProofSnapshot{k:s},refs:refs}
 	first,_:=c.proveFirst(k,s)
 	out:=append([]BSP(nil),first...)
 	follow,_:=c.followEligibility(k,s)

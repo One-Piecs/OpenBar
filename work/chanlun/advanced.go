@@ -2,6 +2,7 @@ package chanlun
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -70,7 +71,8 @@ type AdvancedResult struct {
 func stableAdvancedHash(v any) string {
 	b,err:=json.Marshal(v)
 	if err!=nil { panic(err) }
-	return fmt.Sprintf("%x",sha256.Sum256(b))
+	sum:=sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func validAdvancedBar(b market.Bar) bool {
@@ -99,13 +101,14 @@ func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig)
 		}
 	}
 	ch:=Analyze(bars,cfg.Old)
-	zones:=advancedCenters(ch.Pens,ch.Segments,bars,id,cfg.ZoneMode)
+	refs:=make(advancedLegRefCache)
+	zones:=advancedCentersCached(ch.Pens,ch.Segments,bars,id,cfg.ZoneMode,refs)
 	ch.PenZones=nil
 	for _,z:=range zones {
 		ch.PenZones=append(ch.PenZones,Zone{First:z.FirstLeg.From,Last:z.LastLeg.To,
 			Low:z.ZD,High:z.ZG,Broken:z.State=="closed"&&z.Exit!=nil})
 	}
-	points,diagnostic:=advancedCausalBSP(bars,availableAt,ch,zones,cfg,id)
+	points,diagnostic:=advancedCausalBSPCached(bars,availableAt,ch,zones,cfg,id,advancedHistoricalProbeLimit,refs)
 	return AdvancedResult{Identity:id,Chart:ch,Zones:zones,BSPs:points,Status:"core_ready",Diagnostic:diagnostic,
 		AsOf:availableAt[len(availableAt)-1],
 		InputFingerprint:stableAdvancedHash(struct{Bars []market.Bar; AvailableAt []int64}{bars,availableAt})},nil

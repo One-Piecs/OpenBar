@@ -19,14 +19,27 @@ type advancedOwner struct {
 
 func advancedUp(l Leg) bool {return l.To.Price>l.From.Price}
 
+// Cache only the immutable identity within one full analysis. Local index
+// and Known belong to the caller's actual snapshot and must never be cached.
+type advancedLegIdentity struct {
+	Version,Level string
+	FromTime,ToTime int64
+	FromPrice,ToPrice float64
+	Up bool
+}
+type advancedLegRefCache map[advancedLegIdentity]string
+
+func (cache advancedLegRefCache) ref(l Leg,bars []market.Bar,level string) LegRef {
+	key:=advancedLegIdentity{AdvancedAlgorithmVersion,level,bars[l.From.Index].T,bars[l.To.Index].T,l.From.Price,l.To.Price,advancedUp(l)}
+	id,ok:=cache[key]
+	if !ok {
+		id=stableAdvancedHash(key)
+		if cache!=nil {cache[key]=id}
+	}
+	return LegRef{ID:id,Level:level,From:l.From.Index,To:l.To.Index,Known:l.Known}
+}
 func advancedLegRef(l Leg,bars []market.Bar,level string) LegRef {
-	return LegRef{ID:stableAdvancedHash(struct{
-		Version,Level string
-		FromTime,ToTime int64
-		FromPrice,ToPrice float64
-		Up bool
-	}{AdvancedAlgorithmVersion,level,bars[l.From.Index].T,bars[l.To.Index].T,l.From.Price,l.To.Price,advancedUp(l)}),
-		Level:level,From:l.From.Index,To:l.To.Index,Known:l.Known}
+	return advancedLegRefCache(nil).ref(l,bars,level)
 }
 
 func advancedValidLeg(l Leg,n int) bool {
@@ -37,6 +50,9 @@ func advancedValidLeg(l Leg,n int) bool {
 // boundaries and all contained members are confirmed, connected and visible
 // by the segment's Known index. Overlapping valid segments are ambiguous.
 func advancedOwners(run []advancedLeg,segments []Leg,bars []market.Bar) []advancedOwner {
+	return advancedOwnersCached(run,segments,bars,nil)
+}
+func advancedOwnersCached(run []advancedLeg,segments []Leg,bars []market.Bar,refs advancedLegRefCache) []advancedOwner {
 	starts:=make(map[Point]int,len(run))
 	ends:=make(map[Point]int,len(run))
 	for i,l:=range run {starts[l.From]=i;ends[l.To]=i}
@@ -47,7 +63,7 @@ func advancedOwners(run []advancedLeg,segments []Leg,bars []market.Bar) []advanc
 		if !ok||!ok2||b-a<2||advancedUp(run[a].Leg)!=advancedUp(s)||advancedUp(run[b].Leg)!=advancedUp(s)||run[b].Known>s.Known {continue}
 		// An owner contains the complete member range. Every pen lies in
 		// this confirmed run, so no filtered boundary can be bridged.
-		owner:=advancedOwner{leg:s,id:advancedLegRef(s,bars,"segment").ID,first:a,last:b}
+		owner:=advancedOwner{leg:s,id:refs.ref(s,bars,"segment").ID,first:a,last:b}
 		owners=append(owners,owner)
 	}
 	for i:=range run {
@@ -62,6 +78,9 @@ func advancedOwners(run []advancedLeg,segments []Leg,bars []market.Bar) []advanc
 }
 
 func advancedCenters(pens,segments []Leg,bars []market.Bar,id AlgorithmIdentity,mode string) []ZoneMeta {
+	return advancedCentersCached(pens,segments,bars,id,mode,nil)
+}
+func advancedCentersCached(pens,segments []Leg,bars []market.Bar,id AlgorithmIdentity,mode string,refs advancedLegRefCache) []ZoneMeta {
 	var out []ZoneMeta
 	start:=0
 	for start<len(pens) {
@@ -69,8 +88,8 @@ func advancedCenters(pens,segments []Leg,bars []market.Bar,id AlgorithmIdentity,
 		end:=start+1
 		for end<len(pens)&&advancedValidLeg(pens[end],len(bars))&&connectedLegs(pens[end-1],pens[end]) {end++}
 		run:=make([]advancedLeg,end-start)
-		for i,l:=range pens[start:end] {run[i]=advancedLeg{Leg:l,ref:advancedLegRef(l,bars,"pen"),owner:-1}}
-		owners:=advancedOwners(run,segments,bars)
+		for i,l:=range pens[start:end] {run[i]=advancedLeg{Leg:l,ref:refs.ref(l,bars,"pen"),owner:-1}}
+		owners:=advancedOwnersCached(run,segments,bars,refs)
 		if mode==ZoneNormal {out=append(out,advancedNormal(run,owners,id)...)} else {out=append(out,advancedOverSeg(run,owners,id)...)}
 		start=end
 	}

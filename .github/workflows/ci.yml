@@ -187,6 +187,8 @@ jobs:
           python3 tools/chanpy_m2_bsp_raw.py .chan-python-reference "$out/m2-bsp-prefix-evidence.json" "$out/m2-bsp-raw-reference.json" || ref_status=$?
           perf_status=0
           (cd work && CHAN_ADVANCED_PRELIM_REPORT="$out/m2-preliminary-full-core.json" go test -v -count=1 -run '^TestChanAdvancedPreliminaryFullCore$' ./chanlun) | tee "$out/m2-preliminary-full-core.log" || perf_status=$?
+          equivalence_status=0
+          python3 tools/chan_m2_optimization_equivalence.py "$out" || equivalence_status=$?
           profile_status=0
           # Same production core, separate from preliminary timings.
           for case in Dense Trend; do
@@ -198,15 +200,15 @@ jobs:
               go tool pprof -top -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.cpu" > "${stem}.cpu-top.txt" || profile_status=1
               go tool pprof -top -cum -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.cpu" > "${stem}.cpu-cum.txt" || profile_status=1
               grep -Eq "candle/chanlun\." "${stem}.cpu-cum.txt" || profile_status=1
-              grep -Eq "Total samples = [1-9][0-9.]*[[:space:]]*(ms|s|us|µs)" "${stem}.cpu-cum.txt" || profile_status=1
+              awk '/Total samples = / { for(i=2;i<NF;i++) if($i=="=" && $(i-1)=="samples" && $(i+1)+0>0) ok=1 } END { exit !ok }' "${stem}.cpu-cum.txt" || profile_status=1
               go tool pprof -top -alloc_space -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.mem" > "${stem}.alloc-space.txt" || profile_status=1
               go tool pprof -top -alloc_objects -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.mem" > "${stem}.alloc-objects.txt" || profile_status=1
             else
               profile_status=1
             fi
           done
-          if [ "$test_status" -ne 0 ] || [ "$ref_status" -ne 0 ] || [ "$perf_status" -ne 0 ] || [ "$profile_status" -ne 0 ]; then
-            echo "Required evidence steps: tests=$test_status raw_reference=$ref_status preliminary=$perf_status profile=$profile_status"
+          if [ "$test_status" -ne 0 ] || [ "$ref_status" -ne 0 ] || [ "$perf_status" -ne 0 ] || [ "$profile_status" -ne 0 ] || [ "$equivalence_status" -ne 0 ]; then
+            echo "Required evidence steps: tests=$test_status raw_reference=$ref_status preliminary=$perf_status profile=$profile_status equivalence=$equivalence_status"
             exit 1
           fi
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
