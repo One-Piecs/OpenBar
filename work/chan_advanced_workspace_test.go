@@ -48,7 +48,7 @@ func TestChanAdvancedWorkspaceNativePagesAndMode(t *testing.T){
 // Render the actual structure content in the minimum-width existing
 // card layout. The owner is built from testApp and an exact-seal fixture;
 // the fake scheduler executes only explicitly selected analysis jobs.
-func advancedWorkspaceTester(a *application,ind *indicator,s *series,width,height float32)*ui.Tester{
+func advancedWorkspaceTester(a *application,ind *indicator,s *series,width,height int)*ui.Tester{
 	k:=palette{bg:ui.Hex("#101010"),field:ui.Hex("#202020"),line:ui.Hex("#505050"),text:ui.Hex("#eeeeee"),accent:ui.Hex("#4285df")}
 	tt:=ui.NewTester(func(c *ui.Context){
 		ui.Column(c).FillWidth().Padding(10).Gap(8).Children(func(){
