@@ -911,3 +911,32 @@ func TestWaveRecentDailySuffixTrimsLastGapWithoutJoining(t *testing.T){
 	bad:=append([]wave.RawBar{},gapped...);bad[20].Low=12.05
 	if _,_,reason:=waveRecentDailySuffix(bad,"XNYS",asOf,true);reason!="RECENT_INVALID_ROWS"{t.Fatalf("invalid input accepted: %s",reason)}
 }
+
+func TestWaveVendorHistoryFailureBackoffAndScopedRetry(t *testing.T){
+	mgr:=newWaveDataManager();defer mgr.close()
+	now:=time.Date(2026,12,11,0,0,0,0,time.UTC)
+	raw:="HTTP 502 INVALID_VENDOR_CANDLES | seed count=1000 cursor=0 retry=0"
+	key:=waveBarKey{Symbol:"US:SOXS",Interval:"1d",Session:"eth",Adjustment:"none",DataSource:"hub-epoch-1"}
+	feed:=&waveCountingFeed{err:errors.New(raw)}
+	mgr.fetchBarsWithDedupe(context.Background(),feed,key,0,2200,86_400_000,time.Minute,now)
+	mgr.invalidateInterval(key.Symbol,"1d")
+	mgr.invalidateSymbol(key.Symbol)
+	mgr.fetchBarsWithDedupe(context.Background(),feed,key,0,2200,86_400_000,time.Minute,now.Add(time.Minute))
+	if feed.calls.Load()!=1{t.Fatalf("vendor failure retried: %d",feed.calls.Load())}
+	gate:=wavePanelFailureKey(key.Symbol,key.Session,key.Adjustment,key.DataSource)
+	msg:="wave daily history: "+raw+"\nwave recent daily 500: RECENT_SUFFIX_TOO_SHORT 2026-07-14"
+	mgr.rememberPanelFailure(gate,msg,now)
+	mgr.rememberPanelFailure(gate,msg,now.Add(time.Minute))
+	mgr.invalidateInterval(key.Symbol,"1d")
+	if f,ok:=mgr.panelFailure(gate,now.Add(3*time.Minute));!ok||f.err!=msg||!f.expiresAt.Equal(now.Add(waveVendorFailureBackoff)){t.Fatal("shared gate lost or extended")}
+	other:=gate;other.Adjustment="forward"
+	mgr.rememberPanelFailure(other,msg,now)
+	if mgr.retryPanelDaily(gate,now.Add(time.Second)){t.Fatal("rapid manual retry allowed")}
+	if !mgr.retryPanelDaily(gate,now.Add(3*time.Second)){t.Fatal("manual retry blocked")}
+	if _,ok:=mgr.panelFailure(gate,now.Add(3*time.Second));ok{t.Fatal("manual retry left gate active")}
+	if _,ok:=mgr.panelFailure(other,now.Add(3*time.Second));!ok{t.Fatal("manual retry cleared other basis")}
+	mgr.fetchBarsWithDedupe(context.Background(),feed,key,0,2200,86_400_000,time.Minute,now.Add(4*time.Second))
+	if feed.calls.Load()!=2{t.Fatal("manual retry did not permit new request")}
+	if _,ok:=mgr.panelFailure(other,now.Add(waveVendorFailureBackoff));ok{t.Fatal("expired gate retained")}
+	if waveHistoryFailureDelay(key,"HTTP 503 UPSTREAM_ERROR")!=waveFailureBackoff{t.Fatal("transient policy changed")}
+}

@@ -17,6 +17,7 @@ import (
 type waveBarKey struct {
 	RecentOnly bool // panel-only recovery; never consumed by full/Pine callers
 	RecentCount int // isolated request size for bounded recovery
+	PanelFailure bool // panel gate only; never used to fetch bars
 	Symbol     string
 	Interval   string
 	Session    string
@@ -91,6 +92,8 @@ type waveFailure struct {
 
 const (
 	waveFailureBackoff   = 2 * time.Second
+	waveVendorFailureBackoff = 15 * time.Minute
+	wavePanelTransientBackoff = time.Minute
 	waveBarsMaxBytes     = 16 << 20
 	waveAnalysisMaxBytes = 32 << 20
 	waveFullMaxBytes     = 32 << 20
@@ -324,8 +327,10 @@ func (m *waveDataManager) invalidateSymbol(symbol string) {
 			m.fullSeriesLRU.delete(k)
 		}
 	}
-	for k := range m.failures.items {
+	for k,e := range m.failures.items {
 		if k.Symbol == symbol {
+			f:=e.Value.(waveLRUEntry[waveBarKey,waveFailure]).val
+			if k.PanelFailure||waveHistoryFailureDelay(k,f.err)==waveVendorFailureBackoff{continue}
 			m.failures.delete(k)
 		}
 	}
@@ -358,8 +363,10 @@ func (m *waveDataManager) invalidateInterval(symbol, interval string) {
 			m.fullSeriesLRU.delete(k)
 		}
 	}
-	for k := range m.failures.items {
+	for k,e := range m.failures.items {
 		if k.Symbol == symbol && k.Interval == interval {
+			f:=e.Value.(waveLRUEntry[waveBarKey,waveFailure]).val
+			if k.PanelFailure||waveHistoryFailureDelay(k,f.err)==waveVendorFailureBackoff{continue}
 			m.failures.delete(k)
 		}
 	}
@@ -849,7 +856,7 @@ func (m *waveDataManager) fetchAndCacheBars(
 		if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			m.mu.Lock()
 			if !m.closed && m.currentEpochLocked(key.Symbol)==call.epoch && m.inflight[key]==call {
-				m.failures.put(key, waveFailure{err: msg, failedAt: completed, expiresAt: completed.Add(waveFailureBackoff)})
+				m.failures.put(key, waveFailure{err: msg, failedAt: completed, expiresAt: completed.Add(waveHistoryFailureDelay(key,msg))})
 			}
 			m.mu.Unlock()
 		}
@@ -946,4 +953,58 @@ func waveRecentDailyLabel(b wave.RawBar,calendar string)string{
 	at:=time.UnixMilli(b.Time)
 	if b.Time%86_400_000==0{return at.UTC().Format("2006-01-02")}
 	return at.In(wave.LookupCalendar(calendar).Loc).Format("2006-01-02")
+}
+
+// Historical vendor rejections do not depend on a newly closed intraday
+// bar. Keep them in the existing bounded failure LRU by data identity.
+func waveHistoryFailureDelay(key waveBarKey,msg string)time.Duration{
+	if key.Interval=="1d"&&key.ReplayAt==0&&waveCanRecoverRecentDaily(msg){return waveVendorFailureBackoff}
+	return waveFailureBackoff
+}
+func wavePanelFailureKey(symbol,session,adjustment,source string)waveBarKey{
+	return waveBarKey{Symbol:symbol,Interval:"1d",Session:session,Adjustment:adjustment,DataSource:source,PanelFailure:true}
+}
+func wavePanelFailureDelay(msg string)time.Duration{
+	// A failed recovery can also be a transient timeout; keep that gate
+	// shorter than an explicit validation or continuity failure.
+	for _,line:=range strings.Split(msg,"\n")[1:]{
+		_,reason,ok:=strings.Cut(line,": ")
+		if ok&&(strings.HasPrefix(reason,"RECENT_")||waveCanRecoverRecentDaily(reason)){return waveVendorFailureBackoff}
+	}
+	return wavePanelTransientBackoff
+}
+func (m *waveDataManager) rememberPanelFailure(key waveBarKey,msg string,now time.Time){
+	if m==nil{return}
+	m.mu.Lock();defer m.mu.Unlock()
+	if m.closed{return}
+	// Never extend an existing gate on a repeated cached error.
+	if old,ok:=m.failures.get(key);ok&&now.Before(old.expiresAt){return}
+	m.failures.put(key,waveFailure{err:msg,failedAt:now,expiresAt:now.Add(wavePanelFailureDelay(msg))})
+}
+func (m *waveDataManager) panelFailure(key waveBarKey,now time.Time)(waveFailure,bool){
+	if m==nil{return waveFailure{},false}
+	m.mu.Lock();defer m.mu.Unlock()
+	f,ok:=m.failures.get(key)
+	if !ok{return waveFailure{},false}
+	if !now.Before(f.expiresAt){m.failures.delete(key);return waveFailure{},false}
+	return f,true
+}
+func waveSameDailyIdentity(a,b waveBarKey)bool{
+	return a.Symbol==b.Symbol&&a.Interval=="1d"&&b.Interval=="1d"&&a.Session==b.Session&&a.Adjustment==b.Adjustment&&a.DataSource==b.DataSource&&a.ReplayAt==0&&b.ReplayAt==0
+}
+// Explicit retry clears only this daily failure scope, not other symbols,
+// live chart data or complete analysis caches. A short minimum interval
+// and existing singleflight still prevent retry-button bursts.
+func(m *waveDataManager) retryPanelDaily(key waveBarKey,now time.Time)bool{
+	if m==nil{return true}
+	m.mu.Lock();defer m.mu.Unlock()
+	for k,e:=range m.failures.items{
+		if waveSameDailyIdentity(k,key){
+			f:=e.Value.(waveLRUEntry[waveBarKey,waveFailure]).val
+			if now.Before(f.failedAt.Add(waveFailureBackoff)){return false}
+		}
+	}
+	for k:=range m.failures.items{if waveSameDailyIdentity(k,key){m.failures.delete(k)}}
+	for k:=range m.barsLRU.items{if k.RecentOnly&&waveSameDailyIdentity(k,key){m.barsLRU.delete(k)}}
+	return true
 }

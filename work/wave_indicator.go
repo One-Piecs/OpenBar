@@ -293,6 +293,7 @@ func waveAnalysisStatus(s *waveSeriesState) string {
 		return "波浪分析加载中"
 	}
 	if s.err != "" {
+		if waveVendorHistoryFailed(s){return "历史校验失败，已暂停自动重试"}
 		return "波浪多周期分析失败，可重试"
 	}
 	if s.hasResult && s.resultRequestID != s.latestRequestID {
@@ -326,6 +327,14 @@ func (a *application) acceptWaveAnalysisResult(s *series, request waveAnalysisRe
 		s.wave.resultRequestID = 0
 		s.wave.retryKey = s.wave.syncKey
 		s.wave.retryAfter = time.Now().Add(waveFailureBackoff)
+		if request.ReplayAt==0&&waveVendorHistoryFailed(s.wave){
+			s.wave.mtfLoaded=false
+			s.wave.hasResult=false
+			a.waveData.rememberPanelFailure(wavePanelFailureKey(request.Symbol,request.Session,request.Adjustment,request.DataSource),s.wave.err,time.Now().Add(time.Duration(a.clock)*time.Millisecond))
+			// Keep the input key committed: repainting the same input is
+			// not a retry event. New input checks the shared panel gate.
+			return true
+		}
 		s.wave.syncKey = ""
 		return true
 	}
@@ -1112,6 +1121,24 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 		if s.wave.cancel!=nil{s.wave.cancel();s.wave.cancel=nil}
 		s.wave.syncKey=syncKey
 		return
+	}
+
+	// Local structure was refreshed above. Do not spawn another full
+	// history worker for this same data identity during a shared failure gate.
+	if replayAt==0{
+		key:=wavePanelFailureKey(a.symbol,session,adj,dataSource)
+		if failed,ok:=a.waveData.panelFailure(key,now);ok{
+			s.wave.err=failed.err
+			s.wave.hasResult=false
+			s.wave.mtfLoaded=false
+			s.wave.requestSeq++
+			s.wave.latestRequestID=s.wave.requestSeq
+			s.wave.resultRequestID=0
+			s.wave.pendingRequest=nil
+			if s.wave.cancel!=nil{s.wave.cancel();s.wave.cancel=nil}
+			s.wave.syncKey=syncKey
+			return
+		}
 	}
 
 	s.wave.requestSeq++

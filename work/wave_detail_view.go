@@ -667,6 +667,11 @@ func(a *application)waveRetryButton(c *ui.Context,t *ui.Theme,k palette,s *waveS
 	if ui.ButtonBase(c.Key("wave-retry")).Height(24).Padding(0,10).Radius(4).Background(k.field).Cursor(ui.CursorPointer).Label(lang.T("重试")).Children(func(){
 		ui.Text(c,lang.T("重试")).FontSize(11).TextColor(t.TextMuted)
 	}).Clicked(){
+		if s==nil||s.busy{return}
+		if !a.replay.active&&(waveVendorHistoryFailed(s)||(s.hasResult&&s.result.HistoryLimited)){
+			key:=wavePanelFailureKey(a.symbol,analysisSessionTag(a,a.symbol),waveAdjustmentTag(a,a.symbol),waveSourceTag(a,a.symbol))
+			if !a.waveData.retryPanelDaily(key,time.Now().Add(time.Duration(a.clock)*time.Millisecond)){return}
+		}
 		s.retryKey=""
 		s.syncKey=""
 		c.Invalidate()

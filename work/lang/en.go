@@ -2270,6 +2270,7 @@ var en = map[string]string{
 	"波浪结果等待更新":                     "Previous wave result is stale; waiting for update",
 	"波浪结果已过期":                      "Wave analysis result is stale",
 	"波浪多周期分析就绪":                    "Multi-timeframe wave analysis ready",
+	"历史校验失败，已暂停自动重试": "History validation failed; automatic retry paused",
 	"波浪多周期分析失败，可重试":                "Multi-timeframe analysis failed; retry available",
 	"日线历史数据失败：%s": "Daily history failed: %s",
 	"首批日线": "Initial daily page",
