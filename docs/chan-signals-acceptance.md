@@ -114,3 +114,7 @@ SOXS 500 根独立日线请求成功后检测 RECENT_GAP 2026-07-14。面板恢�
 ### 历史确定性故障退避
 
 实机反馈反复报错。原 2 秒失败缓存及包含 K 线 hash 的重试键会不断重新提交历史请求。日线 INVALID_VENDOR_CANDLES 的共享失败 TTL 调整为 15 分钟；面板最终失败独立 gate 按 symbol/session/adjustment/source identity 隔离，验证失败 15 分钟、其他恢复失败 1 分钟。保持本地闭合 K 线更新，但同一输入不再因重绘启动 worker，新输入先检查 gate。正常传输错误仍为 2 秒，回放原策略不变。手动重试仅清除此日线身份的失败及近期缓存，最短 2 秒；不修改行情源/算法。全局配置失效仍清空。无新定时器。
+
+### 日线主图独立恢复
+
+正式发布 a45e575 与候选 2a04b67 的行情源切换文件完全一致，用户确认旧 release 同样日线回落。旧 chart seed 在非 VendorOHLCV 路径固定 1000 根，INVALID_VENDOR_CANDLES 直接尝试备用源。仅 chart seed 边界在 1d/502 INVALID_VENDOR_CANDLES 时尝试 500，若仍是相同错误才尝试 200；要求 fresh upstream，保持原复权、endpoint scope 及严格校验，失败时保留原回落。ChartSeed 与 ChartSeedWithStatus（含备用源恢复）一致；PinnedHistory、实时推送、分钟线策略、WAVE/CHAN、Hub 不改。实际日线源恢复、历史加载与实时行情待实机验收。

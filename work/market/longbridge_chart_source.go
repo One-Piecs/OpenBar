@@ -89,6 +89,33 @@ func(h Longbridge)FreshChartSeed(ctx context.Context,symbol,interval string,limi
 	return nil,failures
 }
 
+// A daily vendor page rejection is a data-scope failure, not evidence
+// that the provider is unavailable. Only the chart seed boundary may
+// request a smaller independently verified page. Pinned history callers
+// still receive the original error, and adjusted streaming is unchanged.
+func(h Longbridge)chartSeedAt(ctx context.Context,symbol,interval string,source ChartSource)([]Bar,error){
+	rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
+	if source!=ChartHub||interval!="1d"||h.VendorOHLCV||!dailyVendorPageRejected(err)||ctx.Err()!=nil{return rows,err}
+	ctx,cancel:=context.WithTimeout(ctx,10*time.Second)
+	defer cancel()
+	var failures error=err
+	for _,count:=range []int{500,200}{
+		if ctx.Err()!=nil{break}
+		q,stop:=context.WithTimeout(ctx,5*time.Second)
+		rows,err=h.FreshKlines(q,symbol,interval,count)
+		stop()
+		if err==nil&&len(rows)>0{return rows,nil}
+		if err==nil{err=fmt.Errorf("empty fresh daily seed")}
+		failures=errors.Join(failures,err)
+		if !dailyVendorPageRejected(err){break}
+	}
+	return nil,failures
+}
+func dailyVendorPageRejected(err error)bool{
+	var status hubStatusError
+	return errors.As(err,&status)&&status.status==502&&status.code=="INVALID_VENDOR_CANDLES"&&status.upstreamCode==0
+}
+
 func(h Longbridge)chartSeedFromWithStatus(ctx context.Context,symbol,interval string,sources []ChartSource,diagnose ...func(string))([]Bar,ChartSource,bool,error){
 	return h.chartSeedWithCachePolicy(ctx,symbol,interval,sources,true,diagnose...)
 }
@@ -120,7 +147,7 @@ func(h Longbridge)chartSeedWithCachePolicy(ctx context.Context,symbol,interval s
 			report(err)
 			continue
 		}
-		rows,err:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
+		rows,err:=h.chartSeedAt(ctx,symbol,interval,source)
 		if err==nil&&len(rows)>0{return rows,source,true,nil}
 		if err==nil{err=fmt.Errorf("empty chart seed")}
 		failures=errors.Join(failures,err)
@@ -133,7 +160,7 @@ func(h Longbridge)chartSeedWithCachePolicy(ctx context.Context,symbol,interval s
 func(h Longbridge)chartSeedFrom(ctx context.Context,symbol,interval string,sources []ChartSource)([]Bar,ChartSource,error){
 	var err error
 	for _,source:=range sources{
-		rows,e:=h.ChartKlinesAt(ctx,symbol,interval,0,1000,source)
+		rows,e:=h.chartSeedAt(ctx,symbol,interval,source)
 		if e==nil&&len(rows)>0{return rows,source,nil}
 		if ctx.Err()!=nil{return nil,source,ctx.Err()}
 		if e==nil{e=fmt.Errorf("empty chart seed")}

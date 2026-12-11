@@ -311,3 +311,53 @@ func TestMarketFallbackPromotionRequiresVerifiedHubSeed(t *testing.T){
 	rows,source,verified,err:=h.chartSeedWithCachePolicy(t.Context(),"US:SOXL","1m",[]ChartSource{ChartHub},false)
 	if err!=nil||source!=ChartHub||!verified||len(rows)!=1||rows[0].C!=34.91{t.Fatal("verified Hub did not recover",err)}
 }
+
+func TestMarketDailySeedRecoversVendorRejectedPageOnly(t *testing.T){
+	for _,tc:=range []struct{name,period,code string;status int;fresh bool;reject500 bool;want string;source ChartSource}{
+		{"daily","1d","INVALID_VENDOR_CANDLES",502,true,false,"[1000 500]",ChartHub},
+		{"daily200","1d","INVALID_VENDOR_CANDLES",502,true,true,"[1000 500 200]",ChartHub},
+		{"unverified","1d","INVALID_VENDOR_CANDLES",502,false,false,"[1000 500]",ChartFallback},
+		{"ordinary503","1d","UPSTREAM_ERROR",503,true,false,"[1000]",ChartFallback},
+		{"weekly","1w","INVALID_VENDOR_CANDLES",502,true,false,"[1000]",ChartFallback},
+	}{
+		t.Run(tc.name,func(t *testing.T){
+			for _,withStatus:=range []bool{false,true}{
+				var counts []string
+				srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+					q:=r.URL.Query();count:=q.Get("count")
+					counts=append(counts,count)
+					if q.Get("period")!=tc.period||q.Get("adjust")!="forward"||q.Get("session")!=""{t.Errorf("unexpected basis: %s",q.Encode())}
+					if count=="1000"||tc.reject500&&count=="500"{
+						w.WriteHeader(tc.status);fmt.Fprintf(w,`{"error":{"code":%q}}`,tc.code);return
+					}
+					if q.Get("fresh")!="1"{t.Error("short seed not fresh")}
+					source:="cache";if tc.fresh{source="upstream"}
+					fmt.Fprintf(w,`{"fresh":%t,"source":%q,"candles":[{"time":1796101200,"open":10,"high":12,"low":9,"close":11,"volume":3}]}`,tc.fresh,source)
+				}))
+				fallback:=&hubFallback{}
+				h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:fallback,Session:"all"}
+				ctx:=(&ChartEndpointScope{}).Context(t.Context())
+				var rows []Bar;var source ChartSource;var err error
+				if withStatus{var verified bool;rows,source,verified,err=h.ChartSeedWithStatus(ctx,"US:SOXS",tc.period);if !verified{t.Error("seed not verified")}}else{rows,source,err=h.ChartSeed(ctx,"US:SOXS",tc.period)}
+				if err!=nil||source!=tc.source||len(rows)!=1||fmt.Sprint(counts)!=tc.want{t.Fatalf("rows=%v source=%v err=%v counts=%v",rows,source,err,counts)}
+				if source==ChartHub&&(fallback.calls.Load()!=0||rows[0].C!=11){t.Fatal("vendor seed altered or fallback invoked")}
+				counts=nil
+				if _,err:=h.ChartKlinesAt(ctx,"US:SOXS",tc.period,0,1000,ChartHub);err==nil||fmt.Sprint(counts)!="[1000]"{t.Fatal("pinned history silently shortened")}
+				srv.Close()
+			}
+		})
+	}
+}
+
+func TestMarketDailyFallbackPromotionUsesVerifiedShortSeed(t *testing.T){
+	var calls []string
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		count:=r.URL.Query().Get("count");calls=append(calls,count)
+		if count=="1000"{w.WriteHeader(502);fmt.Fprint(w,`{"error":{"code":"INVALID_VENDOR_CANDLES"}}`);return}
+		fmt.Fprint(w,`{"fresh":true,"source":"upstream","candles":[{"time":1796101200,"open":10,"high":12,"low":9,"close":11,"volume":3}]}`)
+	}))
+	defer srv.Close()
+	h:=Longbridge{Base:srv.URL,HTTP:srv.Client(),Fallback:&hubFallback{}}
+	rows,source,verified,err:=h.chartSeedWithCachePolicy(t.Context(),"US:SOXS","1d",[]ChartSource{ChartHub},false)
+	if err!=nil||source!=ChartHub||!verified||len(rows)!=1||fmt.Sprint(calls)!="[1000 500]"{t.Fatalf("promotion: rows=%v source=%v verified=%v err=%v calls=%v",rows,source,verified,err,calls)}
+}
