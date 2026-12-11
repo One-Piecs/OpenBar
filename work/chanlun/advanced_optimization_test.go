@@ -94,3 +94,19 @@ func TestChanAdvancedEvidenceWireCache(t *testing.T){
 	}
 	if count==0||len(c)==0{t.Fatal("vacuous cache test")}
 }
+
+
+func TestChanAdvancedNativeChainReuse(t *testing.T){
+	for _,name:=range []string{"trend","dense_consolidation","inclusion_alternation"}{
+		b:=m2BenchFixture(name)
+		for _,old:=range []bool{false,true}{
+			for _,n:=range []int{1,35,146,360,2400}{
+				want:=Analyze(b[:n],old)
+				got:=advancedNativeStructure(b[:n],old)
+				got.SegmentZones=Zones(got.Segments)
+				want.PenZones=nil
+				if !reflect.DeepEqual(got,want){t.Fatalf("native chain differs %s old=%t n=%d",name,old,n)}
+			}
+		}
+	}
+}

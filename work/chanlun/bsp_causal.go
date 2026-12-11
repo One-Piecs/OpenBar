@@ -44,7 +44,7 @@ func (c *advancedProofContext) snapshot(k int)*advancedProofSnapshot{
 	if c.probes>=c.limit{c.limited=true;return nil}
 	c.probes++
 	b:=c.bars[:k+1]
-	ch:=Analyze(b,c.cfg.Old)
+	ch:=advancedNativeStructure(b,c.cfg.Old)
 	s:=&advancedProofSnapshot{chart:ch,zones:advancedCentersCached(ch.Pens,ch.Segments,b,c.id,c.cfg.ZoneMode,c.refs)}
 	c.snapshots[k]=s
 	return s
@@ -67,10 +67,23 @@ type advancedEvidenceRecord struct{
 // use the identical field order and nil-list semantics. Do not narrow the
 // proof dependency domain to just the named member IDs.
 func advancedEvidenceRecordFor(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)(advancedEvidenceRecord,bool){
+	pens:=advancedVisibleLegs(ch.Pens,p.KnownIndex)
+	segments:=advancedVisibleLegs(ch.Segments,p.KnownIndex)
+	point,deps,ok:=advancedEvidencePointZones(p,zones,anchorHash)
+	if !ok{return advancedEvidenceRecord{},false}
+	return advancedEvidenceRecord{point,pens,segments,deps,anchorHash},true
+}
+
+func advancedVisibleLegs(legs []Leg,k int)[]Leg{
+	var out []Leg
+	for _,l:=range legs{if l.Confirmed&&l.Known<=k{out=append(out,l)}}
+	return out
+}
+
+// Shared point/zone selection; the reference encoder still materializes
+// the entire filtered leg lists. The optimized encoder streams them.
+func advancedEvidencePointZones(p BSP,zones []ZoneMeta,anchorHash string)(BSP,[]ZoneMeta,bool){
 	k:=p.KnownIndex
-	var pens,segments []Leg
-	for _,l:=range ch.Pens{if l.Confirmed&&l.Known<=k{pens=append(pens,l)}}
-	for _,l:=range ch.Segments{if l.Confirmed&&l.Known<=k{segments=append(segments,l)}}
 	var deps []ZoneMeta
 	found:=false
 	for _,z:=range zones{
@@ -80,10 +93,10 @@ func advancedEvidenceRecordFor(p BSP,ch Chart,zones []ZoneMeta,anchorHash string
 			deps=append(deps,z)
 		}
 	}
-	if !found||p.RelatedBSP!=""&&anchorHash==""{return advancedEvidenceRecord{},false}
+	if !found||p.RelatedBSP!=""&&anchorHash==""{return BSP{},nil,false}
 	p.KnownIndex=0;p.KnownAt=0;p.ConfirmedIndex=-1;p.ConfirmedAt=0
 	p.Status="candidate";p.EvidenceHash="";p.ProofDiagnostic=""
-	return advancedEvidenceRecord{p,pens,segments,deps,anchorHash},true
+	return p,deps,true
 }
 func advancedEvidenceHash(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)string{
 	r,ok:=advancedEvidenceRecordFor(p,ch,zones,anchorHash)
@@ -101,11 +114,15 @@ func advancedEvidenceJSON(v any)[]byte{
 	if e!=nil{panic(e)}
 	return b
 }
-func (c advancedEvidenceEncodingCache) writeLegs(h hash.Hash,legs []Leg){
-	if legs==nil{h.Write([]byte("null"));return}
-	h.Write([]byte("["))
-	for i,l:=range legs{
-		if i!=0{h.Write([]byte(","))}
+// Stream the filtered original lists directly, preserving native order
+// and the previous encoder's nil (not empty-array) representation. No
+// temporary []Leg copy or per-member delimiter allocation.
+func (c advancedEvidenceEncodingCache) writeVisibleLegs(h hash.Hash,legs []Leg,k int){
+	open,comma,close,null:=[]byte("["),[]byte(","),[]byte("]"),[]byte("null")
+	any:=false
+	for _,l:=range legs{
+		if !l.Confirmed||l.Known>k{continue}
+		if any{h.Write(comma)}else{h.Write(open);any=true}
 		b,ok:=c[l]
 		if !ok{
 			b=advancedEvidenceJSON(l)
@@ -113,21 +130,18 @@ func (c advancedEvidenceEncodingCache) writeLegs(h hash.Hash,legs []Leg){
 		}
 		h.Write(b)
 	}
-	h.Write([]byte("]"))
+	if any{h.Write(close)}else{h.Write(null)}
 }
 func advancedEvidenceHashCached(p BSP,ch Chart,zones []ZoneMeta,anchorHash string,c advancedEvidenceEncodingCache)string{
 	if c==nil{return advancedEvidenceHash(p,ch,zones,anchorHash)}
-	r,ok:=advancedEvidenceRecordFor(p,ch,zones,anchorHash)
+	point,deps,ok:=advancedEvidencePointZones(p,zones,anchorHash)
 	if !ok{return ""}
-	// Stream exactly the previous JSON object bytes into SHA256. Reuse
-	// only immutable JSON fragments for equal Leg values; other fields
-	// still use encoding/json, including escaping, floats and nil slices.
 	h:=sha256.New()
-	h.Write([]byte(`{"Point":`));h.Write(advancedEvidenceJSON(r.Point))
-	h.Write([]byte(`,"Pens":`));c.writeLegs(h,r.Pens)
-	h.Write([]byte(`,"Segments":`));c.writeLegs(h,r.Segments)
-	h.Write([]byte(`,"Zones":`));h.Write(advancedEvidenceJSON(r.Zones))
-	h.Write([]byte(`,"Anchor":`));h.Write(advancedEvidenceJSON(r.Anchor))
+	h.Write([]byte(`{"Point":`));h.Write(advancedEvidenceJSON(point))
+	h.Write([]byte(`,"Pens":`));c.writeVisibleLegs(h,ch.Pens,p.KnownIndex)
+	h.Write([]byte(`,"Segments":`));c.writeVisibleLegs(h,ch.Segments,p.KnownIndex)
+	h.Write([]byte(`,"Zones":`));h.Write(advancedEvidenceJSON(deps))
+	h.Write([]byte(`,"Anchor":`));h.Write(advancedEvidenceJSON(anchorHash))
 	h.Write([]byte("}"))
 	return hex.EncodeToString(h.Sum(nil))
 }

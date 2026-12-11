@@ -75,6 +75,15 @@ func stableAdvancedHash(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Reuse exactly the native structure chain, without generating the Legacy
+// pen zones that Advanced immediately replaces. Only the public result
+// needs the unchanged Legacy segment zones; proof snapshots need neither.
+func advancedNativeStructure(bars []market.Bar,old bool)Chart{
+	fs:=Fractals(bars)
+	pens:=Pens(fs,old)
+	return Chart{Pivots:fs,Pens:pens,Segments:Segments(pens)}
+}
+
 func validAdvancedBar(b market.Bar) bool {
 	for _,v:=range [...]float64{b.O,b.H,b.L,b.C,b.V} {
 		if math.IsNaN(v)||math.IsInf(v,0) {return false}
@@ -100,7 +109,8 @@ func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig)
 			return AdvancedResult{},fmt.Errorf("advanced: invalid input at raw index %d",i)
 		}
 	}
-	ch:=Analyze(bars,cfg.Old)
+	ch:=advancedNativeStructure(bars,cfg.Old)
+	ch.SegmentZones=Zones(ch.Segments)
 	refs:=make(advancedLegRefCache)
 	zones:=advancedCentersCached(ch.Pens,ch.Segments,bars,id,cfg.ZoneMode,refs)
 	ch.PenZones=nil

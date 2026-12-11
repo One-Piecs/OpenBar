@@ -191,6 +191,8 @@ jobs:
           (cd work && CHAN_ADVANCED_PRELIM_REPORT="$out/m2-preliminary-full-core.json" go test -v -count=1 -run '^TestChanAdvancedPreliminaryFullCore$' ./chanlun) | tee "$out/m2-preliminary-full-core.log" || perf_status=$?
           equivalence_status=0
           python3 tools/chan_m2_optimization_equivalence.py "$out" || equivalence_status=$?
+          high_load_status=0
+          (cd work && CHAN_ADVANCED_HIGH_LOAD_REPORT="$out/m2-high-load-proof-audit.json" go test -v -count=1 -run '^TestChanAdvancedHighLoadProofAudit$' ./chanlun) | tee "$out/m2-high-load-proof-audit.log" || high_load_status=$?
           profile_status=0
           # Same production core, separate from preliminary timings.
           for case in Dense Trend; do
@@ -209,8 +211,8 @@ jobs:
               profile_status=1
             fi
           done
-          if [ "$test_status" -ne 0 ] || [ "$ref_status" -ne 0 ] || [ "$perf_status" -ne 0 ] || [ "$profile_status" -ne 0 ] || [ "$equivalence_status" -ne 0 ] || [ "$matched_bsp_status" -ne 0 ]; then
-            echo "Required evidence steps: tests=$test_status raw_reference=$ref_status preliminary=$perf_status profile=$profile_status equivalence=$equivalence_status matched_bsp=$matched_bsp_status"
+          if [ "$test_status" -ne 0 ] || [ "$ref_status" -ne 0 ] || [ "$perf_status" -ne 0 ] || [ "$profile_status" -ne 0 ] || [ "$equivalence_status" -ne 0 ] || [ "$matched_bsp_status" -ne 0 ] || [ "$high_load_status" -ne 0 ]; then
+            echo "Required evidence steps: tests=$test_status raw_reference=$ref_status preliminary=$perf_status profile=$profile_status equivalence=$equivalence_status matched_bsp=$matched_bsp_status high_load=$high_load_status"
             exit 1
           fi
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
