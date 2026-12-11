@@ -23,14 +23,42 @@ func TestChanUpgradeFromV017Settings(t *testing.T) {
 		}
 		if len(s.Charts)!=1||len(s.Charts[0].Indicators)!=1{t.Fatal("legacy indicator missing")}
 		ind:=s.Charts[0].Indicators[0]
-		if ind.ID!=7||ind.Kind!="chan"||!slices.Equal(ind.Params,[]float64{1,0,1,0,1,0,1,0,1,0,0,0,0,0.85,1,0}){
+		if ind.ID!=7||ind.Kind!="chan"||len(ind.Params)!=chanParamStorageCount||
+			!slices.Equal(ind.Params[:chanParamCount],[]float64{1,0,1,0,1,0,1,0,1,0,0,0,0,0.85,1,0}){
 			t.Fatalf("legacy indicator changed: %+v",ind)
+		}
+		if !slices.Equal(ind.Params[chanParamCount:],[]float64{0,5,3,0}) {
+			t.Fatalf("linked defaults changed: %v",ind.Params)
 		}
 	}
 	check(s)
 	path:=filepath.Join(t.TempDir(),"settings.json")
 	if err:=saveSettings(path,s);err!=nil{t.Fatal(err)}
 	check(loadSettings(path))
+}
+
+// Verify actual settings-file persistence, not only the in-memory clone/fix
+// path. Template changes must not overwrite the original CHAN preference.
+func TestChanAdvancedLinkedSettingsRoundTrip(t *testing.T) {
+	const legacy = `{"ChanPricePane":true,"ChanPriceW":312,"Charts":[{"Symbol":"BTCUSDT","Interval":"1h","Indicators":[{"ID":7,"Kind":"chan","Params":[1,0,1,0,1,0,1,0,1,0,1,1,3,0.72,0,1]}]}]}`
+	s:=parseSettings([]byte(legacy))
+	p:=s.Charts[0].Indicators[0].Params
+	wantOriginal:=[]float64{1,0,1,0,1,0,1,0,1,0,1,1,3,0.72,0,1}
+	if len(p)!=chanParamStorageCount||!slices.Equal(p[:chanParamCount],wantOriginal)||
+		!slices.Equal(p[chanParamCount:],[]float64{0,5,3,0}) {t.Fatalf("16-field migration: %v",p)}
+	p[chanParamLinkedTemplate]=3
+	p[chanParamLinkedHigh],p[chanParamLinkedMid],p[chanParamLinkedLow]=12,9,3
+	want:=slices.Clone(p)
+	path:=filepath.Join(t.TempDir(),"settings.json")
+	if err:=saveSettings(path,s);err!=nil{t.Fatal(err)}
+	restored:=loadSettings(path)
+	got:=restored.Charts[0].Indicators[0].Params
+	if !slices.Equal(got,want) || !restored.ChanPricePane || restored.ChanPriceW!=312 {
+		t.Fatalf("custom settings persistence: %v",got)
+	}
+	if periods,ok:=chanAdvancedLinkedTemplate(got);!ok||periods!=([3]string{"4h","1h","5m"}) {
+		t.Fatalf("custom period round trip: %v",periods)
+	}
 }
 
 // Version-one files from the formal release contain neither publication

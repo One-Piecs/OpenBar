@@ -51,9 +51,11 @@ func TestChanAdvancedTailDoesNotInvalidateLegacy(t *testing.T) {
 	oldHash:=s.chanInputHash
 	// A marker on the cached value detects a recomputation even if deterministic.
 	s.from=-17
-	for _,mode:=range []float64{1,0,1,0}{
+	for i,mode:=range []float64{1,0,1,0}{
 		ind.Params[chanParamEngine]=mode
 		ind.Params[chanParamMomentum]=mode*3
+		ind.Params[chanParamLinkedTemplate]=float64(i)
+		ind.Params[chanParamLinkedHigh],ind.Params[chanParamLinkedMid],ind.Params[chanParamLinkedLow]=12,9,3
 		s.update(k,ind.Params,"close",bars,1,pine.Env{},"",nil)
 		if s.from!=-17||s.chanSeriesState!=state||s.chanInputHash!=oldHash||
 			!reflect.DeepEqual(s.structure,structure)||s.bias!=bias||!reflect.DeepEqual(s.divergenceSignals,div){
