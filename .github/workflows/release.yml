@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  push:
+    branches: [longbridge]
+    paths: [.github/release-request.json]
   workflow_dispatch:
     inputs:
       version:
@@ -35,11 +38,52 @@ jobs:
         with:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
+      - name: Validate explicit release request
+        id: request
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+          req = json.loads(pathlib.Path(".github/release-request.json").read_text())
+          if set(req) != {"source", "publish"} or not isinstance(req["publish"], bool):
+              raise SystemExit("invalid release request")
+          source = req["source"]
+          if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
+              raise SystemExit("invalid release source")
+          parents = subprocess.check_output(["git", "rev-list", "--parents", "-n", "1", "HEAD"], text=True).split()
+          if parents[1:] != [source]:
+              raise SystemExit("release request must be a single child of its reviewed source")
+          changed = set(subprocess.check_output(["git", "diff", "--name-only", source, "HEAD"], text=True).splitlines())
+          allowed = {".github/release-request.json", ".github/workflows/release.yml", "CHANGELOG.fork.md", "FEATURES.fork.md"}
+          if ".github/release-request.json" not in changed or not changed <= allowed:
+              raise SystemExit("release request changed runtime or unrelated files")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("publish=" + str(req["publish"]).lower(), file=out)
+          PY
       - name: Require successful migration CI on exact commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # Both workflows start on the release-request push. Wait for the
+            # exact request commit's full CI, not just its reviewed parent.
+            for attempt in $(seq 1 60); do
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/longbridge-migration.yml/runs?head_sha=$GITHUB_SHA&branch=longbridge&event=push" --jq '.workflow_runs[0] // empty')
+              if [ -n "$run" ]; then
+                status=$(jq -r '.status' <<<"$run")
+                conclusion=$(jq -r '.conclusion' <<<"$run")
+                if [ "$status" = completed ]; then
+                  test "$conclusion" = success
+                  exit 0
+                fi
+              fi
+              sleep 30
+            done
+            echo "::error::Exact-commit migration CI did not complete successfully"
+            exit 1
+          fi
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/longbridge-migration.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.total_count' | grep -E '^[1-9][0-9]*$'
       - name: Verify update signing secret
         env:
@@ -49,7 +93,7 @@ jobs:
         id: meta
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_PUBLISH: ${{ github.event_name == 'push' && steps.request.outputs.publish || inputs.publish }}
         run: |
           set -euo pipefail
           base=$(python3 -c 'import json; print(".".join(json.load(open("work/mygo.json"))["version"].split(".")[:3]))')
@@ -235,7 +279,7 @@ jobs:
           out.write_text("".join(line for _, line in rows), encoding="utf-8")
           PY
 
-      - name: Commit and push version bump for workflow_dispatch
+      - name: Commit and push release version bump
         if: steps.meta.outputs.needs_commit == 'true'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
@@ -246,7 +290,7 @@ jobs:
           git add work/mygo.json CHANGELOG.fork.md
           git commit -m "Release ${TAG}"
           git tag -a "${TAG}" -m "OpenBar ${TAG}"
-          git push origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
+          git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
 
       - name: Create and publish GitHub Release
         env:
