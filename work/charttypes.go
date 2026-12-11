@@ -328,23 +328,45 @@ func Fragment(dst vec4, pos vec2) vec4 {
 }`)
 
 func fillCurveGradient(p *ui.Painter, points [][2]float32, base float32, g ui.LinearGradient) {
-	if len(points) < 2 {
-		return
-	}
+	if len(points) < 2 {return}
 	if !p.Accelerated() && !testChartCanvas {
-		var path ui.Path
-		path.MoveTo(points[0][0], base)
-		for _, pt := range points {
-			path.LineTo(pt[0], pt[1])
-		}
-		path.LineTo(points[len(points)-1][0], base).Close()
-		p.FillPathGradient(&path, g)
+		fillCurvePath(p,points,base,g)
 		return
 	}
 	drawGradientQuads(p, points, base, g)
 }
 
+func fillCurvePath(p *ui.Painter, points [][2]float32, base float32, g ui.LinearGradient) {
+	if len(points)<2{return}
+	var path ui.Path
+	path.MoveTo(points[0][0],base)
+	for _,pt:=range points{path.LineTo(pt[0],pt[1])}
+	path.LineTo(points[len(points)-1][0],base).Close()
+	p.FillPathGradient(&path,g)
+}
+
+// Independently blended quads cannot reproduce the path's antialiasing at
+// steep edges, a baseline crossing, or a joint between subpixel columns.
+// Keep the batched path for regular segments and use the exact path painter
+// for runs whose boundaries would otherwise change the pixels.
+func gradientQuadsSafe(points [][2]float32,base,scale float32)bool{
+	if len(points)<2||scale<=0{return false}
+	for j,pt:=range points {
+		x:=float64(pt[0]*scale)
+		if math.Abs(x-math.Round(x))>0.0001{return false}
+		if j==0{continue}
+		prev:=points[j-1]
+		dx,dy:=pt[0]-prev[0],pt[1]-prev[1]
+		if dx<=0||math.Abs(float64(dy))>float64(dx)||(prev[1]-base)*(pt[1]-base)<0{return false}
+	}
+	return true
+}
+
 func drawGradientQuads(p *ui.Painter, points [][2]float32, base float32, g ui.LinearGradient) {
+	if !gradientQuadsSafe(points,base,p.Scale()){
+		fillCurvePath(p,points,base,g)
+		return
+	}
 	top, bottom := base, base
 	for _, pt := range points {
 		top, bottom = min(top, pt[1]), max(bottom, pt[1])

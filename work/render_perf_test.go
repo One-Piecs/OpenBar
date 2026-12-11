@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"image"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,7 @@ func TestChartCanvasCrosshair(t *testing.T) {
 				tt.Frame()
 				state := a.renderState()
 				initial := state.paints
+				initialKey:=state.key
 				if cache && (!state.active || initial == 0) {
 					t.Fatal("static layer never painted")
 				}
@@ -63,7 +65,10 @@ func TestChartCanvasCrosshair(t *testing.T) {
 					capture()
 				}
 				if cache && initial != state.paints {
-					t.Fatalf("%d static redraws during pointer moves", state.paints-initial)
+					before,after:=reflect.ValueOf(initialKey),reflect.ValueOf(state.key)
+					var changed []string
+					for j:=0;j<before.NumField();j++ {if !before.Field(j).Equal(after.Field(j)){changed=append(changed,before.Type().Field(j).Name)}}
+					t.Fatalf("%d static redraws during pointer moves; cache key changes=%v", state.paints-initial,changed)
 				}
 				for _, change := range []func(){
 					func() { a.bars[len(a.bars)-1].C *= 1.001; a.cell.repaintData() },
@@ -188,8 +193,16 @@ func TestRenderDeriveCache(t *testing.T) {
 }
 
 func TestRenderGradientQuads(t *testing.T) {
+	for _, tc := range []struct{
+		points [][2]float32
+		quads bool
+	}{
+		{[][2]float32{{2,10},{12,50},{31,14},{59,20}},false},
+		{[][2]float32{{2,10},{12,10},{31,10},{59,10}},true},
+	}{
 	for _, base := range []float32{3, 60} {
-		points := [][2]float32{{2, 10}, {12, 50}, {31, 14}, {59, 20}}
+		points:=tc.points
+		if gradientQuadsSafe(points,base,2)!=tc.quads { t.Fatal("wrong gradient rendering route") }
 		g := ui.LinearGradient{From: s.RGBA(30, 100, 220, .28), To: s.RGBA(30, 100, 220, .04), Angle: 180}
 		render := func(quads bool) *image.RGBA {
 			tt := ui.NewTester(func() {
@@ -213,6 +226,7 @@ func TestRenderGradientQuads(t *testing.T) {
 				t.Fatalf("base %g, pixel (%d,%d) channel %d differs by %d", base, (i%a.Stride)/4, i/a.Stride, i%4, d)
 			}
 		}
+	}
 	}
 }
 

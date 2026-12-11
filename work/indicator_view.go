@@ -129,6 +129,7 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 		if cl.legendBox != bounds {
 			cl.legendBox = bounds
 			a.legendLayout.Update(func(v int) int { return v + 1 })
+			if a.set.Chart.HighLowMarks && cl.chartEl.Valid() { cl.chartEl.Repaint() }
 		}
 	})
 	legend.Children(func() {
