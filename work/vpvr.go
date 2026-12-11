@@ -220,6 +220,17 @@ func (a *application) visibleSpan() (from, to int, ok bool) {
 	return from, to, true
 }
 
+type vpvrKey struct {
+	bars                barStamp
+	gen, from, to, rows int
+	vaPct               float64
+}
+
+type vpvrMemo struct {
+	key     vpvrKey
+	profile vpvrProfile
+}
+
 // chartVisibleSpan is the displayed range, distinct from the canonical
 // span used by analysis or history management.
 func(a *application)chartVisibleSpan()(from,to int,ok bool){
@@ -240,7 +251,17 @@ func (a *application) vpvrProfile(ind *indicator, from, to int) vpvrProfile {
 		return vpvrProfile{}
 	}
 	rows, vaPct, _, _ := vpvrParams(ind)
-	return computeVPVR(bars[from:to+1], rows, vaPct)
+	state := a.renderState()
+	key := vpvrKey{a.barStamp(bars), a.gen, from, to, rows, vaPct}
+	if saved, ok := state.profiles[ind.ID]; ok && saved.key == key {
+		return saved.profile
+	}
+	profile := computeVPVR(bars[from:to+1], rows, vaPct)
+	if state.profiles == nil || len(state.profiles) > len(a.indicators) {
+		state.profiles = make(map[int64]vpvrMemo)
+	}
+	state.profiles[ind.ID] = vpvrMemo{key, profile}
+	return profile
 }
 
 // drawVPVR draws every visible VPVR indicator behind the candles: the Value
@@ -260,8 +281,8 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 		if !ok {
 			continue
 		}
-		rows, vaPct, widthPct, showVA := vpvrParams(ind)
-		prof := computeVPVR(bars[from:to+1], rows, vaPct)
+		_, _, widthPct, showVA := vpvrParams(ind)
+		prof := a.vpvrProfile(ind, from, to)
 		if len(prof.Bins) == 0 || prof.MaxVol <= 0 {
 			continue
 		}

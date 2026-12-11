@@ -2,7 +2,7 @@ name: Longbridge migration CI
 
 on:
   push:
-    branches: [refactor/longbridge-only-v0171, longbridge]
+    branches: [refactor/longbridge-only-v0171, refactor/longbridge-v0180, longbridge]
   workflow_dispatch:
 
 permissions:
@@ -111,7 +111,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/resources/windows-amd64
           (cd work && GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim)
-          GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11
           bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
       - name: Package candidates without update manifests
         run: |

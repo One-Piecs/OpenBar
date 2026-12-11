@@ -1,6 +1,6 @@
 # OpenBar + Longbridge 独立差异基线
 
-- 上游：margbug01/OpenBar v0.17.3 / 3ac4bc5b1beea039236d71c847a869748d789624。
+- 上游：margbug01/OpenBar v0.18.0 / afabee73b60787915746eddb77e7ee5f14c2eb95。
 - 来源：One-Piecs/OpenBar v0.17.0.202612111114 / d88d74942de5704be2d5eee567616aea5dd2547e。
 - 工作分支：refactor/longbridge-only-v0171；独立维护分支：longbridge。
 - 内嵌 Hub：github.com/One-Piecs/longbridge-hub/v2 v2.3.6。
@@ -37,3 +37,7 @@ Linux/Windows 市场回归、Linux race、Windows 全量应用测试、双平台
 - 源码 09364dee0d88cddbda8b724b09302967031251cc：[完整 CI #48773633417](https://github.com/One-Piecs/OpenBar/actions/runs/48773633417) 全部通过。
 - 用户明确要求发布，尚未提交 v0.17.3 新增实机验收结果；不宣称新版实机全通过。
 - 发布仅在 longbridge 上执行，推送明确的一次性请求文件触发签名工作流；须验证请求是已核对源码的单一子提交、仅含发布控制文件与记录，且请求提交的完整 CI 通过后才构建并上传。main 不接受任何 Fork 修改。
+
+## v0.18.0 迁移状态
+
+保留模式 UI 与 Longbridge 行情集成尚在迁移。工作分支 refactor/longbridge-v0180；longbridge 保持已签名 v0.17.3 发布基线，未完成整体验证不推进。

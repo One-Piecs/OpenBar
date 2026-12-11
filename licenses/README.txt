@@ -9,7 +9,7 @@ github.com/Netflix/go-env        v0.0.0-20220526054621-78278af1949d github.com/N
 github.com/One-Piecs/longbridge-hub/v2 v2.3.6     github.com/One-Piecs/longbridge-hub/v2/
 github.com/coder/websocket       v1.8.15    github.com/coder/websocket/
 github.com/ebitengine/purego     v0.11.1    github.com/ebitengine/purego/
-github.com/egoist/mygo           v0.11.1    github.com/egoist/mygo/
+github.com/egoist/mygo           v1.0.0-beta.11 github.com/egoist/mygo/
 github.com/go-text/typesetting   v0.3.5     github.com/go-text/typesetting/
 github.com/golang/protobuf       v1.5.2     github.com/golang/protobuf/
 github.com/google/go-querystring v1.1.0     github.com/google/go-querystring/

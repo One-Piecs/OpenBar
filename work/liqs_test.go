@@ -105,6 +105,7 @@ func TestLiquidationPane(t *testing.T) {
 	}
 	f.list = append(f.list, deriv.Liquidation{ID: "y", T: at, Long: true, Price: price, Qty: 1, Notional: 300_000})
 	f.rev++
+	a.cell.repaintData()
 	if got := liqPace(f, 15_000, now); got != deriv.Cascade {
 		t.Fatalf("fixture must produce a 15s cascade: %v", got)
 	}
@@ -149,6 +150,7 @@ func TestLiquidationPane(t *testing.T) {
 		t.Fatal("followed with nothing reading it")
 	}
 	a.set.Alerts[0].Active = true
+	a.save()
 	tt.Frame()
 	if a.liqs["BTCUSDT.P"] == nil {
 		t.Fatal("an alert watching, not followed")

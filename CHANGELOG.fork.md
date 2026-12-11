@@ -2,6 +2,10 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布 (基于上游 v0.18.0)
+
+- 同步 MyGo 1.0 保留模式 UI、Pine 增量计算及内存性能优化；Longbridge 集成正在迁移，未完成 CI 或实机验证前不发布。
+
 ## 0.17.3.202612112120 (基于上游 v0.17.3)
 
 - 从上游 v0.17.1 独立提炼 Longbridge 行情，保留美股、港股、A 股优先路由、内嵌 Hub v2.3.6、OAuth、同源历史恢复及实时 OHLCV 视觉投影。
