@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"slices"
 	"candle/chanlun"
 )
 
@@ -18,7 +19,8 @@ func TestChanDivergenceLabelsAndLegacyParams(t *testing.T) {
 	if !chanShowDivergence(old) {t.Fatal("old settings must default to showing divergence")}
 	ind:=indicator{Kind:"chan",Params:old}
 	ind.fix()
-	if len(ind.Params)!=10||ind.Params[7]!=0||!chanShowDivergence(ind.Params) {t.Fatalf("migration changed levels or default: %v",ind.Params)}
+	if len(ind.Params)!=chanParamCount||!slices.Equal(ind.Params[:chanLegacyParamCount],[]float64{0,1,1,1,1,1,1,0,1,0})||ind.Params[7]!=0||!chanShowDivergence(ind.Params) {t.Fatalf("migration changed levels or default: %v",ind.Params)}
+	if !slices.Equal(ind.Params[chanLegacyParamCount:],[]float64{0,0,0,0.85,1,0}) {t.Fatalf("Advanced defaults changed: %v",ind.Params)}
 	ind.Params[8]=0
 	if chanShowDivergence(ind.Params) {t.Fatal("toggle ignored")}
 }

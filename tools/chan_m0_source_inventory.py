@@ -28,7 +28,8 @@ def main():
     changed = git("diff","--name-only",PIN,"HEAD","--","work").decode().splitlines()
     allowed = {"work/chanlun/config.go", "work/chanlun/advanced.go", "work/chanlun/config_test.go",
                "work/chan_advanced_params.go", "work/chan_advanced_params_test.go",
-               "work/chan_draw.go", "work/indicator.go", "work/indicator_view.go", "work/chan_upgrade_test.go"}
+               "work/chan_draw.go", "work/indicator.go", "work/indicator_view.go", "work/chan_upgrade_test.go",
+               "work/chan_divergence_draw_test.go"}
     unexpected = sorted(set(changed) - allowed)
     if unexpected:
         raise SystemExit("unexpected M0 work tree changes: " + str(unexpected))
