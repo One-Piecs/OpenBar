@@ -44,7 +44,7 @@ func TestChanZonesRetest(t *testing.T) {
 	}
 }
 func TestChanChartEntry(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	prices := []float64{20, 18, 15, 12, 10, 12, 14, 16, 20, 18, 17, 19, 22, 20, 18, 16, 13, 10, 8, 10, 12, 14, 17, 21, 24, 22, 20}
 	a.bars = nil
 	a.interval = "1m"

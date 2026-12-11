@@ -1235,6 +1235,7 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 					cur, exists := cell.series[ind.ID]
 					seriesOK := !s.wave.detached && (!exists || cur == s)
 					if cell.gen == gen && cell.analysisReplayGen == rGen && seriesOK {
+						defer a.repaintAnalysisResult(cell)
 						if a.acceptWaveAnalysisResult(s, request, cacheKey, result, analysisErr, now) && result != nil {
 							snapAsOf := asOf
 							if result.AsOfMs > 0 {
@@ -1649,6 +1650,7 @@ func (a *application) attachWaveFullEnv(k *indKind, s *series, bars []market.Bar
 			a.on(cell, func() {
 				if cell.gen == gen && cell.analysisReplayGen == rGen && s.pineWaveKey == reqKey {
 					s.pineWaveBusy = false
+					a.repaintAnalysisResult(cell)
 				}
 			})
 		})

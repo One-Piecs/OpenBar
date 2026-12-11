@@ -2,14 +2,14 @@ Candle 里编进程序的第三方代码按各自的许可证分发，原文都�
 Candle 自己的许可证（MIT）是上一层的 LICENSE。
 这份清单和许可证由 tools/licenses.go 生成。
 
-Go 标准库                        go1.27.3   go/
+Go 标准库                        go1.27.4   go/
 github.com/Allenxuxu/ringbuffer  v0.0.11    github.com/Allenxuxu/ringbuffer/
 github.com/BurntSushi/toml       v1.3.2     github.com/BurntSushi/toml/
 github.com/Netflix/go-env        v0.0.0-20220526054621-78278af1949d github.com/Netflix/go-env/
 github.com/One-Piecs/longbridge-hub/v2 v2.3.6     github.com/One-Piecs/longbridge-hub/v2/
 github.com/coder/websocket       v1.8.15    github.com/coder/websocket/
 github.com/ebitengine/purego     v0.11.1    github.com/ebitengine/purego/
-github.com/egoist/mygo           v0.11.1    github.com/egoist/mygo/
+github.com/egoist/mygo           v1.0.0-beta.11 github.com/egoist/mygo/
 github.com/go-text/typesetting   v0.3.5     github.com/go-text/typesetting/
 github.com/golang/protobuf       v1.5.2     github.com/golang/protobuf/
 github.com/google/go-querystring v1.1.0     github.com/google/go-querystring/

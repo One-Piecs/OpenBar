@@ -1,16 +1,17 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
 )
 
-func (a *application) chanChartControls(c *ui.Context, k palette) {
+func (a *application) chanChartControls(k palette) {
 	// Keep the Chan buttons above chart legend input targets in a narrow plot.
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Kind != "chan" || ind.Hidden {
+		if ind.Kind != forkChanKind || ind.Hidden {
 			continue
 		}
 		series := a.seriesFor(ind)
@@ -30,17 +31,19 @@ func (a *application) chanChartControls(c *ui.Context, k palette) {
 		if f := a.favRect(); meets(at, f) {
 			top = f.Y + f.H + 6 - a.bounds.Y
 		}
-		ui.Row(c.Key("chan-plan-toggle")).Absolute().Top(top).Right(axisW + 12).Gap(3).Children(func() {
-			calloutsBtn := ui.ButtonBase(c.Key("chan-callouts-toggle")).Padding(5, 10).Radius(4).Cursor(ui.CursorPointer).
+		ui.Row().Key("chan-plan-toggle").Style(s.Position(s.Absolute), s.Top(top), s.Right(axisW+12), s.Gap(3)).Children(func() {
+			calloutsBtn := ui.ButtonBase().Key("chan-callouts-toggle").Style(s.Padding(5, 10), s.Radius(4), s.Cursor(s.CursorPointer)).
 				Label(lang.T("价位")).Tooltip(lang.T("显示或隐藏图表价位标注及缠论价位面板"))
 			calloutsColor := k.text
 			if showCallouts {
-				calloutsBtn.Background(k.accent)
-				calloutsColor = ui.Hex("#ffffff")
+				calloutsBtn.Style(s.Background(k.accent))
+				calloutsColor = s.Hex("#ffffff")
 			} else {
-				calloutsBtn.Background(k.field)
+				calloutsBtn.Style(s.Background(k.field))
 			}
-			if calloutsBtn.Children(func() { ui.Text(c, lang.T("价位")).FontSize(12).TextColor(calloutsColor) }).Clicked() {
+			calloutsBtn.Children(func() {
+				ui.Text(lang.T("价位")).Style(s.FontSize(12), s.TextColor(calloutsColor))
+			}).OnClick(func() {
 				// Preserve the original callout toggle, including its
 				// persisted indicator parameter. The dock follows the
 				// new visibility on this explicit chart-button action.
@@ -52,8 +55,8 @@ func (a *application) chanChartControls(c *ui.Context, k palette) {
 				}
 				a.set.ChanPricePane = !showCallouts
 				a.save()
-				c.Invalidate()
-			}
+				a.refreshAnalysisUI()
+			})
 			if !showCallouts {
 				return
 			}
@@ -62,19 +65,23 @@ func (a *application) chanChartControls(c *ui.Context, k palette) {
 				label string
 			}{{false, "预判"}, {true, "计划"}} {
 				selected := a.chanShowPlan == mode.plan
-				button := ui.ButtonBase(c.Key("chan-mode-"+mode.label)).Padding(5, 10).Radius(4).Cursor(ui.CursorPointer).Label(lang.T(mode.label))
+				button := ui.ButtonBase().Key("chan-mode-"+mode.label).Style(s.Padding(5, 10), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(mode.label))
 				if selected {
-					button.Background(k.accent)
+					button.Style(s.Background(k.accent))
 				} else {
-					button.Background(k.field)
+					button.Style(s.Background(k.field))
 				}
 				color := k.text
 				if selected {
-					color = ui.Hex("#ffffff")
+					color = s.Hex("#ffffff")
 				}
-				if button.Children(func() { ui.Text(c, lang.T(mode.label)).FontSize(12).TextColor(color) }).Clicked() {
+				button.Children(func() {
+					ui.Text(lang.T(mode.label)).Style(s.FontSize(12), s.TextColor(color))
+				}).OnClick(func() {
 					a.chanShowPlan = mode.plan
-				}
+					a.refreshAnalysisUI()
+					a.cell.repaintData()
+				})
 			}
 			if showSides {
 				isShort := a.chanShort
@@ -86,21 +93,23 @@ func (a *application) chanChartControls(c *ui.Context, k palette) {
 					label string
 				}{{false, "做多"}, {true, "做空"}} {
 					selected := isShort == choice.short
-					button := ui.ButtonBase(c.Key("chan-chart-"+choice.label)).Padding(5, 10).Radius(4).Cursor(ui.CursorPointer).Label(lang.T(choice.label))
+					button := ui.ButtonBase().Key("chan-chart-"+choice.label).Style(s.Padding(5, 10), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(choice.label))
 					if selected {
 						if choice.short {
-							button.Background(ui.Hex("#c33549"))
+							button.Style(s.Background(s.Hex("#c33549")))
 						} else {
-							button.Background(ui.Hex("#087c67"))
+							button.Style(s.Background(s.Hex("#087c67")))
 						}
 					} else {
-						button.Background(k.field)
+						button.Style(s.Background(k.field))
 					}
 					color := k.text
 					if selected {
-						color = ui.Hex("#ffffff")
+						color = s.Hex("#ffffff")
 					}
-					if button.Children(func() { ui.Text(c, lang.T(choice.label)).FontSize(12).TextColor(color) }).Clicked() {
+					button.Children(func() {
+						ui.Text(lang.T(choice.label)).Style(s.FontSize(12), s.TextColor(color))
+					}).OnClick(func() {
 						a.chanShort = choice.short
 						if !a.chanShowPlan {
 							if choice.short {
@@ -110,7 +119,9 @@ func (a *application) chanChartControls(c *ui.Context, k palette) {
 							}
 							a.chanForecastGen = a.gen
 						}
-					}
+						a.refreshAnalysisUI()
+						a.cell.repaintData()
+					})
 				}
 			}
 		})

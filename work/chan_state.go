@@ -89,7 +89,7 @@ func (s *series) ensureChanState() {
 // validateChanPrefix keeps the generic tail-update contract correct after a
 // historical correction, including a change older than the previous bar.
 func (s *series) validateChanPrefix(bars []market.Bar) {
-	if s.chanSeriesState != nil && s.kind == "chan" && s.n > 0 && len(bars) >= s.n {
+	if s.chanSeriesState != nil && s.kind == forkChanKind && s.n > 0 && len(bars) >= s.n {
 		if analysisBarsHash(bars[:s.n-1]) != s.chanPrefixHash {
 			s.n = 0
 		}

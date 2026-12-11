@@ -8,7 +8,7 @@ import (
 )
 
 func TestWaveDockIndependentResize(t *testing.T) {
-	a := withIndicators("wave", "chan")
+	a := withIndicators("wave", forkChanKind)
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = false
 	tt := ui.NewTester(a.render, 2600, 900)
@@ -31,12 +31,12 @@ func TestWaveDockIndependentResize(t *testing.T) {
 	}
 	x, y := edge.X+edge.W/2, edge.Y+edge.H*3/4
 	before := a.waveDockWidth()
-	tt.Press(x,y)
+	tt.Press(testPoint(x, y), 0)
 	for i := 1; i <= 4; i++ {
-		tt.Move(x-20*float32(i), y)
+		tt.MoveTo(testPoint(x-20*float32(i), y))
 		tt.Frame()
 	}
-	tt.Release(x-80,y)
+	tt.Release(testPoint(x-80, y))
 	tt.Frame()
 	tt.Frame()
 	if got := a.waveDockWidth(); got != before+80 {
@@ -46,7 +46,7 @@ func TestWaveDockIndependentResize(t *testing.T) {
 	if s.WavePaneW != float64(before+80) || !s.WavePane || !s.ChanPricePane || !s.OrderBook || !s.GEX {
 		t.Fatal("independent preferences not saved")
 	}
-	click(t,tt,"关闭波浪面板")
+	click(t, tt, "关闭波浪面板")
 	if a.set.WavePane || !a.set.ChanPricePane || !a.set.OrderBook || !a.set.GEX || a.activeWaveIndicator() == nil {
 		t.Fatal("closing Wave changed other docks or indicator")
 	}
@@ -55,7 +55,7 @@ func TestWaveDockIndependentResize(t *testing.T) {
 // Exercise simultaneous docks using unique page labels, then move one dock.
 // The other dock and both selected views must survive the placement change.
 func TestAnalysisWorkspaceIndependentPages(t *testing.T) {
-	a := withIndicators("chan", "wave")
+	a := withIndicators(forkChanKind, "wave")
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = false
 	tt := ui.NewTester(a.render, 2200, 1000)

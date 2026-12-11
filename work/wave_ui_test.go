@@ -35,7 +35,7 @@ func TestWaveIndicatorsRegisteredAndSearchable(t *testing.T) {
 
 func TestWaveAndAutoFibOffscreenThemesAndCoexistence(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		a := withIndicators("chan", "wave", "autofib")
+		a := withIndicators(forkChanKind, "wave", "autofib")
 		tt := newTester(a, dark)
 		tt.Frame()
 		tt.Frame()
@@ -198,12 +198,23 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	if !a.set.WavePane || a.detailTab != detailTabQuote {
 		t.Fatal("Wave launcher must open the independent dock without selecting a detail tab")
 	}
-	for _,tc:=range []struct{tab string;labels []string}{{"总览",[]string{"自动斐波那契","缠波结构共振"}},{"结构",[]string{"多周期串联","自动斐波那契"}},{"推演",[]string{"条件走势方案"}}}{
-		click(t,tt,tc.tab);tt.Frame();tt.Frame()
-		for _,want:=range tc.labels{if !tt.HasText(want){t.Fatalf("missing %s on %s",want,tc.tab)}}
+	for _, tc := range []struct {
+		tab    string
+		labels []string
+	}{{"总览", []string{"自动斐波那契", "缠波结构共振"}}, {"结构", []string{"多周期串联", "自动斐波那契"}}, {"推演", []string{"条件走势方案"}}} {
+		click(t, tt, tc.tab)
+		tt.Frame()
+		tt.Frame()
+		for _, want := range tc.labels {
+			if !tt.HasText(want) {
+				t.Fatalf("missing %s on %s", want, tc.tab)
+			}
+		}
 	}
-	click(t,tt,"总览");tt.Frame()
-	click(t,tt,"分析设置");tt.Frame()
+	click(t, tt, "总览")
+	tt.Frame()
+	click(t, tt, "分析设置")
+	tt.Frame()
 	// Switch sensitivity preset to Fine via right panel button.
 	click(t, tt, "精细")
 	tt.Frame()
@@ -216,12 +227,26 @@ func TestWaveDetailPanelAndPresetSwitch(t *testing.T) {
 	// Switch to English locale and ensure zero Chinese in panel.
 	lang.Set("en")
 	defer lang.Set("")
+	a.publishUI()
 	tt.Frame()
 	tt.Frame()
-	for _,tc:=range []struct{tab string;labels []string}{{"Overview",[]string{"Wave","Auto Fibonacci"}},{"Structure",[]string{"Multi-Degree Chain","Auto Fibonacci"}},{"Scenarios",[]string{"Conditional Scenarios"}},{"Tracking",[]string{"Wave Status"}}}{
-		click(t,tt,tc.tab);tt.Frame();tt.Frame()
-		for _,want:=range tc.labels{if !tt.HasText(want){t.Fatalf("missing English %q on %s",want,tc.tab)}}
-		for _,text:=range tt.Texts(){if han(text){t.Fatalf("unexpected Chinese text: %q",text)}}
+	for _, tc := range []struct {
+		tab    string
+		labels []string
+	}{{"Overview", []string{"Wave", "Auto Fibonacci"}}, {"Structure", []string{"Multi-Degree Chain", "Auto Fibonacci"}}, {"Scenarios", []string{"Conditional Scenarios"}}, {"Tracking", []string{"Wave Status"}}} {
+		click(t, tt, tc.tab)
+		tt.Frame()
+		tt.Frame()
+		for _, want := range tc.labels {
+			if !tt.HasText(want) {
+				t.Fatalf("missing English %q on %s", want, tc.tab)
+			}
+		}
+		for _, text := range tt.Texts() {
+			if han(text) {
+				t.Fatalf("unexpected Chinese text: %q", text)
+			}
+		}
 	}
 
 	// Removing wave while on Wave tab automatically falls back to Quote tab.
@@ -262,12 +287,12 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 	shot(t, tt2, "wave_light_overlay")
 
 	// 3. Dark theme: Chan + Wave coexistence, independent tabs & Confluence card.
-	a3 := withIndicators("chan", "wave")
+	a3 := withIndicators(forkChanKind, "wave")
 	a3.set.Chart.WatchDetailH = 740
 	a3.set.WavePane = true
 	tt3 := newSizedTester(a3, true)
 	for range 4 {
-		tt3.Scroll(1320, 650, 0, 320)
+		tt3.Scroll(testPoint(1320, 650), 0, 320)
 		tt3.Frame()
 	}
 	shot(t, tt3, "wave_chan_coexist")
@@ -288,7 +313,7 @@ func TestWaveCaptureScreenshots(t *testing.T) {
 	a5.cutAt(420)
 	a5.replayStep(2)
 	tt5 := newSizedTester(a5, true)
-	tt5.Scroll(1320, 650, 0, 720)
+	tt5.Scroll(testPoint(1320, 650), 0, 720)
 	tt5.Frame()
 	shot(t, tt5, "wave_replay_snapshot")
 }
@@ -311,7 +336,7 @@ func TestWaveMultiDegreeHoverNoLayoutJitter(t *testing.T) {
 	a.set.WavePane = true
 
 	tt := newTester(a, true)
-	tt.Move(0, 0)
+	tt.MoveTo(testPoint(0, 0))
 	tt.Frame()
 	tt.Frame()
 
@@ -322,8 +347,11 @@ func TestWaveMultiDegreeHoverNoLayoutJitter(t *testing.T) {
 		t.Fatalf("expected multi-degree wave result, ok=%v order=%v", ok, res.Order)
 	}
 	selDeg := a.selectedWaveDegree(res)
-	click(t,tt,"结构");tt.Frame()
-	click(t,tt,"分析设置");tt.Frame();tt.Frame()
+	click(t, tt, "结构")
+	tt.Frame()
+	click(t, tt, "分析设置")
+	tt.Frame()
+	tt.Frame()
 	watchLabels := []string{"精细", "标准", "宏观", "自动", "线性", "对数"}
 	var hoverTarget string
 	for _, d := range res.Order {
@@ -366,13 +394,13 @@ func TestWaveMultiDegreeHoverNoLayoutJitter(t *testing.T) {
 	}
 
 	rDeg := baseline[hoverTarget]
-	tt.Move(rDeg.X+rDeg.W/2, rDeg.Y+rDeg.H/2)
+	tt.MoveTo(testPoint(rDeg.X+rDeg.W/2, rDeg.Y+rDeg.H/2))
 	tt.Frame()
 	assertUnchanged("hover degree "+hoverTarget, watchLabels)
 
 	for _, lbl := range []string{"精细", "对数"} {
 		rBtn := baseline[lbl]
-		tt.Move(rBtn.X+rBtn.W/2, rBtn.Y+rBtn.H/2)
+		tt.MoveTo(testPoint(rBtn.X+rBtn.W/2, rBtn.Y+rBtn.H/2))
 		tt.Frame()
 		assertUnchanged("hover toggle "+lbl, watchLabels)
 	}
@@ -424,8 +452,11 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if s.wave == nil || s.wave.hasLocal || !s.wave.hasResult || s.wave.resultRequestID != s.wave.latestRequestID {
 		t.Fatalf("unexpected 1m post-MTF state: %+v", s.wave)
 	}
-	click(t,tt,"结构");tt.Frame()
-	click(t,tt,"分析设置");tt.Frame();tt.Frame()
+	click(t, tt, "结构")
+	tt.Frame()
+	click(t, tt, "分析设置")
+	tt.Frame()
+	tt.Frame()
 	if !tt.HasText("多周期串联") || !tt.HasText("3M") || !tt.HasText("1M") || !tt.HasText("1H") {
 		t.Fatalf("expected full MTF cards on Wave tab, got %v", tt.Texts())
 	}
@@ -438,7 +469,7 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 1D degree row before scroll")
 	}
-	tt.Scroll(rAnchor0.X+rAnchor0.W/2, rAnchor0.Y+rAnchor0.H/2, 0, 120)
+	tt.Scroll(testPoint(rAnchor0.X+rAnchor0.W/2, rAnchor0.Y+rAnchor0.H/2), 0, 120)
 	tt.Frame()
 	tt.Frame()
 
@@ -452,6 +483,8 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	// the actual preset click is covered by TestWaveDetailPanelAndPresetSwitch.
 	switchWaveIndicatorPreset(ind, wavePresetForChoice(1))
 	s.wave.syncKey = ""
+	a.refreshAnalysisUI()
+	a.cell.repaintData()
 	tt.Frame()
 	if len(jobs) != 2 || !s.wave.busy || s.wave.resultRequestID == s.wave.latestRequestID {
 		t.Fatalf("expected in-flight refresh on preset change: jobs=%d busy=%v req=%d/%d",
@@ -476,20 +509,36 @@ func TestWaveBusyRefreshKeepsMTFAndScroll(t *testing.T) {
 	}
 }
 
-func TestWaveWorkspaceNavigationPreservesAnalysis(t *testing.T){
-	a:=withIndicators("wave")
-	a.set.WavePane=true
-	tt:=newTester(a,true)
-	tt.Frame();tt.Frame()
-	ind:=a.findIndicatorByKind("wave")
-	state:=a.seriesFor(ind).wave
-	if state==nil{t.Fatal("missing initialized Wave state")}
-	before:=append([]float64(nil),ind.Params...)
-	for _,tc:=range []struct{label string;page waveWorkspacePage}{{"结构",waveWorkspaceStructure},{"推演",waveWorkspaceScenario},{"跟踪",waveWorkspaceTracking},{"总览",waveWorkspaceOverview}}{
-		state.hasConfluenceRes=false
-		click(t,tt,tc.label);tt.Frame();tt.Frame()
-		if a.waveWorkspacePage!=tc.page||a.seriesFor(ind).wave!=state||!a.set.WavePane{t.Fatal("navigation reset Wave state")}
-		if !state.hasConfluenceRes{t.Fatal("navigation disabled confluence cache refresh")}
-		for i,v:=range before{if ind.Params[i]!=v{t.Fatal("navigation changed indicator parameters")}}
+func TestWaveWorkspaceNavigationPreservesAnalysis(t *testing.T) {
+	a := withIndicators("wave")
+	a.set.WavePane = true
+	tt := newTester(a, true)
+	tt.Frame()
+	tt.Frame()
+	ind := a.findIndicatorByKind("wave")
+	state := a.seriesFor(ind).wave
+	if state == nil {
+		t.Fatal("missing initialized Wave state")
+	}
+	before := append([]float64(nil), ind.Params...)
+	for _, tc := range []struct {
+		label string
+		page  waveWorkspacePage
+	}{{"结构", waveWorkspaceStructure}, {"推演", waveWorkspaceScenario}, {"跟踪", waveWorkspaceTracking}, {"总览", waveWorkspaceOverview}} {
+		state.hasConfluenceRes = false
+		click(t, tt, tc.label)
+		tt.Frame()
+		tt.Frame()
+		if a.waveWorkspacePage != tc.page || a.seriesFor(ind).wave != state || !a.set.WavePane {
+			t.Fatal("navigation reset Wave state")
+		}
+		if !state.hasConfluenceRes {
+			t.Fatal("navigation disabled confluence cache refresh")
+		}
+		for i, v := range before {
+			if ind.Params[i] != v {
+				t.Fatal("navigation changed indicator parameters")
+			}
+		}
 	}
 }

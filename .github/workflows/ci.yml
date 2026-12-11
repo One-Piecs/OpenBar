@@ -197,7 +197,7 @@ jobs:
           (
             cd work
             GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
-            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11
           )
           bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
 

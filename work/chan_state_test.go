@@ -9,7 +9,7 @@ import (
 func TestChanStateLazyAllocation(t *testing.T) {
 	bars := barsOfCloses(10, 11, 12, 11, 10, 13, 14, 12)
 	ma, _ := kindOf("ma")
-	chanKind, _ := kindOf("chan")
+	chanKind, _ := kindOf(forkChanKind)
 	var ordinary series
 	ordinary.update(ma, []float64{3}, "close", bars, 1, pine.Env{}, "", nil)
 	if ordinary.chanSeriesState != nil {

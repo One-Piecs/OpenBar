@@ -55,7 +55,7 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	click(t, tt, "Wave")
 	look("detail wave")
 	click(t, tt, "Quote")
-	tt.RightClickAt(chartLeft(a)+300, 300)
+	tt.RightClickAt(testPoint(chartLeft(a)+300, 300))
 	chinese("chart menu", tt.Menu())
 	tt.CloseMenu()
 
@@ -70,7 +70,7 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	click(t, tt, "Indicators")
 	for range 12 {
 		look("indicators")
-		tt.Wheel(660, 500, 0, 300)
+		tt.Wheel(testPoint(660, 500), 0, 300, false, 0)
 	}
 	a.indList = false
 	for _, ind := range a.indicators {

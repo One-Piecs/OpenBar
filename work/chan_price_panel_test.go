@@ -12,7 +12,7 @@ import (
 )
 
 func TestChanPriceDock(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = false
 	tt := newTester(a, true)
@@ -24,7 +24,7 @@ func TestChanPriceDock(t *testing.T) {
 	if !a.set.ChanPricePane || a.set.OrderBook || a.modalOpen() {
 		t.Fatal("price dock must be non-modal")
 	}
-	if math.Abs(float64(before-a.area.W)-orderBookWidth) > 1.5 {
+	if math.Abs(float64(before-a.area.W)-(orderBookWidth+panelGap)) > 1.5 {
 		t.Fatalf("expected dock width %d, before=%v after=%v", orderBookWidth, before, a.area.W)
 	}
 	if !tt.HasText("缠论分析") || !tt.HasText("后续走势预判") {
@@ -46,7 +46,7 @@ func TestChanPriceDock(t *testing.T) {
 }
 
 func TestChanPriceDockIndependentWindows(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = false
 	// A wide viewport leaves enough room for all three existing-width docks.
@@ -69,7 +69,7 @@ func TestChanPriceDockIndependentWindows(t *testing.T) {
 			t.Fatalf("missing simultaneous dock %q", label)
 		}
 	}
-	if math.Abs(float64(before-a.area.W)-(2*orderBookWidth+gexWidth)) > 1.5 {
+	if math.Abs(float64(before-a.area.W)-(2*orderBookWidth+gexWidth+3*panelGap)) > 1.5 {
 		t.Fatalf("combined dock widths: before=%v after=%v", before, a.area.W)
 	}
 	s := loadSettings(a.file)
@@ -119,14 +119,20 @@ func TestChanPriceDockWatchWidthAccountsForBoth(t *testing.T) {
 // button still turns callouts off on the first click; the next turns both on.
 func openChanPriceDock(t *testing.T, tt *ui.Tester, a *application, label string) {
 	t.Helper()
-	if a.set.ChanPricePane { return }
+	if a.set.ChanPricePane {
+		return
+	}
 	click(t, tt, label)
-	if !a.set.ChanPricePane { click(t, tt, label) }
-	if !a.set.ChanPricePane { t.Fatal("levels button did not open Chan dock") }
+	if !a.set.ChanPricePane {
+		click(t, tt, label)
+	}
+	if !a.set.ChanPricePane {
+		t.Fatal("levels button did not open Chan dock")
+	}
 }
 
 func TestChanPriceDockResize(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = false
 	tt := ui.NewTester(a.render, 2200, 820)
@@ -144,12 +150,12 @@ func TestChanPriceDockResize(t *testing.T) {
 			t.Fatal("missing Chan resize grip")
 		}
 		x, y := edge.X+edge.W/2, edge.Y+edge.H*3/4
-		tt.Press(x, y)
+		tt.Press(testPoint(x, y), 0)
 		for i := 1; i <= 4; i++ {
-			tt.Move(x+dx*float32(i)/4, y)
+			tt.MoveTo(testPoint(x+dx*float32(i)/4, y))
 			tt.Frame()
 		}
-		tt.Release(x+dx, y)
+		tt.Release(testPoint(x+dx, y))
 		tt.Frame()
 		tt.Frame()
 	}
@@ -206,15 +212,14 @@ func TestChanPriceDockWidthConstraints(t *testing.T) {
 	}
 }
 
-
 // Chan and Wave are independent dock launchers, not exclusive detail pages.
 // The Chan launcher must not alter the original chart callout parameter.
 func TestChanDetailTabTogglesIndependentDock(t *testing.T) {
-	a := withIndicators("chan", "wave")
+	a := withIndicators(forkChanKind, "wave")
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = true
 	a.set.Chart.WatchDetailH = 600
-	ind := a.findIndicatorByKind("chan")
+	ind := a.findIndicatorByKind(forkChanKind)
 	ind.fix()
 	ind.Params[7] = 0
 	tt := ui.NewTester(a.render, 2200, 900)
@@ -257,7 +262,7 @@ func TestChanDetailTabTogglesIndependentDock(t *testing.T) {
 }
 
 func TestChanDetailLauncherVisibility(t *testing.T) {
-	a := withIndicators("chan", "wave")
+	a := withIndicators(forkChanKind, "wave")
 	hasChan := func() bool {
 		for _, tab := range a.watchDetailTabList() {
 			if tab.tab == detailTabChan {
@@ -269,38 +274,50 @@ func TestChanDetailLauncherVisibility(t *testing.T) {
 	if !hasChan() {
 		t.Fatal("visible Chan must expose launcher")
 	}
-	a.findIndicatorByKind("chan").Hidden = true
+	a.findIndicatorByKind(forkChanKind).Hidden = true
 	if hasChan() {
 		t.Fatal("hidden Chan must not expose launcher")
 	}
 }
 
 func TestChanWorkspacePagesPreserveDock(t *testing.T) {
-	a:=withIndicators("chan")
-	a.file=filepath.Join(t.TempDir(),"settings.json")
-	a.set.Chart.WatchDetail=false
-	tt:=newTester(a,true)
-	openChanPriceDock(t,tt,a,"价位")
-	tt.Frame();tt.Frame()
-	ind:=a.findIndicatorByKind("chan")
-	before:=a.seriesFor(ind).chanSeriesState
-	for _,tc:=range []struct{tab,visible string; page chanWorkspacePage}{
-		{"结构","历史信号与中枢",chanWorkspaceStructure},
-		{"跟踪","方向计分板 · 未来12根收盘K线",chanWorkspaceTracking},
-		{"研究","CHAN 专项验证",chanWorkspaceResearch},
-		{"总览","后续走势预判",chanWorkspaceOverview},
+	a := withIndicators(forkChanKind)
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.Chart.WatchDetail = false
+	tt := newTester(a, true)
+	openChanPriceDock(t, tt, a, "价位")
+	tt.Frame()
+	tt.Frame()
+	ind := a.findIndicatorByKind(forkChanKind)
+	before := a.seriesFor(ind).chanSeriesState
+	for _, tc := range []struct {
+		tab, visible string
+		page         chanWorkspacePage
 	}{
-		click(t,tt,tc.tab);tt.Frame();tt.Frame()
-		if a.chanWorkspacePage!=tc.page||!tt.HasText(tc.visible){t.Fatalf("page %s not rendered",tc.tab)}
-		if a.seriesFor(ind).chanSeriesState!=before||!a.set.ChanPricePane||!chanShowCallouts(ind.Params){t.Fatal("page switch reset analysis or dock")}
+		{"结构", "历史信号与中枢", chanWorkspaceStructure},
+		{"跟踪", "方向计分板 · 未来12根收盘K线", chanWorkspaceTracking},
+		{"研究", "CHAN 专项验证", chanWorkspaceResearch},
+		{"总览", "后续走势预判", chanWorkspaceOverview},
+	} {
+		click(t, tt, tc.tab)
+		tt.Frame()
+		tt.Frame()
+		if a.chanWorkspacePage != tc.page || !tt.HasText(tc.visible) {
+			t.Fatalf("page %s not rendered", tc.tab)
+		}
+		if a.seriesFor(ind).chanSeriesState != before || !a.set.ChanPricePane || !chanShowCallouts(ind.Params) {
+			t.Fatal("page switch reset analysis or dock")
+		}
 	}
-	if chanWorkspacePage(255).key()!="overview"{t.Fatal("invalid tab must fall back to overview")}
+	if chanWorkspacePage(255).key() != "overview" {
+		t.Fatal("invalid tab must fall back to overview")
+	}
 }
 
 // A queued worker never reaches a real feed in this offline UI test.
 // The monitor must be driven by the dock even when its controls are hidden.
 func TestChanWorkspaceMonitorAcrossTabs(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.WatchDetail = false
 	tt := newTester(a, true)
@@ -324,6 +341,7 @@ func TestChanWorkspaceMonitorAcrossTabs(t *testing.T) {
 	var jobs []func()
 	a.spawn = func(f func()) { jobs = append(jobs, f) }
 	m.Next = time.Now().Add(-time.Second)
+	a.tickChanMonitor()
 	tt.Frame()
 	tt.Frame()
 	if a.chanMonitor != m || !m.Busy || m.Cancel == nil || len(jobs) == 0 {

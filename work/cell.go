@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
@@ -20,10 +21,14 @@ import (
 // it is; between frames that is the active one, which the toolbar, the
 // watchlist and the keys act on.
 type cell struct {
+	chartEl                      ui.Element
+	hoveredBar                   *ui.Signal[int]
+	dataRevision, legendRevision *ui.Signal[uint64]
 	// The chart. gen counts the symbol and interval switches: an answer for
 	// an earlier one arrives with an older gen and is dropped.
 	symbol, interval string
 	bars             []market.Bar
+	feedPage         *feedPage // shared live history; replay cuts and older pages are private
 	view             view
 	glide            glide   // the mouse wheel's zoom or pan easing in
 	plotW, plotH     float32 // the candles' pane
@@ -33,11 +38,11 @@ type cell struct {
 	gen              int
 	ctx              context.Context
 	stop             context.CancelFunc
-	share            *sharedFeed // the feed bringing its bars
+	share            *sharedFeed        // the feed bringing its bars
 	marketSource     *marketSourceEpoch // UI-applied provider seed
-	loading          bool        // the first page is on its way
-	older            bool        // a page further back is on its way
-	atStart          bool        // the market's first bar is loaded
+	loading          bool               // the first page is on its way
+	older            bool               // a page further back is on its way
+	atStart          bool               // the market's first bar is loaded
 	olderFailed      time.Time
 	err              string
 	stream           int
@@ -83,20 +88,22 @@ type cell struct {
 	// key, and a time to go to (Unix ms, 0 for none).
 	pendingFit string
 	gotoAt     int64
+	ivFit      int     // the gen whose session 分时 fitted the view to
+	ivRef      float64 // the close 分时's prices are spread around, 0 for none
 
 	// The indicators, each chart its own, and their values and panes.
-	indicators       []indicator
-	series           map[int64]*series
-	paneViews        map[int64]*paneView // the indicators' panes' prices
+	indicators []indicator
+	series     map[int64]*series
+	paneViews  map[int64]*paneView // the indicators' panes' prices
 	chanCellState
-	waveWorkspacePage waveWorkspacePage
+	waveWorkspacePage         waveWorkspacePage
 	waveWorkspaceSettingsOpen bool
-	waveDegree         wave.Degree
-	waveScenarioHidden [3]bool
-	waveDetailTab      int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
-	analysisReplayGen      int
-	indCollapsed     bool    // the rows of those over the candles folded away
-	legendBox        ui.Rect // the legend over the candles in the chart, as the last frame had it
+	waveDegree                wave.Degree
+	waveScenarioHidden        [3]bool
+	waveDetailTab             int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
+	analysisReplayGen         int
+	indCollapsed              bool    // the rows of those over the candles folded away
+	legendBox                 ui.Rect // the legend over the candles in the chart, as the last frame had it
 
 	// The comparison symbols overlaid on this chart.
 	compares       []*compareSeries
@@ -104,7 +111,7 @@ type cell struct {
 
 	// Cached transformed bars (Heikin Ashi / Renko) so displayBars() stays O(1)
 	// across per-bar draw loops and legend readouts within a frame.
-	dispCache displayBarCache
+	dispCache  displayBarCache
 	chartFrame *marketChartFrame // scoped to one painter pass, UI thread only
 
 	// The footprint chart's trades, while it shows one or an order flow
@@ -123,7 +130,7 @@ func newCell(cs chartSettings, st style) *cell {
 	for i, sp := range cs.Compares {
 		col := sp.Color
 		if !col.set() {
-			col = hexColor(ui.Hex(compareColors[i%len(compareColors)]))
+			col = hexColor(s.Hex(compareColors[i%len(compareColors)]))
 		}
 		compares = append(compares, &compareSeries{
 			Symbol: sp.Symbol,
@@ -187,31 +194,92 @@ func (a *application) onCell(c *cell, fn func() bool) (ok bool) {
 	return ok
 }
 
-// afterBuild runs fn on the cell being built once the frame is built.
-func (a *application) afterBuild(fn func()) {
-	c := a.cell
-	a.later = append(a.later, func() { a.on(c, fn) })
+// Sync chart subscriptions after a range, type, or indicator edit.
+func (a *application) historyChanged() {
+	if a.chartEl.Valid() {
+		a.seekPending()
+		a.syncChart()
+	}
+}
+
+func (a *application) syncChart() {
+	a.loadOlder()
+	a.syncFootprint()
+	a.syncDerivs()
+	a.syncLiqMap()
+	a.syncSpotPerp()
+}
+
+func (cl *cell) repaintData() {
+	if cl.chartEl.Valid() {
+		cl.chartEl.Repaint()
+		cl.dataRevision.Set(cl.dataRevision.Peek() + 1)
+	}
+}
+
+// postStream records every sample, including those received by hidden tabs.
+// The visible chart elements alone request paint after the main-thread write.
+func (a *application) postStream(sym string, owner *cell, record func()) {
+	dispatch := a.postModel
+	if dispatch == nil {
+		dispatch = a.post
+	}
+	dispatch(func() {
+		record()
+		visible := false
+		for _, cl := range a.cells {
+			if (owner == cl || owner == nil && cl.symbol == sym) && cl.chartEl.Valid() {
+				cl.repaintData()
+				visible = true
+			}
+		}
+		if visible {
+			a.publishUI()
+		}
+	})
 }
 
 // activeCell is the chart the toolbar, the watchlist and the keys act on.
 func (a *application) activeCell() *cell { return a.cells[a.active] }
 
-// A sharedFeed loads a market's bars in an interval and follows them, for
-// every cell showing them: two cells on BTC's hours ask Binance once.
+// A feedPage owns a mutable bar array. Each delivery merges into it once,
+// even when multiple charts or replay histories reference the page.
+type feedPage struct {
+	bars     []market.Bar
+	revision uint64
+	added    int
+	reset    bool
+}
+
+func (p *feedPage) update(revision uint64, got []market.Bar, refetch bool) {
+	if p.revision == revision {
+		return
+	}
+	p.revision = revision
+	p.reset = refetch && (len(p.bars) == 0 || got[0].T > p.bars[len(p.bars)-1].T)
+	if p.reset {
+		p.bars = slices.Clone(got)
+		return
+	}
+	p.bars, p.added = merge(p.bars, got)
+}
+
+// A sharedFeed loads and follows one market and interval for every subscriber.
 type sharedFeed struct {
-	key   string
-	stop  context.CancelFunc
-	cells []*cell
-	recoverMarket chan struct{} // coalesces recovery requests per shared feed
-	pricePreview atomic.Pointer[market.CandlePricePreview]
+	revision            uint64
+	key                 string
+	stop                context.CancelFunc
+	cells               []*cell
+	recoverMarket       chan struct{} // coalesces recovery requests per shared feed
+	pricePreview        atomic.Pointer[market.CandlePricePreview]
 	previewPaintPending atomic.Bool
-	previewRecovery chan struct{}
-	lastPreviewPull atomic.Int64
-	closedThrough int64 // UI thread, explicit closed stream rows per source
+	previewRecovery     chan struct{}
+	lastPreviewPull     atomic.Int64
+	closedThrough       int64 // UI thread, explicit closed stream rows per source
 	// Unwrapped feeds retain their original recovery namespace. Routed
 	// charts use the state owned by their immutable source generation.
 	marketRecoveryState
-	marketSource atomic.Pointer[marketSourceEpoch]
+	marketSource     atomic.Pointer[marketSourceEpoch]
 	marketDiagnostic atomic.Pointer[string] // sanitized, most recent Hub failure
 }
 
@@ -245,7 +313,7 @@ func (a *application) leaveFeed() {
 	if f == nil {
 		return
 	}
-	a.share = nil
+	a.share, a.feedPage = nil, nil
 	f.cells = slices.DeleteFunc(f.cells, func(c *cell) bool { return c == a.cell })
 	if len(f.cells) == 0 {
 		f.stop()
@@ -269,10 +337,16 @@ func (a *application) joinFeed(key string) bool {
 		if peer == a.cell || peer.loading {
 			continue
 		}
-		a.bars, a.atStart, a.err, a.stream = slices.Clone(peer.live()), peer.atStart, peer.err, peer.stream
+		a.feedPage = peer.feedPage
+		if a.feedPage != nil {
+			a.bars = a.feedPage.bars
+		} else {
+			a.bars = slices.Clone(peer.live())
+		}
+		a.atStart, a.err, a.stream = peer.atStart, peer.err, peer.stream
 		a.funding, a.fundingOf = peer.funding, peer.fundingOf
 		a.loading = false
-		a.cell.marketSource=peer.marketSource
+		a.cell.marketSource = peer.marketSource
 		break
 	}
 	return true

@@ -32,6 +32,7 @@ func (a *application) preferredMarketFeed(sym string, original market.Feed, char
 // marketHistoryPage pins pagination to the applied provider generation.
 // For ordinary feeds and unseeded primary charts, keep the original path.
 func marketHistoryPage(ctx context.Context, feed market.Feed, symbol, interval string, end int64, limit int, epoch *marketSourceEpoch) ([]market.Bar, error) {
+	interval = intradayOf(interval)
 	if chart, ok := feed.(market.ChartFeed); ok && epoch != nil {
 		chart = chart.WithChartVendorOHLCV(epoch.vendorOHLCV)
 		return chart.ChartKlinesAt(epoch.endpoint.Context(ctx), symbol, interval, end, limit, epoch.source)

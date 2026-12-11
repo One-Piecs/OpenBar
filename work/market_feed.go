@@ -14,47 +14,65 @@ import (
 // and callback ordering unchanged; the optional provider capability lives
 // in market, not in the core application.
 func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed market.Feed, sym, iv string) {
+	providerInterval := intradayOf(iv)
 	var bars []market.Bar
 	var err error
 	var initialSource *marketSourceEpoch
-	if lb,ok:=feed.(market.ChartFeed);ok{
-		lb=lb.WithChartVendorOHLCV(lb.UseVendorOHLCV(sym,iv))
-		feed=lb // chart-local copy; Watch/other Feed consumers are unchanged.
+	if lb, ok := feed.(market.ChartFeed); ok {
+		lb = lb.WithChartVendorOHLCV(lb.UseVendorOHLCV(sym, providerInterval))
+		feed = lb // chart-local copy; Watch/other Feed consumers are unchanged.
 		var source market.ChartSource
 		var verified bool
 		endpoint := &market.ChartEndpointScope{}
-		bars,source,verified,err=lb.ChartSeedWithStatus(endpoint.Context(ctx),sym,iv,func(reason string){f.marketDiagnostic.Store(&reason)})
-		if err==nil{
-			initialSource=f.beginMarketSourceAt(source,endpoint,lb.ChartVendorOHLCV(),!verified)
-			if source==market.ChartHub&&verified{f.marketDiagnostic.Store(nil)}
+		bars, source, verified, err = lb.ChartSeedWithStatus(endpoint.Context(ctx), sym, providerInterval, func(reason string) { f.marketDiagnostic.Store(&reason) })
+		if err == nil {
+			initialSource = f.beginMarketSourceAt(source, endpoint, lb.ChartVendorOHLCV(), !verified)
+			if source == market.ChartHub && verified {
+				f.marketDiagnostic.Store(nil)
+			}
 		}
-	}else{bars,err=feed.Klines(ctx,sym,iv,0,1000)}
+	} else {
+		bars, err = feed.Klines(ctx, sym, providerInterval, 0, 1000)
+	}
 	if ctx.Err() != nil {
 		return
 	}
-	a.post(func() {
-		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=initialSource{return}
+	a.postStream(sym, nil, func() {
+		if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != initialSource {
+			return
+		}
 		if err != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
+		page := &feedPage{bars: slices.Clone(bars)}
 		a.each(f, func() {
 			a.loading = false
 			if err != nil {
 				a.err = shorten(errText(err), 160)
 				return
 			}
-			a.cell.marketSource=initialSource
-			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000 && (initialSource==nil||!initialSource.vendorOHLCV)
+			a.cell.marketSource = initialSource
+			if initialSource == nil {
+				a.feedPage, a.bars = page, page.bars
+			} else {
+				a.feedPage, a.bars = nil, slices.Clone(bars)
+			}
+			a.atStart = len(bars) < 1000 && (initialSource == nil || !initialSource.vendorOHLCV)
+			a.historyChanged()
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
 				a.invalidateWaveInputs(sym, iv)
 			}
 		})
 		if err == nil {
-			if initialSource!=nil&&initialSource.vendorOHLCV&&!initialSource.vendorSeedPending.Load() {
-				initialSource.lastVendorAt=time.Now().UnixMilli()
-				initialSource.vendorTailChangedAt=initialSource.lastVendorAt
-				if len(bars)>0{initialSource.vendorTail=bars[len(bars)-1]}
-				if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
+			if initialSource != nil && initialSource.vendorOHLCV && !initialSource.vendorSeedPending.Load() {
+				initialSource.lastVendorAt = time.Now().UnixMilli()
+				initialSource.vendorTailChangedAt = initialSource.lastVendorAt
+				if len(bars) > 0 {
+					initialSource.vendorTail = bars[len(bars)-1]
+				}
+				if p, ok := market.ParseInterval(providerInterval); ok && p.Intraday() {
+					initialSource.vendorAlertClosedThrough = marketVendorElapsedThrough(bars, initialSource.lastVendorAt, p.Ms())
+				}
 			}
 			a.seedIndicatorAlerts(sym, iv, bars)
 		}
@@ -65,8 +83,11 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	if lb, ok := feed.(market.ChartFeed); ok {
 		go a.reconcileMarketBars(ctx, f, lb, sym, iv)
 		// Verify the recent closed tail soon after initial cache-first seed.
-		if initialSource!=nil&&initialSource.source==market.ChartHub{
-			select{case f.previewRecovery<-struct{}{}:default:}
+		if initialSource != nil && initialSource.source == market.ChartHub {
+			select {
+			case f.previewRecovery <- struct{}{}:
+			default:
+			}
 		}
 	}
 	pause := time.Second
@@ -74,37 +95,49 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		var heard atomic.Bool
 		onBar := func(bar market.Bar, closed bool, _ int64) {
 			heard.Store(true)
-			sourceEpoch:=f.marketSource.Load()
-			state:=f.recoveryAt(sourceEpoch)
+			sourceEpoch := f.marketSource.Load()
+			state := f.recoveryAt(sourceEpoch)
 			state.watermark.mark(bar.T)
-			a.post(func() {
-				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
+			a.postStream(sym, nil, func() {
+				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != sourceEpoch || !sourceEpoch.endpointCurrent() {
 					return
 				}
-				if sourceEpoch!=nil&&sourceEpoch.source==market.ChartHub{
+				if sourceEpoch != nil && sourceEpoch.source == market.ChartHub {
 					// A closed vendor snapshot is stronger than the Hub's
 					// locally assembled trade stream, even when its frame
 					// arrives later. Re-query conflicts; never replay them.
-					if sealed,conflict:=sourceEpoch.vendorClosed.check(bar);sealed{
-						if conflict{
-							if state.integrity.note(market.CandleIntegrityNotice{Times:[]int64{bar.T}})&&a.share==f{a.resetTradingChartContext()}
-							f.requestPreviewRecovery(iv,time.Now().UnixMilli())
+					if sealed, conflict := sourceEpoch.vendorClosed.check(bar); sealed {
+						if conflict {
+							if state.integrity.note(market.CandleIntegrityNotice{Times: []int64{bar.T}}) && a.share == f {
+								a.resetTradingChartContext()
+							}
+							f.requestPreviewRecovery(iv, time.Now().UnixMilli())
 						}
 						return
 					}
 				}
-				if closed && sourceEpoch!=nil && sourceEpoch.source==market.ChartHub{f.closedThrough=max(f.closedThrough,bar.T)}
+				if closed && sourceEpoch != nil && sourceEpoch.source == market.ChartHub {
+					f.closedThrough = max(f.closedThrough, bar.T)
+				}
 				var liveBars []market.Bar
-				now:=time.Now().UnixMilli()
-				wasCandleMissing:=sourceEpoch!=nil&&sourceEpoch.candles.overdue(now)
+				now := time.Now().UnixMilli()
+				wasCandleMissing := sourceEpoch != nil && sourceEpoch.candles.overdue(now)
+				if sourceEpoch == nil {
+					a.receiveBars(f, []market.Bar{bar}, false)
+				}
 				a.each(f, func() {
-					if a.cell.marketSource!=sourceEpoch{return}
+					if a.cell.marketSource != sourceEpoch {
+						return
+					}
 					a.stream = live
-					a.addBars([]market.Bar{bar})
+					if sourceEpoch != nil {
+						a.feedPage = nil
+						a.addBars([]market.Bar{bar})
+					}
 					liveBars = a.live()
-					if sourceEpoch!=nil&&sourceEpoch.source==market.ChartHub{
-						if len(liveBars)>0&&bar.T==liveBars[len(liveBars)-1].T{
-							sourceEpoch.lastBarAt=now
+					if sourceEpoch != nil && sourceEpoch.source == market.ChartHub {
+						if len(liveBars) > 0 && bar.T == liveBars[len(liveBars)-1].T {
+							sourceEpoch.lastBarAt = now
 						}
 						sourceEpoch.candles.cover(liveBars)
 					}
@@ -114,77 +147,116 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						a.quotes[sym] = q
 					}
 				})
-				if len(liveBars)>0 && !state.integrity.uncertain() && state.recoveryAnchor.Load()==0 && (sourceEpoch==nil||!sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
-					if wasCandleMissing{
+				if len(liveBars) > 0 && !state.integrity.uncertain() && state.recoveryAnchor.Load() == 0 && (sourceEpoch == nil || !sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
+					if wasCandleMissing {
 						// The row that resolves missing history is a recovery
 						// boundary, not a newly discovered trading signal.
-						a.seedIndicatorAlerts(sym,iv,liveBars)
+						a.seedIndicatorAlerts(sym, iv, liveBars)
 						return
 					}
-					if a.quotes[sym].ExchangeTime == 0 {a.onPrice(sym,bar.C)}
-					a.checkIndicatorAlerts(sym,iv,liveBars,closed)
+					if a.quotes[sym].ExchangeTime == 0 {
+						a.onPrice(sym, bar.C)
+					}
+					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
 				}
 			})
 		}
 		if lb, ok := feed.(market.ChartFeed); ok {
-			sourceEpoch:=f.marketSource.Load()
-			if sourceEpoch==nil{return}
-			lb.StreamChart(ctx,sym,iv,sourceEpoch.source,market.ChartStreamHooks{
+			sourceEpoch := f.marketSource.Load()
+			if sourceEpoch == nil {
+				return
+			}
+			lb.StreamChart(ctx, sym, providerInterval, sourceEpoch.source, market.ChartStreamHooks{
 				Endpoint: sourceEpoch.endpoint,
-				FormingOrdered:func(b market.Bar,at int64,order market.CandleStreamOrder){
-					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&epoch.endpointCurrent()&&ctx.Err()==nil{
-						a.publishVendorForming(ctx,f,epoch,b,at,order)
-						if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"forming_received",Symbol:sym,Period:iv,At:at,Bar:&b,Frame:&market.VendorForming{Bar:b,At:at,Order:order}})}
-						if b.T>0&&b.V>0{
-							epoch.candles.observe(market.CandlePricePreview{T:b.T,Session:b.Session,HasTradeActivity:true},at)
+				FormingOrdered: func(b market.Bar, at int64, order market.CandleStreamOrder) {
+					if epoch := f.marketSource.Load(); epoch != nil && epoch.vendorOHLCV && epoch.endpointCurrent() && ctx.Err() == nil {
+						a.publishVendorForming(ctx, f, epoch, b, at, order)
+						if market.MarketTraceEnabled(sym, iv) {
+							market.TraceMarket(market.MarketTraceRecord{Kind: "forming_received", Symbol: sym, Period: iv, At: at, Bar: &b, Frame: &market.VendorForming{Bar: b, At: at, Order: order}})
+						}
+						if b.T > 0 && b.V > 0 {
+							epoch.candles.observe(market.CandlePricePreview{T: b.T, Session: b.Session, HasTradeActivity: true}, at)
 						}
 					}
 				},
-				Activity:func(){
-					if epoch:=f.marketSource.Load();epoch!=nil&&epoch.vendorOHLCV&&epoch.endpointCurrent()&&ctx.Err()==nil{
+				Activity: func() {
+					if epoch := f.marketSource.Load(); epoch != nil && epoch.vendorOHLCV && epoch.endpointCurrent() && ctx.Err() == nil {
 						heard.Store(true)
-						now:=time.Now().UnixMilli()
+						now := time.Now().UnixMilli()
 						epoch.vendorActivity.Store(now)
-						f.requestPreviewRecovery(iv,now)
+						f.requestPreviewRecovery(iv, now)
 					}
 				},
-				Bar:func(source market.ChartSource,b market.Bar,closed bool,at int64){
-					if epoch:=f.marketSource.Load();epoch!=nil && epoch.source==source && epoch.endpointCurrent(){onBar(b,closed,at)}
+				Bar: func(source market.ChartSource, b market.Bar, closed bool, at int64) {
+					if epoch := f.marketSource.Load(); epoch != nil && epoch.source == source && epoch.endpointCurrent() {
+						onBar(b, closed, at)
+					}
 				},
-				Connection:func(source market.ChartSource,ready bool){
-					epoch:=f.marketSource.Load()
-					if epoch==nil||epoch.source!=source||ctx.Err()!=nil{return}
-					a.post(func(){
-						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
-						a.each(f,func(){
-							if a.cell.marketSource!=epoch{return}
-							if !ready{a.stream=reconnecting}else if a.stream!=live{a.stream=subscribed}
+				Connection: func(source market.ChartSource, ready bool) {
+					epoch := f.marketSource.Load()
+					if epoch == nil || epoch.source != source || ctx.Err() != nil {
+						return
+					}
+					a.postStream(sym, nil, func() {
+						if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != epoch {
+							return
+						}
+						a.each(f, func() {
+							if a.cell.marketSource != epoch {
+								return
+							}
+							if !ready {
+								a.stream = reconnecting
+							} else if a.stream != live {
+								a.stream = subscribed
+							}
 						})
 					})
 				},
-				Preview:func(p market.CandlePricePreview){if f.marketSource.Load().endpointCurrent(){
-					a.publishCandlePreview(ctx,f,iv,p)
-					if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"preview_received",Symbol:sym,Period:iv,Preview:&p})}
-				}},
-				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
-				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows)},
-				Integrity:func(n market.CandleIntegrityNotice){
-					epoch:=f.marketSource.Load()
-					if ctx.Err()!=nil||epoch==nil||epoch.source!=market.ChartHub||!epoch.endpointCurrent(){return}
-					if !epoch.integrity.note(n){return}
-					a.post(func(){
-						if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=epoch || !epoch.endpointCurrent(){return}
-						if a.share==f && epoch.integrity.uncertain(){a.resetTradingChartContext()}
+				Preview: func(p market.CandlePricePreview) {
+					if f.marketSource.Load().endpointCurrent() {
+						a.publishCandlePreview(ctx, f, iv, p)
+						if market.MarketTraceEnabled(sym, iv) {
+							market.TraceMarket(market.MarketTraceRecord{Kind: "preview_received", Symbol: sym, Period: iv, Preview: &p})
+						}
+					}
+				},
+				Repair: func() {
+					if ctx.Err() == nil {
+						select {
+						case f.recoverMarket <- struct{}{}:
+						default:
+						}
+					}
+				},
+				Correction: func(rows []market.Bar) { a.applyHubHistoryCorrections(ctx, f, sym, iv, rows) },
+				Integrity: func(n market.CandleIntegrityNotice) {
+					epoch := f.marketSource.Load()
+					if ctx.Err() != nil || epoch == nil || epoch.source != market.ChartHub || !epoch.endpointCurrent() {
+						return
+					}
+					if !epoch.integrity.note(n) {
+						return
+					}
+					a.postStream(sym, nil, func() {
+						if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != epoch || !epoch.endpointCurrent() {
+							return
+						}
+						if a.share == f && epoch.integrity.uncertain() {
+							a.resetTradingChartContext()
+						}
 					})
 				},
-				Diagnostic:func(reason string){f.marketDiagnostic.Store(&reason)},
-				SwitchEpoch:func(source market.ChartSource,rows []market.Bar,verified bool,endpoint *market.ChartEndpointScope){
-					if source==market.ChartHub&&verified{f.marketDiagnostic.Store(nil)}
-					a.replaceMarketSourceAt(ctx,f,sym,iv,source,rows,endpoint,lb.ChartVendorOHLCV(),!verified)
+				Diagnostic: func(reason string) { f.marketDiagnostic.Store(&reason) },
+				SwitchEpoch: func(source market.ChartSource, rows []market.Bar, verified bool, endpoint *market.ChartEndpointScope) {
+					if source == market.ChartHub && verified {
+						f.marketDiagnostic.Store(nil)
+					}
+					a.replaceMarketSourceAt(ctx, f, sym, iv, source, rows, endpoint, lb.ChartVendorOHLCV(), !verified)
 				},
 			})
 		} else {
-			feed.Stream(ctx, sym, iv, onBar)
+			feed.Stream(ctx, sym, providerInterval, onBar)
 		}
 		if ctx.Err() != nil {
 			return
@@ -192,7 +264,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		if heard.Load() {
 			pause = time.Second
 		}
-		a.post(func() {
+		a.postStream(sym, nil, func() {
 			a.each(f, func() { a.stream = reconnecting })
 		})
 		select {
@@ -201,38 +273,47 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		sourceEpoch:=f.marketSource.Load()
+		sourceEpoch := f.marketSource.Load()
 		var got []market.Bar
 		var err error
-		if lb,ok:=feed.(market.ChartFeed);ok && sourceEpoch!=nil {
-			if sourceEpoch.source==market.ChartHub {
+		if lb, ok := feed.(market.ChartFeed); ok && sourceEpoch != nil {
+			if sourceEpoch.source == market.ChartHub {
 				// The existing recovery loop checks both the vendor
 				// attestation and concurrent push watermark. Never merge
 				// a cached Hub ring as reconnect history.
-				select{case f.recoverMarket<-struct{}{}:default:}
+				select {
+				case f.recoverMarket <- struct{}{}:
+				default:
+				}
 				continue
 			}
-			got,err=lb.ChartKlinesAt(ctx,sym,iv,0,1000,sourceEpoch.source)
-		}else{got,err=feed.Klines(ctx,sym,iv,0,1000)}
+			got, err = lb.ChartKlinesAt(ctx, sym, providerInterval, 0, 1000, sourceEpoch.source)
+		} else {
+			got, err = feed.Klines(ctx, sym, providerInterval, 0, 1000)
+		}
 		if err == nil && len(got) > 0 {
-			a.post(func() {
-				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
+			a.postStream(sym, nil, func() {
+				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != sourceEpoch || !sourceEpoch.endpointCurrent() {
 					return
 				}
 				a.each(f, func() {
-					if a.cell.marketSource!=sourceEpoch{return}
+					if a.cell.marketSource != sourceEpoch {
+						return
+					}
 					// Away longer than a page: start over rather than leave a
 					// hole, the replay of the bars before it too.
 					live := a.live()
 					_, isHub := feed.(market.ChartFeed)
-					disjoint := len(live)==0 || got[0].T>live[len(live)-1].T
-					if isHub && len(live)>0 {
-						disjoint = !marketRecoveryOverlaps(live,got)
+					disjoint := len(live) == 0 || got[0].T > live[len(live)-1].T
+					if isHub && len(live) > 0 {
+						disjoint = !marketRecoveryOverlaps(live, got)
 					}
 					if disjoint {
-						if isHub && len(live)>0 {
-							f.requireMarketAnchorAt(sourceEpoch,live[len(live)-1].T)
-							if a.cell==a.activeCell(){a.resetTradingChartContext()}
+						if isHub && len(live) > 0 {
+							f.requireMarketAnchorAt(sourceEpoch, live[len(live)-1].T)
+							if a.cell == a.activeCell() {
+								a.resetTradingChartContext()
+							}
 							return
 						}
 						a.resetWaveReplayState()
@@ -249,4 +330,3 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		}
 	}
 }
-

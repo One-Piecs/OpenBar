@@ -1,15 +1,16 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
 )
 
 const (
-	waveDockMinW = orderBookWidth
+	waveDockMinW     = orderBookWidth
 	waveDockDefaultW = 320
-	waveDockMaxW = 640
+	waveDockMaxW     = 640
 )
 
 // Chan reserves Wave's minimum; Wave reserves Chan's effective width.
@@ -56,59 +57,66 @@ func (a *application) toggleWavePane() {
 
 // The dock is only a view of the active cell's existing series. Opening or
 // closing it never changes indicator visibility, parameters or analysis.
-func (a *application) waveDockPanel(c *ui.Context, t *ui.Theme, k palette) {
-	w := a.waveDockWidth()
+func (a *application) waveDockPanel(t *ui.Theme, k palette) {
+	w := modelValue(a, a.waveDockWidth)
 	bottom := a.set.WavePaneBottom
-	panel := ui.Column(c.Key("wave-dock")).Shrink(0).Background(k.bg).BorderColor(k.line)
+	panel := ui.Column().Key("wave-dock").Style(s.NoShrink(true), s.Background(k.bg), s.BorderColor(k.line))
 	if bottom {
-		panel.FillWidth().Height(a.analysisDockHeight("wave")).BorderWidth(1, 0, 0, 0)
+		panel.Style(s.Width(s.Fill), s.Height(modelValue(a, func() float32 { return a.analysisDockHeight("wave") })), s.BorderWidth(1, 0, 0, 0))
 	} else {
-		panel.Width(w).FillHeight().BorderWidth(0, 0, 0, 1)
+		panel.Style(s.Width(w), s.Height(s.Fill), s.BorderWidth(0, 0, 0, 1))
 	}
 	panel.
 		Label(lang.T("波浪面板")).Children(func() {
-		ui.Row(c.Key("wave-dock-header")).FillWidth().Height(36).Shrink(0).Padding(0, 8, 0, 12).Gap(6).
-			AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
-			ui.Text(c, lang.T("波浪面板")).FontSize(13).FontWeight(600).TextColor(t.Text).Shrink(0).SingleLine()
-			ui.Text(c, a.orderBookSymbolName(a.symbol)).FontSize(11.5).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
-			a.analysisDockPositionButton(c, t, k, "wave", bottom)
-			cls := ui.ButtonBase(c.Key("wave-dock-close")).Size(24, 24).Shrink(0).Center().Radius(4).
-				Cursor(ui.CursorPointer).Label(lang.T("关闭波浪面板")).Tooltip(lang.T("关闭波浪面板"))
-			if cls.Hovered() {
-				cls.Background(k.hover)
-			}
-			cls.Children(func() { ui.Icon(c, clearIcon).Size(12, 12).TextColor(t.TextMuted) })
-			if cls.Clicked() {
+		ui.Row().Key("wave-dock-header").Style(s.Width(s.Fill), s.Height(36), s.NoShrink(true), s.Padding(0, 8, 0, 12), s.Gap(6), s.Align(s.Center), s.BorderColor(k.line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(lang.T("波浪面板")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.SingleLine(true))
+			ui.Text(modelValue(a, func() string { return a.orderBookSymbolName(a.symbol) })).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			a.analysisDockPositionButton(t, k, "wave", bottom)
+			cls := ui.ButtonBase().Key("wave-dock-close").Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T("关闭波浪面板")).Tooltip(lang.T("关闭波浪面板"))
+			cls.Style(s.Hover(s.Background(k.hover)))
+			cls.Children(func() {
+				ui.Icon(clearIcon).Style(s.Width(12), s.Height(12), s.TextColor(t.TextMuted))
+			})
+			cls.OnClick(func() {
 				a.toggleWavePane()
-				c.Invalidate()
+			})
+		})
+		type content struct {
+			cell *cell
+			show bool
+			page string
+		}
+		state := modelValue(a, func() content {
+			return content{a.activeCell(), a.activeWaveIndicator() != nil, a.waveWorkspacePage.key()}
+		})
+		ui.DynamicOn(state.Get, func(current content) {
+
+			if a.activeWaveIndicator() == nil {
+				ui.Column().Key("wave-dock-empty").Style(s.Grow(1), s.Width(s.Fill), s.Padding(24, 18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(lang.T("请为当前图表启用波浪指标")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.TextAlign(s.Center))
+				})
+			} else {
+				a.watchWaveWorkspaceTabs(t, k)
+				ui.ScrollView().Key("wave-dock-scroll-"+a.waveWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+					ui.Dynamic(func() {
+						a.analysisRevision.Get()
+						if revision := current.cell.dataRevision; revision != nil {
+							revision.Get()
+						}
+						a.watchWaveDetail(t, k, false)
+					})
+				})
 			}
 		})
-		if a.activeWaveIndicator() == nil {
-			ui.Column(c.Key("wave-dock-empty")).Grow(1).FillWidth().Padding(24, 18).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, lang.T("请为当前图表启用波浪指标")).FontSize(12.5).TextColor(t.TextMuted).TextAlign(ui.Center)
-			})
-		} else {
-			a.watchWaveWorkspaceTabs(c,t,k)
-			ui.Scroll(c.Key("wave-dock-scroll-"+a.waveWorkspacePage.key())).Grow(1).FillWidth().MinHeight(0).Children(func() {
-				a.watchWaveDetail(c, t, k, false)
-			})
-		}
+
 		if bottom {
-			a.analysisDockSplitter(c, k, "wave")
+			a.analysisDockSplitter(k, "wave")
 		} else {
-			grip := ui.Box(c.Key("wave-dock-splitter")).Absolute().Left(0).Top(0).Bottom(0).Width(5).Cursor(ui.CursorResizeColumn).
-				Label(lang.T("拖动调整波浪面板的宽度"))
-			if grip.Hovered() || grip.Dragging() {
-				grip.Children(func() { ui.Box(c).Width(3).FillHeight().Background(k.accent.Alpha(0.6)) })
-			}
-			if dx, _, ok := grip.Dragged(); ok && dx != 0 {
-				a.set.WavePaneW = float64(min(max(w-dx, waveDockMinW), a.waveDockMaxWidth()))
-				c.Invalidate()
-			}
-			if _, _, ended := grip.DragEnded(); ended {
-				a.save()
-			}
+			grip := analysisSideSplitter(k, "wave-dock-splitter", "拖动调整波浪面板的宽度")
+			onHandleDrag(grip, func(dx, _ float32) {
+				a.set.WavePaneW = float64(min(max(w.Peek()-dx, waveDockMinW), a.waveDockMaxWidth()))
+				a.publishUI()
+			}, a.save, nil)
 		}
 	})
 }

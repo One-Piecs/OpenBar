@@ -6,13 +6,14 @@ import (
 	"slices"
 
 	"candle/lang"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type chanPriceTag struct {
 	label, value string
 	price        float64
-	color        ui.Color
+	color        mygostyle.Color
 	dashed       bool
 	y            float32
 }
@@ -41,7 +42,7 @@ func (a *application) chanCalloutsActive(to int) bool {
 	}
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Hidden || ind.Kind != "chan" || !chanShowCallouts(ind.Params) {
+		if ind.Hidden || ind.Kind != forkChanKind || !chanShowCallouts(ind.Params) {
 			continue
 		}
 		s := a.seriesFor(ind)
@@ -118,7 +119,7 @@ func chanAvoidRightRegions(plot ui.Rect, left, width, top, bottom float32, regio
 	return left, shiftY
 }
 
-func (a *application) drawChanCallouts(cv canvas, header string, zoneLow, zoneHigh float64, zoneColor ui.Color, hasZone bool, tags []chanPriceTag) {
+func (a *application) drawChanCallouts(cv canvas, header string, zoneLow, zoneHigh float64, zoneColor mygostyle.Color, hasZone bool, tags []chanPriceTag) {
 	if len(tags) == 0 {
 		return
 	}
@@ -152,12 +153,12 @@ func (a *application) drawChanCallouts(cv canvas, header string, zoneLow, zoneHi
 	occupiedWidth := width
 	if header != "" {
 		groupTop -= 15
-		textWidth, _ := cv.p.MeasureText(0, span(header, 11, cv.k.text, 600))
+		textWidth, _ := paintTextSize(cv.p, 0, span(header, 11, cv.k.text, 600))
 		occupiedWidth = max(occupiedWidth, textWidth)
 	}
 	for _, tag := range tags {
-		labelWidth, _ := cv.p.MeasureText(0, span(tag.label, 11, tag.color, 600))
-		valueWidth, _ := cv.p.MeasureText(0, span(tag.value, 11, cv.k.text, 500))
+		labelWidth, _ := paintTextSize(cv.p, 0, span(tag.label, 11, tag.color, 600))
+		valueWidth, _ := paintTextSize(cv.p, 0, span(tag.value, 11, cv.k.text, 500))
 		occupiedWidth = max(occupiedWidth, 5+max(labelWidth, valueWidth))
 	}
 	left, shiftY := chanAvoidRightRegions(cv.r, left, occupiedWidth, groupTop, tags[len(tags)-1].y+height, a.chartRightOverlayRegions(cv))
@@ -201,7 +202,7 @@ func (a *application) drawChanPlan(cv canvas, p chanPlan) {
 		return
 	}
 	format := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
-	risk, profit := ui.Hex("#c33549"), ui.Hex("#087c67")
+	risk, profit := mygostyle.Hex("#c33549"), mygostyle.Hex("#087c67")
 	entryColor := profit
 	if !p.Long {
 		entryColor = risk
@@ -225,7 +226,7 @@ func (a *application) drawChanForecast(cv canvas, f chanForecast, dataFresh bool
 		return
 	}
 	format := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
-	risk, profit, warn := ui.Hex("#c33549"), ui.Hex("#087c67"), ui.Hex("#e49d27")
+	risk, profit, warn := mygostyle.Hex("#c33549"), mygostyle.Hex("#087c67"), mygostyle.Hex("#e49d27")
 	if side, ok := a.activeChanForecastSide(f); ok {
 		entryColor := profit
 		if side.Side == "short" {

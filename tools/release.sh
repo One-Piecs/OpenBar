@@ -366,7 +366,7 @@ echo "==> Building signed macOS (darwin/arm64) and Windows (windows/amd64) bundl
 (
   cd "$ROOT_DIR/work"
   MYGO_UPDATER_PRIVATE_KEY="$SIGNING_KEY" \
-    go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build -skip-installer -platform darwin/arm64,windows/amd64
+    go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11 build -skip-installer -platform darwin/arm64,windows/amd64
 )
 
 rm -f "$ROOT_DIR/work/resources/windows-amd64/Candle.exe"

@@ -10,7 +10,7 @@ import (
 
 func TestMarketChanInteriorRevisionInvalidatesStructure(t *testing.T){
 	bars:=closedTestBars(120,60_000)
-	k,_:=kindOf("chan")
+	k,_:=kindOf(forkChanKind)
 	var s series
 	s.update(k,[]float64{0},"close",bars,1,pine.Env{},"",nil)
 	before:=s.chanInputHash

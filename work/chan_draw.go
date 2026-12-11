@@ -3,11 +3,14 @@ package main
 import (
 	"candle/lang"
 	"fmt"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+const forkChanKind = "chan_pine"
+
 var chanIndicator = indKind{
-	key: "chan", short: "Chan", name: "缠论结构", alias: "缠论 分型 笔 线段 中枢 chanlun chan theory", category: "趋势", decimals: -1,
+	key: forkChanKind, short: "Chan Structure", name: "缠论结构", alias: "缠论 分型 笔 线段 中枢 chanlun chan theory", category: "趋势", decimals: -1,
 	params: []paramDef{
 		{name: "笔规则", kind: paramChoice, opts: []option{{"0", "新笔"}, {"1", "老笔"}}},
 		{name: "显示分型", kind: paramBool, def: 1},
@@ -27,8 +30,8 @@ func chanShowCallouts(params []float64) bool {
 }
 
 func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64) string) {
-	pen, segment := ui.Hex("#4285df"), ui.Hex("#e49d27")
-	zones := func(items []chanZone, color ui.Color) {
+	pen, segment := s.Hex("#4285df"), s.Hex("#e49d27")
+	zones := func(items []chanZone, color s.Color) {
 		for _, z := range items {
 			if z.First > cv.to || z.Last < cv.from {
 				continue
@@ -43,7 +46,7 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 			strokeBox(cv.p, box, cv.px, color.Alpha(0.7), style)
 		}
 	}
-	legs := func(items []chanLeg, color ui.Color, width float32) {
+	legs := func(items []chanLeg, color s.Color, width float32) {
 		for _, l := range items {
 			if l.From.Index > cv.to || l.To.Index < cv.from {
 				continue
@@ -70,7 +73,7 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 
 	// Segment center labels have priority when the two layers overlap.
 	var occupied []ui.Rect
-	labels := func(items []chanZone, color ui.Color, prefix string) {
+	labels := func(items []chanZone, color s.Color, prefix string) {
 		for i, z := range items {
 			if z.First > cv.to || z.Last < cv.from {
 				continue
@@ -86,13 +89,13 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 			upper := fmt.Sprintf("%s · %s %s", code, lang.T("上沿 ZG"), price(z.High))
 			lower := fmt.Sprintf("%s %s", lang.T("下沿 ZD"), price(z.Low))
 			first, second := span(upper, 12, color, 0), span(lower, 12, color, 0)
-			w1, h1 := cv.p.MeasureText(0, first)
-			w2, h2 := cv.p.MeasureText(0, second)
+			w1, h1 := paintTextSize(cv.p, 0, first)
+			w2, h2 := paintTextSize(cv.p, 0, second)
 			width, height := max(w1, w2), h1+h2
 			full := right-left >= width+10 && bottom-top >= height+6
 			if !full {
 				first = span(code, 12, color, 600)
-				width, height = cv.p.MeasureText(0, first)
+				width, height = paintTextSize(cv.p, 0, first)
 				if right-left < max(40, width+10) || bottom-top < height+4 {
 					continue
 				}
@@ -126,9 +129,9 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 			if z.Candidate == nil || z.Candidate.Index < cv.from || z.Candidate.Index > cv.to {
 				continue
 			}
-			txt, color, offset := "类三卖候选", ui.Hex(barDown), float32(-16)
+			txt, color, offset := "类三卖候选", s.Hex(barDown), float32(-16)
 			if z.Candidate.Price > z.High {
-				txt, color, offset = "类三买候选", ui.Hex(barUp), 4
+				txt, color, offset = "类三买候选", s.Hex(barUp), 4
 			}
 			cv.p.RichText(cv.x(z.Candidate.Index), cv.y(z.Candidate.Price)+offset, 0, span(lang.T(txt), 11, color, 0))
 		}
@@ -138,9 +141,9 @@ func drawChan(cv canvas, chart *chanChart, params []float64, price func(float64)
 			if f.Index < cv.from || f.Index > cv.to {
 				continue
 			}
-			c := ui.Hex(barUp)
+			c := s.Hex(barUp)
 			if f.Top {
-				c = ui.Hex(barDown)
+				c = s.Hex(barDown)
 			}
 			var path ui.Path
 			cv.p.FillPath(path.Circle(cv.x(f.Index), cv.y(f.Price), 2.4), c)

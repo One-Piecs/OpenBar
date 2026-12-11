@@ -585,7 +585,7 @@ func TestChanForecastCutoffReplayAndCenters(t *testing.T) {
 }
 
 func TestChanForecastUIAndDecoupling(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.interval = "1m"
 	a.bars = fakeBars(120, 60_000)
 	ind := &a.indicators[0]
@@ -630,6 +630,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 		HigherInterval:   "5m",
 		Reason:           "ready",
 	}
+	a.refreshAnalysisUI()
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("做多"); !ok {
@@ -650,6 +651,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	lang.Set("en")
 	t.Cleanup(func() { lang.Set("") })
 	s.forecastSnapshot.Forecast.Context.Market = "cn"
+	a.refreshAnalysisUI()
 	tt.Frame()
 	tt.Frame()
 	for _, txt := range tt.Texts() {
@@ -661,6 +663,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	// Stale/disconnected feed pauses forecast and hides directional buttons.
 	lang.Set("")
 	a.err = "offline"
+	a.refreshAnalysisUI()
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText(lang.T("数据待更新 · 暂不提供新预判")) {
@@ -685,7 +688,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 }
 
 func TestChanCalloutsToggle(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.interval = "1m"
 	a.bars = fakeBars(120, 60_000)
@@ -743,7 +746,7 @@ func TestChanCalloutsToggle(t *testing.T) {
 	if err := a.forecastStore.put(key, snap); err != nil {
 		t.Fatal(err)
 	}
-	if !a.chanCalloutsActive(len(a.bars)-1) {
+	if !a.chanCalloutsActive(len(a.bars) - 1) {
 		t.Fatal("renewed waiting forecast did not restore chart annotations")
 	}
 
@@ -798,6 +801,7 @@ func TestChanCalloutsToggle(t *testing.T) {
 
 	lang.Set("en")
 	t.Cleanup(func() { lang.Set("") })
+	a.publishUI()
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("Levels"); !ok {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/confluence"
@@ -14,12 +15,12 @@ import (
 
 const (
 	chanWaveConfluenceVersion = confluence.Version
-	verdictStrongBull = confluence.VerdictStrongBull
-	verdictModerateBull = confluence.VerdictModerateBull
-	verdictNeutralWait = confluence.VerdictNeutralWait
-	verdictConflict = confluence.VerdictConflict
-	verdictModerateBear = confluence.VerdictModerateBear
-	verdictStrongBear = confluence.VerdictStrongBear
+	verdictStrongBull         = confluence.VerdictStrongBull
+	verdictModerateBull       = confluence.VerdictModerateBull
+	verdictNeutralWait        = confluence.VerdictNeutralWait
+	verdictConflict           = confluence.VerdictConflict
+	verdictModerateBear       = confluence.VerdictModerateBear
+	verdictStrongBear         = confluence.VerdictStrongBear
 )
 
 type chanWaveWeights = confluence.Weights
@@ -47,14 +48,14 @@ func evaluateChanWaveConfluence(bars []market.Bar, symbol, interval string, chan
 func (a *application) findVisibleChanSeries() (*series, bool) {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Kind == "chan" && !ind.Hidden {
+		if ind.Kind == forkChanKind && !ind.Hidden {
 			return a.seriesFor(ind), true
 		}
 	}
 	return nil, false
 }
 
-func waveConfluenceBadgeStyle(verdict string, t *ui.Theme, k palette) (label string, note string, fg, bg ui.Color) {
+func waveConfluenceBadgeStyle(verdict string, t *ui.Theme, k palette) (label string, note string, fg, bg mygostyle.Color) {
 	switch verdict {
 	case verdictStrongBull:
 		return lang.T("强烈多头共振"), lang.T("多头结构一致，波浪与缠论中枢方向协同"), k.upInk, k.up.Alpha(0.18)
@@ -84,9 +85,12 @@ func waveDirWord(dir int) string {
 
 func (a *application) currentWaveConfluence(s *series) chanWaveConfluenceResult {
 	res, hasWaveRes := a.displayWaveResult(s)
-	if waveReferenceOnly(s,res){
-		if s!=nil&&s.wave!=nil{s.wave.hasConfluence=false;s.wave.hasConfluenceRes=false}
-		return chanWaveConfluenceResult{Status:"history_limited"}
+	if waveReferenceOnly(s, res) {
+		if s != nil && s.wave != nil {
+			s.wave.hasConfluence = false
+			s.wave.hasConfluenceRes = false
+		}
+		return chanWaveConfluenceResult{Status: "history_limited"}
 	}
 	var wavePtr *wave.AnalysisResult
 	var waveDeg wave.Degree
@@ -138,35 +142,35 @@ func (a *application) currentWaveConfluence(s *series) chanWaveConfluenceResult 
 	return cw
 }
 
-func (a *application) watchWaveConfluenceCard(c *ui.Context,t *ui.Theme,k palette,s *series) {
-	a.watchWaveConfluenceResult(c,t,k,a.currentWaveConfluence(s))
+func (a *application) watchWaveConfluenceCard(t *ui.Theme, k palette, s *series) {
+	a.watchWaveConfluenceResult(t, k, a.currentWaveConfluence(s))
 }
 
-func (a *application) watchWaveConfluenceResult(c *ui.Context,t *ui.Theme,k palette,cw chanWaveConfluenceResult) {
-	if cw.Status=="history_limited"{
-		analysisCard(c,k,func(){
-			ui.Text(c,lang.T("缠波结构共振")).FontSize(12).FontWeight(600).TextColor(k.text)
-			ui.Text(c,lang.T("历史受限，暂停共振评分")).FontSize(11).TextColor(k.amber)
+func (a *application) watchWaveConfluenceResult(t *ui.Theme, k palette, cw chanWaveConfluenceResult) {
+	if cw.Status == "history_limited" {
+		analysisCard(k, func() {
+			ui.Text(lang.T("缠波结构共振")).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))
+			ui.Text(lang.T("历史受限，暂停共振评分")).Style(mygostyle.FontSize(11), mygostyle.TextColor(k.amber))
 		})
 		return
 	}
 	badgeText, noteText, bfg, bbg := waveConfluenceBadgeStyle(cw.Verdict, t, k)
 
-	analysisCard(c, k, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, lang.T("缠波结构共振")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
-			ui.Box(c).Grow(1)
-			analysisBadge(c, badgeText, bfg, bbg)
+	analysisCard(k, func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(6)).Children(func() {
+			ui.Text(lang.T("缠波结构共振")).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(k.text), mygostyle.SingleLine(true))
+			ui.Box().Style(mygostyle.Grow(1))
+			analysisBadge(badgeText, bfg, bbg)
 		})
-		ui.Text(c, lang.T("双引擎 · 非胜率")).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+		ui.Text(lang.T("双引擎 · 非胜率")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 
 		switch cw.Status {
 		case "wave_only":
-			ui.Text(c, lang.T("仅波浪就绪（添加缠论可开启双引擎共振）")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(lang.T("仅波浪就绪（添加缠论可开启双引擎共振）")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted))
 		case "chan_only":
-			ui.Text(c, lang.T("仅缠论就绪（当前波浪样本不足）")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(lang.T("仅缠论就绪（当前波浪样本不足）")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted))
 		case "insufficient":
-			ui.Text(c, lang.T("双引擎暂未形成有效结构")).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(lang.T("双引擎暂未形成有效结构")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted))
 		}
 
 		scoreCol := k.text
@@ -195,11 +199,11 @@ func (a *application) watchWaveConfluenceResult(c *ui.Context,t *ui.Theme,k pale
 		if cw.ChanLongBias > 0 {
 			chanVal = fmt.Sprintf("%s %d%%", chanVal, cw.ChanLongBias)
 		}
-		ui.Grid(c).Columns(2).GapX(8).GapY(6).FillWidth().Children(func() {
-			chanMetricTile(c, t, k, lang.T("结构评分"), fmt.Sprintf("%+.0f", cw.Score), scoreCol, k.line)
-			chanMetricTile(c, t, k, lang.T("一致度"), fmt.Sprintf("%.0f%%", cw.AgreementRatio*100), k.text, k.line)
-			chanMetricTile(c, t, k, lang.T("波浪方向"), waveLabel, wCol, k.line)
-			chanMetricTile(c, t, k, lang.T("缠论方向"), chanVal, cCol, k.line)
+		ui.Box().Style(mygostyle.Columns(mygostyle.Repeat(2, mygostyle.Fr(1))), mygostyle.GapX(8), mygostyle.GapY(6), mygostyle.Width(mygostyle.Fill)).Children(func() {
+			chanMetricTile(t, k, lang.T("结构评分"), fmt.Sprintf("%+.0f", cw.Score), scoreCol, k.line)
+			chanMetricTile(t, k, lang.T("一致度"), fmt.Sprintf("%.0f%%", cw.AgreementRatio*100), k.text, k.line)
+			chanMetricTile(t, k, lang.T("波浪方向"), waveLabel, wCol, k.line)
+			chanMetricTile(t, k, lang.T("缠论方向"), chanVal, cCol, k.line)
 		})
 
 		if cw.HasWaveDefense || cw.HasChanZone {
@@ -211,11 +215,11 @@ func (a *application) watchWaveConfluenceResult(c *ui.Context,t *ui.Theme,k pale
 				parts = append(parts, fmt.Sprintf("%s [%s, %s]", lang.T("中枢位置"),
 					a.priceText(a.symbol, cw.ChanZoneLow), a.priceText(a.symbol, cw.ChanZoneHigh)))
 			}
-			ui.Text(c, fmt.Sprintf("%s: %s", lang.T("防守与中枢"), strings.Join(parts, " · "))).
-				FontSize(10.5).FontFeatures("tnum").TextColor(t.TextMuted)
+			ui.Textf("%s: %s", lang.T("防守与中枢"), strings.Join(parts, " · ")).
+				Style(mygostyle.FontSize(10.5), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted))
 		}
 
-		ui.Text(c, noteText).FontSize(11).TextColor(k.text)
+		ui.Text(noteText).Style(mygostyle.FontSize(11), mygostyle.TextColor(k.text))
 
 		if len(cw.Evidence) > 0 {
 			var tags []string
@@ -232,8 +236,8 @@ func (a *application) watchWaveConfluenceResult(c *ui.Context,t *ui.Theme,k pale
 				tags = append(tags, fmt.Sprintf("%s%s", sym, lang.T(ev.Label)))
 			}
 			if len(tags) > 0 {
-				ui.Text(c, fmt.Sprintf("%s: %s", lang.T("关键证据"), strings.Join(tags, "  "))).
-					FontSize(10.5).TextColor(t.TextMuted)
+				ui.Textf("%s: %s", lang.T("关键证据"), strings.Join(tags, "  ")).
+					Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 			}
 		}
 	})

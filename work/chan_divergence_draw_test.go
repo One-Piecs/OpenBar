@@ -16,7 +16,7 @@ func TestChanDivergenceLabelsAndLegacyParams(t *testing.T) {
 	}
 	old:=[]float64{0,1,1,1,1,1,1,0}
 	if !chanShowDivergence(old) {t.Fatal("old settings must default to showing divergence")}
-	ind:=indicator{Kind:"chan",Params:old}
+	ind:=indicator{Kind:forkChanKind,Params:old}
 	ind.fix()
 	if len(ind.Params)!=10||ind.Params[7]!=0||!chanShowDivergence(ind.Params) {t.Fatalf("migration changed levels or default: %v",ind.Params)}
 	ind.Params[8]=0

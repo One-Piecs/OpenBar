@@ -230,7 +230,7 @@ func TestWaveR11ConfluenceValidationAndPaintCache(t *testing.T) {
 	}
 
 	// Paint-frame confluence cache populates on first draw and reuses without recomputing on second frame.
-	a := withIndicators("chan", "wave")
+	a := withIndicators(forkChanKind, "wave")
 	a.set.Chart.WatchDetailH = 1200
 	a.set.WavePane = true
 	tt := newTester(a, true)
@@ -252,6 +252,8 @@ func TestWaveR11ConfluenceValidationAndPaintCache(t *testing.T) {
 	// Changing wave AsOfMs invalidates cwKey and recomputes fresh result.
 	ws.wave.result.AsOfMs++
 	ws.wave.localResult.AsOfMs++
+	a.refreshAnalysisUI()
+	a.cell.repaintData()
 	tt.Frame()
 	if ws.wave.confluenceKey == firstKey || ws.wave.confluenceRes.Status == "sentinel-cached" {
 		t.Fatalf("confluence cache failed to invalidate on AsOfMs change: key=%q status=%q", ws.wave.confluenceKey, ws.wave.confluenceRes.Status)

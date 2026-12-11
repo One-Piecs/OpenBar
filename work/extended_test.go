@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/market"
@@ -69,6 +70,8 @@ func TestStockSessionButtons(t *testing.T) {
 
 	a.loading, a.bars = false, usDayBars(2)
 	a.view.offset = a.home()
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	tt.Frame()
 	img := tt.Image()
@@ -145,6 +148,8 @@ func TestExtendedPrice(t *testing.T) {
 	shot(t, tt, "stock-ext-rth")
 
 	a.set.StocksETH = true
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	if axisHas(tt, a, preColor) {
 		t.Fatal("a pre-market line over candles that show the pre-market")
@@ -156,6 +161,8 @@ func TestExtendedPrice(t *testing.T) {
 	// Overnight quote from Longbridge Hub also shows in detail and on the RTH axis.
 	a.set.StocksETH = false
 	a.ext["US:AAPL"] = extState{q: market.ExtQuote{Session: market.SessionOvernight, Price: last * 1.003, Base: last}, ok: true, asked: time.Now()}
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	if !tt.HasText("夜盘") || !tt.HasText("+0.30%") {
 		t.Fatalf("no overnight line in the detail: %v", tt.Texts())
@@ -164,6 +171,8 @@ func TestExtendedPrice(t *testing.T) {
 		t.Fatal("no overnight price on the price axis")
 	}
 	a.set.StocksETH = true
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	if axisHas(tt, a, overnightColor) {
 		t.Fatal("an overnight line over candles that show extended hours")
@@ -175,6 +184,8 @@ func TestExtendedPrice(t *testing.T) {
 	// During the regular hours there is none.
 	a.ext["US:AAPL"] = extState{asked: time.Now()}
 	a.set.StocksETH = false
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	if tt.HasText("盘前") || tt.HasText("盘后") || tt.HasText("夜盘") || axisHas(tt, a, preColor) || axisHas(tt, a, overnightColor) {
 		t.Fatal("an extended-hours price during the regular session")
@@ -237,7 +248,7 @@ func TestAskExtendedRoutesViaLongbridgeHub(t *testing.T) {
 }
 
 // axisHas is whether the price axis right of the chart has a label of col.
-func axisHas(tt *ui.Tester, a *application, col ui.Color) bool {
+func axisHas(tt *ui.Tester, a *application, col s.Color) bool {
 	img := tt.Image()
 	scale := float32(img.Bounds().Dx()) / 1320
 	x := int((chartLeft(a) + a.plotW + axisW/2) * scale)
@@ -344,6 +355,8 @@ func TestLiveOvernightQuoteUpdatesChartHeaderDetailAndExt(t *testing.T) {
 	}
 	// When live Overnight candle bar advances in sync, headline + detail show the updated price and % move.
 	a.bars[len(a.bars)-1].C = 38.45
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("38.45") || !tt.HasText("+0.65%") {

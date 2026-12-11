@@ -47,7 +47,7 @@ func(a *application)chanPlanInputKey(bars []market.Bar,old bool,vwap ...bool)str
 func(a *application)chanPlanRequestCurrent(key string,id int64)bool{
 	for i:=range a.indicators{
 		ind:=&a.indicators[i]
-		if ind.ID==id&&ind.Kind=="chan"&&len(ind.Params)>0{
+		if ind.ID==id&&ind.Kind==forkChanKind&&len(ind.Params)>0{
 			return key==a.chanPlanInputKey(a.chanClosedInput(),ind.Params[0]!=0,chanShowBreakoutVWAP(ind.Params))
 		}
 	}

@@ -344,7 +344,7 @@ func TestForecastSnapshotHistoryBoundedAndIsolated(t *testing.T) {
 }
 
 func TestForecastSnapshotHistoryInDetailPanel(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.interval = "1m"
 	a.bars = fakeBars(120, 60_000)
 	ind := &a.indicators[0]

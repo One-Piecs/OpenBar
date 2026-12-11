@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
@@ -493,7 +494,7 @@ func (a *application) syncWaveSnapshot(s *series, ind *indicator, bars []market.
 		return
 	}
 	res, ok := a.activeWaveResult(s)
-	if !ok || waveReferenceOnly(s,res) {
+	if !ok || waveReferenceOnly(s, res) {
 		return
 	}
 	sourceMode := "local"
@@ -651,26 +652,30 @@ func waveSnapshotStatusLabel(status string) string {
 	}
 }
 
-func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palette, s *series) {
+func (a *application) watchWaveSnapshotCard(t *ui.Theme, k palette, s *series) {
 	if s == nil || s.wave == nil || s.wave.snapshot == nil {
 		return
 	}
-	if res,_:=a.displayWaveResult(s);waveReferenceOnly(s,res){return}
+	if res, _ := a.displayWaveResult(s); waveReferenceOnly(s, res) {
+		return
+	}
 	snap := s.wave.snapshot
-	ind:=a.activeWaveIndicator()
-	if ind==nil{return}
-	cfg:=waveConfigFromIndicator(ind,a.set.Wave)
-	if !waveSnapshotMatchesView(snap,a.symbol,a.interval,analysisSessionTag(a,a.symbol),waveAdjustmentTag(a,a.symbol),cfg.Hash(),s.wave.usedReplay,a.replay.active)||a.waveHubSourceBlocked(a.symbol){
-		analysisCard(c,k,func(){
-			ui.Text(c,lang.T("波浪分析快照")).FontSize(12).FontWeight(600).TextColor(k.text)
-			ui.Text(c,lang.T("当前图表上下文尚未核验，暂停展示冻结快照")).FontSize(10.5).TextColor(k.amber)
+	ind := a.activeWaveIndicator()
+	if ind == nil {
+		return
+	}
+	cfg := waveConfigFromIndicator(ind, a.set.Wave)
+	if !waveSnapshotMatchesView(snap, a.symbol, a.interval, analysisSessionTag(a, a.symbol), waveAdjustmentTag(a, a.symbol), cfg.Hash(), s.wave.usedReplay, a.replay.active) || a.waveHubSourceBlocked(a.symbol) {
+		analysisCard(k, func() {
+			ui.Text(lang.T("波浪分析快照")).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))
+			ui.Text(lang.T("当前图表上下文尚未核验，暂停展示冻结快照")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.amber))
 		})
 		return
 	}
-	analysisCard(c, k, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, lang.T("波浪分析快照")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
-			ui.Box(c).Grow(1)
+	analysisCard(k, func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(6)).Children(func() {
+			ui.Text(lang.T("波浪分析快照")).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(k.text), mygostyle.SingleLine(true))
+			ui.Box().Style(mygostyle.Grow(1))
 			fg, bg := k.accent, k.accent.Alpha(0.14)
 			switch snap.Status {
 			case "target_hit":
@@ -678,40 +683,51 @@ func (a *application) watchWaveSnapshotCard(c *ui.Context, t *ui.Theme, k palett
 			case "invalidated", "revised":
 				fg, bg = k.downInk, k.down.Alpha(0.14)
 			}
-			analysisBadge(c, waveSnapshotStatusLabel(snap.Status), fg, bg)
+			analysisBadge(waveSnapshotStatusLabel(snap.Status), fg, bg)
 		})
 		modeLbl := lang.T("实盘快照")
 		if s.wave.usedReplay {
 			modeLbl = lang.T("回放隔离快照")
 		}
 		stamp := time.UnixMilli(snap.AsOf).In(a.set.Chart.loc()).Format("01-02 15:04")
-		source:=lang.T("本地分析")
-		if snap.SourceMode=="full"{source=lang.T("多周期分析")}else if snap.SourceMode!="local"{source=lang.T("来源未记录")}
-		ui.Text(c,lang.F("冻结快照 · 主图 %s · 浪级 %s · %s",snap.Timeframe,string(snap.Degree),source)).FontSize(10.5).TextColor(t.TextMuted)
-		ui.Text(c, fmt.Sprintf("%s · %s · %s %s · %s %s",
-			modeLbl, stamp, lang.T("冻结防守位"), a.priceText(a.symbol, snap.DefensePrice), lang.T("历史记录"), fmt.Sprintf("%d", len(s.wave.snapshotHist)))).
-			FontSize(10.5).TextColor(t.TextMuted)
+		source := lang.T("本地分析")
+		if snap.SourceMode == "full" {
+			source = lang.T("多周期分析")
+		} else if snap.SourceMode != "local" {
+			source = lang.T("来源未记录")
+		}
+		ui.Text(lang.F("冻结快照 · 主图 %s · 浪级 %s · %s", snap.Timeframe, string(snap.Degree), source)).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
+		ui.Textf("%s · %s · %s %s · %s %s",
+			modeLbl, stamp, lang.T("冻结防守位"), a.priceText(a.symbol, snap.DefensePrice), lang.T("历史记录"), fmt.Sprintf("%d", len(s.wave.snapshotHist))).
+			Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		if snap.EndReason != "" {
-			ui.Text(c, fmt.Sprintf("%s: %s", lang.T("结束原因"), waveSnapshotEndReasonText(snap.EndReason))).FontSize(10.5).TextColor(t.TextMuted)
+			ui.Textf("%s: %s", lang.T("结束原因"), waveSnapshotEndReasonText(snap.EndReason)).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		}
 		if s.wave.snapshotErr != "" {
-			ui.Text(c, lang.T("快照存储不可用")).FontSize(10.5).TextColor(k.downInk)
+			ui.Text(lang.T("快照存储不可用")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.downInk))
 		}
 	})
 }
 
-func waveSnapshotEndReasonText(reason string)string{
-	switch reason{
-	case "defense-target-same-bar":return lang.T("同根K线触及防守与目标，顺序不明")
-	case "defense-breached":return lang.T("结构防守位被突破")
-	case "primary-target-reached":return lang.T("主要目标已到")
-	case "history-unavailable":return lang.T("历史数据不可用")
-	case "history-changed":return lang.T("历史数据发生变化")
-	case "full-mtf-ready":return lang.T("多周期结果就绪，替换本地快照")
-	default:return lang.T("其他结束原因")
+func waveSnapshotEndReasonText(reason string) string {
+	switch reason {
+	case "defense-target-same-bar":
+		return lang.T("同根K线触及防守与目标，顺序不明")
+	case "defense-breached":
+		return lang.T("结构防守位被突破")
+	case "primary-target-reached":
+		return lang.T("主要目标已到")
+	case "history-unavailable":
+		return lang.T("历史数据不可用")
+	case "history-changed":
+		return lang.T("历史数据发生变化")
+	case "full-mtf-ready":
+		return lang.T("多周期结果就绪，替换本地快照")
+	default:
+		return lang.T("其他结束原因")
 	}
 }
 
-func waveSnapshotMatchesView(snap *waveSnapshot,symbol,tf,session,adj,cfg string,wasReplay,isReplay bool)bool{
-	return snap!=nil&&snap.Symbol==symbol&&snap.Timeframe==tf&&snap.Session==session&&snap.Adjustment==adj&&snap.ConfigHash==cfg&&wasReplay==isReplay
+func waveSnapshotMatchesView(snap *waveSnapshot, symbol, tf, session, adj, cfg string, wasReplay, isReplay bool) bool {
+	return snap != nil && snap.Symbol == symbol && snap.Timeframe == tf && snap.Session == session && snap.Adjustment == adj && snap.ConfigHash == cfg && wasReplay == isReplay
 }

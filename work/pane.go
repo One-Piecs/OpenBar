@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/pine"
@@ -119,19 +120,15 @@ func (a *application) moveSep(i int, y float32) {
 }
 
 // paneInput drags the lines between panes, and scales a pane's prices on
-// its price axis as the candles' axis does theirs: the wheel, a touchpad
-// pinch, and a drag up or down, until a double click there. It reports
-// whether it took the event.
-func (a *application) paneInput(ev ui.InputEvent) bool {
+// its price axis as the candles' axis does theirs: the wheel, and a drag up
+// or down, until a double click there. It reports whether it took the event.
+func (a *application) paneInput(ev ui.PointerEvent) bool {
 	switch ev.Kind {
-	case ui.InputPointerDown, ui.InputScroll, ui.InputZoom:
-		if ev.Kind == ui.InputPointerDown && ev.Button != 0 {
+	case ui.PointerPress:
+		if ev.Button != 0 {
 			return false
 		}
-		if ev.Kind == ui.InputZoom && !validZoomScale(ev.Scale) {
-			return false
-		}
-		if i := a.sepAt(ev.Y); i >= 0 && ev.Kind == ui.InputPointerDown {
+		if i := a.sepAt(ev.Y); i >= 0 {
 			_, panes := a.layout(a.boxH - timeH)
 			a.drag, a.sep, a.dragY = dragSep, i, ev.Y-panes[i].y // the line follows the pointer from where it took it
 			return true
@@ -143,21 +140,13 @@ func (a *application) paneInput(ev ui.InputEvent) bool {
 		id := a.indicators[pn.idx].ID
 		pv := a.paneView(id)
 		switch {
-		case ev.Kind == ui.InputScroll:
-			if holdPrices(&pv.scale, pv.shown) {
-				pv.scale.zoom(math.Pow(zoomPerNotch, float64(ev.DY/notch)), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
-			}
-		case ev.Kind == ui.InputZoom:
-			if holdPrices(&pv.scale, pv.shown) {
-				pv.scale.zoom(1/float64(ev.Scale), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
-			}
 		case ev.Clicks >= 2:
 			pv.scale = prices{}
 		case holdPrices(&pv.scale, pv.shown):
 			a.drag, a.dragY, a.dragPane = dragPaneAxis, ev.Y, id
 		}
 		return true
-	case ui.InputPointerMove:
+	case ui.PointerMove:
 		if a.drag != dragSep && a.drag != dragPaneAxis {
 			return false
 		}
@@ -176,7 +165,7 @@ func (a *application) paneInput(ev ui.InputEvent) bool {
 		m := pv.ax
 		pv.scale.zoom(math.Exp(float64(dy)/axisDrag), pv.scale.at(m.h*(m.top+m.bottom)/2, m), m)
 		return true
-	case ui.InputPointerUp:
+	case ui.PointerRelease, ui.PointerCancel:
 		if a.drag != dragSep && a.drag != dragPaneAxis {
 			return false
 		}
@@ -207,8 +196,8 @@ func (a *application) seriesFor(ind *indicator) *series {
 	if k.script != nil {
 		env, key = a.pineEnv()
 	}
-	if k.key == "chan" {
-		bars=a.chanClosedInput()
+	if k.key == forkChanKind {
+		bars = a.chanClosedInput()
 	}
 	if k.script != nil && k.script.BacktestOnly {
 		a.syncNativeBacktest(ind, k, s, a.chanClosedInput(), env, key)
@@ -225,27 +214,27 @@ func (a *application) seriesFor(ind *indicator) *series {
 		a.syncWaveSeries(ind, s, bars)
 		return s
 	}
-	if k.key == "chan" {
+	if k.key == forkChanKind {
 		a.syncChanSeries(ind, k, s, bars)
 	}
 	return s
 }
 
 // color is plot j's; a bar plot's above zero, or rising.
-func (ind *indicator) color(k *indKind, j int) ui.Color {
+func (ind *indicator) color(k *indKind, j int) mygostyle.Color {
 	return pick(ind.Colors, j, k.plots[j].color)
 }
 
 // downColor is a bar plot's second color: below zero, or falling.
-func (ind *indicator) downColor(k *indKind, j int) ui.Color {
+func (ind *indicator) downColor(k *indKind, j int) mygostyle.Color {
 	return pick(ind.Downs, j, k.plots[j].down)
 }
 
 // pick is cs[j], or def while unset.
-func pick(cs []hexColor, j int, def string) ui.Color {
-	var d ui.Color
+func pick(cs []hexColor, j int, def string) mygostyle.Color {
+	var d mygostyle.Color
 	if def != "" {
-		d = ui.Hex(def)
+		d = mygostyle.Hex(def)
 	}
 	if j < len(cs) {
 		return cs[j].or(d)
@@ -262,33 +251,41 @@ func (ind *indicator) width(j int) float32 {
 
 // Only pure built-in calculations are eligible for provisional display.
 // Never run a script, plan, forecast, strategy or alert on this path.
-func visualIndicator(k *indKind)bool{
-	return k!=nil&&k.calc!=nil&&k.script==nil&&k.broken==""&&k.key!="vpvr"
+func visualIndicator(k *indKind) bool {
+	return k != nil && k.calc != nil && k.script == nil && k.broken == "" && k.key != "vpvr"
 }
 
-func(a *application)chartSeriesFor(ind *indicator)*series{
-	s:=a.seriesFor(ind)
-	k,ok:=kindOf(ind.Kind)
-	if !ok||!visualIndicator(k)||len(s.out)==0{return s}
-	bars,_,provisional:=a.chartDisplayBars()
-	if !provisional||len(bars)==0||s.n<=0{return s}
-	if f:=a.chartFrame;f!=nil{
-		if cached:=f.indicators[ind.ID];cached!=nil{return cached}
+func (a *application) chartSeriesFor(ind *indicator) *series {
+	s := a.seriesFor(ind)
+	k, ok := kindOf(ind.Kind)
+	if !ok || !visualIndicator(k) || len(s.out) == 0 {
+		return s
 	}
-	out:=make([][]float64,len(s.out))
-	for i,values:=range s.out{
-		out[i]=make([]float64,len(bars))
-		copy(out[i],values)
+	bars, _, provisional := a.chartDisplayBars()
+	if !provisional || len(bars) == 0 || s.n <= 0 {
+		return s
 	}
-	from:=max(0,min(s.n,len(bars))-1)
-	k.calc(bars,source(bars,ind.Source),ind.Params,out,from)
-	visual:=*s
-	visual.out=out
-	visual.n=len(bars)
-	result:=&visual
-	if f:=a.chartFrame;f!=nil{
-		if f.indicators==nil{f.indicators=make(map[int64]*series)}
-		f.indicators[ind.ID]=result
+	if f := a.chartFrame; f != nil {
+		if cached := f.indicators[ind.ID]; cached != nil {
+			return cached
+		}
+	}
+	out := make([][]float64, len(s.out))
+	for i, values := range s.out {
+		out[i] = make([]float64, len(bars))
+		copy(out[i], values)
+	}
+	from := max(0, min(s.n, len(bars))-1)
+	k.calc(bars, source(bars, ind.Source), ind.Params, out, from)
+	visual := *s
+	visual.out = out
+	visual.n = len(bars)
+	result := &visual
+	if f := a.chartFrame; f != nil {
+		if f.indicators == nil {
+			f.indicators = make(map[int64]*series)
+		}
+		f.indicators[ind.ID] = result
 	}
 	return result
 }
@@ -296,12 +293,14 @@ func(a *application)chartSeriesFor(ind *indicator)*series{
 // plotBarColor is the color of plot j's bar i: a histogram's by its side of
 // zero, paler while it shrinks, as TradingView's MACD has it; volume's by
 // whether the candle rose.
-func (a *application) plotBarColor(ind *indicator, k *indKind, j int, vals []float64, i int) ui.Color {
+func (a *application) plotBarColor(ind *indicator, k *indKind, j int, vals []float64, i int) mygostyle.Color {
 	if k.plots[j].style == plotVolume {
-		bars,_:=a.displayBars()
+		bars, _ := a.displayBars()
 		// Historical rows cannot differ. Avoid cloning the full series
 		// once per historical volume column outside the painter scope.
-		if k.key=="vol"&&i>=len(bars)-1{bars,_,_=a.chartDisplayBars()}
+		if k.key == "vol" && i >= len(bars)-1 {
+			bars, _, _ = a.chartDisplayBars()
+		}
 		if i >= 0 && i < len(bars) && a.barRising(bars, i) {
 			return ind.color(k, j)
 		}
@@ -359,10 +358,14 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 			return
 		}
 		display, _ := a.displayBars()
-		to:=to
-		if !visualIndicator(k){to=min(to,len(display)-1)}
-		if from>to{return}
-		if k.key == "chan" {
+		to := to
+		if !visualIndicator(k) {
+			to = min(to, len(display)-1)
+		}
+		if from > to {
+			return
+		}
+		if k.key == forkChanKind {
 			lo, hi = a.chanOverlayRange(ind, s, to, len(display), lo, hi, log)
 		}
 		if k.script != nil {
@@ -391,7 +394,7 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 // strokeSeries draws vals as a line where they land on bars from to to, each
 // off bars to the right of its own, one bar past each end so that it runs
 // off the plot; a NaN breaks it.
-func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, vals []float64, from, to, off int, w float32, c ui.Color) {
+func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, vals []float64, from, to, off int, w float32, c mygostyle.Color) {
 	l := liner{p: p, w: w, c: c}
 	for i := max(from-1-off, 0); i <= min(to+1-off, len(vals)-1); i++ {
 		if v := vals[i]; math.IsNaN(v) {
@@ -405,7 +408,7 @@ func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, v
 
 // fillBetween shades the space between two series where they land on bars
 // from to to, off bars to the right, and both have values.
-func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, top, bottom []float64, from, to, off int, c ui.Color) {
+func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, top, bottom []float64, from, to, off int, c mygostyle.Color) {
 	i0, i1 := max(from-1-off, 0), min(to+1-off, len(top)-1)
 	for i0 <= i1 && (math.IsNaN(top[i0]) || math.IsNaN(bottom[i0])) {
 		i0++
@@ -417,15 +420,17 @@ func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, to
 func (a *application) drawOverlays(cv canvas) {
 	p, x, y, from, to := cv.p, cv.x, cv.y, cv.from, cv.to
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
-		cv:=cv
-		to:=to
-		if !visualIndicator(k){
-			base,_:=a.displayBars()
-			to=min(to,len(base)-1)
-			cv.to=to
+		cv := cv
+		to := to
+		if !visualIndicator(k) {
+			base, _ := a.displayBars()
+			to = min(to, len(base)-1)
+			cv.to = to
 		}
-		if from>to{return}
-		if k.key == "chan" {
+		if from > to {
+			return
+		}
+		if k.key == forkChanKind {
 			a.drawChanOverlay(cv, ind, s)
 			return
 		}
@@ -475,7 +480,7 @@ func (a *application) drawUnderlays(cv canvas) {
 type axisTag struct {
 	y    float32
 	text string
-	c    ui.Color
+	c    mygostyle.Color
 }
 
 // overlayTags are the newest values of the overlays (and any extra tags such
@@ -513,7 +518,7 @@ func (a *application) overlayTags(y func(float64) float32, text func(float64) st
 
 type newest struct {
 	v float64
-	c ui.Color
+	c mygostyle.Color
 }
 
 // newestTags are the values of ind's lines on the newest bar, in their colors:
@@ -521,7 +526,9 @@ type newest struct {
 func (a *application) newestTags(ind *indicator, k *indKind, s *series, main bool) []newest {
 	var out []newest
 	bars, _ := a.displayBars()
-	if visualIndicator(k){bars,_,_=a.chartDisplayBars()}
+	if visualIndicator(k) {
+		bars, _, _ = a.chartDisplayBars()
+	}
 	last := len(bars) - 1
 	for j, pl := range k.plots {
 		if plotNotIn(ind, k, s, j, pine.DisplayPriceScale) || k.script != nil && onCandles(k.pane, k.script.Plots[j].ForceOverlay) != main {
@@ -651,9 +658,10 @@ func tagSpans(tags []axisTag) (out [][2]float32) {
 
 // paneScale is how a pane laid its values out, for the crosshair's label.
 type paneScale struct {
-	k  *indKind
-	sc prices
-	ax axis
+	view *paneView
+	k    *indKind
+	sc   prices
+	ax   axis
 }
 
 // drawPane draws ind in pane r: its bars, levels and lines, and on the price
@@ -743,14 +751,14 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		label(p, r.X+r.W+8, yy, span(text, size, textCol, 0), alignStart)
 	}
 	if s == nil {
-		return paneScale{kind, sc, ax}
+		return paneScale{pv, kind, sc, ax}
 	}
 	if kind.script != nil {
 		p.Clip(r, 0, func() {
 			a.drawScript(canvas{p: p, r: r, x: x, y: y, from: from, to: to, bw: bw, px: px, sp: a.view.spacing, mid: mid, k: k}, ind, kind, s)
 		})
 		drawTags(p, r.X+r.W, tags, size+0.5)
-		return paneScale{kind, sc, ax}
+		return paneScale{pv, kind, sc, ax}
 	}
 	levels := ind.levels(kind)
 	p.Clip(r, 0, func() {
@@ -824,7 +832,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		}
 	})
 	drawTags(p, r.X+r.W, tags, size+0.5)
-	return paneScale{kind, sc, ax}
+	return paneScale{pv, kind, sc, ax}
 }
 
 // hoverBar is the bar under the pointer at x, y in the chart, in any pane;
@@ -845,7 +853,7 @@ func (a *application) hoverBar(x, y float32, over bool) int {
 func (a *application) hoverSlot(x float32) (int, int64) {
 	bars, _, _ := a.chartDisplayBars()
 	n := len(bars)
-	v := a.chartDisplayView(n,a.plotW)
+	v := a.chartDisplayView(n, a.plotW)
 	slot := int(math.Round(float64(v.index(x, a.plotW, n))))
 	return slot, timeAt(bars, float32(slot), a.intervalMs())
 }

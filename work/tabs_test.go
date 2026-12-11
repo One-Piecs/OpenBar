@@ -1,17 +1,83 @@
 package main
 
 import (
+	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
 	"candle/market"
 )
+
+func TestHiddenTabRebuildsDerivedSeries(t *testing.T) {
+	a := testApp()
+	a.set.Chart.Type = "heikin"
+	k, _ := kindOf("kc")
+	a.addIndicator(k)
+	tt := newTester(a, true)
+	c := a.cell
+	ind := &c.indicators[len(c.indicators)-1]
+	last := len(c.bars) - 1
+	want := a.seriesFor(ind).at(1, last)
+	if math.IsNaN(want) || len(c.dispCache.bars) == 0 || c.series[ind.ID].vm == nil {
+		t.Fatal("chart did not compute the requested overlays")
+	}
+	quickTab(a)
+	tt.Frame()
+	if len(c.dispCache.bars) != 0 || c.series[ind.ID] != nil {
+		t.Fatal("hidden chart retained derived arrays")
+	}
+	a.showTab(0)
+	tt.Frame()
+	if got := a.seriesFor(ind).at(1, last); got != want {
+		t.Fatalf("restored band %v, want %v", got, want)
+	}
+}
+
+func TestCloseTabStopsDerivativeWorkers(t *testing.T) {
+	a := testApp()
+	quickTab(a)
+	a.open("BTCUSDT.P", "1h")
+	a.bars = fakeBars(10, 3_600_000)
+	a.indicators = []indicator{{Kind: "liqmap"}}
+	a.derivsOf = func(string) (derivSource, bool) { return market.Perp{HTTP: offlineHTTP}, true }
+	a.postModel = func(func()) {}
+	var workers []chan struct{}
+	spawn := a.spawn
+	a.spawn = func(fn func()) {
+		done := make(chan struct{})
+		workers = append(workers, done)
+		go func() { defer close(done); fn() }()
+	}
+	(liqMapKind{}).rev(a)
+	a.derivsFor()
+	a.spawn = spawn
+	c := a.cell
+	if c.lmap == nil || c.deriv == nil || len(workers) == 0 {
+		t.Fatal("derivative feeds did not start")
+	}
+	t.Cleanup(c.lmap.stop)
+	t.Cleanup(c.deriv.stop)
+	a.showTab(0)
+	a.closeTab(1)
+	if c.lmap != nil || c.deriv != nil {
+		t.Fatal("closed tab retained derivative subscriptions")
+	}
+	for _, done := range workers {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("closed tab still has a derivative worker")
+		}
+	}
+}
 
 // TestTabsFromTheMenu adds a tab from the layout menu: the strip on the
 // window's top takes it, read by the market it shows, not by a number. The tab
@@ -101,6 +167,66 @@ func TestTabStripClicks(t *testing.T) {
 	}
 }
 
+// TestTabStripAsABrowsers (#55): the middle button closes a tab let go over
+// it, not when it is dragged off first; ⌘/Ctrl and 1 to 8 show that tab, 9
+// the last.
+func TestTabStripAsABrowsers(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	for _, sym := range []string{"ETHUSDT", "SOLUSDT", "BNBUSDT"} {
+		quickTab(a)
+		a.on(a.activeCell(), func() { a.open(sym, "1h") })
+	}
+	tt.Frame()
+	tt.Frame()
+	for _, k := range []struct {
+		key  ui.Key
+		want int
+	}{{ui.Key2, 1}, {ui.Key1, 0}, {ui.Key9, 3}, {ui.Key8, 3}} {
+		tt.Key(ui.Cmd, k.key)
+		tt.Frame()
+		if a.set.Tab != k.want {
+			t.Fatalf("⌘%c shows tab %d, want %d", '1'+rune(k.key-ui.Key1), a.set.Tab, k.want)
+		}
+		if a.ivq.open {
+			t.Fatal("⌘ and a digit opened the bar size box too")
+		}
+	}
+	middle := func(label string, dx float32) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q", label)
+		}
+		x, y := center(r)
+		tt.MoveTo(testPoint(x, y))
+		tt.Frame()
+		tt.PressButton(testPoint(x, y), 2, 1)
+		tt.Frame()
+		tt.MoveTo(testPoint(x+dx, y+40))
+		tt.Frame()
+		tt.ReleaseButton(testPoint(x+dx, y+40), 2)
+		tt.Frame()
+		tt.Frame()
+	}
+	middle("显示标签 SOL", 0) // let go off the tab: it stays
+	if len(a.tabs) != 4 {
+		t.Fatalf("a middle press let go elsewhere closed a tab: %d left", len(a.tabs))
+	}
+	r, _ := tt.Find("显示标签 SOL")
+	x, y := center(r)
+	tt.MoveTo(testPoint(x, y))
+	tt.Frame()
+	tt.PressButton(testPoint(x, y), 2, 1)
+	tt.Frame()
+	tt.ReleaseButton(testPoint(x, y), 2)
+	tt.Frame()
+	tt.Frame()
+	if len(a.tabs) != 3 || a.tabSymbol(2) != "BNBUSDT" || a.set.Tab != 2 {
+		t.Fatalf("after a middle click on SOL: %d tabs, the third %s, showing %d", len(a.tabs), a.tabSymbol(2), a.set.Tab)
+	}
+}
+
 // TestTabDragReorders drags a tab onto another in the strip: it takes that
 // tab's place, the tab shown stays shown, a click still shows a tab, and the
 // order is the one the file keeps.
@@ -127,13 +253,22 @@ func TestTabDragReorders(t *testing.T) {
 		if !ok1 || !ok2 {
 			t.Fatalf("the strip has no tab %s or %s", from, onto)
 		}
-		tt.Press(f.X+f.W/2, f.Y+f.H/2)
+		tt.Press(testPoint(f.X+f.W/2, f.Y+f.H/2), 0)
 		for s := float32(0); s <= 1; s += 0.25 {
-			tt.Move(f.X+f.W/2+(o.X-f.X)*s, f.Y+f.H/2)
+			tt.MoveTo(testPoint(f.X+f.W/2+(o.X-f.X)*s, f.Y+f.H/2))
 		}
 		tt.Frame()
 		shot(t, tt, "tab-drag-over")
-		tt.Release(o.X+o.W/2, o.Y+o.H/2)
+		// No bar marks where the tab lands: the strip keeps its own colours.
+		img, strip := tt.Image(), image.Rect(0, 0, 1320, tabBarHeight)
+		for y := strip.Min.Y; y < strip.Max.Y; y++ {
+			for x := strip.Min.X; x < strip.Max.X; x++ {
+				if near8(img.RGBAAt(x, y), paletteFor(true).accent, 12) {
+					t.Fatalf("dragging %s onto %s marks the strip at %d,%d", from, onto, x, y)
+				}
+			}
+		}
+		tt.Release(testPoint(o.X+o.W/2, o.Y+o.H/2))
 		tt.Frame()
 		tt.Frame()
 	}
@@ -354,12 +489,15 @@ func TestTabsFollowTheirMarkets(t *testing.T) {
 	a.dayOpens["ETHUSDT"] = dayOpen{day: day, price: 2}
 	a.dayOpens["SOLUSDT"] = dayOpen{day: day, price: 2}
 	a.quotes["ETHUSDT"] = market.Ticker{Symbol: "ETHUSDT", Open: 2, Last: 3}
-	a.quotes["SOLUSDT"] = market.Ticker{Symbol: "SOLUSDT", Open: 2, Last: 4}
+	a.post(func() { a.quotes["SOLUSDT"] = market.Ticker{Symbol: "SOLUSDT", Open: 2, Last: 4} })
 	tt.Frame()
 	tt.Frame()
-	// The strip shows no price, so a tab keeps its width as prices tick.
+	if !tt.HasText("3.0000") || !tt.HasText("4.0000") {
+		t.Fatalf("the strip keeps the prices the tabs were left at: %q", tt.Texts())
+	}
+	// Every tab is as wide, so one keeps its width as its price ticks.
 	before, _ := tt.Find("显示标签 ETH")
-	a.quotes["ETHUSDT"] = market.Ticker{Symbol: "ETHUSDT", Open: 2, Last: 12345.678}
+	a.post(func() { a.quotes["ETHUSDT"] = market.Ticker{Symbol: "ETHUSDT", Open: 2, Last: 12345.678} })
 	tt.Frame()
 	if after, _ := tt.Find("显示标签 ETH"); after.W != before.W {
 		t.Fatalf("the tab went from %v wide to %v as its price moved", before.W, after.W)
@@ -578,6 +716,66 @@ func TestTabAddAsksFirst(t *testing.T) {
 	}
 	if a.symbol != "ETHUSDT" {
 		t.Fatalf("the market picked: %q", a.symbol)
+	}
+}
+
+// TestTabStripShowsTheMove: the tab shows the move of its market beside the
+// price, as the headline below does, from the same day's open; with that open
+// not in yet, the 24 hours' move, so the number does not come and go.
+func TestTabStripShowsTheMove(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	a.quotes["BTCUSDT"] = market.Ticker{Symbol: "BTCUSDT", Open: 78000, Last: 79853}
+	a.post(func() { a.dayOpens["BTCUSDT"] = dayOpen{day: a.dayStart(time.Now()), price: 78000} })
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("+2.38%") {
+		t.Fatalf("the tab shows %q", tt.Texts())
+	}
+	a.post(func() { delete(a.dayOpens, "BTCUSDT") })
+	tt.Frame()
+	if !tt.HasText("+2.38%") {
+		t.Fatalf("without the day's open the tab shows %q", tt.Texts())
+	}
+}
+
+// TestTabShownJoinsTheToolbar: the tab shown is the toolbar's colour down to
+// the strip's foot, its foot curving into the toolbar on both sides, while
+// the strip around it is a colour of its own, in both themes.
+func TestTabShownJoinsTheToolbar(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := testApp()
+		tt := newTester(a, dark)
+		for _, sym := range []string{"ETHUSDT", "SOLUSDT"} {
+			quickTab(a)
+			a.on(a.activeCell(), func() { a.open(sym, "1h") })
+		}
+		a.showTab(1)
+		tt.Frame()
+		tt.Frame()
+		k := paletteFor(dark)
+		r, ok := tt.Find("显示标签 ETH")
+		if !ok || r.Y+r.H != tabBarHeight {
+			t.Fatalf("the tab shown is at %+v, not on the strip's foot", r)
+		}
+		img := tt.Image()
+		foot := tabBarHeight - 1
+		for _, p := range []struct {
+			what string
+			x, y int
+			want mygostyle.Color
+		}{
+			{"the tab's foot", int(r.X + r.W/2), foot, k.bg},
+			{"the curve on its left", int(r.X) - 1, foot, k.bg},
+			{"the curve on its right", int(r.X+r.W) + 1, foot, k.bg},
+			{"the strip past the curve", int(r.X) - tabRound + 1, tabBarHeight - tabRound + 1, k.strip},
+			{"the strip past the tabs", 900, 4, k.strip},
+		} {
+			if got := img.RGBAAt(p.x, p.y); !near8(got, p.want, 12) {
+				t.Errorf("dark %v: %s at %d,%d is %v, want %v", dark, p.what, p.x, p.y, got, p.want)
+			}
+		}
+		shot(t, tt, "tab-joins-"+map[bool]string{false: "light", true: "dark"}[dark])
 	}
 }
 

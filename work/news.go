@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
@@ -86,6 +87,7 @@ func (a *application) askNews(sym string, force bool) {
 		})
 		if !ok {
 			a.post(func() {
+				defer a.publishUI()
 				cur := a.news[key]
 				if cur.seq != seq {
 					return
@@ -100,6 +102,7 @@ func (a *application) askNews(sym string, force bool) {
 		defer cancel()
 		items, err := nf.News(ctx, sym, langCode, force)
 		a.post(func() {
+			defer a.publishUI()
 			cur := a.news[key]
 			if cur.seq != seq {
 				return
@@ -125,39 +128,54 @@ func (a *application) askNews(sym string, force bool) {
 	})
 }
 
-func (a *application) watchNewsDetail(c *ui.Context, t *ui.Theme, k palette) {
-	a.askNews(a.symbol, false)
+func (a *application) watchNewsDetail(t *ui.Theme, k palette) {
+	symbol := a.symbol
+	a.askNews(symbol, false)
+	type newsView struct {
+		seq                          int
+		loaded, loading, unsupported bool
+		err                          string
+	}
+	tradeRegion(a, func() newsView {
+		s := a.news[symbol+"|"+a.newsLang()]
+		return newsView{s.seq, s.loaded, s.loading, s.unsupported, s.err}
+	}, func() { a.showNewsDetail(t, k) })
+}
+
+func (a *application) showNewsDetail(t *ui.Theme, k palette) {
 	st := a.news[a.symbol+"|"+a.newsLang()]
 	now := a.newsClock()
 
-	ui.Column(c.Key("watch-detail-news")).FillWidth().Padding(4, 0, 10, 0).Children(func() {
+	ui.Column().Key("watch-detail-news").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, 0, 10, 0)).Children(func() {
 		switch {
 		case st.loading && !st.loaded && len(st.items) == 0:
-			ui.Text(c, lang.T("正在加载资讯…")).FontSize(12).TextColor(t.TextMuted).Padding(10, 14)
+			ui.Text(lang.T("正在加载资讯…")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(10, 14))
 			return
 		case st.unsupported && len(st.items) == 0:
-			ui.Column(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, lang.T("当前 Longbridge Hub 版本不支持资讯接口，请升级 Hub")).FontSize(12).LineHeight(1.35).TextColor(t.TextMuted).FillWidth()
-				if ui.Button(c.Key("watch-news-retry"), lang.T("重试")).Clicked() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(10, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.Start)).Children(func() {
+				ui.Text(lang.T("当前 Longbridge Hub 版本不支持资讯接口，请升级 Hub")).Style(mygostyle.FontSize(12), mygostyle.LineHeight(1.35), mygostyle.TextColor(t.TextMuted), mygostyle.Width(mygostyle.Fill))
+				ui.Button(lang.T("重试")).Key("watch-news-retry").OnClick(func() {
 					a.askNews(a.symbol, true)
-				}
+					a.publishUI()
+				})
 			})
 			return
 		case st.err != "" && len(st.items) == 0:
-			ui.Column(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, st.err).FontSize(12).TextColor(k.downInk).FillWidth()
-				if ui.Button(c.Key("watch-news-retry"), lang.T("重试")).Clicked() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(10, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.Start)).Children(func() {
+				ui.Text(st.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.downInk), mygostyle.Width(mygostyle.Fill))
+				ui.Button(lang.T("重试")).Key("watch-news-retry").OnClick(func() {
 					a.askNews(a.symbol, true)
-				}
+					a.publishUI()
+				})
 			})
 			return
 		case st.loaded && len(st.items) == 0:
-			ui.Text(c, lang.T("暂无相关资讯")).FontSize(12).TextColor(t.TextMuted).Padding(10, 14)
+			ui.Text(lang.T("暂无相关资讯")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(10, 14))
 			return
 		}
 
 		if st.err != "" {
-			ui.Text(c, st.err).FontSize(11).TextColor(k.downInk).Padding(4, 14)
+			ui.Text(st.err).Style(mygostyle.FontSize(11), mygostyle.TextColor(k.downInk), mygostyle.Padding(4, 14))
 		}
 
 		limit := min(len(st.items), maxWatchNews)
@@ -169,23 +187,20 @@ func (a *application) watchNewsDetail(c *ui.Context, t *ui.Theme, k palette) {
 				tip = title
 			}
 			rowKey := "watch-news-" + strconv.Itoa(i) + "-" + item.ID
-			row := ui.Column(c.Key(rowKey)).FillWidth().Shrink(0).Padding(8, 14).Gap(4).
-				BorderWidth(0, 0, 1, 0).BorderColor(k.line.Alpha(0.6)).Cursor(ui.CursorPointer).
+			row := ui.Column().Key(rowKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(8, 14), mygostyle.Gap(4), mygostyle.BorderColor(k.line.Alpha(0.6)), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.BorderWidth(0, 0, 1, 0)).
 				Label(title).Tooltip(tip)
-			if row.Hovered() {
-				row.Background(k.hover)
-			}
+			row.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 			ts := formatNewsTime(item.PublishedAt, now)
-			if row.Children(func() {
-				ui.Text(c, title).FontSize(12.5).FontWeight(500).LineHeight(1.35).MaxLines(2).TextColor(k.text).FillWidth()
+			row.Children(func() {
+				ui.Text(title).Style(mygostyle.FontSize(12.5), mygostyle.FontWeight(500), mygostyle.LineHeight(1.35), mygostyle.MaxLines(2), mygostyle.TextColor(k.text), mygostyle.Width(mygostyle.Fill))
 				if ts != "" {
-					ui.Text(c, ts).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
+					ui.Text(ts).Style(mygostyle.FontSize(11), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 				}
-			}).Clicked() {
+			}).OnClick(func() {
 				if u := localizeNewsURL(item.URL, a.newsLang()); u != "" && a.openExternal != nil {
-					a.afterBuild(func() { _ = a.openExternal(u) })
+					_ = a.openExternal(u)
 				}
-			}
+			})
 		}
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
@@ -13,37 +14,37 @@ import (
 )
 
 type wavePalette struct {
-	wave       ui.Color
-	subwave    ui.Color
-	technical  ui.Color
-	pending    ui.Color
-	fib        ui.Color
-	goldenFill ui.Color
-	parent     ui.Color
-	boundLocal ui.Color
-	boundSuper ui.Color
-	breach     ui.Color
-	scenNormal ui.Color
-	scenAlt    ui.Color
-	scenBreak  ui.Color
+	wave       mygostyle.Color
+	subwave    mygostyle.Color
+	technical  mygostyle.Color
+	pending    mygostyle.Color
+	fib        mygostyle.Color
+	goldenFill mygostyle.Color
+	parent     mygostyle.Color
+	boundLocal mygostyle.Color
+	boundSuper mygostyle.Color
+	breach     mygostyle.Color
+	scenNormal mygostyle.Color
+	scenAlt    mygostyle.Color
+	scenBreak  mygostyle.Color
 }
 
 func wavePaletteFor(k palette, opacity float32) wavePalette {
 	op := min(max(opacity, 0.2), 1.0)
 	return wavePalette{
 		wave:       k.text.Alpha(0.72 * op),
-		subwave:    ui.Hex("#2962ff").Alpha(op),
+		subwave:    mygostyle.Hex("#2962ff").Alpha(op),
 		technical:  k.muted.Alpha(0.45 * op),
-		pending:    ui.Hex("#2962ff").Alpha(0.75 * op),
-		fib:        ui.Hex("#d97706").Alpha(0.85 * op),
-		goldenFill: ui.Hex("#f59e0b").Alpha(0.08 * op),
-		parent:     ui.Hex("#7e57c2").Alpha(0.55 * op),
-		boundLocal: ui.Hex("#ef5350").Alpha(0.85 * op),
-		boundSuper: ui.Hex("#f59e0b").Alpha(0.90 * op),
-		breach:     ui.Hex("#dc2626").Alpha(0.95 * op),
-		scenNormal: ui.Hex("#2962ff").Alpha(0.90 * op),
-		scenAlt:    ui.Hex("#f59e0b").Alpha(0.90 * op),
-		scenBreak:  ui.Hex("#ef5350").Alpha(0.90 * op),
+		pending:    mygostyle.Hex("#2962ff").Alpha(0.75 * op),
+		fib:        mygostyle.Hex("#d97706").Alpha(0.85 * op),
+		goldenFill: mygostyle.Hex("#f59e0b").Alpha(0.08 * op),
+		parent:     mygostyle.Hex("#7e57c2").Alpha(0.55 * op),
+		boundLocal: mygostyle.Hex("#ef5350").Alpha(0.85 * op),
+		boundSuper: mygostyle.Hex("#f59e0b").Alpha(0.90 * op),
+		breach:     mygostyle.Hex("#dc2626").Alpha(0.95 * op),
+		scenNormal: mygostyle.Hex("#2962ff").Alpha(0.90 * op),
+		scenAlt:    mygostyle.Hex("#f59e0b").Alpha(0.90 * op),
+		scenBreak:  mygostyle.Hex("#ef5350").Alpha(0.90 * op),
 	}
 }
 
@@ -71,7 +72,7 @@ func wavePointX(cv canvas, row *wave.LevelResult, pt wave.ChartPoint) (float32, 
 // defense boundaries, conditional scenario trajectories, and optional Auto Fibonacci.
 func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 	res, ok := a.displayWaveResult(s)
-	if !ok || waveReferenceOnly(s,res) {
+	if !ok || waveReferenceOnly(s, res) {
 		return
 	}
 	deg := a.selectedWaveDegree(res)
@@ -96,8 +97,8 @@ func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 	}
 	wp := wavePaletteFor(cv.k, opacity)
 	if _, hasChan := a.findVisibleChanSeries(); hasChan {
-		wp.subwave = ui.Hex("#14b8a6").Alpha(opacity)
-		wp.pending = ui.Hex("#14b8a6").Alpha(0.75 * opacity)
+		wp.subwave = mygostyle.Hex("#14b8a6").Alpha(opacity)
+		wp.pending = mygostyle.Hex("#14b8a6").Alpha(0.75 * opacity)
 	}
 	priceFmt := func(v float64) string { return formatPrice(v, a.chartDecimals(v)) }
 
@@ -147,7 +148,7 @@ func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 // drawAutoFib draws the standalone Auto Fibonacci indicator independently of Wave.
 func (a *application) drawAutoFib(cv canvas, ind *indicator, s *series) {
 	res, ok := a.displayWaveResult(s)
-	if !ok || waveReferenceOnly(s,res) {
+	if !ok || waveReferenceOnly(s, res) {
 		return
 	}
 	deg := a.selectedWaveDegree(res)
@@ -183,7 +184,7 @@ func (a *application) drawWaveSkeleton(cv canvas, row *wave.LevelResult, wp wave
 			}
 			my := cv.y(piece.Mark.Value)
 			sp := span(piece.Mark.Label, 11.5, wp.parent, 700)
-			tw, th := cv.p.MeasureText(0, sp)
+			tw, th := paintTextSize(cv.p, 0, sp)
 			boxW, boxH := tw+10, th+6
 			dy := float32(-28)
 			if piece.Mark.Kind < 0 {
@@ -205,14 +206,14 @@ func (a *application) drawWaveSkeleton(cv canvas, row *wave.LevelResult, wp wave
 			}
 			*occupied = append(*occupied, rect)
 			cv.p.Fill(rect, cv.k.bg.Alpha(0.86), 4)
-			cv.p.Stroke(rect, wp.parent, 4, 1)
+			cv.p.Border(rect, wp.parent, 1, 4)
 			cv.p.RichText(rect.X+5, rect.Y+3, 0, sp)
 		}
 	}
 }
 
 func (a *application) drawWaveSubwaves(cv canvas, row *wave.LevelResult, wp wavePalette, width float32, occupied *[]ui.Rect) {
-	drawSegments := func(pts []wave.ChartPoint, col ui.Color, w float32) {
+	drawSegments := func(pts []wave.ChartPoint, col mygostyle.Color, w float32) {
 		for i := 1; i < len(pts); i++ {
 			x0, ok0 := wavePointX(cv, row, pts[i-1])
 			x1, ok1 := wavePointX(cv, row, pts[i])
@@ -280,7 +281,7 @@ func (a *application) drawWaveSubwaves(cv canvas, row *wave.LevelResult, wp wave
 		cv.p.FillPath(dot.Circle(mx, my, 2.8), wp.subwave)
 
 		sp := span(m.Label, 11, wp.subwave, 700)
-		tw, th := cv.p.MeasureText(0, sp)
+		tw, th := paintTextSize(cv.p, 0, sp)
 		padW, padH := tw+6, th+2
 		dirSign := float32(1)
 		if m.Kind < 0 {
@@ -319,7 +320,7 @@ func (a *application) drawWaveScenarios(cv canvas, row *wave.LevelResult, wp wav
 	rightEdgeIdx := float32(n-1) + max(float32(3), a.view.offset)
 	step := max(float32(0.45), min(float32(1.4), (rightEdgeIdx-float32(n-1))/11.5))
 
-	colors := [3]ui.Color{wp.scenNormal, wp.scenAlt, wp.scenBreak}
+	colors := [3]mygostyle.Color{wp.scenNormal, wp.scenAlt, wp.scenBreak}
 	dateSlot := make(map[string]int, len(row.FutureDates))
 	for i, d := range row.FutureDates {
 		dateSlot[d] = i
@@ -346,7 +347,7 @@ func (a *application) drawWaveScenarios(cv canvas, row *wave.LevelResult, wp wav
 			endPrice := sc.Points[len(sc.Points)-1].Value
 			tagText := fmt.Sprintf("S%d %s", i+1, priceFmt(endPrice))
 			sp := span(tagText, 10, col, 600)
-			tw, th := cv.p.MeasureText(0, sp)
+			tw, th := paintTextSize(cv.p, 0, sp)
 			boxW, boxH := tw+6, th+4
 			minY := cv.r.Y + 48
 			boxX := min(prevX+4, cv.r.X+cv.r.W-boxW-4)
@@ -379,7 +380,7 @@ func (a *application) drawWaveScenarios(cv canvas, row *wave.LevelResult, wp wav
 			if !hit {
 				*occupied = append(*occupied, rect)
 				cv.p.Fill(rect, cv.k.bg.Alpha(0.88), 3)
-				cv.p.Stroke(rect, col.Alpha(0.75), 3, 1)
+				cv.p.Border(rect, col.Alpha(0.75), 1, 3)
 				cv.p.RichText(rect.X+3, rect.Y+2, 0, sp)
 			}
 		}
@@ -467,7 +468,7 @@ func (a *application) drawWaveFibRuler(
 	for _, item := range toLabel {
 		txt := fmt.Sprintf("Fib %.3f · %s", item.ratio, priceFmt(item.price))
 		sp := span(txt, 10, wp.fib, 500)
-		tw, th := cv.p.MeasureText(0, sp)
+		tw, th := paintTextSize(cv.p, 0, sp)
 		w, h := tw+10, th+4
 		lx := labelRight - w
 		if lx < left+8 {
@@ -547,7 +548,7 @@ func (a *application) drawWaveBounds(cv canvas, row *wave.LevelResult, wp wavePa
 
 		txt := fmt.Sprintf("%s %s", tagPrefix, priceFmt(g.price))
 		sp := span(txt, 10.5, col, 600)
-		tw, th := cv.p.MeasureText(0, sp)
+		tw, th := paintTextSize(cv.p, 0, sp)
 		w, h := tw+10, th+4
 		rect := ui.Rect{X: cv.r.X + 8, Y: by - h/2, W: w, H: h}
 		if rect.Y >= cv.r.Y+2 && rect.Y+rect.H <= cv.r.Y+cv.r.H-2 {
@@ -561,7 +562,7 @@ func (a *application) drawWaveBounds(cv canvas, row *wave.LevelResult, wp wavePa
 			if !hit {
 				*occupied = append(*occupied, rect)
 				cv.p.Fill(rect, cv.k.bg.Alpha(0.92), 3)
-				cv.p.Stroke(rect, col, 3, 1)
+				cv.p.Border(rect, col, 1, 3)
 				cv.p.RichText(rect.X+5, rect.Y+2, 0, sp)
 			}
 		}

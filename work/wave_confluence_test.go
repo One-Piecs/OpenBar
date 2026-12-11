@@ -239,7 +239,7 @@ func TestChanWaveConfluenceWeightsCausalityAndZeroChanMutation(t *testing.T) {
 }
 
 func TestWaveConfluencePanelAndBilingual(t *testing.T) {
-	a := withIndicators("chan", "wave")
+	a := withIndicators(forkChanKind, "wave")
 	a.set.Chart.WatchDetailH = 1200
 	a.set.WavePane = true
 	tt := newTester(a, true)
@@ -254,6 +254,7 @@ func TestWaveConfluencePanelAndBilingual(t *testing.T) {
 
 	lang.Set("en")
 	defer lang.Set("")
+	a.publishUI()
 	tt.Frame()
 	tt.Frame()
 

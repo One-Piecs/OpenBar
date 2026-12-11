@@ -7,7 +7,7 @@ import (
 )
 
 func TestChanVPVRAvoidance(t *testing.T) {
-	a := withIndicators("chan", "vpvr")
+	a := withIndicators(forkChanKind, "vpvr")
 	a.chanShowPlan = true
 	s := a.seriesFor(&a.indicators[0])
 	s.planReady = true
@@ -76,7 +76,7 @@ func TestChanAvoidsRightOverlayRegions(t *testing.T) {
 }
 
 func TestChanVPVRPreview(t *testing.T) {
-	a := withIndicators("chan", "vpvr")
+	a := withIndicators(forkChanKind, "vpvr")
 	a.set.Chart.WatchDetail = false
 	a.chanShowPlan = true
 	s := a.seriesFor(&a.indicators[0])
@@ -93,7 +93,7 @@ func TestChanVPVRPreview(t *testing.T) {
 }
 
 func TestChanReplayOverlayPreview(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.set.Chart.WatchDetail = false
 	a.chanShowPlan = true
 	a.replay.active = true

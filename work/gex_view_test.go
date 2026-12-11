@@ -72,7 +72,7 @@ func TestGEXPanel(t *testing.T) {
 		t.Fatalf("GEX open=%v fetches=%d, want open after one fetch", a.set.GEX, calls.Load())
 	}
 	tt.Frame()
-	if math.Abs(float64(areaW-a.area.W)-gexWidth) > 1.5 {
+	if math.Abs(float64(areaW-a.area.W)-gexWidth-panelGap) > 1.5 { // and the gap before it
 		t.Errorf("chart did not make room for the panel: %.1f -> %.1f", areaW, a.area.W)
 	}
 	k0 := math.Round(spot/1000) * 1000
@@ -87,7 +87,7 @@ func TestGEXPanel(t *testing.T) {
 	}
 
 	// The magnet's dashed line crosses the chart at its price.
-	tt.Move(1319, 819)
+	tt.MoveTo(testPoint(1319, 819))
 	tt.Frame()
 	yy := chartTop(a) + a.shown.y(k0, a.axis)
 	blue := func(c color.RGBA) bool { return int(c.B) > int(c.R)+80 && int(c.B) > int(c.G)+50 }
@@ -148,7 +148,7 @@ func TestGEXPanel(t *testing.T) {
 			t.Errorf("English GEX panel showed Chinese: %q", s)
 		}
 	}
-	ttEn.Move(1319, 819)
+	ttEn.MoveTo(testPoint(1319, 819))
 	ttEn.Frame()
 	shot(t, ttEn, "gex-light-en")
 }

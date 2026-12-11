@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/One-Piecs/longbridge-hub/v2 v2.3.6
 	github.com/coder/websocket v1.8.15
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.11
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.49.0
 	golang.org/x/text v0.43.0

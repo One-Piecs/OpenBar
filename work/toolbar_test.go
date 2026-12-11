@@ -90,7 +90,7 @@ func TestStarredIntervalsOnTheBar(t *testing.T) {
 		t.Fatalf("after a click on 30分: %s, menu open %v", a.interval, a.ivMenu)
 	}
 	// A window too narrow for the row folds it back into the menu.
-	tt.SetSize(700, 820)
+	tt.Resize(700, 820)
 	for range 8 {
 		tt.Frame()
 	}
@@ -109,34 +109,110 @@ func onBarName(name string) string { return lang.F("顶栏周期 %s", name) }
 // onBar is onBarName of iv.
 func onBar(iv interval) string { return onBarName(iv.name()) }
 
-
 func TestToolsMenuIndependentChanAndWaveDocks(t *testing.T) {
-	a := withIndicators("chan", "wave")
+	a := withIndicators(forkChanKind, "wave")
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.ChanPricePane, a.set.WavePane = false, false
 	a.set.ChanPriceBottom, a.set.WavePaneBottom = false, true
 	var chanParams []float64
 	for _, ind := range a.indicators {
-		if ind.Kind == "chan" { chanParams = slices.Clone(ind.Params) }
+		if ind.Kind == forkChanKind {
+			chanParams = slices.Clone(ind.Params)
+		}
 	}
-	if len(chanParams)==0 {t.Fatal("Chan indicator missing")}
+	if len(chanParams) == 0 {
+		t.Fatal("Chan indicator missing")
+	}
 	tt := ui.NewTester(a.render, 2200, 1000)
 	tt.SetTitleBar(ui.TitleBar{Height: tabBarHeight, Right: 138})
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "工具")
 	click(t, tt, "缠论价位面板")
-	if !a.chanRightDock() || a.set.WavePane || a.toolsMenu { t.Fatal("Chan tool did not open independently") }
+	if !a.chanRightDock() || a.set.WavePane || a.toolsMenu {
+		t.Fatal("Chan tool did not open independently")
+	}
 	click(t, tt, "工具")
 	click(t, tt, "波浪面板")
-	if !a.chanRightDock() || !a.waveBottomDock() || a.toolsMenu { t.Fatal("Wave tool did not preserve Chan and saved placement") }
-	saved:=loadSettings(a.file)
-	if !saved.ChanPricePane||!saved.WavePane||saved.ChanPriceBottom||!saved.WavePaneBottom{t.Fatal("tool toggles not saved")}
-	click(t,tt,"关闭缠论价位面板")
-	if a.set.ChanPricePane||!a.waveBottomDock(){t.Fatal("close affected Wave")}
-	click(t,tt,"关闭波浪面板")
-	if a.set.WavePane||!a.set.WavePaneBottom{t.Fatal("close changed Wave placement")}
-	for _,ind:=range a.indicators{
-		if ind.Kind=="chan"&&!slices.Equal(ind.Params,chanParams){t.Fatal("panel controls changed indicator parameters")}
+	if !a.chanRightDock() || !a.waveBottomDock() || a.toolsMenu {
+		t.Fatal("Wave tool did not preserve Chan and saved placement")
+	}
+	saved := loadSettings(a.file)
+	if !saved.ChanPricePane || !saved.WavePane || saved.ChanPriceBottom || !saved.WavePaneBottom {
+		t.Fatal("tool toggles not saved")
+	}
+	click(t, tt, "关闭缠论价位面板")
+	if a.set.ChanPricePane || !a.waveBottomDock() {
+		t.Fatal("close affected Wave")
+	}
+	click(t, tt, "关闭波浪面板")
+	if a.set.WavePane || !a.set.WavePaneBottom {
+		t.Fatal("close changed Wave placement")
+	}
+	for _, ind := range a.indicators {
+		if ind.Kind == forkChanKind && !slices.Equal(ind.Params, chanParams) {
+			t.Fatal("panel controls changed indicator parameters")
+		}
+	}
+}
+
+// TestIntervalRowHoldsStill: picking another bar size on the top bar's row
+// moves none of them, and the one shown is told by its ink alone, no band
+// under it.
+func TestIntervalRowHoldsStill(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	names := []string{"1分", "5分", "15分", "1小时", "4小时", "日线", "周线"}
+	where := func() []ui.Rect {
+		var out []ui.Rect
+		for _, n := range names {
+			r, ok := tt.Find(onBarName(n))
+			if !ok {
+				t.Fatalf("the row has no %s", n)
+			}
+			out = append(out, r)
+		}
+		return out
+	}
+	before := where()
+	click(t, tt, onBarName("5分"))
+	if a.interval != "5m" {
+		t.Fatalf("the bar size is %s after a click on 5分", a.interval)
+	}
+	for i, r := range where() {
+		if r != before[i] {
+			t.Errorf("%s went from %+v to %+v", names[i], before[i], r)
+		}
+	}
+	tt.MoveTo(testPoint(10, 400)) // no hover on the row
+	tt.Frame()
+	r, _ := tt.Find(onBarName("5分"))
+	if got, want := tt.Image().RGBAAt(int(r.X)+2, int(r.Y)+2), paletteFor(false).bg; !near8(got, want, 6) {
+		t.Errorf("the bar size shown sits on %v, not the bar's %v", got, want)
+	}
+}
+
+// TestToolbarHoldsAcrossTabs: going from tab to tab, the names of their
+// markets long and short, moves nothing on the bar after the name.
+func TestToolbarHoldsAcrossTabs(t *testing.T) {
+	a := testApp()
+	for _, s := range []string{"1000PEPEUSDT", "SOLUSDT"} {
+		a.addTab(tabSettings{Charts: []chartSettings{{Symbol: s, Interval: "1h"}}})
+	}
+	tt := newTester(a, false)
+	var first ui.Rect
+	for i := range 3 {
+		a.showTab(i)
+		tt.Frame()
+		tt.Frame()
+		r, ok := tt.Find(onBarName("1分"))
+		if !ok {
+			t.Fatalf("tab %d has no 1分 on the bar", i)
+		}
+		if i == 0 {
+			first = r
+		} else if r != first {
+			t.Errorf("on %s 1分 is at %+v, on the first tab at %+v", a.symbol, r, first)
+		}
 	}
 }

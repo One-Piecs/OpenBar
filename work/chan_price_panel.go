@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
@@ -54,76 +55,74 @@ func (a *application) chanPriceWidth() float32 {
 	return min(max(w, chanPriceMinW), a.chanPriceMaxWidth())
 }
 
-func (a *application) chanPriceSplitter(c *ui.Context, k palette, w float32) {
-	grip := ui.Box(c.Key("chan-price-splitter")).Absolute().Left(0).Top(0).Bottom(0).Width(5).Cursor(ui.CursorResizeColumn).
-		Label(lang.T("拖动调整缠论价位面板的宽度"))
-	if grip.Hovered() || grip.Dragging() {
-		grip.Children(func() { ui.Box(c).Width(3).FillHeight().Background(k.accent.Alpha(0.6)) })
-	}
-	if dx, _, ok := grip.Dragged(); ok && dx != 0 {
-		a.set.ChanPriceW = float64(min(max(w-dx, chanPriceMinW), a.chanPriceMaxWidth()))
-		c.Invalidate()
-	}
-	if _, _, ended := grip.DragEnded(); ended {
-		a.save()
-	}
-}
-
 func (a *application) toggleChanPricePane() {
 	a.set.ChanPricePane = !a.set.ChanPricePane
-	if !a.set.ChanPricePane { a.stopChanMonitor() }
+	if !a.set.ChanPricePane {
+		a.stopChanMonitor()
+	}
 	a.save()
 }
 
-func (a *application) chanPricePanel(c *ui.Context, t *ui.Theme, k palette) {
-	w := a.chanPriceWidth()
+func (a *application) chanPricePanel(t *ui.Theme, k palette) {
+	w := modelValue(a, a.chanPriceWidth)
 	bottom := a.set.ChanPriceBottom
-	panel := ui.Column(c.Key("chan-price-panel")).Shrink(0).Background(k.bg).BorderColor(k.line)
+	panel := ui.Column().Key("chan-price-panel").Style(s.NoShrink(true), s.Background(k.bg), s.BorderColor(k.line))
 	if bottom {
-		panel.FillWidth().Height(a.analysisDockHeight("chan")).BorderWidth(1, 0, 0, 0)
+		panel.Style(s.Width(s.Fill), s.Height(modelValue(a, func() float32 { return a.analysisDockHeight("chan") })), s.BorderWidth(1, 0, 0, 0))
 	} else {
-		panel.Width(w).FillHeight().BorderWidth(0, 0, 0, 1)
+		panel.Style(s.Width(w), s.Height(s.Fill), s.BorderWidth(0, 0, 0, 1))
 	}
 	panel.
 		Label(lang.T("缠论价位面板")).Children(func() {
-		ui.Row(c.Key("chan-price-header")).FillWidth().Height(36).Shrink(0).Padding(0, 8, 0, 12).Gap(6).
-			AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.line).Children(func() {
-			ui.Text(c, lang.T("缠论价位面板")).FontSize(13).FontWeight(600).TextColor(t.Text).Shrink(0).SingleLine()
-			ui.Text(c, a.orderBookSymbolName(a.symbol)).FontSize(11.5).TextColor(t.TextMuted).
-				Grow(1).MinWidth(0).SingleLine()
-			a.analysisDockPositionButton(c, t, k, "chan", bottom)
-			cls := ui.ButtonBase(c.Key("chan-price-close")).Size(24, 24).Shrink(0).Center().Radius(4).
-				Cursor(ui.CursorPointer).Label(lang.T("关闭缠论价位面板")).Tooltip(lang.T("关闭缠论价位面板"))
-			if cls.Hovered() {
-				cls.Background(k.hover)
-			}
-			cls.Children(func() { ui.Icon(c, clearIcon).Size(12, 12).TextColor(t.TextMuted) })
-			if cls.Clicked() {
+		ui.Row().Key("chan-price-header").Style(s.Width(s.Fill), s.Height(36), s.NoShrink(true), s.Padding(0, 8, 0, 12), s.Gap(6), s.Align(s.Center), s.BorderColor(k.line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(lang.T("缠论价位面板")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.SingleLine(true))
+			ui.Text(modelValue(a, func() string { return a.orderBookSymbolName(a.symbol) })).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			a.analysisDockPositionButton(t, k, "chan", bottom)
+			cls := ui.ButtonBase().Key("chan-price-close").Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T("关闭缠论价位面板")).Tooltip(lang.T("关闭缠论价位面板"))
+			cls.Style(s.Hover(s.Background(k.hover)))
+			cls.Children(func() {
+				ui.Icon(clearIcon).Style(s.Width(12), s.Height(12), s.TextColor(t.TextMuted))
+			})
+			cls.OnClick(func() {
 				a.toggleChanPricePane()
-				c.Invalidate()
+			})
+		})
+		type content struct {
+			cell *cell
+			show bool
+			page string
+		}
+		state := modelValue(a, func() content { return content{a.activeCell(), a.hasVisibleChanIndicator(), a.chanWorkspacePage.key()} })
+		ui.DynamicOn(state.Get, func(current content) {
+
+			if !a.hasVisibleChanIndicator() {
+				ui.Column().Key("chan-price-empty").Style(s.Grow(1), s.Width(s.Fill), s.Padding(24, 18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(lang.T("请为当前图表启用缠论指标")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.TextAlign(s.Center))
+				})
+			} else {
+				a.watchChanWorkspaceTabs(t, k)
+				// Per-page scroll identity avoids carrying a deep scroll offset into
+				// another page. The selected tab never owns the analysis state.
+				ui.ScrollView().Key("chan-price-scroll-"+a.chanWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+					ui.Dynamic(func() {
+						a.analysisRevision.Get()
+						if revision := current.cell.dataRevision; revision != nil {
+							revision.Get()
+						}
+						a.watchChanDetail(t, k, false)
+					})
+				})
 			}
 		})
-		if !a.hasVisibleChanIndicator() {
-			a.stopChanMonitor()
-			ui.Column(c.Key("chan-price-empty")).Grow(1).FillWidth().Padding(24, 18).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, lang.T("请为当前图表启用缠论指标")).FontSize(12.5).TextColor(t.TextMuted).TextAlign(ui.Center)
-			})
-		} else {
-			a.watchChanWorkspaceTabs(c,t,k)
-			// Per-page scroll identity avoids carrying a deep scroll offset into
-			// another page. The selected tab never owns the analysis state.
-			ui.Scroll(c.Key("chan-price-scroll-"+a.chanWorkspacePage.key())).Grow(1).FillWidth().MinHeight(0).Children(func() {
-				a.watchChanDetail(c, t, k, false)
-			})
-			// Drive the existing monitor once per visible dock frame, even
-			// when its controls are on a different page.
-			a.tickChanMonitor(c)
-		}
+
 		if bottom {
-			a.analysisDockSplitter(c, k, "chan")
+			a.analysisDockSplitter(k, "chan")
 		} else {
-			a.chanPriceSplitter(c, k, w)
+			grip := analysisSideSplitter(k, "chan-price-splitter", "拖动调整缠论价位面板的宽度")
+			onHandleDrag(grip, func(dx, _ float32) {
+				a.set.ChanPriceW = float64(min(max(w.Peek()-dx, chanPriceMinW), a.chanPriceMaxWidth()))
+				a.publishUI()
+			}, a.save, nil)
 		}
 	})
 }

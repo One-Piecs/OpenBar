@@ -2,11 +2,12 @@ package main
 
 import (
 	"candle/market"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // hubSessionColor returns the tint for a Longbridge Hub trading session label.
-func hubSessionColor(session string, dark bool) ui.Color {
+func hubSessionColor(session string, dark bool) s.Color {
 	switch session {
 	case "Pre":
 		return preColor.Alpha(0.07)
@@ -15,7 +16,7 @@ func hubSessionColor(session string, dark bool) ui.Color {
 	case "Overnight":
 		return overnightColor.Alpha(0.07)
 	}
-	return ui.Color{}
+	return s.Color{}
 }
 
 func hasExplicitSession(bars []market.Bar, from, to int) bool {
@@ -27,7 +28,7 @@ func hasExplicitSession(bars []market.Bar, from, to int) bool {
 	return false
 }
 
-func drawSessionBands(p *ui.Painter, plot ui.Rect, bars []market.Bar, from, to int, v view, n int, background ui.Color) {
+func drawSessionBands(p *ui.Painter, plot ui.Rect, bars []market.Bar, from, to int, v view, n int, background s.Color) {
 	dark := 299*int(background.R)+587*int(background.G)+114*int(background.B) < 128000
 	p.Clip(plot, 0, func() {
 		for i := from; i <= to; {

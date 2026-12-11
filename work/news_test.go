@@ -177,6 +177,7 @@ func TestWatchDetailNewsTab(t *testing.T) {
 
 	// 6. English mode: fetches lang=en and shows zero Chinese characters.
 	lang.Set("en")
+	a.publishUI()
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "News")
@@ -229,7 +230,7 @@ func TestWatchDetailQuoteStatsIndependentOfChanDock(t *testing.T) {
 	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
 
 	a := yahooApp("US:GOOGL", "15m", 900_000)
-	k, _ := kindOf("chan")
+	k, _ := kindOf(forkChanKind)
 	a.addIndicator(k)
 	last := a.bars[len(a.bars)-1].C
 	a.quotes["US:GOOGL"] = market.Ticker{Symbol: "US:GOOGL", Last: last, Open: last * 0.99}

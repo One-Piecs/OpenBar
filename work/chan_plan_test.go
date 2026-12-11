@@ -89,7 +89,7 @@ func TestChanPlansResumeRollingWindow(t *testing.T) {
 }
 
 func TestChanPlanControlsVisible(t *testing.T) {
-	a := withIndicators("chan")
+	a := withIndicators(forkChanKind)
 	a.bars = fakeBars(100, 60000)
 	ind := &a.indicators[0]
 	s := a.seriesFor(ind)
@@ -103,7 +103,7 @@ func TestChanPlanControlsVisible(t *testing.T) {
 	if _, ok := tt.Find("计划"); !ok {
 		t.Fatal("plan mode control missing")
 	}
-	a.chanShowPlan = true
+	click(t, tt, "计划")
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("做多"); !ok {
@@ -125,7 +125,7 @@ func newPlanTestApp(settingsFile, sym, iv string) *application {
 	a := newApplication(defaultSettings(), settingsFile, bin, func(f func()) { f() })
 	a.spawn = func(func()) {}
 	a.open(sym, iv)
-	k, _ := kindOf("chan")
+	k, _ := kindOf(forkChanKind)
 	a.addIndicator(k)
 	a.loading, a.atStart, a.stream = false, true, live
 	a.spawn = func(f func()) { f() }
@@ -134,7 +134,7 @@ func newPlanTestApp(settingsFile, sym, iv string) *application {
 
 func closedTestBars(n int, ivMs int64) []market.Bar {
 	bars := fakeBars(n, ivMs)
-	shift := int64(200) * ivMs
+	shift := bars[len(bars)-1].T - time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC).UnixMilli()
 	for i := range bars {
 		bars[i].T -= shift
 	}

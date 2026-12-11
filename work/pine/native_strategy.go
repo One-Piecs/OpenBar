@@ -5,8 +5,8 @@ import "candle/market"
 // NativeEntry is a model signal confirmed at the close of Bar. The common
 // strategy engine places the market order and frozen protective bracket.
 type NativeEntry struct {
-	Bar int
-	Side int
+	Bar          int
+	Side         int
 	Stop, Target float64
 }
 
@@ -16,7 +16,8 @@ func NewNativeBacktest(title, short string, cfg StrategyConfig, inputs []Input, 
 }
 
 func (s *Script) runNativeEntries(bars []market.Bar, inputs []float64, env Env) *Machine {
-	m := &Machine{s: s, bars: bars, n: len(bars), env: env, inputs: s.fitInputs(inputs)}
+	m := &Machine{s: s, bars: bars, n: len(bars), env: env}
+	m.setInputs(s, inputs)
 	st := newStrategyState(s.Strategy, len(bars))
 	m.strat = st
 	tick := m.tick()
@@ -40,11 +41,11 @@ func (s *Script) runNativeEntries(bars []market.Bar, inputs []float64, env Env) 
 				id = "Chan Short"
 			}
 			st.queueEntry(id, sig.Side, nan, nan, nan, "", i)
-			st.registerExit(exitOrder{id: id+" exit", fromEntry: id, stop: sig.Stop, limit: sig.Target,
+			st.registerExit(exitOrder{id: id + " exit", fromEntry: id, stop: sig.Stop, limit: sig.Target,
 				qty: nan, qtyPct: nan, profit: nan, loss: nan, trailPrice: nan, trailPoints: nan, trailOffset: nan, placedBar: i})
 		}
 		st.afterBar(i, bar, tick)
 	}
-	m.Strategy = st.finalize(bars, env)
+	m.Strategy = st.finalize(bars, env, nil, 0)
 	return m
 }

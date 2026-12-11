@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 )
@@ -77,6 +79,8 @@ type settings struct {
 	TextTool     string  `json:",omitempty"`
 	BrushTool    string  `json:",omitempty"`
 	FibTool      string  `json:",omitempty"`
+	LineTool     string  `json:",omitempty"`
+	ProjTool     string  `json:",omitempty"`
 	OrderBook    bool    `json:",omitempty"`
 	ChanPricePane bool   `json:",omitempty"` // docked Chan outlook and plans
 	ChanPriceW float64 `json:",omitempty"` // preferred width in DIPs; zero uses the original width
@@ -95,9 +99,10 @@ type settings struct {
 	WatchCols []watchColPref `json:",omitempty"`
 	// FavTools are the drawing tools on the bar of favorites, which floats
 	// over the chart, its top left FavX and FavY of the way across and down
-	// it; FavBar shows it.
+	// it, or with FavTop sits in the top bar; FavBar shows it.
 	FavTools   []string
 	FavBar     bool
+	FavTop     bool
 	FavX, FavY float64
 	// DrawTools shows the column of drawing tools left of the charts,
 	// switched by 画图 beside the market's name; it starts folded away.
@@ -120,8 +125,12 @@ type settings struct {
 	// FavIntervals are the bar sizes starred in the menu, the ones the top
 	// bar keeps a click away, in its order; CustomIntervals those of the
 	// user's own, typed over the chart, which the menu has too.
-	FavIntervals    []string
+	FavIntervals []string
+	// FavKinds are the indicators starred in their dialog, by key, its 收藏.
+	FavKinds        []string `json:",omitempty"`
 	CustomIntervals []string `json:",omitempty"`
+
+	ChanKindsMigrated bool `json:",omitempty"`
 	// Alerts are the price alerts, of every market: see alerts.go.
 	Alerts []priceAlert `json:",omitempty"`
 	// Notes are the per-symbol trade journal notes: see notes.go.
@@ -142,6 +151,11 @@ type settings struct {
 	// dragged, as a fraction of the room across and down the chart; the
 	// defaults (0.5, 1) dock it bottom-centre. See real_trading_view.go.
 	RealBarX, RealBarY float64
+	// PaperBarX, PaperBarY and ReplayBarX, ReplayBarY keep the paper
+	// trading and the replay bars where they were dragged, as fractions of
+	// the room the chart leaves them; (0.5, 1) docks them bottom-centre.
+	PaperBarX, PaperBarY   float64
+	ReplayBarX, ReplayBarY float64
 	// RealTagsHidden hides the chart's live order/PnL pills while keeping
 	// their price lines. The zero value keeps them visible for old settings.
 	RealTagsHidden bool `json:",omitempty"`
@@ -249,10 +263,16 @@ func defaultSettings() settings {
 		Paper:        paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
 		RealBarX:     0.5,
 		RealBarY:     1,
+		PaperBarX:    0.5,
+		PaperBarY:    1,
+		ReplayBarX:   0.5,
+		ReplayBarY:   1,
 		AutoTrade: autoTradeSettings{
 			SizeMode: "percent", SizePct: 0.5,
 		},
 		Wave:         defaultWavePrefs(),
+
+		ChanKindsMigrated: true,
 	}
 }
 
@@ -294,10 +314,16 @@ func loadSettings(file string) settings {
 func parseSettings(data []byte) settings {
 	saved := savedSettings{settings: defaultSettings()}
 	saved.Charts = nil
+	saved.ChanKindsMigrated = false
 	json.Unmarshal(data, &saved)
 	s := saved.settings
 	if len(s.Charts) == 0 {
 		s.Charts = []chartSettings{{Symbol: saved.Symbol, Interval: saved.Interval, Indicators: saved.Indicators}}
+	}
+	if !s.ChanKindsMigrated {
+		var legacy struct{ Wave json.RawMessage }
+		_ = json.Unmarshal(data, &legacy)
+		migrateChanKinds(&s, len(legacy.Wave) != 0)
 	}
 	s.Charts = s.Charts[:min(len(s.Charts), maxCells)]
 	for i := range s.Charts {
@@ -321,8 +347,9 @@ func parseSettings(data []byte) settings {
 		seen[k] = true
 		return drop
 	})
-	s.FavX, s.FavY = min(max(s.FavX, 0), 1), min(max(s.FavY, 0), 1)
-	s.RealBarX, s.RealBarY = min(max(s.RealBarX, 0), 1), min(max(s.RealBarY, 0), 1)
+	for _, f := range []*float64{&s.FavX, &s.FavY, &s.RealBarX, &s.RealBarY, &s.PaperBarX, &s.PaperBarY, &s.ReplayBarX, &s.ReplayBarY} {
+		*f = min(max(*f, 0), 1)
+	}
 	s.CustomIntervals = slices.DeleteFunc(s.CustomIntervals, func(k string) bool {
 		iv, ok := intervalOf(k)
 		return !ok || !iv.custom()
@@ -377,6 +404,8 @@ func (cs *chartSettings) fix() {
 	cs.Compares = fixCompares(cs.Compares, cs.Symbol)
 }
 
+var settingsJSON = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
 // saveSettings writes beside the file and renames over it, so a crash halfway
 // leaves the old one. An empty name saves nothing, for the tests. On Windows
 // an antivirus or a synced folder can hold the file a moment, failing the
@@ -393,18 +422,33 @@ func saveSettings(file string, s settings) error {
 		cs := s.Charts[min(max(s.Active, 0), len(s.Charts)-1)]
 		saved.Symbol, saved.Interval, saved.Indicators = cs.Symbol, cs.Interval, cs.Indicators
 	}
-	data, err := json.MarshalIndent(saved, "", "  ")
+	data, err := json.Marshal(saved)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(file, data)
+	buf := settingsJSON.Get().(*bytes.Buffer)
+	buf.Reset()
+	if err = json.Indent(buf, data, "", "  "); err == nil {
+		err = writeAtomic(file, buf.Bytes())
+	}
+	settingsJSON.Put(buf)
+	return err
 }
 
 // writeAtomic writes data beside file and renames it over file, tried a few
 // times as saveSettings says.
 func writeAtomic(file string, data []byte) error {
 	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	for wait := 10 * time.Millisecond; ; wait *= 2 {

@@ -25,7 +25,7 @@ func TestTransformedBarsKeepMarketSessions(t *testing.T) {
 }
 
 func TestChanAnalysisUsesRawBarsOnRenko(t *testing.T) {
-	a := withIndicators("chan", "ma")
+	a := withIndicators(forkChanKind, "ma")
 	a.interval = "1m"
 	a.bars = fakeBars(120, 60_000)
 	a.set.Chart.Type = "renko"

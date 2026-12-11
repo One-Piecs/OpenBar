@@ -42,11 +42,11 @@ func (a *application) activeChanForecastSide(f chanForecast) (chanForecastSide, 
 
 // syncChanSeries owns Chan's analysis, asynchronous plan and snapshot lifecycle.
 func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars []market.Bar) {
-	if k.key == "chan" {
+	if k.key == forkChanKind {
 		s.ensureChanState()
 		s.evidence = chanEvidence(bars, a.symbol, a.interval)
 	}
-	if k.key == "chan" && len(bars) >= 3 {
+	if k.key == forkChanKind && len(bars) >= 3 {
 		scope,source,basis:=a.chanMarketIdentity()
 		showVWAP := chanShowBreakoutVWAP(ind.Params)
 		planKey := a.chanPlanInputKey(bars,ind.Params[0]!=0,showVWAP)
@@ -217,18 +217,19 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					s.planKey = planKey
 					s.planBusy = false
 					s.planReady = true
+					a.repaintAnalysisResult(cell)
 					})
 				})
 			})
 		}
-	} else if k.key == "chan" {
+	} else if k.key == forkChanKind {
 		s.planReady = false
 		s.planKey = ""
 		s.higher = chanHigher{}
 		s.higherAsOf = 0
 		s.higherInput = nil
 	}
-	if k.key == "chan" {
+	if k.key == forkChanKind {
 		var firstTime int64
 		var lastBar, lastClosed market.Bar
 		if len(a.bars) > 0 {
