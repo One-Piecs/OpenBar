@@ -1186,7 +1186,9 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 }
 
 func (a *application) barFeed(sym string) market.Feed {
-	return intradayFeedOf(a.barFeedOf(sym), a.interval)
+	feed := a.barFeedOf(sym)
+	if a.cell == nil { return feed }
+	return intradayFeedOf(feed, a.interval)
 }
 
 func (a *application) barFeedOf(sym string) market.Feed {

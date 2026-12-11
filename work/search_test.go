@@ -91,6 +91,7 @@ func TestUSListIsKept(t *testing.T) {
 // futures and stocks among them come a moment after, in one request, and
 // Yahoo's search is not asked while Nasdaq's list is in.
 func TestSearchShowsAtOnce(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
 	prevUS, prevPrice := searchUSDelay, priceHitsDelay
 	searchUSDelay, priceHitsDelay = 20*time.Millisecond, 15*time.Millisecond
 	t.Cleanup(func() { searchUSDelay, priceHitsDelay = prevUS, prevPrice })

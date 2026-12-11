@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -22,15 +23,15 @@ import (
 func TestListedMarkets(t *testing.T) {
 	a := testApp()
 	for sym, want := range map[string]string{
-		"SSE:600795": "market.Eastmoney", "HKEX:HSI": "market.Eastmoney", "SZSE:399006": "market.Eastmoney",
+		"SSE:600795": "market.Longbridge", "HKEX:HSI": "market.Longbridge", "SZSE:399006": "market.Longbridge",
 		"KRX:000660": "market.Yahoo", "TSE:7203": "market.Yahoo", "TVC:NI225": "market.Yahoo", "CBOE:VIX": "market.Yahoo", "CME:NQ": "market.Yahoo", "BTCUSDT": "market.Binance", "BTCUSDT.P": "market.Perp",
 	} {
 		if got := fmt.Sprintf("%T", a.feedOf(sym)); got != want {
 			t.Errorf("%s from %s, want %s", sym, got, want)
 		}
 	}
-	if g := byFeed([]string{"SSE:600795", "BTCUSDT", "KRX:000660", "HKEX:HSI", "US:AAPL"}); len(g) != 3 ||
-		!slices.Equal(g[0], []string{"BTCUSDT"}) || !slices.Equal(g[1], []string{"KRX:000660", "US:AAPL"}) || !slices.Equal(g[2], []string{"SSE:600795", "HKEX:HSI"}) {
+	if g := byFeed([]string{"SSE:600795", "BTCUSDT", "KRX:000660", "HKEX:HSI", "US:AAPL"}); len(g) != 4 ||
+		!slices.Equal(g[0], []string{"BTCUSDT"}) || !slices.Equal(g[1], []string{"KRX:000660"}) || !slices.Equal(g[2], []string{"US:AAPL"}) || !slices.Equal(g[3], []string{"SSE:600795", "HKEX:HSI"}) {
 		t.Fatalf("by feed: %v", g)
 	}
 	for _, c := range []struct{ sym, section, venue, unit, after string }{
@@ -217,6 +218,7 @@ func TestForexOnTheChart(t *testing.T) {
 // finds shows under A股 with its name, and its price comes from Eastmoney,
 // not Yahoo.
 func TestSearchAsksEastmoneyForCodes(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
 	prevZh, prevPrice := searchZhDelay, priceHitsDelay
 	searchZhDelay, priceHitsDelay = 15*time.Millisecond, 15*time.Millisecond
 	t.Cleanup(func() { searchZhDelay, priceHitsDelay = prevZh, prevPrice })
@@ -268,6 +270,113 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 	}
 }
 
+func TestLongbridgeHubSettingsUI(t *testing.T) {
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_URL", "http://127.0.0.1:1")
+	t.Setenv("OPENBAR_LONGBRIDGE_HUB_TOKEN", "none")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/meta" || r.Header.Get("Authorization") != "Bearer my-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"ready":true,"status":"connected","authMode":"oauth","quoteLevel":"USAA:OpenAPI|USAA|Global|NBBO;USON:OpenAPI|USON|Global|LV1;HKAA:OpenAPI|HKAA|Mainland|LV2;SHAA:OpenAPI|SHAA|Mainland|LV1","packages":[{"key":"US_QBBO_OpenAPI","name":"纳斯达克 LV1","description":"美股实时一档含夜盘","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"},{"key":"HK_L2_Mainland_all_platforms","name":"港股 LV2","description":"港股实时十档","startAt":"2026-12-01T00:00:00Z","endAt":"2027-06-15T12:00:00Z"}]}`)
+	}))
+	defer srv.Close()
+
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	a.open("US:AAPL", "1h")
+	a.loading = false
+
+	openSettings(t, tt, "数据源")
+	for _, want := range []string{
+		"Longbridge Hub",
+		"优先使用 Longbridge Hub",
+		"启用 OAuth 内嵌服务（无需外部 longbridge-hub）",
+		"内嵌节点",
+		"OAuth 登录",
+		"登录 Longbridge OAuth",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing Data source Hub UI text %q", want)
+		}
+	}
+
+	a.set.HubURL = srv.URL
+	a.set.HubToken = "bad-token"
+	a.spawn = func(f func()) { f() }
+	click(t, tt, "测试并查询行情")
+	a.spawn = func(func()) {}
+	tt.Frame()
+	if !tt.HasText("查询失败") {
+		t.Fatal("expected failed Hub metadata query status")
+	}
+
+	a.set.HubToken = "my-token"
+	a.spawn = func(f func()) { f() }
+	click(t, tt, "测试并查询行情")
+	a.spawn = func(func()) {}
+	tt.Frame()
+	for _, want := range []string{
+		"已连接 · 手工配置（oauth）",
+		"支持市场",
+		"美股 · NBBO",
+		"美股夜盘 · LV1",
+		"港股 · LV2",
+		"A股 · LV1",
+		"已开通行情包",
+		"纳斯达克 LV1",
+		"美股实时一档含夜盘",
+		"有效期至 2027-06-15",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing queried Hub metadata text %q", want)
+		}
+	}
+
+	a.set.HubEmbeddedOff = true
+	a.set.HubRegion = "cn"
+	click(t, tt, "确认")
+	s := loadSettings(a.file)
+	if s.HubOff || s.HubURL != srv.URL || s.HubToken != "my-token" || !s.HubEmbeddedOff || s.HubRegion != "cn" {
+		t.Fatalf("saved Hub settings mismatch: %+v", s)
+	}
+	lb, ok := a.feedOf("US:AAPL").(market.Longbridge)
+	if !ok || lb.Resolver == nil {
+		t.Fatalf("unexpected feedOf after save: ok=%v feed=%+v", ok, a.feedOf("US:AAPL"))
+	}
+	ep, err := lb.ResolveMeta(t.Context())
+	if err != nil || ep.Source != market.LongbridgeSourceManual || ep.Base != srv.URL || ep.Token != "my-token" {
+		t.Fatalf("unexpected resolved endpoint after save: ep=%+v err=%v", ep, err)
+	}
+	if !a.loading {
+		t.Fatal("open US chart did not reload after saving Hub config")
+	}
+
+	openSettings(t, tt, "数据源")
+	a.set.HubOff = true
+	click(t, tt, "确认")
+	if !loadSettings(a.file).HubOff {
+		t.Fatal("expected HubOff persisted")
+	}
+	if got := fmt.Sprintf("%T", a.feedOf("US:AAPL")); got != "market.Yahoo" {
+		t.Fatalf("US feed with HubOff=%v, want market.Yahoo", got)
+	}
+	if got := fmt.Sprintf("%T", a.feedOf("SSE:600795")); got != "market.Eastmoney" {
+		t.Fatalf("CN feed with HubOff=%v, want market.Eastmoney", got)
+	}
+
+	openSettings(t, tt, "数据源")
+	a.set.HubURL = "http://127.0.0.1:9999"
+	a.set.HubOff = false
+	a.set.HubEmbeddedOff = false
+	a.set.HubRegion = ""
+	click(t, tt, "取消")
+	if a.set.HubURL != srv.URL || !a.set.HubOff || !a.set.HubEmbeddedOff || a.set.HubRegion != "cn" {
+		t.Fatalf("取消 left Hub settings dirty: %+v", a.set)
+	}
+}
+
 // An A share's days are 前复权 until 不复权 is picked on the top bar, which
 // loads them again as traded; on its hours both are greyed, and an index
 // has neither.
@@ -279,13 +388,13 @@ func TestAdjustButtons(t *testing.T) {
 	if _, ok := tt.Find("前复权"); !ok {
 		t.Fatal("no 前复权 on an A share's days")
 	}
-	if e := a.barFeed("SSE:600795").(market.Eastmoney); e.Raw || strings.HasSuffix(a.share.key, " raw") {
-		t.Fatalf("raw before 不复权 was picked: %v, feed %q", e.Raw, a.share.key)
+	if lb := a.barFeed("SSE:600795").(market.Longbridge); lb.Adjust != "forward" || lb.Fallback.(market.Eastmoney).Raw || strings.HasSuffix(a.share.key, " raw") {
+		t.Fatalf("unexpected forward-adjusted route: %+v, feed %q", lb, a.share.key)
 	}
 	gen := a.gen
 	click(t, tt, "不复权")
-	if e := a.barFeed("SSE:600795").(market.Eastmoney); !a.set.Unadjusted || a.gen == gen || !e.Raw || a.share.key != "SSE:600795 1d raw" {
-		t.Fatalf("不复权: set %v, reloaded %v, raw %v, feed %q", a.set.Unadjusted, a.gen != gen, e.Raw, a.share.key)
+	if lb := a.barFeed("SSE:600795").(market.Longbridge); !a.set.Unadjusted || a.gen == gen || lb.Adjust != "none" || !lb.Fallback.(market.Eastmoney).Raw || a.share.key != "SSE:600795 1d raw" {
+		t.Fatalf("不复权: set %v, reloaded %v, route %+v, feed %q", a.set.Unadjusted, a.gen != gen, lb, a.share.key)
 	}
 
 	a.open("SSE:600795", "1h")

@@ -458,6 +458,8 @@ func setupApp(t *testing.T) *application {
 		NoToast: true, NoDesktop: true, Webhook: "https://example.com/hook", WebhookErr: "HTTP 500", ExpiresAt: 1_900_000_000_000, Active: true}}
 	a.set.Notes = map[string][]chartNote{"BTCUSDT": {{ID: 4, Text: "等回踩", CreatedAt: 1}}}
 	a.set.TqUser, a.set.TqPass, a.set.LocalAPI = "a-user", "a-secret", true
+	a.set.HubURL, a.set.HubToken = "http://127.0.0.1:44130", "a-hub-secret"
+	a.set.HubEmbeddedOff, a.set.HubRegion = true, "cn"
 	return a
 }
 
@@ -486,13 +488,16 @@ func TestConfigBundleExportImport(t *testing.T) {
 	if data == nil {
 		t.Fatal("导出配置… saved nothing")
 	}
-	if strings.Contains(string(data), "a-secret") || strings.Contains(string(data), "a-user") {
-		t.Fatal("the bundle carries the 快期 login")
+	if strings.Contains(string(data), "a-secret") || strings.Contains(string(data), "a-user") ||
+		strings.Contains(string(data), "a-hub-secret") || strings.Contains(string(data), "http://127.0.0.1:44130") {
+		t.Fatal("the bundle carries the 快期 login or Longbridge Hub config")
 	}
 
 	b := testApp()
 	b.indDir, b.file = t.TempDir(), filepath.Join(t.TempDir(), "settings.json")
 	b.set.TqUser, b.set.TqPass = "b-user", "b-secret"
+	b.set.HubOff, b.set.HubURL, b.set.HubToken = true, "http://127.0.0.1:44131", "b-hub-secret"
+	b.set.HubEmbeddedOff, b.set.HubRegion = false, ""
 	b.syncer.openFile = func() ([]byte, error) { return data, nil }
 	click(t, syncPageOf(t, b), "导入配置…")
 	if b.dialog {
@@ -505,6 +510,9 @@ func TestConfigBundleExportImport(t *testing.T) {
 	}
 	if b.set.TqUser != "b-user" || b.set.TqPass != "b-secret" || b.set.LocalAPI {
 		t.Fatal("the import took the other machine's login or local API")
+	}
+	if !b.set.HubOff || b.set.HubURL != "http://127.0.0.1:44131" || b.set.HubToken != "b-hub-secret" || b.set.HubEmbeddedOff || b.set.HubRegion != "" {
+		t.Fatalf("the import took the other machine's Longbridge Hub config: %+v", b.set)
 	}
 	if _, err := os.Stat(filepath.Join(b.indDir, "Mine.pine")); err != nil {
 		t.Fatal("the script did not come along:", err)
