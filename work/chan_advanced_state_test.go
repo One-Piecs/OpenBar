@@ -109,3 +109,132 @@ func TestChanAdvancedStateParams(t *testing.T){
 	p[chanParamMomentum]=99
 	if _,ok:=chanAdvancedConfigForParams(p);ok{t.Fatal("invalid opt-in accepted")}
 }
+
+ 
+// Exercise the actual submit/spawn/post adapter without a network feed or a
+// physical UI. Rows are synthetic; this is not provider-closure evidence.
+func advancedAdapterFixture(t *testing.T) (*application, *cell, *series, *chanAdvancedRequest, *[]func(), *[]func()) {
+	t.Helper()
+	scope, bars, at, cfg := advancedStateFixture(t)
+	c := scope.Cell
+	c.symbol, c.interval = scope.Symbol, scope.Interval
+	params := make([]float64, chanParamCount)
+	params[chanParamEngine] = 1
+	params[chanParamDivergenceThreshold] = chanlun.DefaultDivergenceThreshold
+	cfg, ok := chanAdvancedConfigForParams(params)
+	if !ok {
+		t.Fatal("invalid adapter configuration")
+	}
+	s := &series{}
+	s.ensureChanState()
+	c.series = map[int64]*series{scope.IndicatorID: s}
+	c.indicators = []indicator{{ID: scope.IndicatorID, Kind: "chan", Params: params}}
+	c.share = &sharedFeed{}
+	// An unwrapped fixture starts with nil applied and published epochs.
+	workers, posts := []func(){}, []func(){}
+	a := &application{
+		cell: c, cells: []*cell{c},
+		spawn: func(f func()) { workers = append(workers, f) },
+		post: func(f func()) { posts = append(posts, f) },
+	}
+	t.Cleanup(func() { a.on(c, func() { a.cancelChanWork() }) })
+	return a, c, s, advancedStateRequest(t, scope, bars, at, cfg), &workers, &posts
+}
+
+func TestChanAdvancedAdapterRejectsLateCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		change func(*application, *cell, *series, *chanAdvancedRequest)
+	}{
+		{"published source not applied", func(a *application, c *cell, s *series, r *chanAdvancedRequest) {
+			c.share.marketSource.Store(&marketSourceEpoch{})
+		}},
+		{"applied source changed", func(a *application, c *cell, s *series, r *chanAdvancedRequest) {
+			c.marketSource = &marketSourceEpoch{}
+			c.share.marketSource.Store(c.marketSource)
+		}},
+		{"generation", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.gen++ }},
+		{"replay generation", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.analysisReplayGen++ }},
+		{"replay mode", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.replay.active = true }},
+		{"algorithm config", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.indicators[0].Params[chanParamMomentum] = 1 }},
+		{"Legacy selected", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.indicators[0].Params[chanParamEngine] = 0 }},
+		{"indicator deleted", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.indicators = nil }},
+		{"series replaced", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { c.series[r.key.Scope.IndicatorID] = &series{} }},
+		{"state detached", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { s.chanSeriesState = nil }},
+		{"cell deleted", func(a *application, c *cell, s *series, r *chanAdvancedRequest) {
+			other := &cell{}
+			a.cells, a.cell = []*cell{other}, other
+		}},
+		{"work cancelled", func(a *application, c *cell, s *series, r *chanAdvancedRequest) { a.cancelChanWork() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, c, s, r, workers, posts := advancedAdapterFixture(t)
+			a.submitChanAdvanced(s, r)
+			if len(*workers) != 1 || s.advanced == nil || s.advanced.active == nil {
+				t.Fatal("adapter did not start worker")
+			}
+			st := s.advanced
+			(*workers)[0]()
+			if len(*posts) != 1 || st.result != nil {
+				t.Fatal("worker bypassed UI post")
+			}
+			tc.change(a, c, s, r)
+			(*posts)[0]()
+			if st.result != nil || st.active != nil || st.pending != nil || st.hasDesired {
+				t.Fatal("late completion retained state")
+			}
+			if _, _, ok := st.visible(r.key); ok {
+				t.Fatal("late result visible")
+			}
+			if len(*workers) != 1 || len(*posts) != 1 {
+				t.Fatal("late completion scheduled more work")
+			}
+		})
+	}
+}
+
+func TestChanAdvancedAdapterLatestAndOwner(t *testing.T) {
+	a, c, s, r, workers, posts := advancedAdapterFixture(t)
+	other := &cell{}
+	a.cells = append(a.cells, other)
+	a.cell = other
+	a.submitChanAdvanced(s, r)
+	if len(*workers) != 0 || s.advanced != nil || other.chanWorkCtx != nil {
+		t.Fatal("request borrowed a different cell's work context")
+	}
+	a.cell = c
+	a.submitChanAdvanced(s, r)
+	if len(*workers) != 1 || c.chanWorkCtx == nil {
+		t.Fatal("owning cell did not start worker")
+	}
+	(*workers)[0]()
+	// Explicit new immutable input; this does not prove live revision admission.
+	bars := append([]market.Bar(nil), r.bars...)
+	bars[0].V++
+	revised := advancedStateRequest(t, r.key.Scope, bars, r.at, r.config)
+	a.submitChanAdvanced(s, revised)
+	if len(*workers) != 1 || s.advanced.pending == nil {
+		t.Fatal("revision did not coalesce")
+	}
+	// The callback must use the owning cell even when another cell is active.
+	a.active, a.cell = 1, other
+	(*posts)[0]()
+	if len(*workers) != 2 || s.advanced.result != nil || a.cell != other {
+		t.Fatal("obsolete completion published or lost pending/active cell")
+	}
+	(*workers)[1]()
+	if len(*posts) != 2 {
+		t.Fatal("latest worker did not post")
+	}
+	(*posts)[1]()
+	if _, _, ok := s.advanced.visible(revised.key); !ok || a.cell != other {
+		t.Fatal("latest result not accepted in owning cell")
+	}
+	if _, _, ok := s.advanced.visible(r.key); ok {
+		t.Fatal("old fingerprint displayed")
+	}
+	a.on(c, func() { a.submitChanAdvanced(s, nil) })
+	if s.advanced.result != nil || s.advanced.hasDesired {
+		t.Fatal("unavailable input retained result")
+	}
+}

@@ -170,6 +170,8 @@ func(a *application) submitChanAdvanced(s *series,r *chanAdvancedRequest){
 		if s.advanced!=nil{s.advanced.invalidate("no trusted input")}
 		return
 	}
+	// The work context is cell-owned; never borrow another cell's context.
+	if a.cell != r.key.Scope.Cell {return}
 	if !a.chanAdvancedContextCurrent(s,r.key){if s.advanced!=nil{s.advanced.invalidate("stale context")};return}
 	if s.advanced==nil{s.advanced=&chanAdvancedState{}}
 	if j:=s.advanced.offer(a.chanWorkContext(),r);j!=nil{a.runChanAdvanced(s,s.advanced,j)}
@@ -179,6 +181,8 @@ func(a *application) chanAdvancedContextCurrent(s *series,k chanAdvancedKey)bool
 	if c==nil||!slices.Contains(a.cells,c)||c.ctx!=nil&&c.ctx.Err()!=nil||
 		c.gen!=k.Scope.Generation||c.analysisReplayGen!=k.Scope.ReplayGeneration||
 		c.replay.active!=k.Scope.Replay||c.marketSource!=k.Scope.Epoch||
+		// A source token is published before its seed is applied on the UI thread.
+		c.share!=nil&&c.share.marketSource.Load()!=k.Scope.Epoch||
 		c.marketSource!=nil&&!c.marketSource.endpointCurrent()||
 		c.symbol!=k.Scope.Symbol||c.interval!=k.Scope.Interval||c.series[k.Scope.IndicatorID]!=s{return false}
 	for i:=range c.indicators{
@@ -202,7 +206,7 @@ func(a *application) runChanAdvanced(s *series,st *chanAdvancedState,j *chanAdva
 			a.on(c,func(){
 				// Validate desired context, not the stale active job key;
 				// a legitimate pending generation must still get its turn.
-				current:=st.hasDesired&&s.advanced==st&&a.chanAdvancedContextCurrent(s,st.desired)
+				current:=st.hasDesired&&s.chanSeriesState!=nil&&s.advanced==st&&a.chanAdvancedContextCurrent(s,st.desired)
 				if next:=st.finish(j,result,err,current);next!=nil{a.runChanAdvanced(s,st,next)}
 			})
 		})
