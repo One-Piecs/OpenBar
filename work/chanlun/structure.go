@@ -4,6 +4,7 @@ package chanlun
 
 import (
 	"math"
+	"sort"
 
 	"candle/market"
 )
@@ -16,24 +17,24 @@ type Point struct {
 type Range struct{ Low, High Point }
 type Pivot struct {
 	Point
-	Top bool
+	Top           bool
 	Merged, Known int
 }
 type Leg struct {
-	From, To Point
-	Span Range
-	Known int
+	From, To  Point
+	Span      Range
+	Known     int
 	Confirmed bool
 }
 type Zone struct {
-	Broken bool
-	Candidate *Point
+	Broken      bool
+	Candidate   *Point
 	First, Last int
-	Low, High float64
+	Low, High   float64
 }
 type Chart struct {
-	Pivots []Pivot
-	Pens, Segments []Leg
+	Pivots                 []Pivot
+	Pens, Segments         []Leg
 	PenZones, SegmentZones []Zone
 }
 
@@ -58,16 +59,28 @@ func chanTurn(a, b, c Range, top bool) bool {
 	}
 	return b.High.Price < min(a.High.Price, c.High.Price) && b.Low.Price < min(a.Low.Price, c.Low.Price)
 }
-func Fractals(bars []market.Bar) []Pivot {
-	type mergedBar struct {
-		Range
-		end int
-	}
-	var merged []mergedBar
+
+type chanMergedBar struct {
+	Range
+	end int
+}
+
+type chanFractalTailVersion struct {
+	count int
+	tail  chanMergedBar
+}
+
+// Preserve the original admission, merge direction and tie handling.
+// record observes the exact tail after each accepted raw bar.
+func chanMergeBars(bars []market.Bar, record func(int, chanMergedBar)) []chanMergedBar {
+	var merged []chanMergedBar
 	var firstClose float64
 	var prevTime int64
 	for i, b := range bars {
-		if !(b.L > 0 && b.L <= min(b.O, b.C) && b.H >= max(b.O, b.C) && b.V >= 0) || math.IsInf(b.H, 0) || math.IsInf(b.V, 0) || len(merged) > 0 && b.T <= prevTime {
+		if !(b.L > 0 && b.L <= min(b.O, b.C) &&
+			b.H >= max(b.O, b.C) && b.V >= 0) ||
+			math.IsInf(b.H, 0) || math.IsInf(b.V, 0) ||
+			len(merged) > 0 && b.T <= prevTime {
 			continue
 		}
 		prevTime = b.T
@@ -81,25 +94,97 @@ func Fractals(bars []market.Bar) []Pivot {
 			if n > 1 {
 				up = merged[n-1].High.Price > merged[n-2].High.Price
 			}
-			merged[n-1] = mergedBar{merged[n-1].merge(r, up), i}
+			merged[n-1] = chanMergedBar{merged[n-1].merge(r, up), i}
 		} else {
-			merged = append(merged, mergedBar{r, i})
+			merged = append(merged, chanMergedBar{r, i})
+		}
+		if record != nil {
+			record(len(merged), merged[len(merged)-1])
 		}
 	}
+	return merged
+}
+
+func chanMergedPivot(a, b, c chanMergedBar, i int) (Pivot, bool) {
+	top := chanTurn(a.Range, b.Range, c.Range, true)
+	if !top && !chanTurn(a.Range, b.Range, c.Range, false) {
+		return Pivot{}, false
+	}
+	p := b.Low
+	if top {
+		p = b.High
+	}
+	return Pivot{p, top, i, c.end}, true
+}
+
+func chanFractalsFromMerged(merged []chanMergedBar) []Pivot {
 	var fs []Pivot
 	for i := 1; i+1 < len(merged); i++ {
-		a, b, c := merged[i-1], merged[i], merged[i+1]
-		top := chanTurn(a.Range, b.Range, c.Range, true)
-		if !top && !chanTurn(a.Range, b.Range, c.Range, false) {
-			continue
+		if p, ok := chanMergedPivot(merged[i-1], merged[i], merged[i+1], i); ok {
+			fs = append(fs, p)
 		}
-		p := b.Low
-		if top {
-			p = b.High
-		}
-		fs = append(fs, Pivot{p, top, i, c.end})
 	}
 	return fs
+}
+
+func Fractals(bars []market.Bar) []Pivot {
+	return chanFractalsFromMerged(chanMergeBars(bars, nil))
+}
+
+// Immutable, analysis-local prefix index.
+// Historical tails are values, not aliases into the final merged slice.
+type chanFractalPrefixIndex struct {
+	merged []chanMergedBar
+	tails  []chanFractalTailVersion
+	pivots []Pivot
+}
+
+func newChanFractalPrefixIndex(bars []market.Bar) *chanFractalPrefixIndex {
+	idx := &chanFractalPrefixIndex{
+		tails: make([]chanFractalTailVersion, 0, len(bars)),
+	}
+	idx.merged = chanMergeBars(bars, func(n int, tail chanMergedBar) {
+		idx.tails = append(idx.tails, chanFractalTailVersion{n, tail})
+	})
+	idx.pivots = chanFractalsFromMerged(idx.merged)
+	return idx
+}
+
+// prefix returns exactly Fractals(bars[:k+1]) for a valid raw index k.
+// Only the pivot whose right neighbor is the historical tail can differ
+// from the corresponding finalized pivot sequence.
+func (idx *chanFractalPrefixIndex) prefix(k int) []Pivot {
+	j := sort.Search(len(idx.tails), func(i int) bool {
+		return idx.tails[i].tail.end > k
+	})
+	if j == 0 {
+		return nil
+	}
+	v := idx.tails[j-1]
+	n := v.count
+	if n < 3 {
+		return nil
+	}
+	stable := sort.Search(len(idx.pivots), func(i int) bool {
+		return idx.pivots[i].Merged >= n-2
+	})
+	p, ok := chanMergedPivot(
+		idx.merged[n-3], idx.merged[n-2], v.tail, n-2,
+	)
+	total := stable
+	if ok {
+		total++
+	}
+	if total == 0 {
+		return nil
+	}
+	// Independent ownership: no mutable slice aliases across snapshots.
+	out := make([]Pivot, total)
+	copy(out, idx.pivots[:stable])
+	if ok {
+		out[stable] = p
+	}
+	return out
 }
 func Pens(fs []Pivot, old bool) []Leg {
 	var pivots []Pivot
@@ -246,6 +331,7 @@ func chanDeveloping(lines []Leg, start int) Leg {
 	}
 	return Leg{lines[start].From, lines[best].To, chanExtent(lines[start : best+1]), lines[len(lines)-1].Known, false}
 }
+
 // confirmedLegRuns visits contiguous, alternating runs without allocating or
 // silently splicing across a provisional, malformed or disconnected member.
 // Raw bar indices are the engine's time identity.
@@ -253,7 +339,9 @@ func confirmedLegRuns(lines []Leg, visit func([]Leg)) {
 	start := -1
 	for i, l := range lines {
 		if !validConfirmedLeg(l) {
-			if start >= 0 { visit(lines[start:i]) }
+			if start >= 0 {
+				visit(lines[start:i])
+			}
 			start = -1
 			continue
 		}
@@ -261,30 +349,41 @@ func confirmedLegRuns(lines []Leg, visit func([]Leg)) {
 			visit(lines[start:i])
 			start = -1
 		}
-		if start < 0 { start = i }
+		if start < 0 {
+			start = i
+		}
 	}
-	if start >= 0 { visit(lines[start:]) }
+	if start >= 0 {
+		visit(lines[start:])
+	}
 }
 
 func validConfirmedLeg(l Leg) bool {
 	if !l.Confirmed || l.From.Index < 0 || l.From.Index >= l.To.Index || l.Known < l.To.Index ||
-		l.From.Price == l.To.Price { return false }
-	for _, p := range [...]Point{l.From, l.To, l.Span.Low, l.Span.High} {
-		if p.Index < l.From.Index || p.Index > l.To.Index || !Positive(p.Price) { return false }
+		l.From.Price == l.To.Price {
+		return false
 	}
-	return l.Span.Low.Price <= min(l.From.Price,l.To.Price) &&
-		l.Span.High.Price >= max(l.From.Price,l.To.Price)
+	for _, p := range [...]Point{l.From, l.To, l.Span.Low, l.Span.High} {
+		if p.Index < l.From.Index || p.Index > l.To.Index || !Positive(p.Price) {
+			return false
+		}
+	}
+	return l.Span.Low.Price <= min(l.From.Price, l.To.Price) &&
+		l.Span.High.Price >= max(l.From.Price, l.To.Price)
 }
 
-func connectedLegs(a,b Leg) bool {
-	return a.To == b.From && (a.To.Price>a.From.Price)!=(b.To.Price>b.From.Price) && a.Known<=b.Known
+func connectedLegs(a, b Leg) bool {
+	return a.To == b.From && (a.To.Price > a.From.Price) != (b.To.Price > b.From.Price) && a.Known <= b.Known
 }
 
 func Segments(lines []Leg) []Leg {
 	var out []Leg
 	first := true
 	confirmedLegRuns(lines, func(run []Leg) {
-		if first {out=segmentsRun(run);first=false}
+		if first {
+			out = segmentsRun(run)
+			first = false
+		}
 	})
 	return out
 }

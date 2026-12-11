@@ -70,3 +70,18 @@ The failure is concentrated in the dense-center fixture and reaches 2.7x the lim
 6. G8: real-device acceptance on macOS arm64 and Windows x64.
 
 M4 does not start, and no release is cut, until G0–G9 all pass. Minimal-intrusion scope is unchanged: this batch touches documentation only. No production code, test code, provider request, subscription, persistence, parameter index or CI workflow change. G9 gap remains the governing blocker.
+
+## G9 remediation slice 1 — reusable fractal prefix index
+
+`work/chanlun/structure.go` now exposes the merge stage (`chanMergeBars`), the pivot stage (`chanFractalsFromMerged`) and an immutable per-analysis prefix index, so `advancedProofContext.snapshot` no longer recomputes `Fractals` over the whole prefix for every probe. `Fractals` keeps its exact public behaviour.
+
+Measured on macOS arm64 / Go 1.27.4, `BenchmarkChanAdvancedProfileDense`, back-to-back A/B, 200 iterations each:
+
+| Version | ns/op | B/op | allocs/op |
+| --- | --- | --- | --- |
+| before | 4.62 / 5.07 ms | 7.34 MB | 11 716 |
+| after | **3.49 / 3.52 ms** | **5.91 MB** | 11 492 |
+
+Digests are unchanged, which is the guard that the optimisation did not move any identifier: `input=ff0c7436…`, `result=d4b63428…`. `go test ./chanlun` (reference/golden suites) and the full offline suite stay green.
+
+This does not by itself close G9: the failing sessions were 5.5–13.5 ms P95 and must be re-measured with the formal sampler before the gate verdict changes. G9 remains FAIL until that run passes.
