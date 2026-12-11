@@ -54,3 +54,43 @@ func TestChanAdvancedCachedAndUncachedCoreDependencies(t *testing.T){
 		}
 	}
 }
+
+
+func TestChanAdvancedEvidenceWireCache(t *testing.T){
+	// A real native structural candidate supplies the full zone and pen
+	// records; compare exact wire SHA against the pre-optimization typed
+	// JSON oracle, not just ID or rounded prices.
+	b,a:=m1OracleBars("trend_dense",360)
+	cfg:=DefaultAdvancedConfig()
+	id,e:=cfg.Identity();if e!=nil{t.Fatal(e)}
+	h,ok:=advancedHistogram(b);if !ok{t.Fatal("histogram")}
+	c:=make(advancedEvidenceEncodingCache)
+	count:=0
+	for _,n:=range []int{146,230,360}{
+		ch:=Analyze(b[:n],cfg.Old)
+		z:=advancedCenters(ch.Pens,ch.Segments,b[:n],id,cfg.ZoneMode)
+		for _,p:=range advancedB1Eligibility(b[:n],a[:n],ch.Pens,ch.Segments,z,h[:n],cfg){
+			want:=advancedEvidenceHash(p,ch,z,"")
+			if got:=advancedEvidenceHashCached(p,ch,z,"",c);got==""||got!=want{t.Fatalf("changed canonical evidence %s",got)}
+			count++
+			// Cache key must distinguish exact Known and span revisions.
+			revised:=ch
+			revised.Pens=append([]Leg(nil),ch.Pens...)
+			for i,l:=range revised.Pens{
+				if l.Confirmed&&l.Known<=p.KnownIndex{
+					revised.Pens[i].Span.High.Price+=.01
+					break
+				}
+			}
+			w:=advancedEvidenceHash(p,revised,z,"")
+			if g:=advancedEvidenceHashCached(p,revised,z,"",c);g!=w||g==want{t.Fatal("span revision reused stale evidence")}
+			// nil lists preserve wire null; unknown related anchor is rejected.
+			empty:=Chart{}
+			if g,w:=advancedEvidenceHashCached(p,empty,z,"",c),advancedEvidenceHash(p,empty,z,"");g!=w{t.Fatal("nil list wire mismatch")}
+			follow:=p;follow.RelatedBSP="anchor"
+			if g:=advancedEvidenceHashCached(follow,ch,z,"",c);g!=""{t.Fatal("missing anchor accepted")}
+			if g,w:=advancedEvidenceHashCached(follow,ch,z,"abc",c),advancedEvidenceHash(follow,ch,z,"abc");g!=w{t.Fatal("anchor wire mismatch")}
+		}
+	}
+	if count==0||len(c)==0{t.Fatal("vacuous cache test")}
+}

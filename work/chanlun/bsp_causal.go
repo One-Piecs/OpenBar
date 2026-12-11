@@ -1,6 +1,10 @@
 package chanlun
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"hash"
 	"sort"
 
 	"candle/market"
@@ -30,6 +34,7 @@ type advancedProofContext struct{
 	id AlgorithmIdentity
 	snapshots map[int]*advancedProofSnapshot
 	refs advancedLegRefCache // local to one AnalyzeAdvanced call
+	evidence advancedEvidenceEncodingCache // exact full Leg records, including Known
 	probes,limit int
 	limited bool
 }
@@ -51,7 +56,17 @@ func (c *advancedProofContext) snapshot(k int)*advancedProofSnapshot{
 // This is deliberately stricter than just equal ID or prices. No current
 // aggregate Known is part of the signature; dependency Known values ARE.
 // Extra historical revisions may cause a conservative candidate.
-func advancedEvidenceHash(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)string{
+type advancedEvidenceRecord struct{
+	Point BSP
+	Pens,Segments []Leg
+	Zones []ZoneMeta
+	Anchor string
+}
+
+// The previous typed JSON encoding remains the test oracle. Both encoders
+// use the identical field order and nil-list semantics. Do not narrow the
+// proof dependency domain to just the named member IDs.
+func advancedEvidenceRecordFor(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)(advancedEvidenceRecord,bool){
 	k:=p.KnownIndex
 	var pens,segments []Leg
 	for _,l:=range ch.Pens{if l.Confirmed&&l.Known<=k{pens=append(pens,l)}}
@@ -65,10 +80,56 @@ func advancedEvidenceHash(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)stri
 			deps=append(deps,z)
 		}
 	}
-	if !found||p.RelatedBSP!=""&&anchorHash==""{return ""}
+	if !found||p.RelatedBSP!=""&&anchorHash==""{return advancedEvidenceRecord{},false}
 	p.KnownIndex=0;p.KnownAt=0;p.ConfirmedIndex=-1;p.ConfirmedAt=0
 	p.Status="candidate";p.EvidenceHash="";p.ProofDiagnostic=""
-	return stableAdvancedHash(struct{Point BSP;Pens,Segments []Leg;Zones []ZoneMeta;Anchor string}{p,pens,segments,deps,anchorHash})
+	return advancedEvidenceRecord{p,pens,segments,deps,anchorHash},true
+}
+func advancedEvidenceHash(p BSP,ch Chart,zones []ZoneMeta,anchorHash string)string{
+	r,ok:=advancedEvidenceRecordFor(p,ch,zones,anchorHash)
+	if !ok{return ""}
+	return stableAdvancedHash(r)
+}
+
+// Exact canonical encoding of individual confirmed raw Leg values. Cache
+// includes full points, span, Known and confirmation, not merely LegID.
+// Its lifetime is one call, including all bounded historical snapshots.
+type advancedEvidenceEncodingCache map[Leg][]byte
+
+func advancedEvidenceJSON(v any)[]byte{
+	b,e:=json.Marshal(v)
+	if e!=nil{panic(e)}
+	return b
+}
+func (c advancedEvidenceEncodingCache) writeLegs(h hash.Hash,legs []Leg){
+	if legs==nil{h.Write([]byte("null"));return}
+	h.Write([]byte("["))
+	for i,l:=range legs{
+		if i!=0{h.Write([]byte(","))}
+		b,ok:=c[l]
+		if !ok{
+			b=advancedEvidenceJSON(l)
+			if c!=nil{c[l]=b}
+		}
+		h.Write(b)
+	}
+	h.Write([]byte("]"))
+}
+func advancedEvidenceHashCached(p BSP,ch Chart,zones []ZoneMeta,anchorHash string,c advancedEvidenceEncodingCache)string{
+	if c==nil{return advancedEvidenceHash(p,ch,zones,anchorHash)}
+	r,ok:=advancedEvidenceRecordFor(p,ch,zones,anchorHash)
+	if !ok{return ""}
+	// Stream exactly the previous JSON object bytes into SHA256. Reuse
+	// only immutable JSON fragments for equal Leg values; other fields
+	// still use encoding/json, including escaping, floats and nil slices.
+	h:=sha256.New()
+	h.Write([]byte(`{"Point":`));h.Write(advancedEvidenceJSON(r.Point))
+	h.Write([]byte(`,"Pens":`));c.writeLegs(h,r.Pens)
+	h.Write([]byte(`,"Segments":`));c.writeLegs(h,r.Segments)
+	h.Write([]byte(`,"Zones":`));h.Write(advancedEvidenceJSON(r.Zones))
+	h.Write([]byte(`,"Anchor":`));h.Write(advancedEvidenceJSON(r.Anchor))
+	h.Write([]byte("}"))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[]BSP{
@@ -90,7 +151,7 @@ func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[
 // reused between different snapshots, owners or Known boundaries.
 func (c *advancedProofContext) firstEvidence(s *advancedProofSnapshot,i int)BSP{
 	p:=&s.first[i]
-	if p.EvidenceHash=="" {p.EvidenceHash=advancedEvidenceHash(*p,s.chart,s.zones,"")}
+	if p.EvidenceHash=="" {p.EvidenceHash=advancedEvidenceHashCached(*p,s.chart,s.zones,"",c.evidence)}
 	return *p
 }
 func (c *advancedProofContext) matchFirstEvidence(p BSP,k int,s *advancedProofSnapshot)bool{
@@ -144,7 +205,7 @@ func (c *advancedProofContext) followEligibility(k int,s *advancedProofSnapshot)
 	s.follow=advancedFollowEligibilityCached(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.zones,anchors,c.cfg,c.refs)
 	for i:=range s.follow{
 		p:=&s.follow[i]
-		p.EvidenceHash=advancedEvidenceHash(*p,s.chart,s.zones,hashes[p.RelatedBSP])
+		p.EvidenceHash=advancedEvidenceHashCached(*p,s.chart,s.zones,hashes[p.RelatedBSP],c.evidence)
 	}
 	sort.Slice(s.follow,func(i,j int)bool{
 		a,b:=s.follow[i],s.follow[j]
@@ -168,6 +229,7 @@ func advancedCausalBSPCached(bars []market.Bar,at []int64,ch Chart,zones []ZoneM
 	s:=&advancedProofSnapshot{chart:ch,zones:zones}
 	c:=advancedProofContext{bars:bars,at:at,h:h,cfg:cfg,id:id,limit:max(0,limit),
 		snapshots:map[int]*advancedProofSnapshot{k:s},refs:refs}
+	if refs!=nil{c.evidence=make(advancedEvidenceEncodingCache)}
 	first,_:=c.proveFirst(k,s)
 	out:=append([]BSP(nil),first...)
 	follow,_:=c.followEligibility(k,s)

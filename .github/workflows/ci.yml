@@ -181,8 +181,10 @@ jobs:
           trap '(cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)' EXIT
           python3 tools/chanpy_matched_centers.py .chan-python-reference "$out/m1-matched-centers.json"
           python3 tools/chanpy_m1_raw.py .chan-python-reference "$out/m1-raw-reference.json"
+          matched_bsp_status=0
+          python3 tools/chanpy_m2_matched_bsp.py .chan-python-reference "$out/m2-matched-bsp.json" | tee "$out/m2-matched-bsp.log" || matched_bsp_status=$?
           test_status=0
-          (cd work && CHAN_ADVANCED_MATCHED_FIXTURE="$out/m1-matched-centers.json" CHAN_ADVANCED_RAW_FIXTURE="$out/m1-raw-reference.json" CHAN_ADVANCED_RAW_REPORT="$out/m1-raw-differences.json" CHAN_ADVANCED_RAW_AUDIT="$out/m1-raw-native-prefixes.json" CHAN_ADVANCED_CAUSAL_REPORT="$out/m1-first-visible.json" CHAN_ADVANCED_BSP_REPORT="$out/m2-bsp-prefix-evidence.json" go test -v -count=1 -run '^TestChanAdvanced' ./chanlun) | tee "$out/m1-core-tests.log" || test_status=$?
+          (cd work && CHAN_ADVANCED_MATCHED_FIXTURE="$out/m1-matched-centers.json" CHAN_ADVANCED_MATCHED_BSP_FIXTURE="$out/m2-matched-bsp.json" CHAN_ADVANCED_RAW_FIXTURE="$out/m1-raw-reference.json" CHAN_ADVANCED_RAW_REPORT="$out/m1-raw-differences.json" CHAN_ADVANCED_RAW_AUDIT="$out/m1-raw-native-prefixes.json" CHAN_ADVANCED_CAUSAL_REPORT="$out/m1-first-visible.json" CHAN_ADVANCED_BSP_REPORT="$out/m2-bsp-prefix-evidence.json" go test -v -count=1 -run '^TestChanAdvanced' ./chanlun) | tee "$out/m1-core-tests.log" || test_status=$?
           ref_status=0
           python3 tools/chanpy_m2_bsp_raw.py .chan-python-reference "$out/m2-bsp-prefix-evidence.json" "$out/m2-bsp-raw-reference.json" || ref_status=$?
           perf_status=0
@@ -207,8 +209,8 @@ jobs:
               profile_status=1
             fi
           done
-          if [ "$test_status" -ne 0 ] || [ "$ref_status" -ne 0 ] || [ "$perf_status" -ne 0 ] || [ "$profile_status" -ne 0 ] || [ "$equivalence_status" -ne 0 ]; then
-            echo "Required evidence steps: tests=$test_status raw_reference=$ref_status preliminary=$perf_status profile=$profile_status equivalence=$equivalence_status"
+          if [ "$test_status" -ne 0 ] || [ "$ref_status" -ne 0 ] || [ "$perf_status" -ne 0 ] || [ "$profile_status" -ne 0 ] || [ "$equivalence_status" -ne 0 ] || [ "$matched_bsp_status" -ne 0 ]; then
+            echo "Required evidence steps: tests=$test_status raw_reference=$ref_status preliminary=$perf_status profile=$profile_status equivalence=$equivalence_status matched_bsp=$matched_bsp_status"
             exit 1
           fi
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
