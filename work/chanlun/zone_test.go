@@ -117,7 +117,9 @@ func TestChanAdvancedZoneProjectionAndPrefix(t *testing.T) {
 			legacy:=Analyze(b,old)
 			if !reflect.DeepEqual(full.Chart.Pivots,legacy.Pivots)||!reflect.DeepEqual(full.Chart.Pens,legacy.Pens)||
 				!reflect.DeepEqual(full.Chart.Segments,legacy.Segments)||!reflect.DeepEqual(full.Chart.SegmentZones,legacy.SegmentZones){t.Fatal("base projection changed")}
-			if len(full.BSPs)!=0||len(full.Chart.PenZones)!=len(full.Zones){t.Fatal("unexpected result contract")}
+			if len(full.Chart.PenZones)!=len(full.Zones){t.Fatal("unexpected result contract")}
+			for _,z:=range full.Chart.PenZones{if z.Candidate!=nil{t.Fatal("Advanced BSP leaked into Legacy Zone.Candidate")}}
+			for _,p:=range full.BSPs{if p.Status=="confirmed"&&(p.ConfirmedIndex<p.KnownIndex||p.ConfirmedAt>full.AsOf){t.Fatal("invalid BSP time")}}
 			seen:=map[string]ZoneMeta{}
 			for n:=1;n<=len(b);n++{
 				got,e:=AnalyzeAdvanced(b[:n],a[:n],cfg);if e!=nil{t.Fatal(e)}

@@ -36,7 +36,7 @@ func TestChanAdvancedMomentumPythonReference(t *testing.T){
 	}
 	if e=json.Unmarshal(raw,&d);e!=nil{t.Fatal(e)}
 	if d.ReferenceCommit!="7d123abd085e00a2949667d5fe6abfe4f6c934d7"||len(d.Cases)!=10{t.Fatal("wrong reference manifest")}
-	hcount,mcount,fullcount,warmcount,peakDiff:=0,0,0,0,0
+	hcount,mcount,fullcount,warmcount,peakDiff,peakFloor,peakOther:=0,0,0,0,0,0,0
 	for _,c:=range d.Cases{
 		b:=make([]market.Bar,len(c.Bars))
 		for i,x:=range c.Bars{b[i].C=x.C}
@@ -58,12 +58,18 @@ func TestChanAdvancedMomentumPythonReference(t *testing.T){
 						ref,ok:=x.ReferenceMetrics["full_area"];if !ok||!m1PriceEqual(got+1e-7,ref){t.Fatalf("Python FULL_AREA floor mapping %g != %g",got+1e-7,ref)}
 						fullcount++
 					}
-					if mode==MomentumPeak&&!m1PriceEqual(got,x.ReferenceMetrics["peak"]){peakDiff++}
+					if mode==MomentumPeak&&!m1PriceEqual(got,x.ReferenceMetrics["peak"]){
+						peakDiff++
+						if m1PriceEqual(max(got,1e-7),x.ReferenceMetrics["peak"]){peakFloor++}else{
+							peakOther++
+							t.Errorf("unclassified PEAK mapping %s prefix=%d endpoints=%d..%d actual=%g python=%g",c.Name,p.N,l.From.Index,l.To.Index,got,x.ReferenceMetrics["peak"])
+						}
+					}
 				}
 				if l.From.Index>=34{warmcount++}
 			}
 		}
 	}
 	if hcount==0||mcount==0||fullcount==0||warmcount==0{t.Fatal("vacuous metric reference")}
-	t.Logf("M2 metric reference H=%d endpoint metrics=%d Python FULL_AREA floor=%d warmup-eligible legs=%d Python PEAK mapped differences=%d",hcount,mcount,fullcount,warmcount,peakDiff)
+	t.Logf("M2 metric reference H=%d endpoint metrics=%d Python FULL_AREA floor=%d warmup-eligible legs=%d Python PEAK mapped differences=%d floor=%d unclassified=%d",hcount,mcount,fullcount,warmcount,peakDiff,peakFloor,peakOther)
 }

@@ -37,6 +37,8 @@ type BSP struct {
 	LegID, ZoneID, RelatedBSP string
 	OwnerID string
 	EvidenceLegIDs []string
+	EvidenceHash string // exact dependency snapshot, independent of confirmation status
+	ProofDiagnostic string // empty only when causal proof passed
 	ZoneSeedIDs []string // frozen anchor/target seed evidence
 	ZoneZD, ZoneZG float64
 	RatioKind string // momentum_ratio, retrace_ratio, or empty
@@ -49,7 +51,7 @@ type BSP struct {
 }
 
 // AdvancedResult is a display-only snapshot, never assigned to the original
-// series structure/bias/divergence state. M1 produces centers only.
+// series structure/bias/divergence state. No application wiring in M2.
 type AdvancedResult struct {
 	Identity AlgorithmIdentity
 	Chart Chart
@@ -83,7 +85,8 @@ func validAdvancedBar(b market.Bar) bool {
 // application (M3). Do not infer exchange gaps or closure from wall time here.
 // A caller must not pass data across an unverified gap. The core rejects
 // invalid rows/availability rather than silently joining or sorting them.
-// M1 returns a center-only result; no BSP or historical ConfirmedAt claims.
+// Historical BSPs require exact dependency evidence at a bounded target prefix.
+// If that cannot be proved, keep the eligibility record as candidate.
 func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig) (AdvancedResult,error) {
 	id,err:=cfg.Identity()
 	if err!=nil {return AdvancedResult{},err}
@@ -102,7 +105,8 @@ func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig)
 		ch.PenZones=append(ch.PenZones,Zone{First:z.FirstLeg.From,Last:z.LastLeg.To,
 			Low:z.ZD,High:z.ZG,Broken:z.State=="closed"&&z.Exit!=nil})
 	}
-	return AdvancedResult{Identity:id,Chart:ch,Zones:zones,Status:"centers_ready",
+	points,diagnostic:=advancedCausalBSP(bars,availableAt,ch,zones,cfg,id)
+	return AdvancedResult{Identity:id,Chart:ch,Zones:zones,BSPs:points,Status:"core_ready",Diagnostic:diagnostic,
 		AsOf:availableAt[len(availableAt)-1],
 		InputFingerprint:stableAdvancedHash(struct{Bars []market.Bar; AvailableAt []int64}{bars,availableAt})},nil
 }

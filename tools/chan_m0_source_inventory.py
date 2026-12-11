@@ -34,7 +34,8 @@ def main():
                "work/chanlun/zone_raw_reference_test.go", "work/chanlun/momentum.go",
                "work/chanlun/momentum_test.go", "work/chanlun/momentum_reference_test.go",
                "work/chanlun/bsp.go", "work/chanlun/bsp_test.go",
-               "work/chanlun/bsp_follow.go", "work/chanlun/bsp_follow_test.go"}
+               "work/chanlun/bsp_follow.go", "work/chanlun/bsp_follow_test.go",
+               "work/chanlun/bsp_causal.go", "work/chanlun/bsp_causal_test.go"}
     unexpected = sorted(set(changed) - allowed)
     if unexpected:
         raise SystemExit("unexpected M0 work tree changes: " + str(unexpected))
