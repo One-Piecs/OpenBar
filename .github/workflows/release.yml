@@ -1,111 +1,322 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Tag to build and release (e.g. v0.12.14)"
-        required: true
+      version:
+        description: Optional fork version (upstream.YYYYMMDDHHMM)
+        required: false
+        default: ""
         type: string
+      publish:
+        description: Publish as Latest only after manual acceptance
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  preflight:
-    name: Preflight
+  release:
+    name: Build, sign, and release
+    if: github.ref_name == 'longbridge'
     runs-on: ubuntu-latest
-    outputs:
-      has_key: ${{ steps.check.outputs.has_key }}
     steps:
-      - id: check
-        env:
-          KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "has_key=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::MYGO_UPDATER_PRIVATE_KEY secret is not configured; skipping cloud release (use 'openbar-release cut <ver> -mode local' or add the secret to enable tag-triggered releases)."
-          else
-            echo "has_key=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  build:
-    name: Build (${{ matrix.platform }})
-    needs: preflight
-    if: needs.preflight.outputs.has_key == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: macos-15
-            platform: darwin/arm64
-            slug: darwin-arm64
-          - os: ubuntu-latest
-            platform: windows/amd64
-            slug: windows-amd64
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
-
-      - uses: actions/setup-go@v5
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
         with:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
-
-      - name: Run offline tests
-        working-directory: work
-        run: go test -count=1 ./...
-
-      - name: Install pinned mygo CLI
-        run: go install github.com/egoist/mygo/cmd/mygo@v0.11.1
-
-      - name: Build signed artifacts
+      - name: Require successful migration CI on exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/longbridge-migration.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.total_count' | grep -E '^[1-9][0-9]*$'
+      - name: Verify update signing secret
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: go run tools/release.go build -platform ${{ matrix.platform }} -out outputs
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ matrix.slug }}
-          path: outputs/release/*
-          retention-days: 1
-
-  publish:
-    name: Publish GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref }}
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: work/go.mod
-          cache-dependency-path: work/go.sum
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: outputs/release
-
-      - name: Verify required release assets
-        run: |
-          ls -la outputs/release
-          test -f outputs/release/update-darwin-arm64.json
-          test -f outputs/release/update-windows-amd64.json
-          ls outputs/release/OpenBar-v*-macos-arm64.dmg
-          ls outputs/release/OpenBar-v*-windows-x64.zip
-          test -f outputs/release/OpenBar.exe
-
-      - name: Upload concurrently and publish
+        run: test -n "$MYGO_UPDATER_PRIVATE_KEY"
+      - name: Resolve version and release notes
+        id: meta
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: go run tools/release.go upload -out outputs -publish
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          base=$(python3 -c 'import json; print(".".join(json.load(open("work/mygo.json"))["version"].split(".")[:3]))')
+          version="${INPUT_VERSION:-$base.$(TZ=Asia/Shanghai date '+%Y%m%d%H%M')}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{12}$ ]] && [[ "$version" == "$base".* ]] || { echo "Invalid fork version"; exit 1; }
+          tag="v$version"
+          test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+          python3 - "$version" "$base" "$RUNNER_TEMP/release-notes.md" <<'PY'
+          import json, pathlib, sys
+          version, base, notes_path = sys.argv[1:]
+          p = pathlib.Path("work/mygo.json")
+          cfg = json.loads(p.read_text())
+          cfg["version"] = version
+          p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+          p = pathlib.Path("CHANGELOG.fork.md")
+          lines = p.read_text().splitlines()
+          idx = next((i for i, line in enumerate(lines) if line.startswith("## 未发布")), None)
+          if idx is None:
+              raise SystemExit("missing unreleased fork notes")
+          end = next((i for i in range(idx+1, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[idx+1:end]).strip()
+          if not notes:
+              raise SystemExit("empty fork release notes")
+          lines[idx] = f"## {version} (基于上游 v{base})"
+          p.write_text("\n".join(lines) + "\n")
+          pathlib.Path(notes_path).write_text(notes + "\n")
+          PY
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "publish=${INPUT_PUBLISH:-false}"
+            echo "needs_commit=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux test and packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          packages=(
+            libpangocairo-1.0-0 libcairo2 libfontconfig1 libpangoft2-1.0-0 libharfbuzz0b \
+            fonts-dejavu-core fonts-noto-cjk zip
+          )
+          missing=()
+          for package in "${packages[@]}"; do
+            if [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" != "install ok installed" ]; then
+              missing+=("$package")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${missing[@]}"
+          else
+            echo "Linux test and packaging dependencies are already installed"
+          fi
+
+      - name: Market and upstream correctness gate
+        working-directory: work
+        run: |
+          go vet ./...
+          go test -race -count=1 ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+          go test -count=1 -run '^(TestMarket|TestLongbridgeIntraday|TestChan)' .
+
+      - name: Build signed macOS and Windows bundles in parallel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cleanup() {
+            rm -f work/resources/windows-amd64/Candle.exe
+            rmdir work/resources/windows-amd64 2>/dev/null || true
+            rmdir work/resources 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          mkdir -p work/resources/windows-amd64
+          (
+            cd work
+            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+          )
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+
+      - name: Package release assets and validate update manifests
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          DARWIN_DIR="outputs/darwin-arm64"
+          WIN_DIR="outputs/windows-amd64"
+          RELEASE_DIR="outputs/release"
+          rm -rf "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR"
+
+          MACOS_PKG=""
+          DMG_SRC="${DARWIN_DIR}/openbar-${VERSION}-arm64.dmg"
+          if [ -f "$DMG_SRC" ]; then
+            MACOS_PKG="${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.dmg"
+            cp "$DMG_SRC" "$MACOS_PKG"
+          else
+            MACOS_APP="${DARWIN_DIR}/OpenBar.app"
+            if [ ! -d "$MACOS_APP" ]; then
+              echo "::error::Expected macOS bundle not found: ${MACOS_APP}"
+              exit 1
+            fi
+            MACOS_ZIP="${PWD}/${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.zip"
+            (cd "$DARWIN_DIR" && zip -qry --symlinks "$MACOS_ZIP" OpenBar.app)
+            MACOS_PKG="${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.zip"
+          fi
+
+          WIN_EXE="${WIN_DIR}/OpenBar.exe"
+          if [ ! -f "$WIN_EXE" ]; then
+            echo "::error::Expected Windows executable not found: ${WIN_EXE}"
+            exit 1
+          fi
+
+          ZIP_STAGE="${RUNNER_TEMP}/winzip"
+          rm -rf "$ZIP_STAGE"
+          mkdir -p "${ZIP_STAGE}/OpenBar"
+          cp "$WIN_EXE" "${ZIP_STAGE}/OpenBar/OpenBar.exe"
+          cp LICENSE "${ZIP_STAGE}/OpenBar/LICENSE"
+          cp -R licenses "${ZIP_STAGE}/OpenBar/licenses"
+          WIN_ZIP="${PWD}/${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
+          (cd "$ZIP_STAGE" && zip -qr "$WIN_ZIP" OpenBar)
+
+          DARWIN_TAR="${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
+          WIN_TAR="${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
+          DARWIN_MANIFEST="${DARWIN_DIR}/update-darwin-arm64.json"
+          WIN_MANIFEST="${WIN_DIR}/update-windows-amd64.json"
+
+          for req in "$DARWIN_TAR" "$WIN_TAR" "$DARWIN_MANIFEST" "$WIN_MANIFEST"; do
+            if [ ! -f "$req" ]; then
+              echo "::error::Expected build artifact not found: ${req}"
+              exit 1
+            fi
+          done
+
+          python3 - "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$DARWIN_MANIFEST" "$WIN_MANIFEST" <<'PY'
+          import json, pathlib, sys
+          version, repo, tag = sys.argv[1], sys.argv[2], sys.argv[3]
+          expected_prefix = f"https://github.com/{repo}/releases/download/{tag}/"
+          for mpath in sys.argv[4:]:
+              data = json.loads(pathlib.Path(mpath).read_text(encoding="utf-8"))
+              if data.get("version") != version:
+                  raise SystemExit(f"{mpath}: version={data.get('version')!r}, want {version!r}")
+              if not str(data.get("notes", "")).strip():
+                  raise SystemExit(f"{mpath}: empty release notes")
+              if not str(data.get("signature", "")).strip():
+                  raise SystemExit(f"{mpath}: missing signature")
+              if int(data.get("size", 0)) <= 0:
+                  raise SystemExit(f"{mpath}: invalid size {data.get('size')!r}")
+              if not str(data.get("url", "")).startswith(expected_prefix):
+                  raise SystemExit(f"{mpath}: url={data.get('url')!r} does not start with {expected_prefix!r}")
+          PY
+
+          ASSET_FILES=(
+            "$MACOS_PKG"
+            "$DARWIN_TAR"
+            "$WIN_ZIP"
+            "$WIN_EXE"
+            "$WIN_TAR"
+          )
+          if [ -f "${DARWIN_DIR}/install.sh" ]; then
+            ASSET_FILES+=("${DARWIN_DIR}/install.sh")
+          fi
+          for d in "${DARWIN_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+            if [ -f "$d" ]; then
+              ASSET_FILES+=("$d")
+            fi
+          done
+
+          SHA_FILE="${RELEASE_DIR}/SHA256SUMS"
+          python3 - "$SHA_FILE" "${ASSET_FILES[@]}" <<'PY'
+          import hashlib, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          rows = []
+          for p_str in sys.argv[2:]:
+              p = pathlib.Path(p_str)
+              h = hashlib.sha256(p.read_bytes()).hexdigest()
+              rows.append((p.name, f"{h}  {p.name}\n"))
+          rows.sort(key=lambda item: item[0])
+          out.write_text("".join(line for _, line in rows), encoding="utf-8")
+          PY
+
+      - name: Commit and push version bump for workflow_dispatch
+        if: steps.meta.outputs.needs_commit == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add work/mygo.json CHANGELOG.fork.md
+          git commit -m "Release ${TAG}"
+          git tag -a "${TAG}" -m "OpenBar ${TAG}"
+          git push origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
+
+      - name: Create and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PUBLISH: ${{ steps.meta.outputs.publish }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          DARWIN_DIR="outputs/darwin-arm64"
+          WIN_DIR="outputs/windows-amd64"
+          RELEASE_DIR="outputs/release"
+
+          MACOS_PKG=""
+          for cand in \
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.dmg" \
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.zip"; do
+            if [ -f "$cand" ]; then
+              MACOS_PKG="$cand"
+              break
+            fi
+          done
+          if [ -z "$MACOS_PKG" ]; then
+            echo "::error::Expected packaged macOS artifact (.dmg or .zip) not found in ${RELEASE_DIR}"
+            exit 1
+          fi
+
+          ASSET_FILES=(
+            "$MACOS_PKG"
+            "${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
+            "${WIN_DIR}/OpenBar.exe"
+            "${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
+            "${RELEASE_DIR}/SHA256SUMS"
+          )
+          if [ -f "${DARWIN_DIR}/install.sh" ]; then
+            ASSET_FILES+=("${DARWIN_DIR}/install.sh")
+          fi
+          for d in "${DARWIN_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+            if [ -f "$d" ]; then
+              ASSET_FILES+=("$d")
+            fi
+          done
+          MANIFEST_FILES=(
+            "${DARWIN_DIR}/update-darwin-arm64.json"
+            "${WIN_DIR}/update-windows-amd64.json"
+          )
+
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --draft --verify-tag --title "OpenBar ${TAG}" --notes-file "${NOTES_FILE}"
+          fi
+
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber "${ASSET_FILES[@]}"
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber "${MANIFEST_FILES[@]}"
+
+          if [ "$PUBLISH" = "true" ]; then
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+          fi
+
+          URL="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json url --jq .url)"
+          {
+            echo "## OpenBar ${TAG}"
+            echo ""
+            echo "- Release: ${URL}"
+            echo "- Published: ${PUBLISH}"
+            echo ""
+            echo "### Assets"
+            for f in "${ASSET_FILES[@]}" "${MANIFEST_FILES[@]}"; do
+              echo "- \`$(basename "$f")\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
