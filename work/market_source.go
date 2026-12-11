@@ -67,7 +67,7 @@ func(a *application)replaceMarketSourceAt(ctx context.Context,f *sharedFeed,sym,
 	if ctx.Err()!=nil{return}
 	token:=f.beginMarketSourceAt(source,endpoint,vendor...)
 	f.pricePreview.Store(nil)
-	a.post(func(){
+	a.postMarketFeed(f,func(){
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=token{return}
 		f.closedThrough=0
 		if token.vendorOHLCV&&!token.vendorSeedPending.Load() {
@@ -80,6 +80,7 @@ func(a *application)replaceMarketSourceAt(ctx context.Context,f *sharedFeed,sym,
 			if a.cell==a.activeCell(){a.resetTradingChartContext()}
 			a.replay,a.glide=replayState{},glide{}
 			a.cell.marketSource=token
+			a.feedPage=nil
 			a.bars,a.atStart=slices.Clone(rows),len(rows)<1000&&!token.vendorOHLCV
 			a.loading,a.older,a.err,a.stream=false,false,"",connecting
 			a.scale=prices{}

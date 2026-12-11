@@ -32,7 +32,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	if ctx.Err() != nil {
 		return
 	}
-	a.post(func() {
+	a.postMarketFeed(f,func() {
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=initialSource{return}
 		if err != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
@@ -44,7 +44,9 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				return
 			}
 			a.cell.marketSource=initialSource
+			a.feedPage=nil
 			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000 && (initialSource==nil||!initialSource.vendorOHLCV)
+			a.historyChanged()
 		})
 		if err == nil {
 			if initialSource!=nil&&initialSource.vendorOHLCV&&!initialSource.vendorSeedPending.Load() {
@@ -74,7 +76,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			sourceEpoch:=f.marketSource.Load()
 			state:=f.recoveryAt(sourceEpoch)
 			state.watermark.mark(bar.T)
-			a.post(func() {
+			a.postMarketFeed(f,func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
 					return
 				}
@@ -109,6 +111,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					if q, ok := a.quotes[sym]; ok && q.ExchangeTime == 0 && len(liveBars) > 0 && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
 						q.Last = bar.C
 						a.quotes[sym] = q
+						a.refreshWatch()
 					}
 				})
 				if len(liveBars)>0 && !state.integrity.uncertain() && state.recoveryAnchor.Load()==0 && (sourceEpoch==nil||!sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
@@ -151,7 +154,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				Connection:func(source market.ChartSource,ready bool){
 					epoch:=f.marketSource.Load()
 					if epoch==nil||epoch.source!=source||ctx.Err()!=nil{return}
-					a.post(func(){
+					a.postMarketFeed(f,func(){
 						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
 						a.each(f,func(){
 							if a.cell.marketSource!=epoch{return}
@@ -169,7 +172,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					epoch:=f.marketSource.Load()
 					if ctx.Err()!=nil||epoch==nil||epoch.source!=market.ChartHub||!epoch.endpointCurrent(){return}
 					if !epoch.integrity.note(n){return}
-					a.post(func(){
+					a.postMarketFeed(f,func(){
 						if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=epoch || !epoch.endpointCurrent(){return}
 						if a.share==f && epoch.integrity.uncertain(){a.resetTradingChartContext()}
 					})
@@ -189,7 +192,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		if heard.Load() {
 			pause = time.Second
 		}
-		a.post(func() {
+		a.postMarketFeed(f,func() {
 			a.each(f, func() { a.stream = reconnecting })
 		})
 		select {
@@ -212,7 +215,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			got,err=lb.ChartKlinesAt(ctx,sym,iv,0,1000,sourceEpoch.source)
 		}else{got,err=feed.Klines(ctx,sym,iv,0,1000)}
 		if err == nil && len(got) > 0 {
-			a.post(func() {
+			a.postMarketFeed(f,func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
 					return
 				}

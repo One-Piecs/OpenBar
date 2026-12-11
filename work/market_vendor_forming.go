@@ -34,6 +34,6 @@ func(a *application)publishVendorForming(ctx context.Context,f *sharedFeed,e *ma
 		}
 	}
 	if e.vendorFormingPaint.CompareAndSwap(false,true){
-		a.post(func(){e.vendorFormingPaint.Store(false)})
+		a.postMarketFeed(f,func(){e.vendorFormingPaint.Store(false)})
 	}
 }

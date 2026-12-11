@@ -36,7 +36,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				now:=time.Now().UnixMilli()
 				pending,notify:=epoch.candles.retry(now)
 				if notify{
-					a.post(func(){
+					a.postMarketFeed(f,func(){
 						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
 						if a.share==f&&a.marketCandleMissing(){a.resetTradingChartContext()}
 					})
@@ -44,7 +44,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				// Continue short vendor polling after the final activity
 				// event, independently of UI paint or any later trade push.
 				if epoch.vendorOHLCV&&epoch.vendorHealthPending.CompareAndSwap(false,true){
-					a.post(func(){
+					a.postMarketFeed(f,func(){
 						defer epoch.vendorHealthPending.Store(false)
 						if ctx.Err()!=nil||a.feeds[f.key]!=f||f.marketSource.Load()!=epoch{return}
 						stale:=epoch.vendorStale(time.Now().UnixMilli())
@@ -118,7 +118,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			}
 			continue
 		}
-		a.post(func() {
+		a.postMarketFeed(f,func() {
 			if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load()!=sourceEpoch || !sourceEpoch.endpointCurrent() {
 				return
 			}
@@ -298,7 +298,7 @@ func (a *application) applyHubHistoryCorrections(ctx context.Context,f *sharedFe
 	w := &sourceEpoch.watermark
 	for _,row:=range rows {w.mark(row.T)}
 	rev:=w.version()
-	a.post(func(){
+	a.postMarketFeed(f,func(){
 		if ctx.Err()!=nil || a.feeds[f.key]!=f || f.marketSource.Load()!=sourceEpoch||!sourceEpoch.endpointCurrent(){return}
 		rows:=w.safe(rows,rev)
 		if len(rows)==0{return}

@@ -215,6 +215,8 @@ func (a *application) resumeMarketQuotes() {
 							if marketRecoveryQuoteAccepts(cut[row.Symbol],a.quotes[row.Symbol],row){got[row.Symbol]=row}
 						}
 						a.mergeMarketQuotes(got,false)
+						a.refreshWatch()
+						a.refreshMarketQuoteCharts(got)
 					})
 				}
 			})
@@ -270,7 +272,7 @@ func (a *application) publishCandlePreview(ctx context.Context, f *sharedFeed, i
 		f.requestPreviewRecovery(interval,now)
 	}
 	if f.previewPaintPending.CompareAndSwap(false,true) {
-		a.post(func() {
+		a.postMarketFeed(f,func() {
 			f.previewPaintPending.Store(false)
 			if ctx.Err()!=nil||a.feeds[f.key]!=f{return}
 			if epoch:=f.marketSource.Load();epoch!=nil&&epoch.source==market.ChartHub{

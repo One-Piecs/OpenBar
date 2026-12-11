@@ -360,3 +360,25 @@ func (a *application) onAnyChart(key string) (on bool) {
 	a.everyIndicator(func(ind *indicator) { on = on || ind.Kind == key })
 	return on
 }
+
+// postMarketFeed writes on the model thread, repainting only the cells that
+// still subscribe to this feed. Provisional data remains atomically published
+// before this notification; hidden tabs keep recording without painting.
+func(a *application)postMarketFeed(f *sharedFeed,record func()){
+	dispatch:=a.postModel
+	if dispatch==nil{dispatch=a.post}
+	dispatch(func(){
+		record()
+		visible:=false
+		for _,cl:=range f.cells {
+			if cl.share==f&&cl.chartEl.Valid(){cl.repaintData();visible=true}
+		}
+		if visible{a.publishUI()}
+	})
+}
+
+func(a *application)refreshMarketQuoteCharts(batch map[string]market.Ticker){
+	for _,cl:=range a.cells{
+		if _,ok:=batch[cl.symbol];ok&&cl.chartEl.Valid(){cl.repaintData()}
+	}
+}
