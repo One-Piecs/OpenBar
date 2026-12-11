@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"candle/chanlun"
 	"time"
 )
 
@@ -134,6 +136,146 @@ func TestChanAdvancedAcceptanceLegacyByteIsolation(t *testing.T) {
 		}
 		if !bytes.Equal(plan, read(pp)) || !bytes.Equal(journal, read(jp)) {
 			t.Fatalf("live store bytes changed at switch %d", i)
+		}
+	}
+}
+
+func TestChanAdvancedAcceptanceReplayJumpAndLiveStores(t *testing.T) {
+	a, c, s, e, workers, posts := advancedReplayFixture(t, "1m", 60_000)
+	rows := fakeBars(150, 60_000)
+	start := c.bars[0].T
+	at := make([]int64, len(rows))
+	for i := range rows {
+		rows[i].T = start + int64(i)*60_000
+		rows[i].Session = "Intraday"
+		at[i] = rows[i].T + 60_000
+	}
+	c.bars = slices.Clone(rows)
+	fixed := at[len(at)-1] + 15_000
+	now := time.Now().UnixMilli()
+	a.clock, e.lastVendorAt = fixed-now, now
+	e.vendorClosed = marketVendorClosed{}
+	e.vendorClosed.verify(rows, fixed, 60_000)
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.planStore.now = func() int64 { return fixed }
+	ind := &c.indicators[0]
+	ind.fix()
+	ind.Params[chanParamEngine] = 1
+	cfg, ok := chanAdvancedConfigForParams(ind.Params)
+	if !ok {
+		t.Fatal("invalid Advanced config")
+	}
+	scope, source, basis := a.chanMarketIdentity()
+	a.forecastStore.load(a.chanForecastSnapshotPath())
+	for _, side := range []string{"long", "short"} {
+		// The seed rule is side-specific: a short side with close-above is
+		// rejected by validChanForecastGeometry, so the fixture cannot build.
+		rule := "close-above"
+		if side == "short" {
+			rule = "close-below"
+		}
+		seed, _ := snapshotFixture(t, side, rule)
+		f := seed.Forecast
+		f.Direction = side
+		f.Context = chanForecastContext{Market: analysisMarketOf(c.symbol),
+			Symbol: c.symbol, Interval: c.interval, Source: source, Adjustment: basis}
+		if side == "short" {
+			f.Short.TriggerRule = "close-below"
+		}
+		f.LastClosedTime = rows[len(rows)-1].T
+		old := ind.Params[0] != 0
+		snap, valid := newChanForecastSnapshot(f, side, rows,
+			old, a.chanRTH(), fixed, chanForecastSnapshot{})
+		if !valid {
+			t.Fatal("invalid live snapshot fixture")
+		}
+		snap.Scope = scope
+		key := chanForecastSnapshotKey(c.symbol, c.interval, old, a.chanRTH(), side, scope)
+		if err := a.forecastStore.put(key, snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle := func() {
+		t.Helper()
+		for range 64 {
+			a.seriesFor(ind)
+			if len(*workers) == 0 && len(*posts) == 0 {
+				if !s.planReady || s.planBusy || s.planReplay != c.replay.active {
+					t.Fatal("plan did not settle for current Replay mode")
+				}
+				return
+			}
+			for len(*workers) > 0 {
+				f := (*workers)[0]
+				*workers = (*workers)[1:]
+				f()
+			}
+			if len(*posts) > 0 {
+				f := (*posts)[0]
+				*posts = (*posts)[1:]
+				f()
+			}
+		}
+		t.Fatal("scheduler did not settle")
+	}
+	wire := func(v any) []byte {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil || len(b) == 0 {
+			t.Fatalf("missing store %s: %v", path, err)
+		}
+		return b
+	}
+	settle()
+	pp, jp := a.chanPlansPath(), a.chanForecastSnapshotPath()
+	plan, journal := read(pp), read(jp)
+	check := func(cut int) {
+		t.Helper()
+		if _, _, ok := a.visibleChanAdvancedKey(ind, s); ok {
+			t.Fatalf("old result visible before sync at cursor %d", cut)
+		}
+		settle()
+		got, key, ok := a.visibleChanAdvancedKey(ind, s)
+		if !ok || !key.Scope.Replay || key.Count != cut+1 || key.AsOf != at[cut] {
+			t.Fatalf("incorrect visible key at cursor %d", cut)
+		}
+		cold, err := chanlun.AnalyzeAdvanced(rows[:cut+1], at[:cut+1], cfg)
+		if err != nil || !bytes.Equal(wire(got), wire(cold)) {
+			t.Fatalf("cold prefix mismatch at cursor %d: %v", cut, err)
+		}
+		if s.planLast.T != rows[cut].T || s.forecastReplayThrough != rows[cut].T {
+			t.Fatalf("Legacy Replay consumers not at cursor %d", cut)
+		}
+		if !bytes.Equal(plan, read(pp)) || !bytes.Equal(journal, read(jp)) {
+			t.Fatalf("live store contaminated at cursor %d", cut)
+		}
+	}
+	for range 2 {
+		a.cutAt(80)
+		check(80)
+		if !a.replayStep(1) {
+			t.Fatal("forward failed")
+		}
+		check(81)
+		a.startPicking()
+		a.cutAt(65)
+		check(65)
+		if !a.replayStep(1) {
+			t.Fatal("forward after jump failed")
+		}
+		check(66)
+		a.exitReplay()
+		settle()
+		if !bytes.Equal(plan, read(pp)) || !bytes.Equal(journal, read(jp)) {
+			t.Fatal("live plan or forecast store changed after Replay exit")
 		}
 	}
 }
