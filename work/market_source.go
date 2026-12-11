@@ -74,7 +74,7 @@ func(a *application)replaceMarketSourceAt(ctx context.Context,f *sharedFeed,sym,
 			token.lastVendorAt=time.Now().UnixMilli()
 			token.vendorTailChangedAt=token.lastVendorAt
 			if len(rows)>0{token.vendorTail=rows[len(rows)-1]}
-			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){token.vendorAlertClosedThrough=marketVendorElapsedThrough(rows,token.lastVendorAt,p.Ms())}
+			if p,ok:=market.ParseInterval(intradayOf(iv));ok&&p.Intraday(){token.vendorAlertClosedThrough=marketVendorElapsedThrough(rows,token.lastVendorAt,p.Ms())}
 		}
 		a.each(f,func(){
 			if a.cell==a.activeCell(){a.resetTradingChartContext()}

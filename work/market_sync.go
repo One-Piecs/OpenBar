@@ -433,7 +433,7 @@ func(a *application)requestQuoteCandleRecovery(q market.Ticker,now int64){
 		if c.symbol!=q.Symbol||c.marketSource!=epoch||len(c.bars)==0{continue}
 		if !market.IsUSStock(q.Symbol)&&!epoch.vendorOHLCV{continue}
 		if !(market.IsUSStock(q.Symbol)&&a.set.StocksETH)&&!strings.EqualFold(q.HubSession,"intraday"){continue}
-		iv,ok:=market.ParseInterval(c.interval)
+		iv,ok:=market.ParseInterval(intradayOf(c.interval))
 		if !ok||!iv.Intraday(){continue}
 		last:=c.bars[len(c.bars)-1]
 		if epoch.vendorOHLCV&&q.HubSession!=""{
@@ -450,7 +450,7 @@ func(a *application)requestQuoteCandleRecovery(q market.Ticker,now int64){
 // does not itself create a bar. Coalesce each series and cap request cadence
 // even if the quote stream is very active; Hub enforces the shared quota.
 func (f *sharedFeed) requestPreviewRecovery(interval string, now int64) {
-	iv, ok := market.ParseInterval(interval)
+	iv, ok := market.ParseInterval(intradayOf(interval))
 	if !ok || !iv.Intraday() {
 		return
 	}

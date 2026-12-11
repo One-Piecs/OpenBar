@@ -51,7 +51,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				initialSource.lastVendorAt=time.Now().UnixMilli()
 				initialSource.vendorTailChangedAt=initialSource.lastVendorAt
 				if len(bars)>0{initialSource.vendorTail=bars[len(bars)-1]}
-				if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
+				if p,ok:=market.ParseInterval(intradayOf(iv));ok&&p.Intraday(){initialSource.vendorAlertClosedThrough=marketVendorElapsedThrough(bars,initialSource.lastVendorAt,p.Ms())}
 			}
 			a.seedIndicatorAlerts(sym, iv, bars)
 		}

@@ -143,7 +143,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				sourceEpoch.vendorTailChangedAt=requestedAt
 				sourceEpoch.vendorTail=got[len(got)-1]
 				f.marketDiagnostic.Store(nil)
-				if period,ok:=market.ParseInterval(iv);ok&&period.Intraday(){
+				if period,ok:=market.ParseInterval(intradayOf(iv));ok&&period.Intraday(){
 					sourceEpoch.vendorCheckLag(now,period.Ms())
 					sourceEpoch.vendorAlertClosedThrough=marketVendorElapsedThrough(got,requestedAt,period.Ms())
 					sourceEpoch.vendorClosed.verify(got,requestedAt,period.Ms())
@@ -161,7 +161,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			var recovered,latest []market.Bar
 			var liveVendorUpdate,historicalVendorChange bool
 			var vendorPeriod int64
-			if p,ok:=market.ParseInterval(iv);ok&&p.Intraday(){vendorPeriod=p.Ms()}
+			if p,ok:=market.ParseInterval(intradayOf(iv));ok&&p.Intraday(){vendorPeriod=p.Ms()}
 			wasUncertain:=sourceEpoch.integrity.uncertain()||sourceEpoch.recoveryAnchor.Load()>0||sourceEpoch.candles.overdue(time.Now().UnixMilli())||sourceEpoch.vendorStale(time.Now().UnixMilli())
 			allConnected := true
 			a.each(f, func() {
@@ -235,7 +235,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 						if len(latest)>0{a.seedIndicatorAlerts(sym,iv,latest)}
 					}
 				}
-				if period,ok:=market.ParseInterval(iv);ok && period.Intraday(){
+				if period,ok:=market.ParseInterval(intradayOf(iv));ok && period.Intraday(){
 					sourceEpoch.vendorClosed.verify(rows,requestedAt,period.Ms())
 					sourceEpoch.integrity.verify(rows,integrityCut,requestedAt,period.Ms())
 				}

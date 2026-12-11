@@ -1,4 +1,4 @@
-name: Longbridge migration core
+name: Longbridge migration CI
 
 on:
   push:
@@ -39,3 +39,40 @@ jobs:
       - name: Longbridge transport parity tool tests
         if: runner.os == 'Linux'
         run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
+
+  integration:
+    name: Application integration (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: work/go.mod
+          cache-dependency-path: work/go.sum
+      - name: Vet
+        working-directory: work
+        run: go vet ./...
+      - name: Windows full tests
+        if: runner.os == 'Windows'
+        working-directory: work
+        run: go test -count=1 ./...
+      - name: Linux core tests
+        if: runner.os == 'Linux'
+        working-directory: work
+        run: go test -count=1 ./pine ./lang ./market ./signalbot ./cmd/pinecheck
+      - name: Linux market application tests
+        if: runner.os == 'Linux'
+        working-directory: work
+        run: go test -count=1 -run '^(TestMarket|TestLongbridgeIntraday|TestChan)' .
+      - name: Cross-compile
+        if: runner.os == 'Linux'
+        run: |
+          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          go build -o /dev/null tools/release.go
+          go build -o /dev/null tools/licenses.go
