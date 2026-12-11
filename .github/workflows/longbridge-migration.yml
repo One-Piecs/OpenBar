@@ -26,6 +26,12 @@ jobs:
         with:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
+      - name: Release preflight dry-run
+        if: runner.os == 'Linux'
+        run: |
+          bash -n tools/release.sh
+          bash -n tools/ci-build-platforms.sh
+          bash tools/release.sh --dry-run
       - name: Verify modules
         working-directory: work
         run: go mod verify
