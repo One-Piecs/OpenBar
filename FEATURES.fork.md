@@ -1,6 +1,6 @@
 # OpenBar + Longbridge 独立差异基线
 
-- 上游：margbug01/OpenBar v0.17.2 / 9dc1149028bae02c981030a5d05a195da29d0f4f。
+- 上游：margbug01/OpenBar v0.17.3 / 3ac4bc5b1beea039236d71c847a869748d789624。
 - 来源：One-Piecs/OpenBar v0.17.0.202612111114 / d88d74942de5704be2d5eee567616aea5dd2547e。
 - 工作分支：refactor/longbridge-only-v0171；独立维护分支：longbridge。
 - 内嵌 Hub：github.com/One-Piecs/longbridge-hub/v2 v2.3.6。
@@ -25,9 +25,9 @@ Linux/Windows 市场回归、Linux race、Windows 全量应用测试、双平台
 
 上游 CHANGELOG.md 保持原样，历史 Fork 发布记录见 CHANGELOG.fork.md。旧版功能文档及验收记录可从旧发布标签查阅。
 
-## 已确认专项验收（v0.17.1 基线，v0.17.2 须复验）
+## 已确认专项验收（v0.17.1 基线，v0.17.3 须复验）
 
 - 冻结源码：`90b3f546b630f90068c73da99e42e5316df75161`。
 - [CI #48742163371](https://github.com/One-Piecs/OpenBar/actions/runs/48742163371)：五项作业全部通过，双平台候选包已生成。
 - 用户确认：常规交易时段主价格、夜盘价格及独立涨跌幅、昨收计算基准、实时蜡烛流畅刷新四项均通过。
-- v0.17.2 上游 UI 同步属于新运行时代码，不能继承 v0.17.1 实机验收；签名构建仍要求发布提交对应的完整 CI。其余市场与周期没有追加实机验收结论。
+- v0.17.2/0.17.3 上游 UI 同步属于新运行时代码，不能继承 v0.17.1 实机验收；签名构建仍要求发布提交对应的完整 CI。其余市场与周期没有追加实机验收结论。
