@@ -1,0 +1,26 @@
+# OpenBar + Longbridge 独立差异基线
+
+- 上游：margbug01/OpenBar v0.17.1 / 8d4ff6013b5eace16a6123c9f32aa15602fc9221。
+- 来源：One-Piecs/OpenBar v0.17.0.202612111114 / d88d74942de5704be2d5eee567616aea5dd2547e。
+- 工作分支：refactor/longbridge-only-v0171；计划维护分支 longbridge（验收前不发布）。
+- 内嵌 Hub：github.com/One-Piecs/longbridge-hub/v2 v2.3.6。
+
+## 保留
+
+| 功能域 | 代码边界 |
+|---|---|
+| 美股、港股、A 股优先路由及原生回落 | work/market/longbridge*.go, market_route.go, app.go |
+| 权威 OHLCV、历史分页、同源恢复、完整性及重连 | work/market/, market_feed.go, market_reconcile.go, market_source.go |
+| OAuth、本机凭据隔离、权限卡片 | settings.go, settings_view.go, bundle.go, main.go |
+| 视觉投影、扩展时段、对比图及诊断 | market_chart_display.go, market_sync.go, draw.go, pane.go, extended.go |
+| 分时映射和上游兼容 | intraday_period.go, longbridge_intraday_test.go |
+
+## 不迁移
+
+旧 Fork 自研 Chan/Wave、分析工作台、Pine 扩展及资讯 Tab。上游原生 Chan/Pine 保留。旧分支与标签保持不变。
+
+## 验证与发布
+
+Linux/Windows 市场回归、Linux race、Windows 全量应用测试、双平台交叉编译、候选包及用户实机验收均须针对新提交验证。候选包仅通过 Actions artifacts 分发，不上传自动更新清单；正式签名 release 默认草稿。旧版用户升级前备份设置；旧分析指标可能不再可用。
+
+上游 CHANGELOG.md 保持原样，历史 Fork 发布记录见 CHANGELOG.fork.md。旧版功能文档及验收记录可从旧发布标签查阅。
