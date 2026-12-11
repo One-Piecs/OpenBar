@@ -45,6 +45,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 	if k.key == "chan" {
 		s.ensureChanState()
 		s.evidence = chanEvidence(bars, a.symbol, a.interval)
+		a.syncChanAdvanced(ind, s, bars)
 	}
 	if k.key == "chan" && len(bars) >= 3 {
 		scope,source,basis:=a.chanMarketIdentity()

@@ -39,6 +39,7 @@ type chanAdvancedRequest struct {
 	bars []market.Bar
 	at []int64
 	config chanlun.AdvancedConfig
+	runtime bool // actual chart admission; rederive its key before publishing
 }
 
 func chanAdvancedConfigForParams(p []float64)(chanlun.AdvancedConfig,bool){
@@ -98,6 +99,7 @@ type chanAdvancedState struct {
 	serial uint64
 	desired chanAdvancedKey
 	hasDesired bool
+	request *chanAdvancedRequest // immutable current input, at most one
 	active *chanAdvancedJob
 	pending *chanAdvancedPending
 	result *chanlun.AdvancedResult
@@ -109,7 +111,7 @@ type chanAdvancedState struct {
 // around the pure non-cancellable core, not a second concurrent worker.
 func(s *chanAdvancedState) invalidate(reason string){
 	s.serial++
-	s.hasDesired=false;s.desired=chanAdvancedKey{}
+	s.hasDesired=false;s.desired=chanAdvancedKey{};s.request=nil
 	s.pending=nil;s.result=nil;s.status="unavailable";s.reason=reason
 	if s.active!=nil{s.active.cancel()}
 }
@@ -130,7 +132,7 @@ func(s *chanAdvancedState) offer(parent context.Context,r *chanAdvancedRequest)*
 		return nil
 	}
 	s.serial++
-	s.desired=r.key;s.hasDesired=true;s.result=nil;s.status="loading";s.reason=""
+	s.desired=r.key;s.hasDesired=true;s.request=r;s.result=nil;s.status="loading";s.reason=""
 	if s.active!=nil{s.active.cancel()}
 	s.pending=&chanAdvancedPending{request:r,parent:parent,serial:s.serial}
 	return s.startNext()
@@ -207,6 +209,10 @@ func(a *application) runChanAdvanced(s *series,st *chanAdvancedState,j *chanAdva
 				// Validate desired context, not the stale active job key;
 				// a legitimate pending generation must still get its turn.
 				current:=st.hasDesired&&s.chanSeriesState!=nil&&s.advanced==st&&a.chanAdvancedContextCurrent(s,st.desired)
+				if current && st.request != nil && st.request.runtime {
+					req, _ := a.currentChanAdvancedRequest(st.desired.Scope.IndicatorID, st.request)
+					current = req != nil && req.key == st.desired
+				}
 				if next:=st.finish(j,result,err,current);next!=nil{a.runChanAdvanced(s,st,next)}
 			})
 		})

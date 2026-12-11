@@ -64,3 +64,11 @@ func(v *VendorClosed)trim(){
 
 // Count is the retained sealed-row count; the fence is UI-thread owned.
 func (v *VendorClosed) Count() int { return len(v.rows) }
+
+// MatchesSealed reports whether this exact row is in the existing verified
+// fence. UI-thread only, read-only: unlike Check it never records a rejection.
+// A timestamp match alone does not prove the current OHLCV is authoritative.
+func (v *VendorClosed) MatchesSealed(b Bar) bool {
+	row, ok := v.rows[b.T]
+	return ok && row == b
+}
