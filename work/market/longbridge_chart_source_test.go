@@ -394,9 +394,9 @@ func TestMarketGroupedSeedRecoveryBoundsBasePage(t *testing.T){
 				if q.Get("count")=="1000"{w.WriteHeader(502);fmt.Fprint(w,`{"error":{"code":"INVALID_VENDOR_CANDLES"}}`);return}
 				if q.Get("count")!="500"||q.Get("fresh")!="1"||r.URL.Path!="/v1/kline"{t.Errorf("unexpected recovery page: %s",r.URL.String())}
 				fmt.Fprint(w,`{"fresh":true,"source":"upstream","candles":[`)
-				start:=time.Date(2024,1,1,9,30,0,newYork)
-				if tc.unit=='d'{start=time.Date(2026,12,1,9,30,0,newYork)}
-				if tc.unit=='m'{start=time.Date(2026,12,1,9,30,0,newYork)}
+				start:=time.Date(2024,1,1,9,30,0,0,newYork)
+				if tc.unit=='d'{start=time.Date(2026,12,1,9,30,0,0,newYork)}
+				if tc.unit=='m'{start=time.Date(2026,12,1,9,30,0,0,newYork)}
 				for j,at:=0,start;j<tc.n;j++{
 					if j>0{fmt.Fprint(w,",")}
 					fmt.Fprintf(w,`{"time":%d,"open":10,"high":12,"low":9,"close":11,"volume":3}`,at.Unix())
@@ -421,7 +421,7 @@ func TestMarketShortCalendarSeedDoesNotBridgeMissingMonth(t *testing.T){
 	g,_:=calendarGrouping("3M",newYork)
 	raw:=[]Bar{}
 	for _,month:=range []time.Month{1,2,4,5,6,7,8,9}{
-		raw=append(raw,Bar{T:time.Date(2026,month,1,9,30,0,newYork).UnixMilli(),O:10,H:12,L:9,C:11,V:1})
+		raw=append(raw,Bar{T:time.Date(2026,month,1,9,30,0,0,newYork).UnixMilli(),O:10,H:12,L:9,C:11,V:1})
 	}
 	suffix:=shortSeedCalendarSuffix(raw,g)
 	if len(suffix)!=6||suffix[0]!=raw[2]{t.Fatalf("bad suffix: %v",suffix)}
