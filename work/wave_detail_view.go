@@ -227,6 +227,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 	cw:=a.currentWaveConfluence(s)
 	fullCurrent:=s.wave!=nil&&s.wave.hasResult&&s.wave.resultRequestID==s.wave.latestRequestID&&a.waveResultMatchesContext(s.wave)&&!res.HistoryLimited
 	refreshing:=a.waveResultRefreshing(s.wave)
+	referenceOnly:=waveReferenceOnly(s,res)
 
 	col := ui.Column(c.Key("watch-detail-wave")).FillWidth().Padding(10, 14, 10, 14).Gap(10)
 	if hasAbove {
@@ -348,6 +349,12 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				ui.Text(c,lang.F("日线覆盖：%s 至 %s",res.EarliestDate,res.LatestDate)).FontSize(10.5).TextColor(t.TextMuted)
 				ui.Text(c,lang.T("供应商历史校验失败，仅使用近期连续日线；完整推演、快照及共振暂停。")).FontSize(10.5).TextColor(t.TextMuted)
 				a.waveRetryButton(c,t,k,s.wave)
+			})
+		}
+		if referenceOnly&&!res.HistoryLimited{
+			analysisCard(c,k,func(){
+				ui.Text(c,lang.T("历史校验失败，本地结构仅供参考")).FontSize(11.5).FontWeight(600).TextColor(k.amber)
+				ui.Text(c,lang.T("历史受限，暂停推演、快照及共振")).FontSize(10.5).TextColor(t.TextMuted)
 			})
 		}
 		if page!=waveWorkspaceStructure{a.watchWaveWorkspaceDegrees(c,t,k,res)}
@@ -499,7 +506,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 
 			}
 			// Card 3: Auto Fibonacci Summary.
-			if !res.HistoryLimited && (page==waveWorkspaceOverview||page==waveWorkspaceStructure) && row.Fibonacci != nil {
+			if !referenceOnly && (page==waveWorkspaceOverview||page==waveWorkspaceStructure) && row.Fibonacci != nil {
 				analysisCard(c, k, func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Text(c, lang.T("自动斐波那契")).FontSize(12).FontWeight(600).TextColor(k.text).SingleLine()
@@ -524,7 +531,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 				})
 			}
 
-			if page==waveWorkspaceOverview && !res.HistoryLimited {
+			if page==waveWorkspaceOverview && !referenceOnly {
 				// Existing scenario targets only; retain conditions on the scenario page.
 				for _,sc:=range row.Scenarios{
 					if sc.Visible&&sc.Targets!=nil{
@@ -538,7 +545,7 @@ func (a *application) watchWaveDetail(c *ui.Context, t *ui.Theme, k palette, has
 					}
 				}
 			}
-			if page==waveWorkspaceScenario && !res.HistoryLimited {
+			if page==waveWorkspaceScenario && !referenceOnly {
 			// Card 4: Three Conditional Scenarios with Visibility Toggles.
 			analysisCard(c, k, func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -606,7 +613,29 @@ func wavePageDetail(parts []string)string{
 	return msg
 }
 // Display only known diagnostic codes, never a raw transport/server error.
+var waveRecentDiagnosticPattern=regexp.MustCompile(`^wave recent daily (500|200): (.*)$`)
+var waveRecentDatePattern=regexp.MustCompile(`^(RECENT_GAP|RECENT_STALE) ([0-9]{4}-[0-9]{2}-[0-9]{2})$`)
 func waveDiagnosticDetail(raw string) string {
+	first,rest,hasMore:=strings.Cut(raw,"\n")
+	if hasMore{
+		msg:=waveDiagnosticDetail(first)
+		for _,line:=range strings.Split(rest,"\n"){
+			parts:=waveRecentDiagnosticPattern.FindStringSubmatch(line)
+			if parts==nil{continue}
+			reason:=parts[2]
+			label:=""
+			switch reason{
+			case "RECENT_CALENDAR_UNVERIFIED","RECENT_EMPTY","RECENT_BAR_CLOSE_UNVERIFIED","RECENT_INVALID_OHLCV","RECENT_TOO_SHORT","RECENT_INVALID_ROWS":
+				label=reason
+			default:
+				if waveRecentDatePattern.MatchString(reason){label=reason}else{
+					label=waveDiagnosticDetail("wave daily history: "+reason)
+				}
+			}
+			msg+="\n"+lang.F("近期日线 %s 根：%s",parts[1],label)
+		}
+		return msg
+	}
 	prefix := "wave daily history: "
 	if strings.HasPrefix(raw, prefix) {
 		code := strings.TrimPrefix(raw, prefix)

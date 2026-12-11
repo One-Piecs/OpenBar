@@ -162,7 +162,7 @@ type waveAnalysisRequest struct {
 
 func (a *application) waveOverlayRange(ind *indicator, s *series, lo, hi *float64, log bool) {
 	res, ok := a.displayWaveResult(s)
-	if !ok || res.HistoryLimited || *lo >= *hi {
+	if !ok || waveReferenceOnly(s,res) || *lo >= *hi {
 		return
 	}
 	row := res.Levels[a.selectedWaveDegree(res)]
@@ -262,6 +262,17 @@ func (a *application) displayWaveResult(s *series) (wave.AnalysisResult, bool) {
 		return s.wave.localResult, true
 	}
 	return wave.AnalysisResult{}, false
+}
+
+// A rejected full history also limits the local fallback. Do not let
+// failure restore projections that were disabled for successful recovery.
+func waveVendorHistoryFailed(s *waveSeriesState)bool{
+	if s==nil{return false}
+	line,_,_:=strings.Cut(s.err,"\n")
+	return strings.HasPrefix(line,"wave daily history: ")&&waveCanRecoverRecentDaily(strings.TrimPrefix(line,"wave daily history: "))
+}
+func waveReferenceOnly(s *series,res wave.AnalysisResult)bool{
+	return res.HistoryLimited||(s!=nil&&waveVendorHistoryFailed(s.wave))
 }
 
 func waveAnalysisStatus(s *waveSeriesState) string {
@@ -1244,17 +1255,26 @@ func (a *application) syncWaveSeries(ind *indicator, s *series, rawClosed []mark
 			if pinned,ok:=feed.(market.PinnedHistory);ok&&pinned.Source==market.ChartHub&&!replaying&&waveCanRecoverRecentDaily(ent.err){
 				recentKey:=dKey
 				recentKey.RecentOnly=true
-				recent:=mgr.fetchBarsWithDedupe(workerCtx,feed,recentKey,0,waveRecentDailyLimit,86_400_000,time.Minute,now)
-				if recent.err==""{
-					if closed,ok:=waveRecentDailyWindow(recent.bars,wave.CalendarForSymbol(symbol),request.AsOf);ok{
-						dailyRaw=closed
-						dailyObs=recent.observedAt
-						historyLimited=true
+				var recoveryDetails []string
+				for _,count:=range []int{waveRecentDailyLimit,200}{
+					if workerCtx.Err()!=nil{break}
+					recentKey.RecentCount=count
+					recent:=mgr.fetchBarsWithDedupe(workerCtx,feed,recentKey,0,count,86_400_000,time.Minute,now)
+					reason:=recent.err
+					if reason==""{
+						var closed []wave.RawBar
+						closed,reason=waveRecentDailyWindowDiagnostic(recent.bars,wave.CalendarForSymbol(symbol),request.AsOf)
+						if reason==""{dailyRaw=closed;dailyObs=recent.observedAt;historyLimited=true;break}
 					}
+					recoveryDetails=append(recoveryDetails,fmt.Sprintf("wave recent daily %d: %s",count,reason))
+					// Only another invalid vendor page justifies narrowing.
+					// Do not retry authorization, quota, gap or calendar errors.
+					if !waveCanRecoverRecentDaily(reason){break}
 				}
-				// A failed reduced request must not claim full MTF from
-				// a shared chart snapshot after a vendor-rejected page.
-				if !historyLimited{analysisErr=fmt.Errorf("wave daily history: %s",dailyErr);return}
+				if !historyLimited{
+					if len(recoveryDetails)==0{recoveryDetails=append(recoveryDetails,"wave recent daily 500: TIMEOUT")}
+					analysisErr=fmt.Errorf("wave daily history: %s\n%s",dailyErr,strings.Join(recoveryDetails,"\n"));return
+				}
 			}else if ent.err == "" && len(ent.bars) > 0 {
 				dailyRaw = ent.bars
 				dailyObs = ent.observedAt

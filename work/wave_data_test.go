@@ -879,3 +879,13 @@ func TestWaveRecentDailyWindowRejectsGaps(t *testing.T){
 	if _,ok:=waveRecentDailyWindow(bad,"XNYS",asOf);ok{t.Fatal("SOXS invalid OHLC accepted")}
 	if _,ok:=waveRecentDailyWindow(raw[:64],"XNYS",asOf);ok{t.Fatal("stale tail accepted")}
 }
+
+func TestWaveVendorFailureReferenceGuardAndRecoveryDiagnostic(t *testing.T){
+	raw:="wave daily history: HTTP 502 INVALID_VENDOR_CANDLES | seed count=1000 cursor=0 retry=0\nwave recent daily 500: RECENT_GAP 2026-11-16"
+	state:=&waveSeriesState{err:raw}
+	if !waveVendorHistoryFailed(state){t.Fatal("vendor failure not recognized")}
+	if waveVendorHistoryFailed(&waveSeriesState{err:"wave daily history: HTTP 502 UPSTREAM_ERROR"}){t.Fatal("transport error incorrectly classified")}
+	msg:=waveDiagnosticDetail(raw)
+	if !strings.Contains(msg,"500")||!strings.Contains(msg,"RECENT_GAP 2026-11-16"){t.Fatalf("recent failure lost: %s",msg)}
+	if strings.Contains(waveDiagnosticDetail(raw+"\nwave recent daily 200: https://private.example/?token=secret"),"secret"){t.Fatal("unsafe recovery detail")}
+}

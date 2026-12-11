@@ -71,7 +71,7 @@ func wavePointX(cv canvas, row *wave.LevelResult, pt wave.ChartPoint) (float32, 
 // defense boundaries, conditional scenario trajectories, and optional Auto Fibonacci.
 func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 	res, ok := a.displayWaveResult(s)
-	if !ok || res.HistoryLimited {
+	if !ok || waveReferenceOnly(s,res) {
 		return
 	}
 	deg := a.selectedWaveDegree(res)
@@ -147,7 +147,7 @@ func (a *application) drawWave(cv canvas, ind *indicator, s *series) {
 // drawAutoFib draws the standalone Auto Fibonacci indicator independently of Wave.
 func (a *application) drawAutoFib(cv canvas, ind *indicator, s *series) {
 	res, ok := a.displayWaveResult(s)
-	if !ok || res.HistoryLimited {
+	if !ok || waveReferenceOnly(s,res) {
 		return
 	}
 	deg := a.selectedWaveDegree(res)

@@ -84,7 +84,7 @@ func waveDirWord(dir int) string {
 
 func (a *application) currentWaveConfluence(s *series) chanWaveConfluenceResult {
 	res, hasWaveRes := a.displayWaveResult(s)
-	if hasWaveRes&&res.HistoryLimited{
+	if waveReferenceOnly(s,res){
 		if s!=nil&&s.wave!=nil{s.wave.hasConfluence=false;s.wave.hasConfluenceRes=false}
 		return chanWaveConfluenceResult{Status:"history_limited"}
 	}

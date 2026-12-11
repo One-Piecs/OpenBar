@@ -16,6 +16,7 @@ import (
 // waveBarKey identifies a cached raw kline dataset per market, timeframe, session, data source, and replay cutoff.
 type waveBarKey struct {
 	RecentOnly bool // panel-only recovery; never consumed by full/Pine callers
+	RecentCount int // isolated request size for bounded recovery
 	Symbol     string
 	Interval   string
 	Session    string
@@ -831,7 +832,13 @@ func (m *waveDataManager) fetchAndCacheBars(
 	if pinned,ok:=feed.(market.PinnedHistory);ok&&pinned.Source==market.ChartHub&&key.Interval=="1d" {
 		ctx=market.WithHistoryPageRecovery(ctx)
 	}
-	bars, err := feed.Klines(ctx, key.Symbol, key.Interval, endMs, limit)
+	var bars []market.Bar
+	var err error
+	if pinned,ok:=feed.(market.PinnedHistory);ok&&pinned.Source==market.ChartHub&&key.RecentOnly&&key.Interval=="1d"&&endMs==0{
+		// Require an independently fetched vendor seed, not a live/cache
+		// window that could have incomplete historical coverage.
+		bars,err=pinned.WithChartLowPriority(true).FreshKlines(pinned.Endpoint.Context(ctx),key.Symbol,key.Interval,limit)
+	}else{bars,err=feed.Klines(ctx,key.Symbol,key.Interval,endMs,limit)}
 	completed := now.Add(max(time.Duration(0), time.Since(startedWall)))
 	if err != nil {
 		msg := err.Error()
@@ -877,26 +884,35 @@ const waveRecentDailyLimit=500
 // stitch across a missing trading date, infer holidays, or use forming bars.
 // No source row is repaired, synthesized or silently skipped.
 func waveRecentDailyWindow(raw []wave.RawBar,calendar string,asOf time.Time)([]wave.RawBar,bool){
+	bars,reason:=waveRecentDailyWindowDiagnostic(raw,calendar,asOf)
+	return bars,reason==""
+}
+func waveRecentDailyWindowDiagnostic(raw []wave.RawBar,calendar string,asOf time.Time)([]wave.RawBar,string){
 	cal:=wave.LookupCalendar(calendar)
-	if cal.Loc==nil||len(raw)==0||asOf.IsZero(){return nil,false}
+	if cal.Loc==nil||asOf.IsZero(){return nil,"RECENT_CALENDAR_UNVERIFIED"}
+	if len(raw)==0{return nil,"RECENT_EMPTY"}
 	closed:=make([]wave.RawBar,0,len(raw))
 	for _,b:=range raw{
-		if b.CloseTime<=0||b.Volume<0{return nil,false}
+		if b.CloseTime<=0{return nil,"RECENT_BAR_CLOSE_UNVERIFIED"}
+		if b.Volume<0{return nil,"RECENT_INVALID_OHLCV"}
 		if b.CloseTime<=asOf.UnixMilli(){closed=append(closed,b)}
 	}
-	if len(closed)<60{return nil,false}
+	if len(closed)<60{return nil,"RECENT_TOO_SHORT"}
 	normalized,q:=wave.NormalizeBars(closed,false,cal.Loc)
-	if len(normalized)!=len(closed)||q.InvalidDropped!=0||q.DuplicateDropped!=0||q.OutOfOrderFixed!=0{return nil,false}
+	if len(normalized)!=len(closed)||q.InvalidDropped!=0||q.DuplicateDropped!=0||q.OutOfOrderFixed!=0{return nil,"RECENT_INVALID_ROWS"}
 	var prev time.Time
 	for _,b:=range normalized{
 		u:=time.UnixMilli(b.Time).UTC()
 		day:=time.Date(u.Year(),u.Month(),u.Day(),12,0,0,0,cal.Loc)
 		status:=cal.SessionStatus(day)
-		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,false}
+		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"RECENT_CALENDAR_UNVERIFIED"}
 		if !prev.IsZero(){
 			for next:=prev.AddDate(0,0,1);next.Before(day);next=next.AddDate(0,0,1){
 				status:=cal.SessionStatus(next)
-				if status!=wave.SessionClosedWeekend&&status!=wave.SessionClosedHoliday{return nil,false}
+				if status!=wave.SessionClosedWeekend&&status!=wave.SessionClosedHoliday{
+					if status==wave.SessionOpen||status==wave.SessionHalfDay{return nil,"RECENT_GAP "+next.Format("2006-01-02")}
+					return nil,"RECENT_CALENDAR_UNVERIFIED"
+				}
 			}
 		}
 		prev=day
@@ -906,9 +922,10 @@ func waveRecentDailyWindow(raw []wave.RawBar,calendar string,asOf time.Time)([]w
 	for next:=prev.AddDate(0,0,1);!next.After(today);next=next.AddDate(0,0,1){
 		status:=cal.SessionStatus(next)
 		if status==wave.SessionClosedWeekend||status==wave.SessionClosedHoliday{continue}
-		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,false}
+		if status!=wave.SessionOpen&&status!=wave.SessionHalfDay{return nil,"RECENT_CALENDAR_UNVERIFIED"}
 		window,ok:=cal.SessionWindowFor(next)
-		if !ok||!window.Close.After(asOf){return nil,false}
+		if !ok{return nil,"RECENT_CALENDAR_UNVERIFIED"}
+		if !window.Close.After(asOf){return nil,"RECENT_STALE "+next.Format("2006-01-02")}
 	}
-	return closed,true
+	return closed,""
 }
