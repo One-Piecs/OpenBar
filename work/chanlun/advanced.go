@@ -99,6 +99,11 @@ func validAdvancedBar(b market.Bar) bool {
 // Historical BSPs require exact dependency evidence at a bounded target prefix.
 // If that cannot be proved, keep the eligibility record as candidate.
 func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig) (AdvancedResult,error) {
+	// Distinct requested Known boundaries are finite within this input.
+	// Do not drop otherwise provable anchors because eight happened first.
+	return analyzeAdvancedWithLimit(bars,availableAt,cfg,len(bars),nil)
+}
+func analyzeAdvancedWithLimit(bars []market.Bar,availableAt []int64,cfg AdvancedConfig,limit int,probes *int)(AdvancedResult,error){
 	id,err:=cfg.Identity()
 	if err!=nil {return AdvancedResult{},err}
 	if len(bars)==0||len(bars)!=len(availableAt) {
@@ -118,7 +123,7 @@ func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig)
 		ch.PenZones=append(ch.PenZones,Zone{First:z.FirstLeg.From,Last:z.LastLeg.To,
 			Low:z.ZD,High:z.ZG,Broken:z.State=="closed"&&z.Exit!=nil})
 	}
-	points,diagnostic:=advancedCausalBSPCached(bars,availableAt,ch,zones,cfg,id,advancedHistoricalProbeLimit,refs)
+	points,diagnostic:=advancedCausalBSPTracked(bars,availableAt,ch,zones,cfg,id,limit,refs,probes)
 	return AdvancedResult{Identity:id,Chart:ch,Zones:zones,BSPs:points,Status:"core_ready",Diagnostic:diagnostic,
 		AsOf:availableAt[len(availableAt)-1],
 		InputFingerprint:stableAdvancedHash(struct{Bars []market.Bar; AvailableAt []int64}{bars,availableAt})},nil

@@ -110,3 +110,28 @@ func TestChanAdvancedNativeChainReuse(t *testing.T){
 		}
 	}
 }
+
+
+func TestChanAdvancedProofMemoRevision(t *testing.T){
+	b,a:=m1OracleBars("trend_dense",360)
+	cfg:=DefaultAdvancedConfig();id,e:=cfg.Identity();if e!=nil{t.Fatal(e)}
+	h,ok:=advancedHistogram(b);if !ok{t.Fatal("histogram")}
+	ch:=Analyze(b,cfg.Old);z:=advancedCenters(ch.Pens,ch.Segments,b,id,cfg.ZoneMode)
+	c:=advancedProofContext{evidence:make(advancedEvidenceEncodingCache),memo:make(map[advancedEvidenceMemoKey]advancedEvidenceMemoValue)}
+	s:=&advancedProofSnapshot{chart:ch,zones:z}
+	rows:=advancedB1Eligibility(b,a,ch.Pens,ch.Segments,z,h,cfg)
+	if len(rows)==0{t.Fatal("no native proof fixture")}
+	p:=rows[0]
+	want:=advancedEvidenceHash(p,ch,z,"")
+	if got:=c.evidenceFor(p,s,"");got!=want||got==""{t.Fatal("initial proof memo")}
+	if got:=c.evidenceFor(p,s,"");got!=want{t.Fatal("same evidence memo")}
+	// Deliberately change an actual confirmed leg's span, with the same
+	// point identity and Known. This must NOT inherit the earlier hash.
+	revised:=ch;revised.Pens=append([]Leg(nil),ch.Pens...)
+	changed:=false
+	for i,l:=range revised.Pens{if l.Confirmed&&l.Known<=p.KnownIndex{revised.Pens[i].Span.High.Price+=.01;changed=true;break}}
+	if !changed{t.Fatal("vacuous revision")}
+	x:=&advancedProofSnapshot{chart:revised,zones:z}
+	if got,w:=c.evidenceFor(p,x,""),advancedEvidenceHash(p,revised,z,"");got!=w||got==want{t.Fatal("memo reused revised evidence")}
+	if got:=c.evidenceFor(p,s,"");got!=want{t.Fatal("memo failed original snapshot recovery")}
+}

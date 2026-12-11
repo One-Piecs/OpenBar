@@ -57,15 +57,16 @@ type m2LoadCaseReport struct{
 	Prefixes,LimitedPrefixes,MissingOccurrences,ConfirmedOccurrences int
 	FirstSeenMismatches map[string]int
 	MissingByType map[string]int
-	FinalExpected,FinalProduction,FinalDiagnosticOnly []BSP
+	FinalExpected,FinalProduction,FinalCappedBaseline []BSP
+	FinalProbes,CappedMissing int
 	FinalMissing []m2LoadRecord
 	FirstMissing []m2LoadRecord
-	ProductionDiagnostic,DiagnosticOnly string
+	ProductionDiagnostic,CappedDiagnostic string
 }
 
-// 3 frozen high-load cases, actual production every prefix plus an
-// independent exhaustive observer. The raised cap is diagnostic only,
-// never the production default or an assertion that a slower path ships.
+// 3 frozen high-load cases: the actual production result must now cover
+// every independently observable exact point, not just avoid backdating.
+// Keep the original capped result separately to reproduce the deficit.
 func TestChanAdvancedHighLoadProofAudit(t *testing.T){
 	path:=os.Getenv("CHAN_ADVANCED_HIGH_LOAD_REPORT")
 	if path==""{t.Skip("high-load audit is an explicit offline gate")}
@@ -124,25 +125,34 @@ func TestChanAdvancedHighLoadProofAudit(t *testing.T){
 			}
 			if n==len(b){
 				report.FinalExpected=expected;report.FinalProduction=actual.BSPs;report.ProductionDiagnostic=actual.Diagnostic
-				// Recompute all requested target boundaries at final input
-				// without the production cap (strictly test-only).
-				wide,d:=advancedCausalBSPWithLimit(b,at,ch,z,cfg,id,len(b))
-				report.FinalDiagnosticOnly=wide;report.DiagnosticOnly=d
-				if d=="historical_probe_budget"{t.Fatal("diagnostic probe cap unexpectedly reached")}
-				for _,p:=range wide{
+				tracked,e:=analyzeAdvancedWithLimit(b,at,cfg,len(b),&report.FinalProbes)
+				if e!=nil||stableAdvancedHash(tracked)!=stableAdvancedHash(actual){t.Fatal("tracked production differs")}
+				capped,e:=analyzeAdvancedWithLimit(b,at,cfg,advancedHistoricalProbeLimit,nil)
+				if e!=nil{t.Fatal(e)}
+				report.FinalCappedBaseline=capped.BSPs;report.CappedDiagnostic=capped.Diagnostic
+				oldConfirmed:=0
+				for _,p:=range capped.BSPs{
 					if p.Status!="confirmed"{continue}
 					w,ok:=exp[m2EvidenceKey(p)]
-					if !ok||w.ConfirmedIndex!=p.ConfirmedIndex{t.Fatalf("diagnostic confirmation not proven by observer %+v",p)}
+					if !ok||w.ConfirmedIndex!=p.ConfirmedIndex{t.Fatalf("old proof not in observer %+v",p)}
+					oldConfirmed++
 				}
+				report.CappedMissing=len(expected)-oldConfirmed
+				wantCount:=38;if tc.metric==MomentumSlope{wantCount=26}
+				if len(expected)!=wantCount||oldConfirmed!=8||capped.Diagnostic!="historical_probe_budget"{t.Fatal("frozen load witness changed")}
+				if report.FinalProbes<=advancedHistoricalProbeLimit||report.FinalProbes>=len(b){t.Fatalf("non-targeted or vacuous proof count %d",report.FinalProbes)}
 			}
 		}
 		totalMissing+=report.MissingOccurrences
-		t.Logf("M2 HIGH LOAD %s old=%t metric=%s prefixes=%d limited=%d confirmed observations=%d missing observations=%d final expected=%d missing=%d diagnostic-only points=%d first-bound mismatches=%v",
+		t.Logf("M2 HIGH LOAD %s old=%t metric=%s prefixes=%d limited=%d confirmed observations=%d missing observations=%d final expected=%d missing=%d capped points=%d requested probes=%d first-bound mismatches=%v",
 			tc.name,cfg.Old,cfg.Momentum,report.Prefixes,report.LimitedPrefixes,report.ConfirmedOccurrences,report.MissingOccurrences,
-			len(report.FinalExpected),len(report.FinalMissing),len(report.FinalDiagnosticOnly),report.FirstSeenMismatches)
+			len(report.FinalExpected),len(report.FinalMissing),len(report.FinalCappedBaseline),report.FinalProbes,report.FirstSeenMismatches)
 		reports=append(reports,report)
 	}
-	if len(reports)!=3||totalMissing==0{t.Fatal("audit did not exercise known high-load coverage deficit")}
-	raw,e:=json.MarshalIndent(map[string]any{"purpose":"test-only exhaustive high-load proof coverage audit, no production budget change","cases":reports},"","  ");if e!=nil{t.Fatal(e)}
+	raw,e:=json.MarshalIndent(map[string]any{"purpose":"exhaustive high-load coverage gate with original capped baseline","cases":reports},"","  ");if e!=nil{t.Fatal(e)}
 	if e=os.WriteFile(path,raw,0644);e!=nil{t.Fatal(e)}
+	if len(reports)!=3||totalMissing!=0{t.Errorf("high-load proof coverage missing occurrences=%d",totalMissing)}
+	for _,r:=range reports{
+		if r.LimitedPrefixes!=0||len(r.FirstSeenMismatches)!=0||len(r.FinalMissing)!=0{t.Errorf("high-load coverage not complete: %s",r.Dataset)}
+	}
 }

@@ -53,11 +53,12 @@ func TestChanAdvancedPreliminaryFullCore(t *testing.T){
 	path:=os.Getenv("CHAN_ADVANCED_PRELIM_REPORT")
 	if path==""{t.Skip("preliminary M2 measurement is opt-in")}
 	type sample struct{
-		Dataset,InputSHA256,ResultSHA256 string
+		Dataset,InputSHA256,ResultSHA256,CappedResultSHA256 string
 		Config AdvancedConfig
 		SamplesNS []int64
 		P95NS,MaxNS int64
 		Pens,Segments,Zones,Confirmed,Candidates int
+		CappedConfirmed,RestoredConfirmed,Probes int
 		Diagnostic string
 	}
 	var results []sample
@@ -70,10 +71,34 @@ func TestChanAdvancedPreliminaryFullCore(t *testing.T){
 				for _,metric:=range []string{MomentumDirectionalArea,MomentumPeak,MomentumFullArea,MomentumSlope}{
 					cfg:=DefaultAdvancedConfig();cfg.Old=old;cfg.ZoneMode=mode;cfg.Momentum=metric
 					want,e:=AnalyzeAdvanced(b,a,cfg);if e!=nil{t.Fatal(e)}
+					probes:=0
+					tracked,e:=analyzeAdvancedWithLimit(b,a,cfg,len(b),&probes)
+					if e!=nil||stableAdvancedHash(tracked)!=stableAdvancedHash(want){t.Fatal("tracked result mismatch")}
+					capped,e:=analyzeAdvancedWithLimit(b,a,cfg,advancedHistoricalProbeLimit,nil);if e!=nil{t.Fatal(e)}
 					if len(want.Chart.Pens)==0||len(want.Chart.Segments)==0{t.Fatal("degenerate benchmark")}
 					s:=sample{Dataset:name,InputSHA256:input,ResultSHA256:stableAdvancedHash(want),Config:cfg,
 						Pens:len(want.Chart.Pens),Segments:len(want.Chart.Segments),Zones:len(want.Zones),Diagnostic:want.Diagnostic}
-					for _,p:=range want.BSPs{if p.Status=="confirmed"{s.Confirmed++}else{s.Candidates++}}
+					s.CappedResultSHA256=stableAdvancedHash(capped);s.Probes=probes
+					// New output may restore coverage; unchanged core and
+					// existing exact confirmations must be byte identical.
+					x,y:=want,capped;x.BSPs=nil;y.BSPs=nil;x.Diagnostic="";y.Diagnostic=""
+					if stableAdvancedHash(x)!=stableAdvancedHash(y){t.Fatal("coverage change altered non-BSP core")}
+					current:=map[string]BSP{}
+					for _,p:=range want.BSPs{
+						m2ValidateBSP(t,p,len(b),a)
+						current[m2EvidenceKey(p)]=p
+						if p.Status=="confirmed"{s.Confirmed++}else{s.Candidates++}
+					}
+					for _,p:=range capped.BSPs{
+						q,ok:=current[m2EvidenceKey(p)]
+						if p.Status=="confirmed"{
+							s.CappedConfirmed++
+							if !ok||stableAdvancedHash(p)!=stableAdvancedHash(q){t.Fatal("lost or changed prior confirmed point")}
+						}else if !ok{t.Fatal("lost prior eligibility")}
+					}
+					s.RestoredConfirmed=s.Confirmed-s.CappedConfirmed
+					if want.Diagnostic=="historical_probe_budget"||s.RestoredConfirmed<0||probes>=len(b){t.Fatal("incomplete target schedule")}
+					if capped.Diagnostic!="historical_probe_budget"&&s.ResultSHA256!=s.CappedResultSHA256{t.Fatal("changed uncapped baseline")}
 					for i:=0;i<5;i++{r,e:=AnalyzeAdvanced(b,a,cfg);if e!=nil||stableAdvancedHash(r)!=s.ResultSHA256{t.Fatal("warmup mismatch")}}
 					for i:=0;i<20;i++{
 						start:=time.Now()
@@ -85,7 +110,7 @@ func TestChanAdvancedPreliminaryFullCore(t *testing.T){
 					sorted:=append([]int64(nil),s.SamplesNS...)
 					sort.Slice(sorted,func(i,j int)bool{return sorted[i]<sorted[j]})
 					s.P95NS,s.MaxNS=sorted[18],sorted[19]
-					t.Logf("M2 PRELIM %s old=%t mode=%s metric=%s p95_ns=%d max_ns=%d points=%d/%d diagnostic=%q",name,old,mode,metric,s.P95NS,s.MaxNS,s.Confirmed,s.Candidates,s.Diagnostic)
+					t.Logf("M2 PRELIM %s old=%t mode=%s metric=%s p95_ns=%d max_ns=%d points=%d/%d restored=%d requested_probes=%d diagnostic=%q",name,old,mode,metric,s.P95NS,s.MaxNS,s.Confirmed,s.Candidates,s.RestoredConfirmed,s.Probes,s.Diagnostic)
 					results=append(results,s)
 				}
 			}

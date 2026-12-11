@@ -5,15 +5,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"hash"
+	"reflect"
 	"sort"
 
 	"candle/market"
 )
 
-// No all-prefix production scan. One analysis at each requested dependency
-// boundary, shared between first/follow proofs; strict cap independent of
-// bar count. The current full snapshot is already available at no extra
-// cost. Exceeding the cap never backfills a historical confirmation.
+// Retain the original eight-probe path for explicit regression tests.
+// Production visits only requested distinct dependency boundaries (at
+// most len(bars) unique indices), never enumerates every raw prefix.
+// A missing or changed exact dependency still cannot be confirmed.
 const advancedHistoricalProbeLimit = 8
 
 type advancedProofSnapshot struct{
@@ -35,6 +36,7 @@ type advancedProofContext struct{
 	snapshots map[int]*advancedProofSnapshot
 	refs advancedLegRefCache // local to one AnalyzeAdvanced call
 	evidence advancedEvidenceEncodingCache // exact full Leg records, including Known
+	memo map[advancedEvidenceMemoKey]advancedEvidenceMemoValue
 	probes,limit int
 	limited bool
 }
@@ -146,6 +148,47 @@ func advancedEvidenceHashCached(p BSP,ch Chart,zones []ZoneMeta,anchorHash strin
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// Reuse a previous complete signature only after comparing the actual
+// current normalized point, selected zone records and BOTH full filtered
+// native leg sequences. Same ID alone is never sufficient. Memo lives
+// inside one immutable input/config/availability call.
+type advancedEvidenceMemoKey struct{
+	ID,Anchor string
+	Known int
+	KnownAt int64
+}
+type advancedEvidenceMemoValue struct{
+	point BSP
+	zones []ZoneMeta
+	chart Chart
+	hash string
+}
+func advancedEqualVisibleLegs(a,b []Leg,k int)bool{
+	i,j:=0,0
+	for {
+		for i<len(a)&&(!a[i].Confirmed||a[i].Known>k){i++}
+		for j<len(b)&&(!b[j].Confirmed||b[j].Known>k){j++}
+		if i==len(a)||j==len(b){return i==len(a)&&j==len(b)}
+		if a[i]!=b[j]{return false}
+		i++;j++
+	}
+}
+func (c *advancedProofContext) evidenceFor(p BSP,s *advancedProofSnapshot,anchor string)string{
+	if c.memo==nil{return advancedEvidenceHashCached(p,s.chart,s.zones,anchor,c.evidence)}
+	key:=advancedEvidenceMemoKey{p.ID,anchor,p.KnownIndex,p.KnownAt}
+	point,zones,ok:=advancedEvidencePointZones(p,s.zones,anchor)
+	if !ok{return ""}
+	if old,found:=c.memo[key];found&&
+		reflect.DeepEqual(point,old.point)&&reflect.DeepEqual(zones,old.zones)&&
+		advancedEqualVisibleLegs(s.chart.Pens,old.chart.Pens,p.KnownIndex)&&
+		advancedEqualVisibleLegs(s.chart.Segments,old.chart.Segments,p.KnownIndex){
+		return old.hash
+	}
+	hash:=advancedEvidenceHashCached(p,s.chart,s.zones,anchor,c.evidence)
+	c.memo[key]=advancedEvidenceMemoValue{point,zones,s.chart,hash}
+	return hash
+}
+
 func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[]BSP{
 	if s.firstReady{return s.first}
 	s.firstReady=true
@@ -165,7 +208,7 @@ func (c *advancedProofContext) firstEligibility(k int,s *advancedProofSnapshot)[
 // reused between different snapshots, owners or Known boundaries.
 func (c *advancedProofContext) firstEvidence(s *advancedProofSnapshot,i int)BSP{
 	p:=&s.first[i]
-	if p.EvidenceHash=="" {p.EvidenceHash=advancedEvidenceHashCached(*p,s.chart,s.zones,"",c.evidence)}
+	if p.EvidenceHash=="" {p.EvidenceHash=c.evidenceFor(*p,s,"")}
 	return *p
 }
 func (c *advancedProofContext) matchFirstEvidence(p BSP,k int,s *advancedProofSnapshot)bool{
@@ -219,7 +262,7 @@ func (c *advancedProofContext) followEligibility(k int,s *advancedProofSnapshot)
 	s.follow=advancedFollowEligibilityCached(c.bars[:k+1],c.at[:k+1],s.chart.Pens,s.zones,anchors,c.cfg,c.refs)
 	for i:=range s.follow{
 		p:=&s.follow[i]
-		p.EvidenceHash=advancedEvidenceHashCached(*p,s.chart,s.zones,hashes[p.RelatedBSP],c.evidence)
+		p.EvidenceHash=c.evidenceFor(*p,s,hashes[p.RelatedBSP])
 	}
 	sort.Slice(s.follow,func(i,j int)bool{
 		a,b:=s.follow[i],s.follow[j]
@@ -230,12 +273,16 @@ func (c *advancedProofContext) followEligibility(k int,s *advancedProofSnapshot)
 }
 
 func advancedCausalBSP(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity)([]BSP,string){
-	return advancedCausalBSPWithLimit(bars,at,ch,zones,cfg,id,advancedHistoricalProbeLimit)
+	return advancedCausalBSPWithLimit(bars,at,ch,zones,cfg,id,len(bars))
 }
 func advancedCausalBSPWithLimit(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity,limit int)([]BSP,string){
 	return advancedCausalBSPCached(bars,at,ch,zones,cfg,id,limit,make(advancedLegRefCache))
 }
 func advancedCausalBSPCached(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity,limit int,refs advancedLegRefCache)([]BSP,string){
+	return advancedCausalBSPTracked(bars,at,ch,zones,cfg,id,limit,refs,nil)
+}
+func advancedCausalBSPTracked(bars []market.Bar,at []int64,ch Chart,zones []ZoneMeta,cfg AdvancedConfig,id AlgorithmIdentity,limit int,refs advancedLegRefCache,probes *int)([]BSP,string){
+	if probes!=nil{*probes=0}
 	if len(zones)==0||len(bars)<advancedMomentumWarmup{return nil,""}
 	h,ok:=advancedHistogram(bars)
 	if !ok{return nil,"invalid_advanced_momentum"}
@@ -243,7 +290,10 @@ func advancedCausalBSPCached(bars []market.Bar,at []int64,ch Chart,zones []ZoneM
 	s:=&advancedProofSnapshot{chart:ch,zones:zones}
 	c:=advancedProofContext{bars:bars,at:at,h:h,cfg:cfg,id:id,limit:max(0,limit),
 		snapshots:map[int]*advancedProofSnapshot{k:s},refs:refs}
-	if refs!=nil{c.evidence=make(advancedEvidenceEncodingCache)}
+	if refs!=nil{
+		c.evidence=make(advancedEvidenceEncodingCache)
+		c.memo=make(map[advancedEvidenceMemoKey]advancedEvidenceMemoValue)
+	}
 	first,_:=c.proveFirst(k,s)
 	out:=append([]BSP(nil),first...)
 	follow,_:=c.followEligibility(k,s)
@@ -267,5 +317,6 @@ func advancedCausalBSPCached(bars []market.Bar,at []int64,ch Chart,zones []ZoneM
 	})
 	diagnostic:=""
 	if c.limited{diagnostic="historical_probe_budget"}
+	if probes!=nil{*probes=c.probes}
 	return out,diagnostic
 }
