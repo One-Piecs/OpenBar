@@ -361,6 +361,12 @@ func formatHubDate(iso string) string {
 	return ""
 }
 
+func hubBadge(c *ui.Context, text string, fg, bg ui.Color) {
+	ui.Row(c).Padding(2, 7).Radius(4).Background(bg).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, text).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+	})
+}
+
 func (a *application) hubMetaCard(c *ui.Context, t *ui.Theme, k palette, meta *market.LongbridgeMeta) {
 	ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
 		levels := meta.MarketLevels()
@@ -393,7 +399,7 @@ func (a *application) hubMetaCard(c *ui.Context, t *ui.Theme, k palette, meta *m
 			ui.Column(c).FillWidth().Padding(6, 8).Gap(2).Radius(4).Background(k.field).Children(func() {
 				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 					if mkt := market.LongbridgePackageMarket(pkg.Key); mkt != "" {
-						analysisBadge(c, hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
+						hubBadge(c, hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
 					}
 					ui.Text(c, pkg.Name).FontSize(12).FontWeight(600).TextColor(k.text)
 					ui.Box(c).Grow(1)
