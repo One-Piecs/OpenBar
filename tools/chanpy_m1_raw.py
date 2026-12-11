@@ -25,6 +25,17 @@ def fixtures():
             rows.append(dict(t=t,availableAt=t+60000,o=c,h=c+.5,l=c-.5,c=c,v=1000+i))
         validate_bars(rows)
         yield name,rows
+    for name in ("long_owner_up","long_owner_down"):
+        prices=[105,90,120,95,110,100,123,102,135,130,140,110,120,90,112,83,101,76,111,94]
+        if name=="long_owner_down": prices=[240-c for c in prices]
+        rows=[]
+        for i in range((len(prices)-1)*8+1):
+            j=min(i//8,len(prices)-2)
+            c=prices[j]+(prices[j+1]-prices[j])*(i-j*8)/8
+            t=1704067200000+i*60000
+            rows.append(dict(t=t,availableAt=t+60000,o=c,h=c+.1,l=c-.1,c=c,v=1000))
+        validate_bars(rows)
+        yield name,rows
 
 def main():
     if len(sys.argv)!=3: raise SystemExit("usage: chanpy_m1_raw.py pinned-reference output.json")

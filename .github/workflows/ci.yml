@@ -110,7 +110,7 @@ jobs:
       # Development-only M0 evidence. Do not alter the existing parity or
       # release gates; the frozen Advanced profile is a separate prerequisite.
       - name: Checkout pinned chan.py (M0 reference only)
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        if: ${{ !cancelled() && runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp') }}
         uses: actions/checkout@v4
         with:
           repository: Vespa314/chan.py
@@ -149,7 +149,7 @@ jobs:
           (cd "$out" && sha256sum *.json *.sha consumer-grep.txt > SHA256SUMS)
 
       - name: Frozen chan.py profile and synthetic prefix smoke (M0)
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        if: ${{ !cancelled() && runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -172,18 +172,20 @@ jobs:
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
       - name: M1 actual Python matched centers and core properties
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        if: ${{ !cancelled() && runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp') }}
         shell: bash
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/chan-m0"
+          mkdir -p "$out"
+          trap '(cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)' EXIT
           python3 tools/chanpy_matched_centers.py .chan-python-reference "$out/m1-matched-centers.json"
           python3 tools/chanpy_m1_raw.py .chan-python-reference "$out/m1-raw-reference.json"
           (cd work && CHAN_ADVANCED_MATCHED_FIXTURE="$out/m1-matched-centers.json" CHAN_ADVANCED_RAW_FIXTURE="$out/m1-raw-reference.json" CHAN_ADVANCED_RAW_REPORT="$out/m1-raw-differences.json" CHAN_ADVANCED_CAUSAL_REPORT="$out/m1-first-visible.json" go test -v -count=1 -run '^TestChanAdvanced' ./chanlun) | tee "$out/m1-core-tests.log"
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        if: ${{ !cancelled() && runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp') }}
         with:
           name: chan-m0-baseline-${{ github.sha }}
           path: ${{ runner.temp }}/chan-m0/

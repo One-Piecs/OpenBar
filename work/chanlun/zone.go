@@ -166,8 +166,20 @@ func advancedOverSeg(run []advancedLeg,owners []advancedOwner,id AlgorithmIdenti
 			z.State="extending"
 			j++
 		}
+		decision:=z.UpdatedKnown
 		pending:=j<len(run)&&advancedOverlap(run[j],lo,hi)
-		advancedClose(&z,run,j,z.UpdatedKnown,pending)
+		if pending&&j+1<len(run) {
+			// A confirmed non-overlapping next pen settles the extension
+			// decision. The neighbor stays outside the member list; only
+			// its actual directional endpoint can prove an exit. Never
+			// backdate this decision to the neighbor's own Known.
+			l:=run[j].Leg
+			if !advancedOverlap(run[j+1],lo,hi)&&(advancedUp(l)&&l.To.Price>hi||!advancedUp(l)&&l.To.Price<lo) {
+				decision=max(decision,run[j+1].Known)
+				pending=false
+			}
+		}
+		advancedClose(&z,run,j,decision,pending)
 		out=append(out,z)
 		i=j
 	}

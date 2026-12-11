@@ -84,7 +84,7 @@ func TestChanAdvancedRawReferenceReport(t *testing.T){
 		}
 	}
 	if e=json.Unmarshal(raw,&data);e!=nil{t.Fatal(e)}
-	if data.SchemaVersion!=1||data.ReferenceCommit!="7d123abd085e00a2949667d5fe6abfe4f6c934d7"||data.AlgorithmVersion!=AdvancedAlgorithmVersion||len(data.Cases)!=6{t.Fatal("wrong reference manifest")}
+	if data.SchemaVersion!=1||data.ReferenceCommit!="7d123abd085e00a2949667d5fe6abfe4f6c934d7"||data.AlgorithmVersion!=AdvancedAlgorithmVersion||len(data.Cases)!=10{t.Fatal("wrong reference manifest")}
 	type stat struct{Fixture string;Prefixes int;Matches map[string]int;PythonStepFreshDifferences int;Diffs []m1Diff}
 	var stats []stat
 	for _,c:=range data.Cases{
