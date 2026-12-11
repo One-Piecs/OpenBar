@@ -191,9 +191,14 @@ jobs:
           # Same production core, separate from preliminary timings.
           for case in Dense Trend; do
             stem="$out/m2-profile-${case}"
-            if (cd work && go test -run '^$' -bench "^BenchmarkChanAdvancedProfile${case}$" -benchtime=2s -count=1 -benchmem -cpuprofile "${stem}.cpu" -memprofile "${stem}.mem" -o "$RUNNER_TEMP/m2-profile-${case}.test") | tee "${stem}.log"; then
+            if (cd work && go test -run '^$' -bench "^BenchmarkChanAdvancedProfile${case}$" -benchtime=2s -count=1 -benchmem -cpuprofile "${stem}.cpu" -memprofile "${stem}.mem" -o "$RUNNER_TEMP/m2-profile-${case}.test" ./chanlun) | tee "${stem}.log"; then
+              # go test can succeed with no matching benchmark: reject that.
+              grep -Eq "^BenchmarkChanAdvancedProfile${case}-[0-9]+[[:space:]]+[1-9][0-9]*[[:space:]].*ns/op" "${stem}.log" || profile_status=1
+              grep -Eq "^ok[[:space:]]+candle/chanlun[[:space:]]" "${stem}.log" || profile_status=1
               go tool pprof -top -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.cpu" > "${stem}.cpu-top.txt" || profile_status=1
               go tool pprof -top -cum -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.cpu" > "${stem}.cpu-cum.txt" || profile_status=1
+              grep -Eq "candle/chanlun\." "${stem}.cpu-cum.txt" || profile_status=1
+              grep -Eq "Total samples = [1-9][0-9.]*[[:space:]]*(ms|s|us|µs)" "${stem}.cpu-cum.txt" || profile_status=1
               go tool pprof -top -alloc_space -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.mem" > "${stem}.alloc-space.txt" || profile_status=1
               go tool pprof -top -alloc_objects -nodecount=35 "$RUNNER_TEMP/m2-profile-${case}.test" "${stem}.mem" > "${stem}.alloc-objects.txt" || profile_status=1
             else
