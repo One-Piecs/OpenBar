@@ -1,0 +1,14 @@
+# M1 batch 01 — Advanced centers candidate (not stage exit)
+
+M0 frozen at 1ef7bcb27b33ce71608967901bf35a09ee8c44a1; G0 PASS on a657936 evidence, no production source change at M0 exit. Frozen ALGORITHM_SPEC, DATA_SEMANTICS, TASKS, DESIGN, REFERENCE_PARITY and ACCEPTANCE re-read. Actual pinned chan.py ZSList.py/CZS public methods inspected. Implementation confined to chanlun core, reference-only tool, CI and audit; no UI integration or market/Hub/WAVE/Legacy algorithm change.
+
+M1-01/02/03/04 initial implementation: AnalyzeAdvanced accepts preverified continuous closed bars and availability, rejects malformed input, reuses exact Analyze, isolates confirmed alternating leg runs, resolves segment owners by exact boundaries and rejects ambiguity, versioned endpoint ID independent of raw offset; both modes include seed owner in ID. Normal uses opposing i/i+2 in same confirmed owner and strict extension. Over_seg requires next confirmed overlap; when current overlaps but next is absent or nonoverlap, pending, not an exit. No cross-owner normal extension, no member reuse, no first-run seed. Full member extrema, frozen core, explicit neighbor vs exit, dependency known index. Compatible PenZones projection, original SegmentZones unchanged; no Candidate or BSP. App scope, full calendar/gap/sealed admission and cutoff remain M3; pure core cannot infer gaps from timestamps without session calendar. Existing API's verified-contiguous precondition is explicit. Status centers_ready is M1 core only, no runtime exposed.
+
+M1-05 initial same-structure reference: synthetic price-connected pen/segment fixtures, minimal public-method adapter to actual pinned CZSList/CZS, no private fields or Go-generated expected values. CI produces six cases (normal/over_seg positives, negative touch and owner boundary, mirrored), checks matched core and member endpoints/extrema with frozen tolerance. Native tests exercise owner, boundaries, pending, gap at structural level, stable IDs, raw projection, prefix dependency bounds/future mutation, invalid input, no mutable alias. These are not yet a proof of first historical appearance or all raw OHLCV reference differences. Need actual CI output, compare full raw OHLCV reference prefixes and audit formation/extension/closure claims vs first observed exact identity/evidence. Do not mark G1/G2 center gates PASS until those pass; no M2.
+
+Reproduce from repo root:
+```sh
+python3 tools/chanpy_matched_centers.py .chan-python-reference /tmp/m1-matched-centers.json
+(cd work && CHAN_ADVANCED_MATCHED_FIXTURE=/tmp/m1-matched-centers.json go test -v -count=1 -run '^TestChanAdvanced' ./chanlun)
+```
+Preserve all CI tests; added Linux step and existing artifact; baseline inventory allowlist extended only for new core paths. New tests pending, no local full repo execution (network/Go toolchain constraints). Fixture data synthetic, no user market data committed. No release, tag, preview or force push.

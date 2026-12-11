@@ -171,6 +171,16 @@ jobs:
           (cd "$tmp/base/work" && go run "$GITHUB_WORKSPACE/tools/chan_legacy_baseline.go" "$out/legacy-raw-baseline.json")
           (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
+      - name: M1 actual Python matched centers and core properties
+        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/chan-m0"
+          python3 tools/chanpy_matched_centers.py .chan-python-reference "$out/m1-matched-centers.json"
+          (cd work && CHAN_ADVANCED_MATCHED_FIXTURE="$out/m1-matched-centers.json" go test -v -count=1 -run '^TestChanAdvanced' ./chanlun) | tee "$out/m1-core-tests.log"
+          (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-advanced-mvp' || github.head_ref == 'feat/chan-advanced-mvp')
         with:

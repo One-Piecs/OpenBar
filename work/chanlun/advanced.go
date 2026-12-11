@@ -1,7 +1,16 @@
 package chanlun
 
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"candle/market"
+)
+
 // Advanced contracts are separate from the Legacy Chart, Leg and Zone
-// layouts. No analysis is exposed in M0; no zero result is advertised as ready.
+// layouts. The pure M1 analyzer is not connected to runtime or UI.
 type LegRef struct {
 	ID, Level string
 	From, To, Known int
@@ -9,8 +18,11 @@ type LegRef struct {
 
 type ZoneMeta struct {
 	ID, Level, Mode string
+	OwnerID string // confirmed seed owner; required for both modes
+	SeedIDs []string
 	FirstLeg, LastLeg LegRef
 	Enter, Exit *LegRef
+	Neighbor *LegRef // observed boundary, not necessarily a valid exit
 	MemberIDs []string
 	ZG, ZD, GG, DD float64
 	FormedKnown, UpdatedKnown int
@@ -31,7 +43,7 @@ type BSP struct {
 }
 
 // AdvancedResult is a display-only snapshot, never assigned to the original
-// series structure/bias/divergence state. Producer added in later stages.
+// series structure/bias/divergence state. M1 produces centers only.
 type AdvancedResult struct {
 	Identity AlgorithmIdentity
 	Chart Chart
@@ -41,4 +53,50 @@ type AdvancedResult struct {
 	AsOf int64
 	InputFingerprint string
 	Diagnostic string
+}
+
+ 
+// stableAdvancedHash uses ordered, typed records with explicit domains.
+// Input values are validated before hashing; local IDs do not include a
+// chart window index. Application scope is added by M3, not guessed here.
+func stableAdvancedHash(v any) string {
+	b,err:=json.Marshal(v)
+	if err!=nil { panic(err) }
+	return fmt.Sprintf("%x",sha256.Sum256(b))
+}
+
+func validAdvancedBar(b market.Bar) bool {
+	for _,v:=range [...]float64{b.O,b.H,b.L,b.C,b.V} {
+		if math.IsNaN(v)||math.IsInf(v,0) {return false}
+	}
+	return b.T>0&&b.L>0&&b.O>=b.L&&b.C>=b.L&&b.H>=max(b.O,b.C)&&b.V>=0
+}
+
+// AnalyzeAdvanced accepts a *verified continuous* original closed-bar slice.
+// Calendar/source/continuity admission and cutoff clipping belong to the
+// application (M3). Do not infer exchange gaps or closure from wall time here.
+// A caller must not pass data across an unverified gap. The core rejects
+// invalid rows/availability rather than silently joining or sorting them.
+// M1 returns a center-only result; no BSP or historical ConfirmedAt claims.
+func AnalyzeAdvanced(bars []market.Bar, availableAt []int64, cfg AdvancedConfig) (AdvancedResult,error) {
+	id,err:=cfg.Identity()
+	if err!=nil {return AdvancedResult{},err}
+	if len(bars)==0||len(bars)!=len(availableAt) {
+		return AdvancedResult{},fmt.Errorf("advanced: empty or mismatched input")
+	}
+	for i,b:=range bars {
+		if !validAdvancedBar(b)||availableAt[i]<b.T||i>0&&(b.T<=bars[i-1].T||availableAt[i]<=availableAt[i-1]) {
+			return AdvancedResult{},fmt.Errorf("advanced: invalid input at raw index %d",i)
+		}
+	}
+	ch:=Analyze(bars,cfg.Old)
+	zones:=advancedCenters(ch.Pens,ch.Segments,bars,id,cfg.ZoneMode)
+	ch.PenZones=nil
+	for _,z:=range zones {
+		ch.PenZones=append(ch.PenZones,Zone{First:z.FirstLeg.From,Last:z.LastLeg.To,
+			Low:z.ZD,High:z.ZG,Broken:z.State=="closed"&&z.Exit!=nil})
+	}
+	return AdvancedResult{Identity:id,Chart:ch,Zones:zones,Status:"centers_ready",
+		AsOf:availableAt[len(availableAt)-1],
+		InputFingerprint:stableAdvancedHash(struct{Bars []market.Bar; AvailableAt []int64}{bars,availableAt})},nil
 }
