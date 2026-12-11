@@ -129,6 +129,15 @@ func (a *application) disarmAutoTrade() {
 	a.notify(lang.T("策略自动交易已停止"), "")
 }
 
+// resetTradingChartContext revokes automation when the provider or chart changes.
+func (a *application) resetTradingChartContext() {
+	at := a.autoState()
+	if at.On || at.Dialog { a.disarmAutoTrade() }
+	at.Queue = nil
+	at.SignalT = 0
+	at.SignalSeen = nil
+}
+
 // autoPollGap is how long the 2s poll may go quiet before the bridge stops
 // trusting its cursor: live trading was off, or the machine slept.
 const autoPollGap = 10 * time.Second

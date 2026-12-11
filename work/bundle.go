@@ -58,9 +58,11 @@ type syncOffer struct {
 }
 
 // machineOwn is s with what is this machine's alone as from has it: the
-// 快期 login, the local API and the sync folder.
+// 快期 login, Longbridge Hub config/token, the local API and the sync folder.
 func machineOwn(s, from settings) settings {
 	s.TqUser, s.TqPass = from.TqUser, from.TqPass
+	s.HubOff, s.HubURL, s.HubToken = from.HubOff, from.HubURL, from.HubToken
+	s.HubEmbeddedOff, s.HubRegion = from.HubEmbeddedOff, from.HubRegion
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt
 	s.TradeNotify.Webhook = from.TradeNotify.Webhook
@@ -130,6 +132,7 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 			}
 		}
 	}
+	a.resetTradingChartContext()
 	for _, c := range a.allCells() { // the tabs not shown keep their feeds too
 		a.on(c, a.park)
 	}
@@ -208,6 +211,9 @@ func (a *application) importBundle() {
 func (a *application) replaceSetup(b configBundle, s settings) error {
 	backup := a.backup()
 	a.editing, a.dialog = false, false
+	a.hubTesting = false
+	a.hubTestGen++
+	a.cancelHubOAuth()
 	if err := a.takeBundle(b, s); err != nil {
 		return err
 	}

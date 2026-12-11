@@ -2,8 +2,12 @@ package main
 
 import (
 	"cmp"
+	"context"
+	"errors"
+	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -63,9 +67,42 @@ func (ch *choice[T]) bind(current T) (p *T, picked T, changed bool) {
 	return &ch.v, current, false
 }
 
+var hubRegions = []option{
+	{"", "国际（默认）"},
+	{"cn", "中国大陆（CN）"},
+}
+
+func (a *application) currentHubConfig() hubConfig {
+	return hubConfig{
+		off:         a.set.HubOff,
+		url:         a.set.HubURL,
+		token:       a.set.HubToken,
+		embeddedOff: a.set.HubEmbeddedOff,
+		region:      a.set.HubRegion,
+	}
+}
+
+func hubSourceLabel(src market.LongbridgeSource) string {
+	switch src {
+	case market.LongbridgeSourceLocal:
+		return lang.T("本地服务")
+	case market.LongbridgeSourceManual:
+		return lang.T("手工配置")
+	case market.LongbridgeSourceEmbedded:
+		return lang.T("内嵌服务")
+	default:
+		return ""
+	}
+}
+
 func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
+	a.beforeHub = a.currentHubConfig()
+	a.hubTesting, a.hubSource, a.hubMeta, a.hubTestErr, a.hubAutoQueried = false, market.LongbridgeSourceNone, nil, "", false
+	a.hubTestGen++
+	a.hubAuthChanged = false
+	a.hubOAuthErr = ""
 	a.beforeAPI, a.beforeAPIPort = a.set.LocalAPI, a.set.LocalAPIPort
 	a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 	c := a.set.OrderConfirm
@@ -89,7 +126,13 @@ func (a *application) openSettingsPage(label string) {
 // closeSettings keeps the settings, or puts back what they were.
 func (a *application) closeSettings(keep bool) {
 	a.editing, a.dialog = false, false
+	a.hubTesting = false
+	a.hubTestGen++
+	a.cancelHubOAuth()
 	if keep {
+		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
+		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
+		a.syncHubConfig()
 		if port, ok := validatePortInput(a.apiPortInput); ok {
 			if port == defaultLocalAPIPort && a.beforeAPIPort == 0 {
 				a.set.LocalAPIPort = 0
@@ -118,12 +161,33 @@ func (a *application) closeSettings(keep bool) {
 				}
 			}
 		}
+		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
+			clear(a.ext)
+			for _, cl := range a.cells {
+				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
+					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
+				}
+			}
+			a.watchQuotes()
+		}
 	} else {
 		if a.set.Chart.Theme != a.before.Theme {
 			applyTheme(a.before.Theme)
 		}
 		a.set.Chart = a.before
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
+		a.set.HubOff, a.set.HubURL, a.set.HubToken = a.beforeHub.off, a.beforeHub.url, a.beforeHub.token
+		a.set.HubEmbeddedOff, a.set.HubRegion = a.beforeHub.embeddedOff, a.beforeHub.region
+		a.syncHubConfig()
+		if a.hubAuthChanged {
+			clear(a.ext)
+			for _, cl := range a.cells {
+				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
+					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
+				}
+			}
+			a.watchQuotes()
+		}
 		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook = a.signalHookBefore, a.signalWebhookBefore
@@ -131,6 +195,218 @@ func (a *application) closeSettings(keep bool) {
 			a.lang.choose(a.langBefore)
 		}
 	}
+}
+
+func (a *application) queryHubMeta() {
+	a.hubTesting = true
+	a.hubSource = market.LongbridgeSourceNone
+	a.hubMeta = nil
+	a.hubTestErr = ""
+	a.hubTestGen++
+	gen := a.hubTestGen
+	cur := a.currentHubConfig()
+	a.hubTestedFor = cur
+	if a.embeddedHub != nil {
+		a.embeddedHub.Configure(a.hubOAuthPath(), cur.region, "zh-CN")
+	}
+	cfg := market.LongbridgeResolverConfig{
+		ManualURL:       cur.url,
+		ManualToken:     cur.token,
+		EmbeddedEnabled: !cur.off && !cur.embeddedOff,
+	}
+	emb := a.embeddedHub
+	a.spawn(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ep, err := market.ResolveLongbridgeMeta(ctx, cfg, emb)
+		a.post(func() {
+			if a.hubTestGen != gen {
+				return
+			}
+			a.hubTesting = false
+			if err != nil {
+				a.hubSource = market.LongbridgeSourceNone
+				a.hubMeta = nil
+				a.hubTestErr = err.Error()
+				return
+			}
+			a.hubSource = ep.Source
+			meta := ep.Meta
+			a.hubMeta = &meta
+			a.hubTestErr = ""
+		})
+	})
+}
+
+func (a *application) cancelHubOAuth() {
+	if a.hubOAuthCancel != nil {
+		a.hubOAuthCancel()
+		a.hubOAuthCancel = nil
+	}
+	a.hubOAuthLoggingIn = false
+	a.hubOAuthURL = ""
+}
+
+func (a *application) startHubOAuth() {
+	if a.embeddedHub == nil || a.hubOAuthLoggingIn {
+		return
+	}
+	a.cancelHubOAuth()
+	a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
+	ctx, cancel := context.WithCancel(context.Background())
+	a.hubOAuthCancel = cancel
+	a.hubOAuthLoggingIn = true
+	a.hubOAuthErr = ""
+	a.hubOAuthURL = ""
+	emb := a.embeddedHub
+	a.spawn(func() {
+		_, err := emb.LoginOAuth(ctx, func(authURL string) {
+			a.post(func() {
+				if a.hubOAuthCancel == nil {
+					return
+				}
+				a.hubOAuthURL = authURL
+			})
+			if a.openExternal != nil {
+				_ = a.openExternal(authURL)
+			}
+		})
+		a.post(func() {
+			if a.hubOAuthCancel == nil && errors.Is(err, context.Canceled) {
+				return
+			}
+			a.hubOAuthCancel = nil
+			a.hubOAuthLoggingIn = false
+			a.hubOAuthURL = ""
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					a.hubOAuthErr = err.Error()
+				}
+				return
+			}
+			a.hubOAuthErr = ""
+			a.hubAuthChanged = true
+			if a.hubResolver != nil {
+				a.hubResolver.Invalidate()
+			}
+			a.queryHubMeta()
+		})
+	})
+}
+
+func (a *application) logoutHubOAuth() {
+	if a.embeddedHub == nil {
+		return
+	}
+	a.cancelHubOAuth()
+	a.hubOAuthErr = ""
+	emb := a.embeddedHub
+	a.spawn(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := emb.LogoutOAuth(ctx)
+		cancel()
+		a.post(func() {
+			if err != nil {
+				a.hubOAuthErr = err.Error()
+				return
+			}
+			a.hubAuthChanged = true
+			if a.hubResolver != nil {
+				a.hubResolver.Invalidate()
+			}
+			if !a.set.HubOff {
+				a.queryHubMeta()
+			} else {
+				a.hubMeta = nil
+				a.hubSource = market.LongbridgeSourceNone
+			}
+		})
+	})
+}
+
+func hubMarketLabel(market string) string {
+	switch market {
+	case "US":
+		return lang.T("美股")
+	case "US_OVERNIGHT":
+		return lang.T("美股夜盘")
+	case "HK":
+		return lang.T("港股")
+	case "CN":
+		return lang.T("A股")
+	case "SG":
+		return lang.T("新加坡")
+	default:
+		return market
+	}
+}
+
+func hubLevelLabel(level string) string {
+	switch level {
+	case "Delay":
+		return lang.T("延时")
+	case "", "LV0":
+		return lang.T("未开通")
+	default:
+		return level
+	}
+}
+
+func formatHubDate(iso string) string {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, strings.TrimSpace(iso)); err == nil {
+			return t.Local().Format("2006-01-02")
+		}
+	}
+	return ""
+}
+
+func (a *application) hubMetaCard(c *ui.Context, t *ui.Theme, k palette, meta *market.LongbridgeMeta) {
+	ui.Column(c).FillWidth().Padding(10, 12).Gap(8).Radius(6).Background(k.bg).Border(1, k.line).Children(func() {
+		levels := meta.MarketLevels()
+		ui.Text(c, lang.T("支持市场")).FontSize(11.5).FontWeight(600).TextColor(k.text)
+		if len(levels) > 0 {
+			ui.Grid(c).Columns(2).GapX(6).GapY(6).FillWidth().Children(func() {
+				for _, m := range levels {
+					fg, bg := t.TextMuted, k.field
+					if m.Realtime {
+						fg, bg = k.upInk, k.up.Alpha(0.14)
+					} else if m.Supported {
+						fg, bg = k.amber, k.amber.Alpha(0.16)
+					}
+					ui.Row(c).MinWidth(0).Padding(4, 8).Radius(4).Background(bg).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, fmt.Sprintf("%s · %s", hubMarketLabel(m.Market), hubLevelLabel(m.Level))).
+							FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
+					})
+				}
+			})
+		} else if meta.QuoteLevel != "" {
+			ui.Text(c, meta.QuoteLevel).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(410)
+		}
+
+		ui.Text(c, lang.T("已开通行情包")).FontSize(11.5).FontWeight(600).TextColor(k.text).Padding(4, 0, 0, 0)
+		if len(meta.Packages) == 0 {
+			ui.Text(c, lang.T("未返回已开通的行情包（当前可能仅含基础或延时行情）")).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(410)
+			return
+		}
+		for _, pkg := range meta.Packages {
+			ui.Column(c).FillWidth().Padding(6, 8).Gap(2).Radius(4).Background(k.field).Children(func() {
+				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					if mkt := market.LongbridgePackageMarket(pkg.Key); mkt != "" {
+						analysisBadge(c, hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
+					}
+					ui.Text(c, pkg.Name).FontSize(12).FontWeight(600).TextColor(k.text)
+					ui.Box(c).Grow(1)
+					if end := formatHubDate(pkg.EndAt); end != "" {
+						ui.Text(c, lang.F("有效期至 %s", end)).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					}
+				})
+				if pkg.Description != "" {
+					ui.Text(c, pkg.Description).FontSize(11.5).TextColor(t.TextMuted).MaxWidth(400)
+				}
+			})
+		}
+	})
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
@@ -489,6 +765,99 @@ func dayStarts(st *style) []option {
 // dataPage is the 快期 account China's futures come with, from
 // Shinnytech's market data (天勤).
 func (a *application) dataPage(c *ui.Context, t *ui.Theme, k palette) {
+	if !a.set.HubOff && !a.hubAutoQueried {
+		a.hubAutoQueried = true
+		a.queryHubMeta()
+	}
+	if !a.hubTesting && a.currentHubConfig() != a.hubTestedFor {
+		a.hubSource = market.LongbridgeSourceNone
+		a.hubMeta = nil
+		a.hubTestErr = ""
+	}
+	section(c, t, "Longbridge Hub")
+	ui.Text(c, lang.T("美股、A 股和港股的报价、K 线与实时推送优先走 Longbridge Hub，失败自动回落 Yahoo、东方财富或腾讯。优先级：本地服务 > 手工配置服务地址和令牌 > OAuth 登录内嵌服务。")).
+		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(0, 0, 8, 0)
+	row(c, "启用", func() {
+		hubOn := !a.set.HubOff
+		ui.Checkbox(c.Key("hub-on"), &hubOn, lang.T("优先使用 Longbridge Hub"))
+		a.set.HubOff = !hubOn
+	})
+	row(c, "服务地址", func() {
+		ui.TextInput(c.Key("hub-url"), &a.set.HubURL).Width(260).Height(28).FontSize(13).
+			Background(k.field).Placeholder("http://127.0.0.1:44130").Label(lang.T("Longbridge Hub 地址"))
+	})
+	row(c, "访问令牌", func() {
+		ui.TextInput(c.Key("hub-token"), &a.set.HubToken).Password().Width(260).Height(28).FontSize(13).
+			Background(k.field).Placeholder(lang.T("留空自动读取本地配置")).Label(lang.T("Longbridge Hub 令牌"))
+	})
+	row(c, "内嵌服务", func() {
+		embOn := !a.set.HubEmbeddedOff
+		ui.Checkbox(c.Key("hub-embedded-on"), &embOn, lang.T("启用 OAuth 内嵌服务（无需外部 longbridge-hub）"))
+		a.set.HubEmbeddedOff = !embOn
+	})
+	row(c, "内嵌节点", func() {
+		a.dropdown(c, "内嵌节点", hubRegions, a.set.HubRegion, func(v string) { a.set.HubRegion = v }).Width(200)
+	})
+	row(c, "OAuth 登录", func() {
+		hasAuth := a.embeddedHub != nil && a.embeddedHub.HasSavedAuth()
+		switch {
+		case a.hubOAuthLoggingIn:
+			if ui.Button(c.Key("hub-oauth-cancel"), lang.T("取消登录")).Clicked() {
+				a.cancelHubOAuth()
+			}
+			if a.hubOAuthURL != "" && ui.Button(c.Key("hub-oauth-open"), lang.T("打开授权页")).Clicked() && a.openExternal != nil {
+				_ = a.openExternal(a.hubOAuthURL)
+			}
+			ui.Text(c, lang.T("请在浏览器完成 Longbridge 授权…")).FontSize(12).TextColor(t.TextMuted)
+		case hasAuth:
+			if ui.Button(c.Key("hub-oauth-login"), lang.T("重新登录")).Clicked() {
+				a.startHubOAuth()
+			}
+			if ui.Button(c.Key("hub-oauth-logout"), lang.T("退出登录")).Clicked() {
+				a.logoutHubOAuth()
+			}
+			ui.Text(c, lang.T("已保存 OAuth 授权")).FontSize(12).TextColor(k.upInk)
+		default:
+			if ui.Button(c.Key("hub-oauth-login"), lang.T("登录 Longbridge OAuth")).Clicked() {
+				a.startHubOAuth()
+			}
+			ui.Text(c, lang.T("未登录（仅在本地/手工服务不可用时使用）")).FontSize(12).TextColor(t.TextMuted).MaxWidth(240)
+		}
+	})
+	if a.hubOAuthErr != "" {
+		ui.Text(c, lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).FontSize(12).TextColor(k.downInk).MaxWidth(440)
+	}
+	row(c, "行情权限", func() {
+		if ui.Button(c.Key("hub-test"), lang.T("测试并查询行情")).Clicked() {
+			a.queryHubMeta()
+		}
+		switch {
+		case a.hubTesting:
+			ui.Text(c, lang.T("正在查询…")).FontSize(12).TextColor(t.TextMuted)
+		case a.hubTestErr != "":
+			ui.Text(c, lang.F("查询失败：%s", shorten(a.hubTestErr, 60))).FontSize(12).TextColor(k.downInk).MaxWidth(210)
+		case a.hubMeta != nil && !a.hubMeta.Ready:
+			ui.Text(c, lang.F("未就绪：%s", shorten(cmp.Or(a.hubMeta.Reason, a.hubMeta.Status, "unavailable"), 50))).FontSize(12).TextColor(k.amber).MaxWidth(210)
+		case a.hubMeta != nil:
+			srcLabel := hubSourceLabel(a.hubSource)
+			status := lang.T("已连接")
+			switch {
+			case srcLabel != "" && a.hubMeta.AuthMode != "":
+				status = lang.F("已连接 · %s（%s）", srcLabel, a.hubMeta.AuthMode)
+			case srcLabel != "":
+				status = lang.F("已连接 · %s", srcLabel)
+			case a.hubMeta.AuthMode != "":
+				status = lang.F("已连接（%s）", a.hubMeta.AuthMode)
+			}
+			ui.Text(c, status).FontSize(12).TextColor(k.upInk)
+		}
+	})
+	if a.hubMeta != nil {
+		a.hubMetaCard(c, t, k, a.hubMeta)
+	}
+	ui.Text(c, lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；连接顺序为本地服务（环境变量 / hub.local.env）> 手工配置地址和令牌 > OAuth 登录内嵌服务。关闭总开关后将直接走 Yahoo / 东方财富。")).
+		FontSize(12).TextColor(t.TextMuted).MaxWidth(440).Padding(8, 0, 4, 0)
+
 	section(c, t, "国内期货")
 	sectionNote(c, t, "上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")
 	row(c, "快期账号", func() {
@@ -564,7 +933,7 @@ func (a *application) apiPage(c *ui.Context, t *ui.Theme, k palette) {
 // imported, or through a folder they all sync.
 func (a *application) syncPage(c *ui.Context, t *ui.Theme, k palette) {
 	section(c, t, "配置文件")
-	sectionNote(c, t, "自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。快期账号和本地接口留在这台电脑上。")
+	sectionNote(c, t, "自选、版面、指标模板、画线、警报、笔记和自己的指标脚本存成一个文件，在另一台电脑上导入。快期账号、Longbridge Hub 配置与令牌和本地接口留在这台电脑上。")
 	ui.Row(c).Gap(8).Children(func() {
 		if ui.Button(c, lang.T("导出配置…")).Clicked() {
 			a.later = append(a.later, a.exportBundle)

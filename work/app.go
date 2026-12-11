@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -26,6 +26,7 @@ const (
 	connecting = iota
 	live
 	reconnecting
+	subscribed // acknowledged Hub chart; awaiting a canonical bar
 )
 
 // What the pointer drags.
@@ -40,17 +41,26 @@ const (
 	dragMeasure  // the measure being stretched
 )
 
+type hubConfig struct {
+	off         bool
+	url, token  string
+	embeddedOff bool
+	region      string
+}
+
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
-	bin   market.Binance
-	yahoo market.Yahoo     // CME futures and US stocks
-	east  market.Eastmoney // the search by Chinese names
-	tq    *market.TqSdk    // China's futures, with a 快期 account
-	post  func(func())     // runs fn on the main thread
-	spawn func(func())     // starts background work; the tests drop it
-	file  string
-	set   settings
+	bin              market.Binance
+	yahoo            market.Yahoo                  // CME futures and US stocks
+	east             market.Eastmoney              // the search by Chinese names
+	tq               *market.TqSdk                 // China's futures, with a 快期 account
+	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
+	hubResolver      *market.LongbridgeResolver    // local > manual > embedded priority router
+	post             func(func())                  // runs fn on the main thread
+	spawn            func(func())                  // starts background work; the tests drop it
+	file             string
+	set              settings
 	// saveErr is why the settings last failed to save, "" once they do;
 	// while it is not, the chart says so and saving is tried again.
 	saveErr   string
@@ -86,38 +96,40 @@ type application struct {
 	// The symbol search over the charts: open, shown last frame, and whether
 	// it is adding a comparison overlay instead of switching the main symbol.
 	symSearch, symShown, symSearchCompare bool
-	winW                                  float32 // the window's width in the content's DIPs, as the last frame had it
+	winW, winH                            float32 // last frame's window dimensions in DIPs
 	bar                                   barFit  // how much the top bar folds to fit
 	watchBand                             ui.Rect // the watchlist's band under the charts, as the last frame had it
 	area                                  ui.Rect // the charts' area in the window, as the last frame had it
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
 	// The watchlist and the search.
-	infos      map[string]market.Symbol
-	quotes     map[string]market.Ticker
-	all        []market.Ticker
-	allState   int             // 0 not asked, 1 loading, 2 loaded, 3 failed
-	perps      []market.Ticker // every perpetual, for the search
-	perpState  int             // as allState
-	others     []market.Ticker // the other exchanges' markets, for the search
-	funding    market.Funding  // the perpetual on the chart's, once in
-	fundingOf  string          // whose funding is in funding
-	searchKind string          // the watchlist search's section shown whole, empty for every one
-	query      string          // what is typed in the search box
-	qb         searchBox       // the box's caret, selection and composition
-	stopWatch  context.CancelFunc
-	icons      icons                          // the coins' icons
-	usFound    map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
-	usNames    map[string]string              // the stocks' names, from those answers
-	usAsking   string                         // the query being asked
-	zhFound    map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
-	zhNames    map[string]string              // the US stocks' Chinese names, from those answers
-	zhAsking   string                         // the query being asked
-	usList     []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
-	usByID     map[string]int                 // where in usList each ID is
-	usLoading  bool
-	usFailed   time.Time // when the list last did not come
-	usFetch    func(context.Context) ([]byte, error)
+	infos         map[string]market.Symbol
+	quotes        map[string]market.Ticker
+	all           []market.Ticker
+	allState      int             // 0 not asked, 1 loading, 2 loaded, 3 failed
+	perps         []market.Ticker // every perpetual, for the search
+	perpState     int             // as allState
+	others        []market.Ticker // the other exchanges' markets, for the search
+	funding       market.Funding  // the perpetual on the chart's, once in
+	fundingOf     string          // whose funding is in funding
+	searchKind    string          // the watchlist search's section shown whole, empty for every one
+	query         string          // what is typed in the search box
+	qb            searchBox       // the box's caret, selection and composition
+	stopWatch     context.CancelFunc
+	marketSync    marketSyncState
+	watchedQuoted []string
+	icons         icons                          // the coins' icons
+	usFound       map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
+	usNames       map[string]string              // the stocks' names, from those answers
+	usAsking      string                         // the query being asked
+	zhFound       map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
+	zhNames       map[string]string              // the US stocks' Chinese names, from those answers
+	zhAsking      string                         // the query being asked
+	usList        []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
+	usByID        map[string]int                 // where in usList each ID is
+	usLoading     bool
+	usFailed      time.Time // when the list last did not come
+	usFetch       func(context.Context) ([]byte, error)
 	// The search's instrument lists, cached on disk so it works before they
 	// come. The fetchers are fields so it can be tested without a network.
 	allFetch, perpFetch, othersFetch func(context.Context) ([]market.Ticker, error)
@@ -212,13 +224,26 @@ type application struct {
 	ed      *scriptEditor
 
 	// The settings dialog: open, and the style and the language as they
-	// were, for 取消, the 快期 account's and local API's too.
-	dialog, editing bool
-	before          style
-	beforeTq        [2]string
-	beforeAPI       bool
-	beforeAPIPort   int
-	apiPortInput    string
+	// were, for 取消, the 快期 account, Longbridge Hub, and local API too.
+	dialog, editing   bool
+	before            style
+	beforeTq          [2]string
+	beforeAPI         bool
+	beforeAPIPort     int
+	apiPortInput      string
+	beforeHub         hubConfig
+	hubTesting        bool
+	hubSource         market.LongbridgeSource
+	hubMeta           *market.LongbridgeMeta
+	hubTestErr        string
+	hubTestGen        int
+	hubTestedFor      hubConfig
+	hubAutoQueried    bool
+	hubAuthChanged    bool
+	hubOAuthLoggingIn bool
+	hubOAuthURL       string
+	hubOAuthErr       string
+	hubOAuthCancel    context.CancelFunc
 	// The settings dialog's 下单确认 switches are inverted from the stored
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
@@ -291,6 +316,7 @@ type application struct {
 	copyText      func(text string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)
+	openExternal  func(url string) error
 	saveCSV       func(name string, data []byte) (string, error)
 	saveXLSX      func(name string, data []byte) (string, error)
 	syncer        syncer
@@ -300,9 +326,14 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	set.Tabs = tabsOf(set) // settings from before the tabs have the one chart area
 	tq := &market.TqSdk{HTTP: bin.HTTP}
 	tq.SetLogin(set.TqUser, set.TqPass)
+	oauthPath := ""
+	if file != "" {
+		oauthPath = filepath.Join(filepath.Dir(file), "longbridge-oauth.json")
+	}
+	embeddedHub := market.NewEmbeddedLongbridgeHub(oauthPath, set.HubRegion, "zh-CN")
 	a := &application{
 		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP},
-		tq: tq, post: post, file: file, set: set,
+		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		usFound: map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{},
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
 		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
@@ -326,12 +357,14 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
 		saveImage:      func(string, []byte) (string, error) { return "", nil },
+		openExternal:   func(string) error { return nil },
 		saveCSV:        func(string, []byte) (string, error) { return "", nil },
 		saveXLSX:       func(string, []byte) (string, error) { return "", nil },
 		icons:          newIcons("", bin.Icons, bin.Icon),
 		lang:           ownLanguage(),
 		menuPrice:      math.NaN(),
 	}
+	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
 	// Read the clients at call time: tests and proxies can replace them after
 	// the application is built.
 	a.allFetch = func(ctx context.Context) ([]market.Ticker, error) { return a.bin.Tickers(ctx) }
@@ -375,6 +408,37 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	a.active, a.maxed = min(max(set.Active, 0), len(a.cells)-1), -1
 	a.cell = a.activeCell()
 	return a
+}
+
+func (a *application) hubOAuthPath() string {
+	if a.file == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(a.file), "longbridge-oauth.json")
+}
+
+func (a *application) hubResolverConfig() market.LongbridgeResolverConfig {
+	return market.LongbridgeResolverConfig{
+		ManualURL:       a.set.HubURL,
+		ManualToken:     a.set.HubToken,
+		EmbeddedEnabled: !a.set.HubOff && !a.set.HubEmbeddedOff,
+	}
+}
+
+func (a *application) syncHubConfig() {
+	if a.embeddedHub != nil {
+		a.embeddedHub.Configure(a.hubOAuthPath(), a.set.HubRegion, "zh-CN")
+	}
+	if a.hubResolver != nil {
+		a.hubResolver.Configure(a.hubResolverConfig())
+	}
+}
+
+func (a *application) close() {
+	a.cancelHubOAuth()
+	if a.embeddedHub != nil {
+		_ = a.embeddedHub.Close()
+	}
 }
 
 func maxDrawingID(all map[string][]drawing) (id int64) {
@@ -430,8 +494,11 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+	a.marketSync.advanceWatch()
 	for _, cl := range a.allCells() {
-		a.on(cl, a.stopCompares)
+		a.on(cl, func() {
+			a.stopCompares()
+		})
 	}
 	a.closeScreener()
 	a.stopOrderBook()
@@ -486,8 +553,12 @@ func (a *application) current() settings {
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
+	if len(a.cells) > 0 && a.cell == a.activeCell() && (sym != a.symbol || iv != a.interval) {
+		a.resetTradingChartContext()
+	}
 	a.park()
 	a.gen++
+	a.cell.marketSource=nil
 	a.ctx, a.stop = context.WithCancel(context.Background())
 	if sym != a.symbol { // undo stays with the market it was done on
 		a.undo, a.redo, a.lastEdit = nil, nil, ""
@@ -512,12 +583,13 @@ func (a *application) open(sym, iv string) {
 		a.syncOrderBook()
 		a.syncGEX()
 	}
+	a.syncWatchQuotes()
 	key := a.feedKey(sym, iv)
 	if a.joinFeed(key) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}}
+	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}, recoverMarket: make(chan struct{}, 1), previewRecovery: make(chan struct{},1)}
 	a.feeds[key], a.share = f, f
 	feed := a.barFeed(sym)
 	_, known := a.infos[sym]
@@ -571,82 +643,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
-	bars, err := feed.Klines(ctx, sym, iv, 0, 1000)
-	if ctx.Err() != nil {
-		return
-	}
-	a.post(func() {
-		if err != nil && a.feeds[f.key] == f {
-			delete(a.feeds, f.key)
-		}
-		a.each(f, func() {
-			a.loading = false
-			if err != nil {
-				a.err = shorten(errText(err), 160)
-				return
-			}
-			a.bars, a.atStart = slices.Clone(bars), len(bars) < 1000
-		})
-		if err == nil {
-			a.seedIndicatorAlerts(sym, iv, bars)
-		}
-	})
-	if err != nil {
-		return
-	}
-	pause := time.Second
-	for {
-		heard := false
-		feed.Stream(ctx, sym, iv, func(bar market.Bar, closed bool, _ int64) {
-			heard = true
-			a.post(func() {
-				var liveBars []market.Bar
-				a.each(f, func() {
-					a.stream = live
-					a.addBars([]market.Bar{bar})
-					liveBars = a.live()
-					// The watchlist's quote keeps up with the chart's newest bar.
-					if q, ok := a.quotes[sym]; ok && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
-						q.Last = bar.C
-						a.quotes[sym] = q
-					}
-				})
-				a.onPrice(sym, bar.C)
-				if len(liveBars) > 0 {
-					a.checkIndicatorAlerts(sym, iv, liveBars, closed)
-				}
-			})
-		})
-		if ctx.Err() != nil {
-			return
-		}
-		if heard {
-			pause = time.Second
-		}
-		a.post(func() {
-			a.each(f, func() { a.stream = reconnecting })
-		})
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(pause):
-		}
-		pause = min(pause*2, 30*time.Second)
-		if got, err := feed.Klines(ctx, sym, iv, 0, 1000); err == nil && len(got) > 0 {
-			a.post(func() {
-				a.each(f, func() {
-					// Away longer than a page: start over rather than leave a
-					// hole, the replay of the bars before it too.
-					if live := a.live(); len(live) == 0 || got[0].T > live[len(live)-1].T {
-						a.replay, a.glide = replayState{}, glide{}
-						a.bars, a.atStart, a.view.offset = slices.Clone(got), len(got) < 1000, a.home()
-						return
-					}
-					a.addBars(got)
-				})
-			})
-		}
-	}
+	a.runMarketFeed(ctx, f, feed, sym, iv)
 }
 
 // addBars merges bars from the stream or a refetch. Looking at the past, the
@@ -712,13 +709,19 @@ func (a *application) loadOlder() {
 	}
 	a.older = true
 	c, ctx, gen, sym, iv, end, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.bars[0].T-1, a.barFeed(a.symbol)
+	f:=a.share
+	var sourceEpoch *marketSourceEpoch
+	if f!=nil{sourceEpoch=f.marketSource.Load()}
 	a.spawn(func() {
-		got, err := feed.Klines(ctx, sym, iv, end, 1000)
+		got, err := marketHistoryPage(ctx, feed, sym, iv, end, 1000, sourceEpoch)
 		a.post(func() {
-			if gen != c.gen {
+			if gen != c.gen || (f!=nil && (f.marketSource.Load()!=sourceEpoch || c.marketSource!=sourceEpoch)) {
 				return
 			}
-			a.on(c, func() { a.olderCame(got, err) })
+			a.on(c, func() {
+				if !sourceEpoch.endpointCurrent() { a.olderCame(nil, context.Canceled); return }
+				a.olderCame(got, err)
+			})
 		})
 	})
 }
@@ -768,12 +771,14 @@ func (a *application) olderCame(got []market.Bar, err error) {
 // restarting when they change: Binance's pairs on its stream, futures and
 // stocks from Yahoo.
 func (a *application) watchQuotes() {
+	a.marketSync.advanceWatch()
 	if a.stopWatch != nil {
 		a.stopWatch()
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	a.stopWatch = stop
 	list := a.quotedSymbols()
+	a.watchedQuoted = slices.Clone(list)
 	if len(list) == 0 {
 		return
 	}
@@ -792,48 +797,52 @@ func (a *application) watchQuotes() {
 	}
 }
 
-// follow passes on the quotes of list at most twice a second, each time
-// all that came in since (each pass rebuilds the window), reconnecting with
-// a growing pause until ctx ends.
+// syncWatchQuotes expands live quote subscriptions when the active chart's
+// symbol is outside the existing watchlist or alert set.
+func (a *application) syncWatchQuotes() {
+	if a.stopWatch == nil || slices.Equal(a.quotedSymbols(), a.watchedQuoted) {
+		return
+	}
+	a.watchQuotes()
+}
+
+// follow batches incoming quotes briefly (at most ten times a second) so
+// rapid market updates coalesce cleanly without visibly lagging the chart.
 // Timers for quote batching and search debouncing (overridable in tests).
 var (
-	followFlushDelay = 500 * time.Millisecond
+	followFlushDelay = 100 * time.Millisecond
 	searchUSDelay    = 200 * time.Millisecond
 	searchZhDelay    = 150 * time.Millisecond
 	priceHitsDelay   = 150 * time.Millisecond
 )
 
 func (a *application) follow(ctx context.Context, feed market.Feed, list []string) {
-	var mu sync.Mutex
-	pending := map[string]market.Ticker{}
-	var timer *time.Timer
-	send := func() {
-		mu.Lock()
-		batch := pending
-		pending, timer = map[string]market.Ticker{}, nil
-		mu.Unlock()
-		if len(batch) > 0 {
-			a.post(func() {
-				maps.Copy(a.quotes, batch)
-				for _, t := range batch {
-					a.onPrice(t.Symbol, t.Last)
-				}
-			})
-		}
-	}
+	var mailbox marketQuoteMailbox
 	pause := time.Second
 	for {
-		heard := false
-		feed.Watch(ctx, list, func(t market.Ticker) {
-			heard = true
-			mu.Lock()
-			pending[t.Symbol] = t
-			if timer == nil {
-				timer = time.AfterFunc(followFlushDelay, send)
+		var heard atomic.Bool
+		receive := func(t market.Ticker,recovered bool) {
+			if ctx.Err() != nil {
+				return
 			}
-			mu.Unlock()
-		})
-		if heard {
+			heard.Store(true)
+			if mailbox.offerEvent(t,recovered) {
+				time.AfterFunc(followFlushDelay, func() {
+					a.post(func() {
+						batch,recovered := mailbox.drainEvents()
+						if ctx.Err() == nil {
+							a.applyMarketQuoteEvents(batch,recovered)
+						}
+					})
+				})
+			}
+		}
+		if h,ok:=feed.(market.RecoveringQuoteFeed);ok{
+			_ = h.WatchWithRecovery(ctx,list,func(t market.Ticker){receive(t,false)},func(t market.Ticker){receive(t,true)})
+		}else{
+			_ = feed.Watch(ctx,list,func(t market.Ticker){receive(t,false)})
+		}
+		if heard.Load() {
 			pause = time.Second
 		}
 		select {
@@ -1084,9 +1093,15 @@ func (a *application) priceHits(q string, hits []market.Ticker) {
 			a.spawn(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
-				got, _ := a.yahoo.Quotes(ctx, ids) // each takes its own
-				more, _ := a.east.Quotes(ctx, ids)
-				got = append(got, more...)
+				var got []market.Ticker
+				for _, group := range byFeed(ids) {
+					if feed, ok := a.feedOf(group[0]).(interface {
+						Quotes(context.Context, []string) ([]market.Ticker, error)
+					}); ok {
+						quotes, _ := feed.Quotes(ctx, group)
+						got = append(got, quotes...)
+					}
+				}
 				a.post(func() {
 					for _, t := range got {
 						if _, ok := a.quotes[t.Symbol]; !ok { // the watchlist's own are fresher
@@ -1152,6 +1167,12 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
+	return a.preferredMarketFeed(sym, a.originalFeedOf(sym), false)
+}
+
+// originalFeedOf preserves the upstream provider selection. Fork policy is
+// applied once, after the original provider has been configured.
+func (a *application) originalFeedOf(sym string) market.Feed {
 	switch {
 	case market.IsYahoo(sym):
 		return a.yahoo
@@ -1164,27 +1185,25 @@ func (a *application) feedOf(sym string) market.Feed {
 	return ex.Feed(a.bin.HTTP, sym)
 }
 
-// barFeed is where sym's bars come from, asking for minutes in place of
-// 分时: its own bar size, and the feed as it is, for every other.
 func (a *application) barFeed(sym string) market.Feed {
 	return intradayFeedOf(a.barFeedOf(sym), a.interval)
 }
 
-// barFeedOf is where sym's bars come from, as the chart shows them: a
-// future's in the regular trading hours only when the settings say. It reads
-// the settings, so it is called on the main thread and the feed handed on.
 func (a *application) barFeedOf(sym string) market.Feed {
-	if market.IsYahoo(sym) {
+	var original market.Feed
+	switch {
+	case market.IsYahoo(sym):
 		y := a.yahoo
 		y.RTH, y.ETH = a.set.FuturesRTH, a.set.StocksETH
-		return y
-	}
-	if market.IsEastmoney(sym) {
+		original = y
+	case market.IsEastmoney(sym):
 		e := a.east
 		e.Raw = a.set.Unadjusted
-		return e
+		original = e
+	default:
+		original = a.originalFeedOf(sym)
 	}
-	return a.feedOf(sym)
+	return a.preferredMarketFeed(sym, original, true)
 }
 
 // rth is whether the chart shows a CME future's regular trading hours only:
@@ -1198,6 +1217,8 @@ func (a *application) rth() bool {
 func byFeed(names []string) (groups [][]string) {
 	source := func(n string) string {
 		switch {
+		case strings.HasPrefix(n, "US:"):
+			return "hub-us"
 		case market.IsYahoo(n):
 			return "yahoo"
 		case market.IsEastmoney(n):
@@ -1219,7 +1240,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "east", "cnfuture") {
+	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -1589,7 +1610,7 @@ func (a *application) delay() time.Duration {
 // a pair's midnight as the settings say.
 func (a *application) dayOf() func(int64) int64 {
 	if a.interval == intradayKey {
-		return a.intradayDayOf() // 分时's day is the one its bars are of
+		return a.intradayDayOf()
 	}
 	if in, ok := market.InstrumentOf(a.symbol); ok {
 		return in.SessionStart

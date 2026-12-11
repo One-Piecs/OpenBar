@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,7 @@ type cell struct {
 	ctx              context.Context
 	stop             context.CancelFunc
 	share            *sharedFeed // the feed bringing its bars
+	marketSource     *marketSourceEpoch // UI-applied provider seed
 	loading          bool        // the first page is on its way
 	older            bool        // a page further back is on its way
 	atStart          bool        // the market's first bar is loaded
@@ -84,11 +86,11 @@ type cell struct {
 	ivRef      float64 // the close 分时's prices are spread around, 0 for none
 
 	// The indicators, each chart its own, and their values and panes.
-	indicators   []indicator
-	series       map[int64]*series
-	paneViews    map[int64]*paneView // the indicators' panes' prices
-	indCollapsed bool                // the rows of those over the candles folded away
-	legendBox    ui.Rect             // the legend over the candles in the chart, as the last frame had it
+	indicators       []indicator
+	series           map[int64]*series
+	paneViews        map[int64]*paneView // the indicators' panes' prices
+	indCollapsed     bool    // the rows of those over the candles folded away
+	legendBox        ui.Rect // the legend over the candles in the chart, as the last frame had it
 
 	// The comparison symbols overlaid on this chart.
 	compares       []*compareSeries
@@ -97,6 +99,7 @@ type cell struct {
 	// Cached transformed bars (Heikin Ashi / Renko) so displayBars() stays O(1)
 	// across per-bar draw loops and legend readouts within a frame.
 	dispCache displayBarCache
+	chartFrame *marketChartFrame // scoped to one painter pass, UI thread only
 
 	// The footprint chart's trades, while it shows one or an order flow
 	// kind; the paired market's flow, while the spot against perpetual
@@ -161,6 +164,7 @@ func (a *application) setActive(i int) {
 	if i == a.active || i < 0 || i >= len(a.cells) {
 		return
 	}
+	a.resetTradingChartContext()
 	a.on(a.activeCell(), func() { a.creating, a.drag = nil, dragNone })
 	if a.cell == a.activeCell() {
 		a.cell = a.cells[i]
@@ -192,6 +196,17 @@ type sharedFeed struct {
 	key   string
 	stop  context.CancelFunc
 	cells []*cell
+	recoverMarket chan struct{} // coalesces recovery requests per shared feed
+	pricePreview atomic.Pointer[market.CandlePricePreview]
+	previewPaintPending atomic.Bool
+	previewRecovery chan struct{}
+	lastPreviewPull atomic.Int64
+	closedThrough int64 // UI thread, explicit closed stream rows per source
+	// Unwrapped feeds retain their original recovery namespace. Routed
+	// charts use the state owned by their immutable source generation.
+	marketRecoveryState
+	marketSource atomic.Pointer[marketSourceEpoch]
+	marketDiagnostic atomic.Pointer[string] // sanitized, most recent Hub failure
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME
@@ -251,6 +266,7 @@ func (a *application) joinFeed(key string) bool {
 		a.bars, a.atStart, a.err, a.stream = slices.Clone(peer.live()), peer.atStart, peer.err, peer.stream
 		a.funding, a.fundingOf = peer.funding, peer.fundingOf
 		a.loading = false
+		a.cell.marketSource=peer.marketSource
 		break
 	}
 	return true

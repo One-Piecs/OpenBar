@@ -36,13 +36,18 @@ type settings struct {
 	FuturesRTH bool `json:",omitempty"`
 	// StocksETH shows US stocks' intraday bars with the pre-market and the
 	// after-hours (ETH), not the regular hours only (RTH).
-	StocksETH bool `json:",omitempty"`
+	StocksETH bool
 	// Unadjusted shows A shares' and Hong Kong's days, weeks and months as
 	// traded (不复权), not adjusted from the newest back (前复权).
 	Unadjusted bool `json:",omitempty"`
 	// TqUser and TqPass are the 快期 account China's futures come with,
 	// kept as they are typed, as the rest of the file.
 	TqUser, TqPass string `json:",omitempty"`
+	// Hub settings and credentials are machine-local.
+	HubOff bool `json:",omitempty"`
+	HubURL, HubToken string `json:",omitempty"`
+	HubEmbeddedOff bool `json:",omitempty"`
+	HubRegion string `json:",omitempty"`
 	// Sections are the watchlist's sections in the order they show, by key
 	// (crypto, futures, us); Folded those folded away.
 	Sections []string `json:",omitempty"`
@@ -226,6 +231,7 @@ func defaultSettings() settings {
 		Chart:        defaultStyle(),
 		Magnet:       true,
 		AutoUpdate:   true,
+		StocksETH: true,
 		FavTools:     []string{"trend", "hline", "rect", "fib", "long", "short"},
 		FavBar:       true,
 		FavX:         1,

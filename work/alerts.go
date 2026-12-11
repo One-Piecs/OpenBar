@@ -445,7 +445,8 @@ func (a *application) seedIndicatorAlerts(sym, iv string, bars []market.Bar) {
 	}
 }
 
-func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, closed bool) {
+func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, closed bool, closeVerification ...bool) {
+	verifyClose := len(closeVerification)>0 && closeVerification[0]
 	if len(bars) == 0 {
 		return
 	}
@@ -468,6 +469,7 @@ func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, cl
 		if !ok || kind.broken != "" {
 			continue
 		}
+		if verifyClose && al.Cond != "cond" && al.Cond != "call" { continue }
 		s := a.evalIndAlertSeries(al, kind, bars, closed)
 		if !a.indAlertSeen[al.ID] {
 			a.indAlertSeen[al.ID] = true
@@ -490,7 +492,7 @@ func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, cl
 		case "call":
 			if s.vm != nil && len(s.vm.AlertCalls) > 0 {
 				ac := s.vm.AlertCalls[len(s.vm.AlertCalls)-1]
-				if ac.Bar == last && (!ac.CloseOnly || closed) && al.LastBarT != barT {
+				if ac.Bar == last && (!ac.CloseOnly || closed) && (!verifyClose || ac.CloseOnly) && al.LastBarT != barT {
 					triggered, extraMsg = true, ac.Message
 				}
 			}
@@ -529,6 +531,7 @@ func (a *application) quotedSymbols() []string {
 			list = append(list, s)
 		}
 	}
+	if a.symbol != "" && !slices.Contains(list, a.symbol) { list = append(list, a.symbol) }
 	return list
 }
 

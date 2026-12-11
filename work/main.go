@@ -54,6 +54,8 @@ func main() {
 		}
 		return path, os.WriteFile(path, png, 0o644)
 	}
+	a.openExternal = mygo.Shell.OpenExternal
+	mygo.App.OnQuit(func() { a.close() })
 	a.saveCSV = func(name string, data []byte) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent: win, Title: lang.T("导出 CSV 数据"), DefaultPath: name,
@@ -121,6 +123,10 @@ func main() {
 		})
 		win.OnClosed(a.shutdown)
 		a.start()
+		resumeMarket := func() { win.Update(a.resumeMarketQuotes) }
+		win.OnFocus(resumeMarket)
+		win.OnShow(resumeMarket)
+		win.OnRestore(resumeMarket)
 	})
 	if err := mygo.App.Run(); err != nil {
 		os.Exit(1)
