@@ -543,7 +543,6 @@ type chartBaseKey struct {
 	dpi                     float32
 	gen                     int
 	sym, interval           string
-	legend                  ui.Rect
 	english, hidden, replay bool
 	selection               int64
 	active                  int
@@ -557,6 +556,7 @@ type chartOverlay struct {
 	mapper   mapper
 	ref      float64
 	decimals int
+	highLow  [2]int
 }
 
 func (o chartOverlay) paneScaleChanged() bool {
@@ -688,9 +688,6 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 				sym: a.symbol, interval: a.interval, english: lang.English(),
 				hidden: a.set.HideDrawings, replay: a.replay.active, selection: a.sel, active: a.active,
 				ext: a.ext[a.symbol], gex: a.gex.report.at,
-			}
-			if key.style.HighLowMarks {
-				key.legend = a.legendBox
 			}
 			state.hx, state.hy, state.over = hx, hy, over
 			if !state.active || state.key != key || state.overlay.paneScaleChanged() || state.timer.deadline != 0 && p.Now().UnixMilli() >= state.timer.deadline {
@@ -1048,16 +1045,6 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		for _, v := range alerts {
 			dash(p, plot.X, mid(y(v)), plot.X+plot.W, mid(y(v)), px, k.amber, "")
 		}
-		if st.HighLowMarks {
-			legend := a.legendBox // clear of it: TradingView's own lies on the legend
-			legend.X, legend.Y = legend.X+r.X, legend.Y+r.Y
-			for _, m := range []struct {
-				i     int
-				price float64
-			}{{hiI, bars[hiI].H}, {loI, bars[loI].L}} {
-				extremeMark(p, plot, mid(xAt(m.i)), snap(y(m.price)), span(priceText(m.price), size, k.text, 0), k.muted, px, legend)
-			}
-		}
 		a.drawDrawings(p, plot, dm, k)
 		if !retained {
 			a.drawDrawingInteraction(p, plot, dm, k, hx, hy, over)
@@ -1099,7 +1086,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, end, k, bw, px, mid)
 	}
 
-	return chartOverlay{panes, scales, dm, ref, d}
+	return chartOverlay{panes, scales, dm, ref, d, [2]int{hiI, loI}}
 }
 
 func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy float32, over bool, timer *barCountdown, o chartOverlay) {
@@ -1107,6 +1094,31 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	m := o.mapper
 	bars, v, n := m.bars, m.v, len(m.bars)
 	plot := ui.Rect{X: r.X, Y: r.Y, W: m.w, H: m.h}
+	// Collision-sensitive high and low labels follow the current legend in the
+	// dynamic layer, so a changing readout cannot invalidate their position
+	// halfway through a retained chart repaint.
+	if st.HighLowMarks && n > 0 {
+		legend := a.legendBox
+		legend.X, legend.Y = legend.X+r.X, legend.Y+r.Y
+		p.Clip(plot, 0, func() {
+			for j, idx := range o.highLow {
+				if idx < 0 || idx >= n {
+					continue
+				}
+				price := bars[idx].H
+				if j == 1 {
+					price = bars[idx].L
+				}
+				labelText := formatPrice(price, o.decimals)
+				if st.Scale == "percent" && o.ref > 0 {
+					labelText = pctText((price/o.ref-1)*100, 2)
+				}
+				x := midPixel(plot.X+v.x(idx, plot.W, n), p.Scale())
+				y := float32(math.Round(float64((plot.Y+m.y(price))*p.Scale()))) / p.Scale()
+				extremeMark(p, plot, x, y, span(labelText, float32(st.TextSize), k.text, 0), k.muted, 1/p.Scale(), legend)
+			}
+		})
+	}
 	if a.ruler.state != rulerOff {
 		p.Clip(plot, 0, func() { a.drawMeasure(p, plot, m, k) })
 	}
