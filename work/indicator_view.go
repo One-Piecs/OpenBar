@@ -216,6 +216,11 @@ func (a *application) legendRow(c *ui.Context, t *ui.Theme, k palette, ind *indi
 				a.strategyLegendPill(c, t, k, id, kind, s.vm.Strategy)
 			}
 		}
+		if kind.key=="chan"&&!ind.Hidden {
+			if source:=a.chanStructureLegend(ind,s);source!="" {
+				fixedText(c,span(source,11,t.TextMuted,0)).Margin(0,4,0,0).Tooltip(source)
+			}
+		}
 		failed := s != nil && s.vm != nil && s.vm.Err != nil
 		switch {
 		case kind.broken != "":

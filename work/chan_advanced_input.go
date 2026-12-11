@@ -205,13 +205,22 @@ func (a *application) syncChanAdvanced(ind *indicator, s *series, rows []market.
 // Future overlay/workspace consumers must use this selector, not a cached
 // result directly. Revalidation covers revisions that precede the next sync.
 func (a *application) visibleChanAdvanced(ind *indicator, s *series) (*chanlun.AdvancedResult, int, bool) {
-	if s == nil || s.chanSeriesState == nil || s.advanced == nil { return nil, 0, false }
-	st := s.advanced
-	if !st.hasDesired || st.request == nil || !st.request.runtime ||
-		!a.chanAdvancedContextCurrent(s, st.desired) || a.cell != st.desired.Scope.Cell {
-		return nil, 0, false
+	result,key,ok:=a.visibleChanAdvancedKey(ind,s)
+	return result,key.Scope.Offset,ok
+}
+
+// The same visibility gate, with its rederived full key for raw-index
+// presentation. No additional cache or calculation.
+func (a *application) visibleChanAdvancedKey(ind *indicator,s *series)(*chanlun.AdvancedResult,chanAdvancedKey,bool){
+	if ind==nil||s==nil||s.chanSeriesState==nil||s.advanced==nil {return nil,chanAdvancedKey{},false}
+	st:=s.advanced
+	if !st.hasDesired||st.request==nil||!st.request.runtime||
+		!a.chanAdvancedContextCurrent(s,st.desired)||a.cell!=st.desired.Scope.Cell {
+		return nil,chanAdvancedKey{},false
 	}
-	r, _ := a.currentChanAdvancedRequest(ind.ID, st.request)
-	if r == nil { return nil, 0, false }
-	return st.visible(r.key)
+	r,_:=a.currentChanAdvancedRequest(ind.ID,st.request)
+	if r==nil{return nil,chanAdvancedKey{},false}
+	result,_,ok:=st.visible(r.key)
+	if !ok{return nil,chanAdvancedKey{},false}
+	return result,r.key,true
 }

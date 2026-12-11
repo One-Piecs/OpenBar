@@ -2,6 +2,16 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"结构隐藏 · 价位 Legacy": "Structure hidden · Legacy levels",
+	"Advanced · 价位 Legacy": "Advanced · Legacy levels",
+	"Legacy · Advanced 未就绪": "Legacy · Advanced unavailable",
+	"BSP候选": "Candidate",
+	"BSP已确认": "Confirmed",
+	"BSP端点：%s": "Endpoint: %s",
+	"BSP可见：%s": "Known: %s",
+	"BSP确认：%s": "Confirmed: %s",
+	"BSP回撤比：%s": "Retrace ratio: %s",
+	"BSP指标：%s · 比率 %s": "Metric: %s · ratio %s",
 	"砖形图暂不显示缠论结构线，方案仍按原始K线计算。":      "Chan structure lines are hidden on Renko charts; setups use the original candles.",
 	"历史数据异常，请确认后继续":                 "Historical data changed or is unavailable; confirm to continue",
 	"当前方案（价位已冻结）":                   "Current setup (levels frozen)",
