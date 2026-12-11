@@ -9,6 +9,7 @@ import (
 // chanSeriesState contains Chan-only runtime state, allocated on first CHAN use.
 // Once allocated, it stays with the series for its existing lifetime.
 type chanSeriesState struct {
+	advanced *chanAdvancedState // opt-in display-only; never replaces Legacy state
 	structure                chanChart
 	divergenceSignals        []chanlun.DivergenceSignal
 	bias                     chanBias
