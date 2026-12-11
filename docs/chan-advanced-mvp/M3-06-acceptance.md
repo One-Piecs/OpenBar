@@ -29,9 +29,36 @@ Verdicts are `PENDING` wherever the frozen gate asks for a proof that no current
 | G6 Legacy compatibility | parameter migration, structure equivalence, original cache isolation, save/restart (`TestChanDivergenceLabelsAndLegacyParams`, `TestChanUpgradeFromV017Settings`, `TestChanAdvancedTailDoesNotInvalidateLegacy`) | fixed-clock byte equality for Legacy forecast, plan, calibration and journal output (F12) | PENDING |
 | G7 load and async | job merging, cancellation, lifetime, 63 race cases | WS/subscription/history request counts and post-cancel resource leak checks | PENDING |
 | G8 UI and coexistence | four pages, bilingual, offscreen HiDPI, Renko, VPVR, dock (`TestChanAdvancedWorkspace*`, `TestChanAdvancedDisplayOverlayOffscreen`, `TestEnglishShowsNoChinese`, `TestChanWorkspaceMonitorAcrossTabs`) | real macOS arm64 and Windows x64 build acceptance | PENDING |
-| G9 performance and device | preliminary 960-sample sampler from the f220221 Ubuntu CI log: P95 min 1.839 ms, max 11.071 ms, 34/48 configurations strictly below 5 ms; `BenchmarkChanAdvancedProfileDense` 7.201 ms mean and `BenchmarkChanAdvancedProfileTrend` 2.049 ms mean on a shared runner | the formal dedicated run: 48 configurations x 3 independent sessions = 144 sessions, 14 400 warmups, 144 000 timed samples, every session P95 strictly below 5 ms, with host notes and a clean checkout | PENDING |
+| G9 performance and device | formal dedicated core run executed locally on a6ffa72 (see below): 144/144 sessions completed, 125 sessions strictly below 5 ms, 19 sessions over, 7 of 48 combinations failing, all of them `dense_consolidation` | the failing combinations must be brought under 5 ms, then the run repeated on the frozen primary device, then a same-machine Legacy comparison | **FAIL** |
 
-G9 stays a blocking gate. `advancedP95Pass` rejects exactly 5 ms and accepts only strictly smaller values; `TestChanAdvancedP95` skips unless `CHAN_ADVANCED_P95_REPORT` and `CHAN_ADVANCED_P95_HOST_NOTES` are supplied, so the passing `TestChanAdvancedP95Harness` in CI is statistics-fixture evidence, not performance acceptance. Mean benchmark times on a shared runner must not be reported as a speedup or as a gate result.
+G9 stays a blocking gate and it is now a measured failure, not a formality. `advancedP95Pass` rejects exactly 5 ms and accepts only strictly smaller values; `TestChanAdvancedP95` skips unless `CHAN_ADVANCED_P95_REPORT` and `CHAN_ADVANCED_P95_HOST_NOTES` are supplied, so the passing `TestChanAdvancedP95Harness` in CI is statistics-fixture evidence, not performance acceptance. Mean benchmark times on a shared runner must not be reported as a speedup or as a gate result.
+
+## G9 formal core run, executed on a6ffa72
+
+Command: `CHAN_ADVANCED_P95_REPORT=... CHAN_ADVANCED_P95_HOST_NOTES=... go test -count=1 -timeout 3600s -run '^TestChanAdvancedP95$' -v ./chanlun`, tracked tree clean, report JSON written by the test itself.
+
+| Field | Value |
+| --- | --- |
+| Result | `go test` FAIL, `candle/chanlun` 422.4 s |
+| Machine | Mac17,4, Apple M5, macOS 27.2, go1.27.4, GOMAXPROCS 10, CGO enabled |
+| Shape | 2400 bars, 100 warmup and 1000 measured samples per session, 48 combinations x 3 sessions, limit 5 000 000 ns |
+| Completed | `Complete: true`, 144/144 sessions, `FailedSessions: 19`, `FailedCombinations: 7` |
+| P95 range | min 1.113 ms, max 13.508 ms |
+| Per dataset | `trend` 48/48 sessions below 5 ms, `inclusion_alternation` 48/48, `dense_consolidation` 29/48 |
+
+Failing combinations, all `dense_consolidation` with `ZoneMode=normal`, min/max session P95 in ms:
+
+| Config | min | max |
+| --- | --- | --- |
+| old=true, momentum=peak | 6.45 | 13.51 |
+| old=true, momentum=directional_area | 10.32 | 10.80 |
+| old=false, momentum=slope | 4.06 | 7.40 |
+| old=true, momentum=full_area | 5.57 | 6.04 |
+| old=false, momentum=peak | 5.56 | 5.76 |
+| old=false, momentum=directional_area | 5.63 | 5.68 |
+| old=false, momentum=full_area | 5.54 | 5.65 |
+
+The failure is concentrated in the dense-center fixture and reaches 2.7x the limit, so it is not measurement noise from the concurrent browser session recorded in the host notes. G9 remains blocked pending a real fix, then a repeat run on the frozen primary device.
 
 ## What M3 needs before its exit is honest
 
@@ -39,7 +66,7 @@ G9 stays a blocking gate. `advancedP95Pass` rejects exactly 5 ms and accepts onl
 2. G3: arbitrary-jump and repeated replay, plus isolation of writes into the superseded live store.
 3. G4/F09: full backfill and recovery chain, real historical price revision, and an independently established seal for any non-vendor source.
 4. G7: request-count and cancellation-leak instrumentation.
-5. G9: the formal dedicated sampler run above, then same-machine Legacy comparison.
+5. G9: fix the seven failing `dense_consolidation` combinations, rerun the formal sampler on the frozen primary device, then compare against Legacy on the same machine.
 6. G8: real-device acceptance on macOS arm64 and Windows x64.
 
 M4 does not start, and no release is cut, until G0–G9 all pass. Minimal-intrusion scope is unchanged: this batch touches documentation only. No production code, test code, provider request, subscription, persistence, parameter index or CI workflow change. G9 gap remains the governing blocker.
