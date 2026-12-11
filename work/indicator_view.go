@@ -53,6 +53,7 @@ func (a *application) addIndicator(k *indKind) {
 
 func (a *application) deleteIndicator(id int64) {
 	if s := a.series[id]; s != nil {
+		s.invalidateChanAdvanced("indicator deleted")
 		s.pineWaveBusy = false
 		if s.wave != nil {
 			s.wave.detached = true

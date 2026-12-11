@@ -111,7 +111,10 @@ func (s *chanSeriesState) updateChanStructure(bars []market.Bar, old bool) {
 // Lazily allocated only when a CHAN analysis worker actually runs.
 func (a *application) chanWorkContext() context.Context {
 	if a.chanWorkCtx == nil || a.chanWorkCtx.Err()!=nil {
-		a.cancelChanWork()
+		// The initial lazy context has no old lifetime to invalidate.
+		if a.chanWorkCtx != nil || a.chanWorkCancel != nil {
+			a.cancelChanWork()
+		}
 		parent:=a.ctx
 		if parent==nil {parent=context.Background()}
 		a.chanWorkCtx,a.chanWorkCancel=context.WithCancel(parent)
@@ -122,4 +125,15 @@ func (a *application) chanWorkContext() context.Context {
 func (a *application) cancelChanWork() {
 	if a.chanWorkCancel!=nil {a.chanWorkCancel()}
 	a.chanWorkCtx,a.chanWorkCancel=nil,nil
+	// Ready results are not governed by a worker's cancelled Context.
+	// Invalidate only already-allocated Advanced sidecars for this cell.
+	for _, s := range a.series {
+		s.invalidateChanAdvanced("work cancelled")
+	}
+}
+
+func (s *series) invalidateChanAdvanced(reason string) {
+	if s != nil && s.chanSeriesState != nil && s.advanced != nil {
+		s.advanced.invalidate(reason)
+	}
 }

@@ -238,3 +238,113 @@ func TestChanAdvancedAdapterLatestAndOwner(t *testing.T) {
 		t.Fatal("unavailable input retained result")
 	}
 }
+
+// Cancellation is an existing cell-lifetime hook used by replay/source reset,
+// park/open and shutdown. It must invalidate a completed result as well as
+// a running job, without changing any legacy state or allocating a sidecar.
+func TestChanAdvancedImmediateLifetimeInvalidation(t *testing.T) {
+	a, c, s, r, workers, posts := advancedAdapterFixture(t)
+	legacy := &series{}
+	legacy.ensureChanState()
+	legacy.planReady = true
+	c.series[77] = legacy
+	s.planReady = true
+	s.planKey = "legacy-plan"
+	s.forecastKey.gen = 123
+
+	a.submitChanAdvanced(s, r)
+	(*workers)[0]()
+	(*posts)[0]()
+	st := s.advanced
+	if _, _, ok := st.visible(r.key); !ok {
+		t.Fatal("fixture not ready")
+	}
+	a.cancelChanWork()
+	if st.result != nil || st.hasDesired || st.status != "unavailable" || st.active != nil {
+		t.Fatal("completed snapshot survived cancellation")
+	}
+	if !s.planReady || s.planKey != "legacy-plan" || s.forecastKey.gen != 123 || !legacy.planReady || legacy.advanced != nil {
+		t.Fatal("cancellation changed Legacy state or allocated a sidecar")
+	}
+
+	// Same-key retry must not reuse an invalidated cached result.
+	a.submitChanAdvanced(s, r)
+	if len(*workers) != 2 || st.active == nil {
+		t.Fatal("same-key retry did not start")
+	}
+	old := st.active
+	bars := append([]market.Bar(nil), r.bars...)
+	bars[0].V++
+	revised := advancedStateRequest(t, r.key.Scope, bars, r.at, r.config)
+	a.submitChanAdvanced(s, revised)
+	if st.pending == nil || len(*workers) != 2 {
+		t.Fatal("missing pending request")
+	}
+	a.cancelChanWork()
+	if st.pending != nil || st.hasDesired || st.result != nil || st.active != old || old.ctx.Err() == nil {
+		t.Fatal("cancel must drop pending/result but hold cancelled active slot")
+	}
+
+	// A new lifetime can enqueue a fresh request; the old worker is still
+	// non-cancellable while computing and must drain before the new one starts.
+	a.submitChanAdvanced(s, revised)
+	if st.pending == nil || st.pending.parent.Err() != nil || len(*workers) != 2 {
+		t.Fatal("new lifetime did not retain one pending request")
+	}
+	(*workers)[1]()
+	(*posts)[1]()
+	if len(*workers) != 3 || st.active == old || st.result != nil {
+		t.Fatal("cancelled active did not drain before fresh work")
+	}
+	(*workers)[2]()
+	(*posts)[2]()
+	if _, _, ok := st.visible(revised.key); !ok {
+		t.Fatal("fresh lifetime result missing")
+	}
+}
+
+func TestChanAdvancedDeleteIndicatorCancelsOnlyOwnedWork(t *testing.T) {
+	fixture, c, s, r, workers, posts := advancedAdapterFixture(t)
+	// Use the application's existing offline test harness for the actual
+	// deleteIndicator path, including its settings-save side effects.
+	a := testApp()
+	a.cell, a.cells, a.active = c, []*cell{c}, 0
+	a.opening = true
+	a.spawn, a.post = fixture.spawn, fixture.post
+	peer := &series{}
+	peer.ensureChanState()
+	peer.planReady = true
+	c.series[77] = peer
+	peerParams := append([]float64(nil), c.indicators[0].Params...)
+	c.indicators = append(c.indicators, indicator{ID: 77, Kind: "chan", Params: peerParams})
+	peerScope := r.key.Scope
+	peerScope.IndicatorID = 77
+	peerReq := advancedStateRequest(t, peerScope, r.bars, r.at, r.config)
+	a.submitChanAdvanced(s, r)
+	a.submitChanAdvanced(peer, peerReq)
+	if len(*workers) != 2 || s.advanced == nil || peer.advanced == nil {
+		t.Fatal("missing two independent workers")
+	}
+	st, other := s.advanced, peer.advanced
+	old, otherJob := st.active, other.active
+	a.deleteIndicator(r.key.Scope.IndicatorID)
+	if c.series[r.key.Scope.IndicatorID] != nil || st.hasDesired || st.result != nil || old.ctx.Err() == nil || st.active != old {
+		t.Fatal("indicator deletion did not immediately cancel owned Advanced work")
+	}
+	if c.series[77] != peer || otherJob.ctx.Err() != nil || other.active != otherJob || !peer.planReady {
+		t.Fatal("deleting one indicator affected its peer")
+	}
+	(*workers)[0]()
+	(*workers)[1]()
+	if len(*posts) != 2 {
+		t.Fatal("missing worker posts")
+	}
+	(*posts)[0]()
+	(*posts)[1]()
+	if st.active != nil || st.result != nil || st.pending != nil {
+		t.Fatal("deleted indicator resurrected")
+	}
+	if _, _, ok := other.visible(peerReq.key); !ok {
+		t.Fatal("unrelated Advanced peer did not finish")
+	}
+}
