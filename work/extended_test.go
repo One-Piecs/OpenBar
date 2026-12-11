@@ -160,7 +160,7 @@ func TestExtendedPrice(t *testing.T) {
 
 	// Overnight quote from Longbridge Hub also shows in detail and on the RTH axis.
 	a.set.StocksETH = false
-	a.ext["US:AAPL"] = extState{q: market.ExtQuote{Session: market.SessionOvernight, Price: last * 1.003, Base: last}, ok: true, asked: time.Now()}
+	a.applyMarketQuotes(map[string]market.Ticker{"US:AAPL": {Symbol:"US:AAPL", Last:last, ExtKnown:true, Ext:&market.ExtQuote{Session: market.SessionOvernight, Price: last * 1.003, Base: last}}})
 	tt.Frame()
 	if !tt.HasText("夜盘") || !tt.HasText("+0.30%") {
 		t.Fatalf("no overnight line in the detail: %v", tt.Texts())
@@ -169,6 +169,8 @@ func TestExtendedPrice(t *testing.T) {
 		t.Fatal("no overnight price on the price axis")
 	}
 	a.set.StocksETH = true
+	a.cell.repaintData()
+	a.publishUI()
 	tt.Frame()
 	if axisHas(tt, a, overnightColor) {
 		t.Fatal("an overnight line over candles that show extended hours")

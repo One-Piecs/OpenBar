@@ -39,6 +39,9 @@ func marketOvernightFallbackBlocked(current,incoming market.Ticker,now int64)boo
 // session state and alert input on the same accepted quote revision.
 func (a *application) applyMarketQuotes(batch map[string]market.Ticker) {
 	a.mergeMarketQuotes(batch, true)
+	a.refreshWatch()
+	a.refreshMarketQuoteCharts(batch)
+	a.publishUI()
 }
 
 // Recovery and live events share the same coalescing mailbox. The newest
@@ -47,6 +50,9 @@ func(a *application)applyMarketQuoteEvents(batch map[string]market.Ticker,recove
 	for id,t:=range batch{
 		a.mergeMarketQuotes(map[string]market.Ticker{id:t},!recovered[id])
 	}
+	a.refreshWatch()
+	a.refreshMarketQuoteCharts(batch)
+	a.publishUI()
 }
 
 func (a *application) mergeMarketQuotes(batch map[string]market.Ticker, notify bool) {

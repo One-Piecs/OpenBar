@@ -286,9 +286,10 @@ func TestLongbridgeHubSettingsUI(t *testing.T) {
 
 	a := testApp()
 	a.file = filepath.Join(t.TempDir(), "settings.json")
-	tt := newTester(a, true)
 	a.open("US:AAPL", "1h")
 	a.loading = false
+	tt := newTester(a, true)
+	defer tt.Close()
 
 	openSettings(t, tt, "数据源")
 	for _, want := range []string{

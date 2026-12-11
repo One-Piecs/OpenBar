@@ -1024,8 +1024,6 @@ func (a *application) follow(ctx context.Context, feed market.Feed, list []strin
 						batch,recovered := mailbox.drainEvents()
 						if ctx.Err() == nil {
 							a.applyMarketQuoteEvents(batch,recovered)
-						a.refreshWatch()
-						a.refreshMarketQuoteCharts(batch)
 						}
 					})
 				})

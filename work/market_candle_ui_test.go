@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"fmt"
 	"time"
@@ -34,17 +35,18 @@ func testLiveCandleOffscreen(t *testing.T,vendor bool){
 			a.set.Chart.LastPrice="line"
 			a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:101,ExchangeTime:at+10_000,HubSession:tc.session}
 			tt:=newTester(a,false)
+			defer tt.Close()
 			before:=tt.Image()
 			bounds:=before.Bounds()
 			pixels:=append([]byte(nil),before.Pix...)
-			a.quotes[a.symbol]=market.Ticker{Symbol:a.symbol,Last:104,ExchangeTime:at+11_000,HubSession:tc.session}
+			a.applyMarketQuotes(map[string]market.Ticker{a.symbol:{Symbol:a.symbol,Last:104,ExchangeTime:at+11_000,HubSession:tc.session}})
 			if vendor{
 				e:=a.cell.marketSource
 				e.vendorTailChangedAt=at+10_000
 				e.lastVendorAt=at+14_000
 				b:=a.bars[1]
 				b.H,b.C,b.V=104,104,10 // vendor/Hub volume cut is independent
-				e.vendorForming.Store(&marketVendorForming{Bar:b,At:at+11_000})
+				a.publishVendorForming(context.Background(),a.share,e,b,at+11_000)
 			}
 			tt.Frame()
 			after:=tt.Image()

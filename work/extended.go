@@ -96,6 +96,10 @@ func (a *application) askExtended(sym string) {
 			}
 			e.q, e.ok = q, ok
 			a.ext[sym] = e
+			a.refreshWatch()
+			for _, cl := range a.cells {
+				if cl.symbol == sym { cl.repaintData() }
+			}
 		})
 	})
 }

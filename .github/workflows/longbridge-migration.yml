@@ -65,6 +65,17 @@ jobs:
       - name: Vet
         working-directory: work
         run: go vet ./...
+      - name: Check out pristine upstream for renderer control tests
+        if: runner.os == 'Windows'
+        uses: actions/checkout@v7
+        with:
+          ref: afabee73b60787915746eddb77e7ee5f14c2eb95
+          path: upstream-control
+      - name: Upstream renderer control (diagnostic only)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        working-directory: upstream-control/work
+        run: go test -count=1 -run '^(TestChartCanvasCrosshair|TestChartCanvasSyncedCells|TestRenderGradientQuads)' .
       - name: Windows full tests
         if: runner.os == 'Windows'
         working-directory: work
