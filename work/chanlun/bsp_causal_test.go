@@ -122,6 +122,11 @@ type m2PrefixEvidence struct{
 	Prefix int
 	Points []BSP
 	Diagnostic string
+	// Preserve the actual native raw structures at each prefix; no
+	// reconstructed owner or seed from final BSP output. Needed to
+	// distinguish base differences from a genuine BSP rule difference.
+	Pens, Segments []Leg
+	Zones []ZoneMeta
 }
 func m2CheckOracle(t *testing.T,c m2RawCase)(map[string]int,int,[]m2PrefixEvidence){
 	t.Helper()
@@ -132,7 +137,10 @@ func m2CheckOracle(t *testing.T,c m2RawCase)(map[string]int,int,[]m2PrefixEviden
 	trace:=make([]m2PrefixEvidence,0,n)
 	for k:=1;k<=n;k++{
 		r,e:=AnalyzeAdvanced(c.Bars[:k],c.At[:k],c.Config);if e!=nil{t.Fatal(e)}
-		trace=append(trace,m2PrefixEvidence{k,r.BSPs,r.Diagnostic})
+		trace=append(trace,m2PrefixEvidence{
+			Prefix:k,Points:r.BSPs,Diagnostic:r.Diagnostic,
+			Pens:r.Chart.Pens,Segments:r.Chart.Segments,Zones:r.Zones,
+		})
 		anchors:=map[string]BSP{}
 		for _,p:=range r.BSPs{if p.Status=="confirmed"&&(p.Type=="B1"||p.Type=="S1"){anchors[p.ID]=p}}
 		for _,p:=range r.BSPs{

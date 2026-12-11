@@ -98,3 +98,39 @@ func TestChanAdvancedPreliminaryFullCore(t *testing.T){
 	if e=os.WriteFile(path,raw,0644);e!=nil{t.Fatal(e)}
 	t.Logf("M2 PRELIM combinations=%d timed=%d",len(results),len(results)*20)
 }
+
+
+// Separate diagnostic profiles. Do not mix CPU/memory profiling with the
+// preliminary P95 samples. Consume the complete production result and
+// compare deterministic fingerprint outside the timed benchmark loop.
+var m2ProfileSink AdvancedResult
+
+func m2ProfileFullCore(b *testing.B,name string,cfg AdvancedConfig){
+	b.Helper()
+	bars:=m2BenchFixture(name)
+	at:=make([]int64,len(bars));for i,x:=range bars{at[i]=x.T+60000}
+	input:=stableAdvancedHash(bars)
+	want,e:=AnalyzeAdvanced(bars,at,cfg);if e!=nil{b.Fatal(e)}
+	hash:=stableAdvancedHash(want)
+	if len(want.Chart.Pens)==0||len(want.Zones)==0{b.Fatal("profile input lacks structure")}
+	confirmed,candidates:=0,0
+	for _,p:=range want.BSPs{if p.Status=="confirmed"{confirmed++}else{candidates++}}
+	b.Logf("profile dataset=%s config=%+v input=%s result=%s confirmed=%d candidates=%d diagnostic=%s",name,cfg,input,hash,confirmed,candidates,want.Diagnostic)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i:=0;i<b.N;i++{
+		got,e:=AnalyzeAdvanced(bars,at,cfg)
+		if e!=nil{b.Fatal(e)}
+		m2ProfileSink=got
+	}
+	b.StopTimer()
+	if stableAdvancedHash(m2ProfileSink)!=hash||stableAdvancedHash(bars)!=input{b.Fatal("profile changed result or input")}
+}
+
+func BenchmarkChanAdvancedProfileDense(b *testing.B){
+	cfg:=DefaultAdvancedConfig();cfg.Old=true;cfg.Momentum=MomentumSlope
+	m2ProfileFullCore(b,"dense_consolidation",cfg)
+}
+func BenchmarkChanAdvancedProfileTrend(b *testing.B){
+	m2ProfileFullCore(b,"trend",DefaultAdvancedConfig())
+}
