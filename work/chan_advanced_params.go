@@ -63,7 +63,7 @@ func normalizeChanAdvancedParams(raw, fitted []float64) bool {
 			case chanParamMomentum:
 				ok=ok&&x>=0&&x<=3&&math.Trunc(x)==x
 			case chanParamDivergenceThreshold:
-				ok=ok&&x>=chanlun.MinDivergenceThreshold&&x<=chanlun.MaxDivergenceThreshold
+				ok=ok&&chanlun.ValidAdvancedDivergenceThreshold(x)
 			}
 			if ok {v=x} else {valid=false}
 		}

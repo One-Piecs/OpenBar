@@ -35,6 +35,9 @@ type ZoneMeta struct {
 type BSP struct {
 	ID, Type, Side, Variant string
 	LegID, ZoneID, RelatedBSP string
+	OwnerID string
+	EvidenceLegIDs []string
+	Trend bool // B1/S1 only; never inferred from a single center
 	Price float64
 	EndIndex, KnownIndex, ConfirmedIndex int
 	EndAt, KnownAt, ConfirmedAt int64

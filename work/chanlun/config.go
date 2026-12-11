@@ -46,6 +46,13 @@ func DefaultAdvancedConfig() AdvancedConfig {
 		DivergenceThreshold: DefaultDivergenceThreshold, MaxB2Retrace: FixedMaxB2Retrace}
 }
 
+// ValidAdvancedDivergenceThreshold enforces the frozen decimal .01 grid.
+// Stored settings use the same predicate; no implicit epsilon or clamping.
+func ValidAdvancedDivergenceThreshold(x float64) bool {
+	return !math.IsNaN(x) && !math.IsInf(x,0) && x >= MinDivergenceThreshold &&
+		x <= MaxDivergenceThreshold && x == math.Round(x*100)/100
+}
+
 func (c AdvancedConfig) Validate() error {
 	switch c.ZoneMode {
 	case ZoneNormal, ZoneOverSeg:
@@ -57,8 +64,7 @@ func (c AdvancedConfig) Validate() error {
 	default:
 		return fmt.Errorf("invalid advanced momentum %q", c.Momentum)
 	}
-	if math.IsNaN(c.DivergenceThreshold) || math.IsInf(c.DivergenceThreshold, 0) ||
-		c.DivergenceThreshold < MinDivergenceThreshold || c.DivergenceThreshold > MaxDivergenceThreshold {
+	if !ValidAdvancedDivergenceThreshold(c.DivergenceThreshold) {
 		return fmt.Errorf("invalid advanced divergence threshold")
 	}
 	if c.MaxB2Retrace != FixedMaxB2Retrace {

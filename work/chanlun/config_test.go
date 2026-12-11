@@ -37,6 +37,7 @@ func TestAdvancedConfigRejectInvalid(t *testing.T) {
 		func(x *AdvancedConfig){x.ZoneMode="auto"},
 		func(x *AdvancedConfig){x.Momentum="area"},
 		func(x *AdvancedConfig){x.DivergenceThreshold=0.49},
+		func(x *AdvancedConfig){x.DivergenceThreshold=0.855},
 		func(x *AdvancedConfig){x.DivergenceThreshold=1},
 		func(x *AdvancedConfig){x.DivergenceThreshold=math.NaN()},
 		func(x *AdvancedConfig){x.DivergenceThreshold=math.Inf(1)},
@@ -49,4 +50,13 @@ func TestAdvancedConfigRejectInvalid(t *testing.T) {
 		id,err:=x.Identity()
 		if err==nil||id!=(AlgorithmIdentity{}) {t.Fatalf("invalid config accepted: %+v",x)}
 	}
+}
+
+func TestChanAdvancedThresholdGrid(t *testing.T) {
+	for i:=50;i<=99;i++ {
+		x:=float64(i)/100
+		if !ValidAdvancedDivergenceThreshold(x){t.Fatalf("rejected legal threshold %.17g",x)}
+		if _,e:=(AdvancedConfig{ZoneMode:ZoneNormal,Momentum:MomentumDirectionalArea,DivergenceThreshold:x,MaxB2Retrace:FixedMaxB2Retrace}).Identity();e!=nil{t.Fatal(e)}
+	}
+	if ValidAdvancedDivergenceThreshold(.855){t.Fatal("accepted off-grid threshold")}
 }
