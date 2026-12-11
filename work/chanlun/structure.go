@@ -118,7 +118,7 @@ func chanMergedPivot(a, b, c chanMergedBar, i int) (Pivot, bool) {
 }
 
 func chanFractalsFromMerged(merged []chanMergedBar) []Pivot {
-	fs := make([]Pivot, 0, len(merged))
+	var fs []Pivot
 	for i := 1; i+1 < len(merged); i++ {
 		if p, ok := chanMergedPivot(merged[i-1], merged[i], merged[i+1], i); ok {
 			fs = append(fs, p)
@@ -187,7 +187,9 @@ func (idx *chanFractalPrefixIndex) prefix(k int) []Pivot {
 	return out
 }
 func Pens(fs []Pivot, old bool) []Leg {
-	pivots := make([]Pivot, 0, len(fs))
+	// Keep nil-ness: an empty result must stay nil so serialized output and
+	// identifier hashing do not shift from null to [].
+	var pivots []Pivot
 	for _, f := range fs {
 		n := len(pivots)
 		if n == 0 {
@@ -208,7 +210,7 @@ func Pens(fs []Pivot, old bool) []Leg {
 			pivots = append(pivots, f)
 		}
 	}
-	pens := make([]Leg, 0, len(pivots))
+	var pens []Leg
 	for i := 1; i < len(pivots); i++ {
 		a, b := pivots[i-1], pivots[i]
 		r := Range{a.Point, b.Point}
