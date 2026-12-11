@@ -68,7 +68,7 @@ func TestChanAdvancedRuntimeRevalidatesActualInput(t *testing.T) {
 	c.bars = advancedListedRows(t)
 	c.loading, c.err, c.stream = false, "", live
 	now := time.Now().UnixMilli()
-	c.clock = c.bars[8].T + 15_000 - now
+	a.clock = c.bars[8].T + 15_000 - now
 	e := c.share.beginMarketSource(market.ChartHub,true)
 	c.marketSource = e
 	e.lastVendorAt = now
