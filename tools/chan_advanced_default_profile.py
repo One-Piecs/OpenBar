@@ -41,8 +41,8 @@ def main():
         raise SystemExit("reference checkout has tracked modifications")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(root))
-    from ChanConfig import CChanConfig
-    from Bi.BiConfig import CBiConfig
+    from Bi.BiConfig import CBiConfig  # pyright: ignore[reportMissingImports]  # frozen chan.py reference, CI checkout only
+    from ChanConfig import CChanConfig  # pyright: ignore[reportMissingImports]  # frozen chan.py reference, CI checkout only
     effective = CChanConfig()
     default_bi = CBiConfig()
     assert effective.bi_conf.bi_fx_check.name == "STRICT"

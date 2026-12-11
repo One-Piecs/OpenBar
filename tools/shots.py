@@ -12,7 +12,7 @@ left and dark on the right. Needs Pillow.
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter  # pyright: ignore[reportMissingImports]  (optional: pip install pillow, needed only to regenerate shots)
 
 S = 2  # pixels per DIP in the raw shots
 BAR = 44  # the title bar's height, DIPs
@@ -61,8 +61,16 @@ def save(im, path):
 
 
 def main(raw, out):
-    os.makedirs(out, exist_ok=True)
-    load = lambda name: Image.open(os.path.join(raw, name + ".png")).convert("RGB")
+    try:
+        os.makedirs(out, exist_ok=True)
+    except OSError as e:
+        raise SystemExit(f"cannot create output directory {out}: {e}") from e
+
+    def load(name):
+        try:
+            return Image.open(os.path.join(raw, name + ".png")).convert("RGB")
+        except OSError as e:
+            raise SystemExit(f"missing screenshot {name}.png in {raw}: {e}") from e
     light, dark = load("main-light"), load("main-dark")
     w, h = light.size
     split = Image.new("L", (w, h), 0)
