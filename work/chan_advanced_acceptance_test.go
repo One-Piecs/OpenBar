@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"candle/chanlun"
@@ -551,4 +553,148 @@ func TestChanAdvancedAcceptanceRecoveryAndPriceRepair(t *testing.T) {
 	}
 	c.marketSource = f.beginMarketSource(market.ChartHub, false)
 	unavailable()
+}
+
+func TestChanAdvancedAcceptanceRawWitness(t *testing.T) {
+	kinds := []string{"B1", "S1", "B2", "S2", "B3", "S3"}
+	confirmed, candidates := map[string]int{}, map[string]int{}
+	for _, mirror := range []bool{false, true} {
+		a, c, s, e, workers, posts := advancedReplayFixture(t, "1m", 60_000)
+		start := c.bars[0].T - 30*60_000
+		const offset = 2
+		rows := make([]market.Bar, 360)
+		at := make([]int64, len(rows))
+		// Exact M2 trend_dense + m2DenseRetest(false) price generator.
+		for i := range rows {
+			p := 100 + float64(i)*.025 +
+				float64(12-int(math.Abs(float64(i%24-12))))*.9 +
+				float64(45-int(math.Abs(float64(i%90-45))))*.34
+			b := market.Bar{T: start + int64(i+offset)*60_000,
+				O: p, C: p, H: p + .5, L: p - .5,
+				V: 1000, Session: "Intraday"}
+			if i > 108 && i < 132 {
+				d := 4.0 * float64(min(i-108, 132-i)) / 12
+				b.O += d
+				b.C += d
+				b.H += d
+				b.L += d
+			}
+			if mirror {
+				b.O, b.C, b.H, b.L = 250-b.O, 250-b.C, 250-b.L, 250-b.H
+			}
+			rows[i], at[i] = b, b.T+60_000
+		}
+		full := make([]market.Bar, offset+len(rows))
+		for i := range offset {
+			full[i] = rows[0]
+			full[i].T = start + int64(i)*60_000
+		}
+		copy(full[offset:], rows)
+		fixed := at[len(at)-1] + 15_000
+		now := time.Now().UnixMilli()
+		a.clock, e.lastVendorAt = fixed-now, now
+		e.vendorClosed = marketVendorClosed{}
+		e.vendorClosed.verify(rows, fixed, 60_000)
+		ind := &c.indicators[0]
+		ind.fix()
+		ind.Params[0] = 0
+		ind.Params[chanParamEngine] = 1
+		ind.Params[chanParamZoneMode], ind.Params[chanParamMomentum] = 0, 0
+		ind.Params[chanParamDivergenceThreshold] = chanlun.DefaultDivergenceThreshold
+		cfg := chanlun.DefaultAdvancedConfig()
+		for n := 3; n <= len(rows); n++ {
+			cold, err := chanlun.AnalyzeAdvanced(rows[:n], at[:n], cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cold.BSPs) == 0 {
+				continue
+			}
+			c.bars = slices.Clone(full[:offset+n])
+			w, q := len(*workers), len(*posts)
+			a.syncChanAdvanced(ind, s, a.chanClosedInput())
+			if len(*workers) != w+1 {
+				t.Fatalf("missing worker at prefix %d", n)
+			}
+			(*workers)[w]()
+			if len(*posts) != q+1 {
+				t.Fatal("missing worker completion")
+			}
+			(*posts)[q]()
+			got, key, ok := a.visibleChanAdvancedKey(ind, s)
+			view := a.displayChanStructure(ind, s)
+			if !ok || view.advanced != got || view.offset != offset ||
+				view.count != n || key.Scope.Offset != offset ||
+				key.AsOf != at[n-1] || !reflect.DeepEqual(*got, cold) {
+				t.Fatalf("trusted core mismatch mirror=%t prefix=%d", mirror, n)
+			}
+			for _, flags := range [][2]float64{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+				ind.Params[chanParamShowBSP], ind.Params[chanParamShowCandidate] = flags[0], flags[1]
+				want := 0
+				for _, p := range cold.BSPs {
+					if p.Status == "confirmed" && flags[0] == 1 ||
+						p.Status == "candidate" && flags[1] == 1 {
+						want++
+					}
+				}
+				groups := chanAdvancedBSPGroups(view.advanced, c.bars, offset, ind.Params)
+				count := 0
+				for _, g := range groups {
+					label := strings.Split(strings.Split(g.label(), " · ")[0], "/")
+					for _, p := range g.points {
+						count++
+						isConfirmed := p.Status == "confirmed"
+						if !slices.Contains(kinds, p.Type) || !slices.Contains(label, p.Type) ||
+							g.buy != strings.HasPrefix(p.Type, "B") || g.confirmed != isConfirmed ||
+							g.index != offset+p.EndIndex || g.index >= len(c.bars) ||
+							c.bars[g.index].T != p.EndAt || p.KnownAt > key.AsOf ||
+							p.ConfirmedAt > key.AsOf ||
+							isConfirmed && flags[0] == 0 || !isConfirmed && flags[1] == 0 {
+							t.Fatalf("invalid marker mapping/status: %+v", p)
+						}
+						if !slices.ContainsFunc(cold.BSPs, func(x chanlun.BSP) bool {
+							return reflect.DeepEqual(x, p)
+						}) {
+							t.Fatal("marker not present in actual core output")
+						}
+						if flags == [2]float64{1, 1} {
+							if isConfirmed {
+								confirmed[p.Type]++
+							} else {
+								candidates[p.Type]++
+							}
+						}
+					}
+				}
+				if count != want {
+					t.Fatalf("flag isolation: %v got=%d want=%d", flags, count, want)
+				}
+			}
+			for _, p := range got.BSPs {
+				single := *got
+				single.BSPs = []chanlun.BSP{p}
+				// Remove the actual endpoint from the visible chart window.
+				if len(chanAdvancedBSPGroups(&single, c.bars[:offset+p.EndIndex],
+					offset, ind.Params)) != 0 {
+					t.Fatal("out-of-bounds endpoint clamped")
+				}
+				single.AsOf = max(p.KnownAt, p.ConfirmedAt) - 1
+				if len(chanAdvancedBSPGroups(&single, c.bars, offset, ind.Params)) != 0 {
+					t.Fatal("marker visible before causal availability")
+				}
+			}
+		}
+	}
+	t.Logf("actual confirmed kinds=%v candidate kinds=%v", confirmed, candidates)
+	if len(confirmed) == 0 {
+		t.Fatal("vacuous confirmed witness coverage")
+	}
+	for _, kind := range kinds {
+		if confirmed[kind] == 0 {
+			t.Logf("PENDING: missing confirmed raw witness %s", kind)
+		}
+		if candidates[kind] == 0 {
+			t.Logf("PENDING: missing candidate raw witness %s", kind)
+		}
+	}
 }
