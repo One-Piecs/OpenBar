@@ -361,6 +361,9 @@ plot(close)
 	for _, button := range []string{"取消", "保存并关闭"} {
 		click(t, tt, "指标")
 		click(t, tt, "我的脚本")
+		tt.MoveTo(testPoint(4, tabBarHeight+4))
+		tt.Frame()
+		tt.Frame()
 		click(t, tt, "编辑 转换")
 		if a.ed == nil || a.indList {
 			t.Fatalf("the editor did not open from the list: editor %v, list %v", a.ed != nil, a.indList)
