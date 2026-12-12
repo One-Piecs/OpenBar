@@ -587,6 +587,34 @@ func TestMaximize(t *testing.T) {
 	}
 }
 
+func TestMaximizedChanControlsLeaveRoomForRestore(t *testing.T) {
+	a := layoutApp("2v", [2]string{"ETHUSDT", "1h"})
+	kind, _ := kindOf(forkChanKind)
+	a.addIndicator(kind)
+	a.chanShowPlan = true
+	tt := newTester(a, false)
+	r := a.cells[0].bounds
+	tt.MoveTo(testPoint(r.X+100, r.Y+100))
+	tt.Frame()
+	click(t, tt, "最大化这个图表")
+	restore, ok := tt.Find("还原布局")
+	if !ok {
+		t.Fatal("missing restore button")
+	}
+	for _, label := range []string{"价位", "预判", "计划", "做多", "做空"} {
+		r, ok := tt.Find(label)
+		if !ok || r.X+r.W > restore.X-4 {
+			t.Errorf("%s bounds %+v do not leave room for restore at %+v", label, r, restore)
+		}
+	}
+	shot(t, tt, "chan-maximized-controls")
+	click(t, tt, "做空")
+	if !a.chanShort {
+		t.Fatal("short button did not receive the click")
+	}
+	click(t, tt, "还原布局")
+}
+
 // Each chart has indicators of its own: added on the active one.
 func TestIndicatorsPerChart(t *testing.T) {
 	a := layoutApp("2v", [2]string{"ETHUSDT", "1h"})

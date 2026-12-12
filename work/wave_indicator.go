@@ -19,7 +19,7 @@ var waveIndicator = indKind{
 	short:    "EW",
 	name:     "艾略特波浪",
 	alias:    "Elliott Wave 波浪 推动浪 调整浪 斐波那契 auto fib",
-	category: "趋势",
+	category: structureCategory,
 	decimals: -1,
 	params: []paramDef{
 		{name: "灵敏度", kind: paramChoice, opts: []option{

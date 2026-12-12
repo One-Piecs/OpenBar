@@ -1251,9 +1251,10 @@ func tradingPeriods(raw json.RawMessage) []tradingPeriod {
 // trade of its pre-market or after-hours, and the regular close it moves
 // from (the day before's in the pre-market, the day's after it).
 type ExtQuote struct {
-	Session     Session
-	Price, Base float64
-	At          int64 // the minute it traded in, Unix ms
+	Session          Session
+	Price, Base      float64
+	RegularPrevClose float64 // comparison close for the regular price at Base
+	At               int64   // the minute it traded in, Unix ms
 }
 
 // Change is the move from the regular close, as a fraction.

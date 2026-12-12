@@ -34,7 +34,9 @@ var (
 	redoIcon       = svg("<path d='M11 3.5l3 3-3 3'/><path d='M14 6.5H6.5a3.5 3.5 0 0 0 0 7H9'/>")
 	cameraIcon     = svg("<path d='M2 5.5a1 1 0 0 1 1-1h2l1-1.5h4l1 1.5h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z'/><circle cx='8' cy='8.5' r='2.3'/>")
 	saveIcon       = svg("<path d='M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 11v2.5h11V11'/>")
-	toolsIcon      = svg("<rect x='2' y='5' width='12' height='8.5' rx='1.5'/><path d='M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 8.8h12M7 8.8v1.6h2V8.8'/>")
+	toolsIcon      = svg("<path d='M3 2v3m0 4v5m5-12v7m0 4v1m5-12v1m0 4v7M1.5 5h3v4h-3zM6.5 9h3v4h-3zM11.5 3h3v4h-3z'/>")
+	chanPanelIcon  = svg("<path d='m1.5 12 3-6 3 4 3-5 3.5 2.5'/><rect x='4.5' y='6' width='7' height='4.5' rx='.6'/>")
+	wavePanelIcon  = svg("<path d='m1.5 13 3-5 2.5 2 3-6 2 2 2.5-3.5'/>")
 	screenerIcon   = svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.6'/><path d='M8 8l4-3.2'/>")
 	strategyIcon   = svg("<path d='M2.5 12.5 6 8.5l2.8 2.2L13.5 4.5'/><path d='M10.5 4.5h3v3'/>")
 	liveTradeIcon  = svg("<path d='M9.2 1.5 3.4 8.8h3.5L6.4 14.5 12.6 7.1H9.1z'/>")
@@ -162,8 +164,8 @@ func (a *application) toolsButton(t *ui.Theme, k palette) {
 		}
 		items := []toolItem{
 			{key: "tool-orderbook", label: "盘口深度", shortcut: "Alt+D", icon: orderBookIcon, active: a.set.OrderBook, do: a.toggleOrderBook},
-			{key: "tool-chan", label: "缠论价位面板", icon: fxIcon, active: a.set.ChanPricePane, do: a.toggleChanPricePane},
-			{key: "tool-wave", label: "波浪面板", icon: fxIcon, active: a.set.WavePane, do: a.toggleWavePane},
+			{key: "tool-chan", label: "缠论价位面板", icon: chanPanelIcon, active: a.set.ChanPricePane, do: a.toggleChanPricePane},
+			{key: "tool-wave", label: "波浪面板", icon: wavePanelIcon, active: a.set.WavePane, do: a.toggleWavePane},
 			{key: "tool-gex", label: "期权 Gamma（GEX）", icon: gexIcon, active: a.set.GEX, do: a.toggleGEX},
 			{key: "tool-screener", label: "技术扫描器", shortcut: "Alt+S", icon: screenerIcon, active: a.scr.Open, do: a.openScreener},
 			{key: "tool-strategy", label: "策略回测", shortcut: "Alt+B", icon: strategyIcon, active: a.stratOpen, do: func() { a.openStrategyTester(0) }},

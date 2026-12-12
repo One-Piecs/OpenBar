@@ -128,6 +128,7 @@ func TestToolsMenuIndependentChanAndWaveDocks(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "工具")
+	shot(t, tt, "tools-chan-wave-icons")
 	click(t, tt, "缠论价位面板")
 	if !a.chanRightDock() || a.set.WavePane || a.toolsMenu {
 		t.Fatal("Chan tool did not open independently")

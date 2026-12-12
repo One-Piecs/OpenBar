@@ -508,6 +508,11 @@ var (
 	restoreIcon  = svg("<path d='M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5'/>")
 )
 
+const (
+	cellFrameButtonSize  = 24
+	cellFrameButtonInset = 6
+)
+
 // cellFrame is, over chart i of a layout with more than one, the line
 // around the active one and, while the pointer is on the chart, the button
 // maximizing it, or with it maximized, bringing back the layout.
@@ -528,13 +533,13 @@ func (a *application) cellFrame(k palette, i int, hovered *ui.Signal[bool]) {
 	top := func() float32 {
 		chart.Size().Get()
 		r := chart.Bounds()
-		at := ui.Rect{X: r.X + r.W - axisW - 30, Y: r.Y + 6, W: 24, H: 24}
+		at := ui.Rect{X: r.X + r.W - axisW - cellFrameButtonInset - cellFrameButtonSize, Y: r.Y + 6, W: cellFrameButtonSize, H: cellFrameButtonSize}
 		if f := favorites.Get(); meets(at, f) {
 			return f.Y + f.H + 6 - r.Y
 		}
 		return 6
 	}
-	b := ui.ButtonBase().Hidden(func() bool { return a.maxed < 0 && !hovered.Get() }).Key("maximize").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Right(axisW+6), mygostyle.Width(24), mygostyle.Height(24), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Hidden(func() bool { return a.maxed < 0 && !hovered.Get() }).Key("maximize").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(top), mygostyle.Right(axisW+cellFrameButtonInset), mygostyle.Width(cellFrameButtonSize), mygostyle.Height(cellFrameButtonSize), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	b.Children(func() {
 		ui.Icon(icon).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(k.muted))

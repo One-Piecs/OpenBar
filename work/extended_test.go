@@ -380,3 +380,30 @@ func TestLiveOvernightQuoteUpdatesChartHeaderDetailAndExt(t *testing.T) {
 		t.Fatalf("opening non-watchlist symbol did not sync watchQuotes: stopped=%d watched=%v", stopped.Load(), a.watchedQuoted)
 	}
 }
+func TestWatchDetailDistinguishesRegularAndExtendedPrices(t *testing.T) {
+	a := testApp()
+	a.symbol, a.interval = "US:SOXS", "1m"
+	a.set.Chart.WatchDetail = true
+	a.set.Chart.WatchDetailH = 330
+	ext := market.ExtQuote{Session: market.SessionPost, Base: 54.81, RegularPrevClose: 47.62, Price: 55.84}
+	a.applyMarketQuoteEvents(map[string]market.Ticker{a.symbol: {
+		Symbol: a.symbol, Last: ext.Price, Open: 47.62, HubSession: "Post", ExchangeTime: 1, Ext: &ext, ExtKnown: true,
+	}}, nil)
+	tt := newTester(a, false)
+	for _, value := range []string{"54.81", "+7.19  +15.10%", "盘后", "55.84", "+1.03  +1.88%", "47.62"} {
+		if !tt.HasText(value) {
+			t.Errorf("missing %q in watch detail", value)
+		}
+	}
+	night := market.ExtQuote{Session: market.SessionOvernight, Base: 54.81, RegularPrevClose: 47.62, Price: 57.98}
+	a.applyMarketQuoteEvents(map[string]market.Ticker{a.symbol: {
+		Symbol: a.symbol, Last: night.Price, Open: 54.81, HubSession: "Overnight", ExchangeTime: 2, Ext: &night, ExtKnown: true,
+	}}, nil)
+	tt.Frame()
+	for _, value := range []string{"54.81", "+7.19  +15.10%", "夜盘", "57.98", "+3.17  +5.78%"} {
+		if !tt.HasText(value) {
+			t.Errorf("missing %q after the overnight quote", value)
+		}
+	}
+	shot(t, tt, "watch-detail-overnight-price")
+}

@@ -760,10 +760,13 @@ func (q hubQuote) extended() (ExtQuote, bool) {
 	if best == nil {
 		return ExtQuote{}, false
 	}
-	var base float64
+	var base, regularPrevClose float64
 	switch {
 	case q.Last != nil && *q.Last > 0:
 		base = *q.Last
+		if q.Prev != nil && *q.Prev > 0 {
+			regularPrevClose = *q.Prev
+		}
 	case best.Prev != nil && *best.Prev > 0:
 		base = *best.Prev
 	case q.Prev != nil && *q.Prev > 0:
@@ -772,7 +775,7 @@ func (q hubQuote) extended() (ExtQuote, bool) {
 	if base <= 0 {
 		return ExtQuote{}, false
 	}
-	return ExtQuote{Session: session, Price: *best.Last, Base: base, At: best.Time * 1000}, true
+	return ExtQuote{Session: session, Price: *best.Last, Base: base, RegularPrevClose: regularPrevClose, At: best.Time * 1000}, true
 }
 
 // Extended returns a US stock's latest pre-market, post-market, or overnight

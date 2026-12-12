@@ -599,19 +599,20 @@ const (
 
 // indPageIcons are the sidebar's marks for its pages.
 var indPageIcons = map[string]*ui.SVG{
-	indPageFav:  starIcon,
-	indPageMine: svg("<path d='M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3l-2 10'/>"),
-	indPageTpl:  svg("<path d='M8 2l6 3-6 3-6-3z'/><path d='M2 8l6 3 6-3M2 11l6 3 6-3'/>"),
-	indPageAll:  svg("<rect x='2.5' y='2.5' width='4.5' height='4.5' rx='1'/><rect x='9' y='2.5' width='4.5' height='4.5' rx='1'/><rect x='2.5' y='9' width='4.5' height='4.5' rx='1'/><rect x='9' y='9' width='4.5' height='4.5' rx='1'/>"),
-	"策略":        svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.8'/>"),
-	"形态":        svg("<path d='M2 12.5l3.5-6 2.5 3.5 2.5-5 3.5 7.5'/>"),
-	"均线":        svg("<path d='M2 10.5c2 0 2.5-4 4.5-4s2.5 3 4.5 3 2-2.5 3-2.5'/>"),
-	"通道":        svg("<path d='M2 5.5c2.5-1.5 4 .8 6-.8s4-1.6 6-.8M2 12c2.5-1.5 4 .8 6-.8s4-1.6 6-.8'/>"),
-	"趋势":        svg("<path d='M2 12l4-4 2.5 2.5L14 5'/><path d='M10.5 5H14v3.5'/>"),
-	"震荡":        svg("<path d='M2 8c1.2-4 2.4-4 3.2 0s2 4 3.2 0 2-4 3.2 0 1.6 3.2 2.4 1.6'/>"),
-	"波动":        svg("<path d='M2 8h2.5L6 4l2.5 8L10 6.5 11.2 8H14'/>"),
-	"成交量":       svg("<path d='M3.5 13V9M6.5 13V5M9.5 13V7.5M12.5 13V3.5'/>"),
-	"订单流":       svg("<path d='M2.5 4h7M2.5 7h10M2.5 10h5.5M2.5 13h11'/>"),
+	indPageFav:        starIcon,
+	indPageMine:       svg("<path d='M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3l-2 10'/>"),
+	indPageTpl:        svg("<path d='M8 2l6 3-6 3-6-3z'/><path d='M2 8l6 3 6-3M2 11l6 3 6-3'/>"),
+	indPageAll:        svg("<rect x='2.5' y='2.5' width='4.5' height='4.5' rx='1'/><rect x='9' y='2.5' width='4.5' height='4.5' rx='1'/><rect x='2.5' y='9' width='4.5' height='4.5' rx='1'/><rect x='9' y='9' width='4.5' height='4.5' rx='1'/>"),
+	"策略":              svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.8'/>"),
+	"形态":              svg("<path d='M2 12.5l3.5-6 2.5 3.5 2.5-5 3.5 7.5'/>"),
+	structureCategory: chanPanelIcon,
+	"均线":              svg("<path d='M2 10.5c2 0 2.5-4 4.5-4s2.5 3 4.5 3 2-2.5 3-2.5'/>"),
+	"通道":              svg("<path d='M2 5.5c2.5-1.5 4 .8 6-.8s4-1.6 6-.8M2 12c2.5-1.5 4 .8 6-.8s4-1.6 6-.8'/>"),
+	"趋势":              svg("<path d='M2 12l4-4 2.5 2.5L14 5'/><path d='M10.5 5H14v3.5'/>"),
+	"震荡":              svg("<path d='M2 8c1.2-4 2.4-4 3.2 0s2 4 3.2 0 2-4 3.2 0 1.6 3.2 2.4 1.6'/>"),
+	"波动":              svg("<path d='M2 8h2.5L6 4l2.5 8L10 6.5 11.2 8H14'/>"),
+	"成交量":             svg("<path d='M3.5 13V9M6.5 13V5M9.5 13V7.5M12.5 13V3.5'/>"),
+	"订单流":             svg("<path d='M2.5 4h7M2.5 7h10M2.5 10h5.5M2.5 13h11'/>"),
 }
 
 // indPageOf is the page the dialog opens on: the starred kinds when there

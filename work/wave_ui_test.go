@@ -16,7 +16,7 @@ import (
 )
 
 func TestWaveIndicatorsRegisteredAndSearchable(t *testing.T) {
-	if k, ok := kindOf("wave"); !ok || k.category != "趋势" {
+	if k, ok := kindOf("wave"); !ok || k.category != structureCategory {
 		t.Fatalf("wave indicator missing or wrong category: ok=%v k=%+v", ok, k)
 	}
 	if k, ok := kindOf("autofib"); !ok || k.category != "趋势" {

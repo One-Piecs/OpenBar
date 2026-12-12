@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	mygostyle "github.com/egoist/mygo/style"
@@ -96,6 +97,12 @@ func (a *application) askExtended(sym string) {
 			}
 			e.q, e.ok = q, ok
 			a.ext[sym] = e
+			for _, cl := range a.cells {
+				if cl.symbol == sym {
+					cl.repaintData()
+				}
+			}
+			a.publishUI()
 		})
 	})
 }
@@ -104,6 +111,19 @@ func (a *application) askExtended(sym string) {
 func (a *application) extQuote(sym string) (market.ExtQuote, bool) {
 	e := a.ext[sym]
 	return e.q, e.ok && e.q.Base > 0
+}
+
+// watchDetailPrice keeps the regular close above an extended-hours trade.
+func (a *application) watchDetailPrice() (last, from float64, ok, moved bool) {
+	if ext, hasExt := a.extQuote(a.symbol); hasExt && market.IsUSStock(a.symbol) {
+		ticker := a.quotes[a.symbol]
+		session := strings.ToLower(ticker.HubSession)
+		if ticker.Ext != nil || session == "pre" || session == "post" || session == "overnight" {
+			return ext.Base, ext.RegularPrevClose, true, ext.RegularPrevClose > 0
+		}
+	}
+	last, from, _, ok, moved = a.lastPrice()
+	return
 }
 
 // shadeSessions tints the pre-market's and the after-hours' bars of a US

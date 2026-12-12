@@ -203,6 +203,63 @@ func TestWatchDetailNewsTab(t *testing.T) {
 	}
 }
 
+func TestWatchDetailTabsReadability(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for _, locale := range []string{"zh-CN", "en"} {
+		lang.Set(locale)
+		for _, dark := range []bool{false, true} {
+			a := yahooApp("US:GOOGL", "15m", 900_000)
+			a.set.Chart.WatchDetail = true
+			a.set.Chart.WatchW = watchMinW
+			a.set.Chart.WatchDetailH = 320
+			for _, key := range []string{forkChanKind, "wave"} {
+				k, _ := kindOf(key)
+				a.addIndicator(k)
+			}
+			tt := newTester(a, dark)
+			for _, tab := range []detailTab{detailTabQuote, detailTabNews} {
+				a.detailTab = tab
+				a.publishUI()
+				tt.Frame()
+				img := tt.Image()
+				lastRight := float32(img.Bounds().Max.X - watchMinW)
+				for _, spec := range a.watchDetailTabList() {
+					r := findBounds(t, tt, lang.T(spec.label))
+					if r.X < lastRight || r.X+r.W > float32(img.Bounds().Max.X) {
+						t.Errorf("%s dark=%v tab %s is clipped or overlaps: %v", locale, dark, spec.key, r)
+					}
+					lastRight = r.X + r.W
+					ink := 0
+					for y := int(r.Y) + 4; y < int(r.Y+r.H)-4; y++ {
+						for x := int(r.X); x < int(r.X+r.W); x++ {
+							p := img.RGBAAt(x, y)
+							if (dark && min(p.R, p.G, p.B) >= 175) || (!dark && max(p.R, p.G, p.B) <= 80) {
+								ink++
+							}
+						}
+					}
+					if ink < 12 {
+						t.Errorf("%s dark=%v tab %s has %d high-contrast text pixels", locale, dark, spec.key, ink)
+					}
+				}
+				if tab == detailTabNews {
+					refresh := findBounds(t, tt, lang.T("刷新资讯"))
+					if refresh.X < lastRight || refresh.X+refresh.W > float32(img.Bounds().Max.X) {
+						t.Errorf("%s dark=%v refresh button %v is clipped or overlaps tabs", locale, dark, refresh)
+					}
+					if locale == "zh-CN" {
+						name := "watch-detail-tabs-light"
+						if dark {
+							name = "watch-detail-tabs-dark"
+						}
+						shot(t, tt, name)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestLocalizeNewsURL(t *testing.T) {
 	cases := []struct {
 		raw  string

@@ -27,11 +27,15 @@ func (a *application) chanChartControls(k palette) {
 				toggleW = 275
 			}
 		}
-		at := ui.Rect{X: a.bounds.X + a.bounds.W - axisW - 12 - toggleW, Y: a.bounds.Y + top, W: toggleW, H: 28}
+		right := float32(axisW + 12)
+		if a.shownCells() > 1 {
+			right += cellFrameButtonSize
+		}
+		at := ui.Rect{X: a.bounds.X + a.bounds.W - right - toggleW, Y: a.bounds.Y + top, W: toggleW, H: 28}
 		if f := a.favRect(); meets(at, f) {
 			top = f.Y + f.H + 6 - a.bounds.Y
 		}
-		ui.Row().Key("chan-plan-toggle").Style(s.Position(s.Absolute), s.Top(top), s.Right(axisW+12), s.Gap(3)).Children(func() {
+		ui.Row().Key("chan-plan-toggle").Style(s.Position(s.Absolute), s.Top(top), s.Right(right), s.Gap(3)).Children(func() {
 			calloutsBtn := ui.ButtonBase().Key("chan-callouts-toggle").Style(s.Padding(5, 10), s.Radius(4), s.Cursor(s.CursorPointer)).
 				Label(lang.T("价位")).Tooltip(lang.T("显示或隐藏图表价位标注及缠论价位面板"))
 			calloutsColor := k.text

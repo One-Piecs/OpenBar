@@ -177,6 +177,17 @@ func TestSearchKinds(t *testing.T) {
 	}
 }
 
+func TestStructureIndicatorCategory(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	click(t, tt, "指标")
+	click(t, tt, structureCategory)
+	if !tt.HasText("添加 Chan Structure") || !tt.HasText("添加 EW") || slices.Contains(tt.Texts(), "添加 Chan") {
+		t.Fatalf("wrong indicators on the structure page: %v", tt.Texts())
+	}
+	shot(t, tt, "indicator-structure-category")
+}
+
 // An indicator added by a slip comes off from the list itself: its row's ✕
 // takes the one added last off the chart, the list left open.
 func TestIndicatorListDeletes(t *testing.T) {

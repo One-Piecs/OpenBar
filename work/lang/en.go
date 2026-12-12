@@ -843,6 +843,7 @@ var en = map[string]string{
 	"打开文件夹":              "Open folder",
 	"自定义":                "Custom",
 	"形态":                 "Patterns",
+	"结构分析":               "Structure",
 	"均线":                 "Moving averages",
 	"通道":                 "Channels",
 	"趋势":                 "Trend",

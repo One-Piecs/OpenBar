@@ -1354,7 +1354,7 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 			// A regular quote and a subsequent post-market quote establish the reference.
 			_ = wsjson.Write(r.Context(), c, map[string]any{
 				"type": "quote_snapshot",
-				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 102, "time": friClose},
+				"data": map[string]any{"symbol": "SOXL.US", "lastDone": 102, "prevClose": 98, "time": friClose},
 			})
 			_ = wsjson.Write(r.Context(), c, map[string]any{
 				"type": "quote",
@@ -1364,7 +1364,7 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 			_ = wsjson.Write(r.Context(), c, map[string]any{
 				"type": "quote_snapshot",
 				"data": map[string]any{
-					"symbol": "SOXL.US", "lastDone": 102, "time": friClose,
+					"symbol": "SOXL.US", "lastDone": 102, "prevClose": 98, "time": friClose,
 					"overnightQuote": map[string]any{"lastDone": 103.5, "time": sun2105},
 				},
 			})
@@ -1423,6 +1423,9 @@ func TestLongbridgeWatchStreamsExtendedQuote(t *testing.T) {
 	}
 	if !got[3].ExtKnown || got[3].Ext == nil || got[3].Ext.Session != SessionOvernight || got[3].Ext.Price != 104.25 || got[3].Ext.Base != 102 {
 		t.Fatalf("ticker[3] Overnight = %+v ext=%+v", got[3], got[3].Ext)
+	}
+	if got[2].Ext.RegularPrevClose != 98 || got[3].Ext.RegularPrevClose != 98 {
+		t.Fatalf("overnight snapshot and push must keep the regular session's previous close: %+v / %+v", got[2].Ext, got[3].Ext)
 	}
 	if !got[4].ExtKnown || got[4].Ext != nil || got[4].Last != 105 {
 		t.Fatalf("ticker[4] Intraday = %+v ext=%+v", got[4], got[4].Ext)

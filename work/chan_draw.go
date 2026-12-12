@@ -10,7 +10,7 @@ import (
 const forkChanKind = "chan_pine"
 
 var chanIndicator = indKind{
-	key: forkChanKind, short: "Chan Structure", name: "缠论结构", alias: "缠论 分型 笔 线段 中枢 chanlun chan theory", category: "趋势", decimals: -1,
+	key: forkChanKind, short: "Chan Structure", name: "缠论结构", alias: "缠论 分型 笔 线段 中枢 chanlun chan theory", category: structureCategory, decimals: -1,
 	params: []paramDef{
 		{name: "笔规则", kind: paramChoice, opts: []option{{"0", "新笔"}, {"1", "老笔"}}},
 		{name: "显示分型", kind: paramBool, def: 1},
