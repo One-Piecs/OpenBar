@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
 	"candle/chanlun"
+	"candle/market"
 	"time"
 )
 
@@ -394,4 +396,159 @@ func TestChanAdvancedAcceptanceQueueAndFeedLifetime(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChanAdvancedAcceptanceRecoveryAndPriceRepair(t *testing.T) {
+	a, c, s, e, workers, posts := advancedReplayFixture(t, "1m", 60_000)
+	rows := fakeBars(150, 60_000)
+	start := c.bars[0].T
+	for i := range rows {
+		rows[i].T = start + int64(i)*60_000
+		rows[i].Session = "Intraday"
+	}
+	c.bars = slices.Clone(rows)
+	fixed := rows[149].T + 75_000
+	now := time.Now().UnixMilli()
+	a.clock, e.lastVendorAt = fixed-now, now
+	e.vendorClosed.verify(rows, fixed, 60_000)
+	f := c.share
+	f.cells, f.recoverMarket = []*cell{c}, make(chan struct{}, 1)
+	a.feeds[f.key] = f
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.planStore.now = func() int64 { return fixed }
+	ind := &c.indicators[0]
+	ind.fix()
+	ind.Params[chanParamEngine] = 1
+	scope, source, basis := a.chanMarketIdentity()
+	a.forecastStore.load(a.chanForecastSnapshotPath())
+	for _, tc := range []struct{ side, rule string }{{"long", "close-above"}, {"short", "close-below"}} {
+		seed, _ := snapshotFixture(t, tc.side, tc.rule)
+		draft := seed.Forecast
+		draft.Direction, draft.LastClosedTime = tc.side, rows[149].T
+		draft.Context = chanForecastContext{Market: analysisMarketOf(c.symbol),
+			Symbol: c.symbol, Interval: c.interval, Source: source, Adjustment: basis}
+		old := ind.Params[0] != 0
+		snap, ok := newChanForecastSnapshot(draft, tc.side, rows, old, a.chanRTH(), fixed, chanForecastSnapshot{})
+		if !ok {
+			t.Fatal("invalid publication fixture")
+		}
+		snap.Scope = scope
+		if err := a.forecastStore.put(chanForecastSnapshotKey(c.symbol, c.interval,
+			old, a.chanRTH(), tc.side, scope), snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drain := func() {
+		t.Helper()
+		for range 64 {
+			if len(*workers)+len(*posts) == 0 {
+				return
+			}
+			for len(*workers) > 0 {
+				fn := (*workers)[0]
+				*workers = (*workers)[1:]
+				fn()
+			}
+			if len(*posts) > 0 {
+				fn := (*posts)[0]
+				*posts = (*posts)[1:]
+				fn()
+			}
+		}
+		t.Fatal("scheduler did not drain")
+	}
+	sync := func() { a.syncChanAdvanced(ind, s, a.chanClosedInput()); drain() }
+	read := func(path string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil || len(b) == 0 {
+			t.Fatalf("missing store %s: %v", path, err)
+		}
+		return b
+	}
+	legacy := func() []byte {
+		b, err := json.Marshal([]any{s.structure, s.bias, s.plans, s.calibration,
+			s.forecastDraft, s.forecast, s.forecastJournal, s.planKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	a.seriesFor(ind)
+	drain()
+	a.seriesFor(ind)
+	drain()
+	before, key, ok := a.visibleChanAdvancedKey(ind, s)
+	if !ok || key.Count != 150 || !s.planReady || len(s.forecastJournal) != 2 {
+		t.Fatal("missing full live baseline")
+	}
+	want := legacy()
+	pp, jp := a.chanPlansPath(), a.chanForecastSnapshotPath()
+	plan, journal := read(pp), read(jp)
+	missing := rows[70]
+	c.bars = append(slices.Clone(rows[:70]), rows[71:]...)
+	sync()
+	_, gap, ok := a.visibleChanAdvancedKey(ind, s)
+	if !ok || gap.Count != 79 || gap.Scope.Offset != 70 || gap.Scope.DegradedReason == "" {
+		t.Fatal("gap was crossed or suffix bounds are wrong")
+	}
+	unavailable := func() {
+		t.Helper()
+		sync()
+		if _, _, ok := a.visibleChanAdvancedKey(ind, s); ok {
+			t.Fatal("untrusted result visible")
+		}
+	}
+	c.stream = reconnecting
+	notice := market.CandleIntegrityNotice{Times: []int64{missing.T}}
+	e.integrity.note(notice)
+	cut := e.integrity.version()
+	for range 30 {
+		f.requireMarketAnchor(missing.T)
+	}
+	if len(f.recoverMarket) != 1 {
+		t.Fatal("recovery retry not coalesced")
+	}
+	unavailable()
+	c.stream = live
+	e.integrity.note(notice) // New notice after the old request started.
+	a.applyHubHistoryCorrections(t.Context(), f, c.symbol, c.interval, rows[70:71])
+	drain()
+	if !slices.Equal(c.bars, rows) {
+		t.Fatal("history repair did not restore rows")
+	}
+	e.recoveryAnchor.Store(0) // Simulate successful anchored-page completion.
+	e.integrity.verify(rows, cut, fixed, 60_000)
+	unavailable() // Old response cannot clear newer integrity evidence.
+	e.integrity.verify(rows[:70], e.integrity.version(), fixed, 60_000)
+	unavailable() // Unrelated page cannot clear the missing timestamp.
+	e.vendorClosed.verify(rows, fixed, 60_000)
+	e.integrity.verify(rows, e.integrity.version(), fixed, 60_000)
+	sync()
+	a.seriesFor(ind)
+	drain()
+	a.seriesFor(ind)
+	drain()
+	got, restored, ok := a.visibleChanAdvancedKey(ind, s)
+	if !ok || restored != key || !reflect.DeepEqual(got, before) {
+		t.Fatal("exact recovery differs from original visible result")
+	}
+	if !bytes.Equal(want, legacy()) || !bytes.Equal(plan, read(pp)) || !bytes.Equal(journal, read(jp)) {
+		t.Fatal("exact recovery changed Legacy outputs or live stores")
+	}
+	revised := rows[70]
+	revised.C += 0.25
+	revised.H = max(revised.H, revised.C)
+	a.applyHubHistoryCorrections(t.Context(), f, c.symbol, c.interval, []market.Bar{revised})
+	drain()
+	if _, _, ok := a.visibleChanAdvancedKey(ind, s); ok {
+		t.Fatal("old price revision visible")
+	}
+	sync()
+	_, repaired, ok := a.visibleChanAdvancedKey(ind, s)
+	if !ok || repaired.Count != key.Count || repaired.Fingerprint == key.Fingerprint {
+		t.Fatal("price correction did not produce a new trusted key")
+	}
+	c.marketSource = f.beginMarketSource(market.ChartHub, false)
+	unavailable()
 }
