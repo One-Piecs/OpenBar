@@ -110,6 +110,9 @@ func onBarName(name string) string { return lang.F("顶栏周期 %s", name) }
 func onBar(iv interval) string { return onBarName(iv.name()) }
 
 func TestToolsMenuIndependentChanAndWaveDocks(t *testing.T) {
+	if got, want := svgBodies[toolsIcon], "<rect x='2' y='5' width='12' height='8.5' rx='1.5'/><path d='M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 8.8h12M7 8.8v1.6h2V8.8'/>"; got != want {
+		t.Fatalf("tools button icon = %q, want the upstream briefcase icon %q", got, want)
+	}
 	a := withIndicators(forkChanKind, "wave")
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.ChanPricePane, a.set.WavePane = false, false
