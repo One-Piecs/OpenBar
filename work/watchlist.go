@@ -933,7 +933,7 @@ func (a *application) watchDetailTabList() []detailTabSpec {
 }
 
 func (a *application) watchDetailTabs(t *ui.Theme, k palette, tabs []detailTabSpec) {
-	ui.Row().Key("watch-detail-tabs").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(8, 14, 0, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.End), mygostyle.BorderWidth(0, 0, 1, 0), mygostyle.BorderColor(k.line)).Children(func() {
+	ui.Row().Key("watch-detail-tabs").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(8, 8, 0, 8), mygostyle.Gap(4), mygostyle.Align(mygostyle.End), mygostyle.BorderWidth(0, 0, 1, 0), mygostyle.BorderColor(k.line)).Children(func() {
 		for _, tab := range tabs {
 			selected := a.detailTab == tab.tab
 			switch tab.tab {
@@ -943,7 +943,7 @@ func (a *application) watchDetailTabs(t *ui.Theme, k palette, tabs []detailTabSp
 				selected = a.set.WavePane
 			}
 			label := lang.T(tab.label)
-			ui.ButtonBase().Key(tab.key).Label(label).Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.NoShrink(true), mygostyle.Padding(4, 4, 0, 4), mygostyle.Gap(4), mygostyle.Cursor(mygostyle.CursorPointer)).Children(func() {
+			ui.ButtonBase().Key(tab.key).Label(label).Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.NoShrink(true), mygostyle.Padding(4, 2, 0, 2), mygostyle.Gap(4), mygostyle.Cursor(mygostyle.CursorPointer)).Children(func() {
 				ui.Text(label).Style(mygostyle.FontSize(15), mygostyle.FontWeight(600), mygostyle.TextColor(k.text), mygostyle.SingleLine(true))
 				bar := ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(2), mygostyle.NoShrink(true), mygostyle.Radius(1))
 				if selected {

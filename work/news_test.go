@@ -222,7 +222,7 @@ func TestWatchDetailTabsReadability(t *testing.T) {
 				a.publishUI()
 				tt.Frame()
 				img := tt.Image()
-				lastRight := float32(img.Bounds().Max.X - watchMinW)
+				lastRight := float32(1320 - watchMinW)
 				for _, spec := range a.watchDetailTabList() {
 					r := findBounds(t, tt, lang.T(spec.label))
 					if r.X < lastRight || r.X+r.W > float32(img.Bounds().Max.X) {
@@ -244,7 +244,7 @@ func TestWatchDetailTabsReadability(t *testing.T) {
 				}
 				if tab == detailTabNews {
 					refresh := findBounds(t, tt, lang.T("刷新资讯"))
-					if refresh.X < lastRight || refresh.X+refresh.W > float32(img.Bounds().Max.X) {
+					if refresh.X < lastRight || refresh.X+refresh.W > 1320 {
 						t.Errorf("%s dark=%v refresh button %v is clipped or overlaps tabs", locale, dark, refresh)
 					}
 					if locale == "zh-CN" {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"candle/lang"
 	"candle/market"
 )
 
@@ -343,6 +344,8 @@ func TestEditorMakesAScript(t *testing.T) {
 // The editor opened from the indicator list tells a warning with its line,
 // and 取消 or 保存并关闭 go back to the list.
 func TestEditorFromListWarnsWithLineAndGoesBack(t *testing.T) {
+	lang.Set("")
+	t.Cleanup(func() { lang.Set("") })
 	a, dir := customApp(t)
 	write(t, filepath.Join(dir, "转换.pine"), `//@version=6
 indicator("转换", overlay = true)
