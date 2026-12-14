@@ -3,7 +3,7 @@ module candle
 go 1.27.3
 
 require (
-	github.com/One-Piecs/longbridge-hub/v2 v2.3.7-0.20261214132147-56b2cc1a36e7
+	github.com/One-Piecs/longbridge-hub/v2 v2.3.7
 	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v1.0.0-beta.11
 	github.com/longbridge/openapi-go v0.31.0
