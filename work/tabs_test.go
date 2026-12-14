@@ -499,6 +499,9 @@ func TestTabsFollowTheirMarkets(t *testing.T) {
 	before, _ := tt.Find("显示标签 ETH")
 	a.post(func() { a.quotes["ETHUSDT"] = market.Ticker{Symbol: "ETHUSDT", Open: 2, Last: 12345.678} })
 	tt.Frame()
+	if want := a.commaPrice("ETHUSDT", 12345.678); !tt.HasText(want) {
+		t.Fatalf("the strip did not show the new price %q: %q", want, tt.Texts())
+	}
 	if after, _ := tt.Find("显示标签 ETH"); after.W != before.W {
 		t.Fatalf("the tab went from %v wide to %v as its price moved", before.W, after.W)
 	}
@@ -814,5 +817,30 @@ func TestTabsTakeTheTitleBar(t *testing.T) {
 	tt := newTester(testApp(), true)
 	if r, ok := tt.Find("图表设置"); !ok || r.X+r.W <= 1320-138 || r.Y < tabBarHeight {
 		t.Fatalf("the toolbar's settings button is at %+v, kept clear of the window's buttons", r)
+	}
+}
+
+// TestTabBehindLeavesTheWatchRowLit: a bar for a tab behind redraws the
+// watchlist, whose lit row stays the shown chart's market, not the tab's.
+func TestTabBehindLeavesTheWatchRowLit(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	k := paletteFor(false)
+	a.choose("ETHUSDT")
+	a.tabAdd()
+	a.choose("BTCUSDT")
+	behind := a.tabs[0].cells[0]
+	tt.MoveTo(testPoint(10, 10))
+	lit := func(sym string) bool {
+		r, ok := tt.Find(rowLabel(a, sym))
+		if !ok {
+			t.Fatalf("no watchlist row for %s", sym)
+		}
+		return near8(tt.Image().RGBAAt(int(r.X+r.W-30), int(r.Y+2)), k.sel, 6)
+	}
+	a.post(func() { a.each(behind.share, a.refreshWatch) })
+	tt.Frame()
+	if !lit("BTCUSDT") || lit("ETHUSDT") {
+		t.Fatalf("after the tab behind's bar: BTCUSDT lit %v, ETHUSDT lit %v; want only BTCUSDT", lit("BTCUSDT"), lit("ETHUSDT"))
 	}
 }

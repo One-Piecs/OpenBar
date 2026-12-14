@@ -63,10 +63,12 @@ type hubConfig struct {
 type application struct {
 	analysisRevision *ui.Signal[uint64]
 	chartContext     *ui.Context
-	postModel        func(func())
+	postModel        func(func()) // dispatch on the main thread without requesting a window frame
 	bin              market.Binance
 	yahoo            market.Yahoo                  // CME futures and US stocks
 	east             market.Eastmoney              // the search by Chinese names
+	oanda            market.Oanda                  // OANDA's account: forex, metals and CFDs
+	bq               market.Biquote                // biquote.io: forex, metals and CFDs, and coins
 	tq               *market.TqSdk                 // China's futures, with a 快期 account
 	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
 	hubResolver      *market.LongbridgeResolver    // local > manual > embedded priority router
@@ -130,9 +132,6 @@ type application struct {
 	perps         []market.Ticker // every perpetual, for the search
 	perpState     int             // as allState
 	others        []market.Ticker // the other exchanges' markets, for the search
-	funding       market.Funding  // the perpetual on the chart's, once in
-	fundingOf     string          // whose funding is in funding
-	searchKind    string          // the watchlist search's section shown whole, empty for every one
 	query         string          // what is typed in the search box
 	qb            searchBox       // the box's caret, selection and composition
 	stopWatch     context.CancelFunc
@@ -150,6 +149,21 @@ type application struct {
 	usLoading     bool
 	usFailed      time.Time // when the list last did not come
 	usFetch       func(context.Context) ([]byte, error)
+	// oandaList are the markets the OANDA account has, read with its token;
+	// oandaKinds is the section of the search each is filed under.
+	oandaList    []market.Instrument
+	oandaByID    map[string]int
+	oandaKinds   map[string]string
+	oandaLoading bool
+	oandaGen     int // grows when the account changes; a load from before it is dropped
+	oandaFailed  time.Time
+	oandaFetch   func(context.Context) ([]byte, error)
+	bqList       []market.Instrument // biquote's markets, quoted in the last week
+	bqByID       map[string]int      // where in bqList each ID is
+	bqKinds      map[string]string   // each of them's section in the search: bq_forex…
+	bqLoading    bool
+	bqFailed     time.Time // when the list last did not come
+	bqFetch      func(context.Context) ([]byte, error)
 	// The search's instrument lists, cached on disk so it works before they
 	// come. The fetchers are fields so it can be tested without a network.
 	allFetch, perpFetch, othersFetch func(context.Context) ([]market.Ticker, error)
@@ -169,6 +183,7 @@ type application struct {
 	paper                            paperForm            // the live paper trading bar's order being made
 	trading                          tradingState
 	realTrade                        realTradingState
+	autoAccounts                     map[string]*autoAccountState // strategy accounts, keyed by profile ID
 
 	searchIdx         int
 	searchReveal      bool
@@ -252,9 +267,10 @@ type application struct {
 	ed      *scriptEditor
 
 	// The settings dialog: open, and the style and the language as they
-	// were, for 取消, the 快期 account, Longbridge Hub, and local API too.
+	// were, for 取消, the 快期 account, the OANDA account, Longbridge Hub, and local API too.
 	dialog, editing   bool
 	before            style
+	oandaBefore       oandaSettings // the OANDA account as the settings opened, for 取消
 	beforeTq          [2]string
 	beforeAPI         bool
 	beforeAPIPort     int
@@ -276,7 +292,7 @@ type application struct {
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
 	signalHookBefore                                                              bool
-	signalWebhookBefore                                                           string
+	signalWebhookBefore, signalMessageBefore                                      string
 	langBefore                                                                    string
 	lang                                                                          language
 	page                                                                          int
@@ -332,8 +348,25 @@ type application struct {
 
 	// Strategy → live auto trading: see strategy_live.go. The arm flag is
 	// per session only; seen holds the signal ids already mirrored.
-	autoTrade     autoTradeRuntime
-	tradeNotifyOn bool
+	autoTrade         autoTradeRuntime
+	autoRuns          []autoTradeRuntime // additional armed strategies (the primary is autoTrade)
+	autoOrders        []autoOrderLog     // persisted strategy-mirrored orders, newest first
+	autoOrdersLoaded  bool
+	autoOrdersErr     string
+	autoOrdersReadErr bool
+	autoArchiveDate   string         // selected dated archive, empty = active journal
+	autoArchiveOrders []autoOrderLog // rows loaded from the selected archive
+	autoArchiveErr    string         // archive failures warn only; they never block entries
+	autoHooks         []autoHookLog  // persisted webhook pushes, newest first
+	autoHooksLoaded   bool
+	autoHooksErr      string
+	autoHooksReadErr  bool
+	autoHookSeen      map[string]bool // signals already posted, deduped across frame and poll
+	autoTab           int             // active tab of the strategy auto-trade dialog
+	autoAddAccountID  string          // selected API account in the manager's add-strategy pane
+	autoAddInterval   string          // interval filter in that pane, "" = all
+	autoScrollTop     bool            // scroll the auto-trade dialog body back to the top on the next build (e.g. after adding a strategy)
+	tradeNotifyOn     bool
 
 	// What leaves the window, main.go's: a desktop notification, text and
 	// a PNG put on the clipboard, and files saved where the user picks, name
@@ -359,11 +392,14 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	embeddedHub := market.NewEmbeddedLongbridgeHub(oauthPath, set.HubRegion, "zh-CN")
 	a := &application{
 		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP},
-		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
+		oanda: market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
+		bq:    market.Biquote{HTTP: bin.HTTP},
+		tq:    tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		waveData: newWaveDataManager(),
 		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
 		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
+		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
 		spawn:          func(f func()) { go f() },
 		infos:          map[string]market.Symbol{},
 		quotes:         map[string]market.Ticker{},
@@ -378,7 +414,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
 		indAlertSeries: map[int64]*series{},
-		webhookHTTP:    &http.Client{Timeout: 10 * time.Second},
+		webhookHTTP:    &http.Client{Timeout: 15 * time.Second},
 		notifyDesktop:  func(string, string) {},
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
@@ -393,6 +429,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	// Read the clients at call time: tests and proxies can replace them after
 	// the application is built.
 	a.allFetch = func(ctx context.Context) ([]market.Ticker, error) { return a.bin.Tickers(ctx) }
+	a.oandaFetch = func(ctx context.Context) ([]byte, error) { return market.OandaList(ctx, bin.HTTP, a.oanda) }
 	a.perpFetch = func(ctx context.Context) ([]market.Ticker, error) {
 		return market.Exchanges[0].Perp(a.bin.HTTP).Tickers(ctx)
 	}
@@ -432,6 +469,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	a.symTab = -1
 	a.active, a.maxed = min(max(set.Active, 0), len(a.cells)-1), -1
 	a.cell = a.activeCell()
+	a.restoreAutoRuns()
 	a.post = func(fn func()) { post(func() { fn(); a.publishUI() }) }
 	return a
 }
@@ -490,16 +528,23 @@ func (a *application) start() {
 			a.lookup(ctx, refresh)
 		})
 	}
-	a.opening = true // the charts ask for their bars: nothing new to keep yet
-	for _, t := range a.tabs {
-		a.openTab(t)
+	// Load the tab on screen first. The other tabs' charts wait until it has
+	// its first bars: opening sixteen charts at once crowds the connection and
+	// holds back the four the user is actually looking at. A tab still loads
+	// the moment it is shown, through keepTabFed.
+	a.opening = true
+	if a.set.Tab >= 0 && a.set.Tab < len(a.tabs) {
+		a.openTab(a.tabs[a.set.Tab])
 	}
 	a.opening = false
+	a.openHiddenTabs()
 	a.watchQuotes()
 	a.loadAll()
 	a.loadPerps()
 	a.loadExchanges()
 	a.loadUS()
+	a.loadOanda()
+	a.loadBiquote()
 	a.loadIcons(false)
 	a.spawn(a.syncClock)
 	a.watchUpdates()
@@ -519,6 +564,43 @@ func (a *application) openTab(t *tab) {
 			continue
 		}
 		a.on(c, func() { a.open(c.symbol, c.interval) })
+	}
+}
+
+// hiddenTabDelay staggers the startup feeds of the tabs behind the one on
+// screen, letting the visible charts ask for their bars first.
+var hiddenTabDelay = 150 * time.Millisecond
+
+// openHiddenTabs feeds the tabs that were not on screen at startup, a little
+// apart, so their requests do not crowd out the tab the user sees first. Each
+// chart is checked when its turn comes: a tab the user has since switched to
+// is already fed by keepTabFed, and a chart whose market changed is left to
+// whatever the user did with it.
+func (a *application) openHiddenTabs() {
+	shown := a.set.Tab
+	var pending []*cell
+	for i, t := range a.tabs {
+		if i == shown {
+			continue
+		}
+		for _, c := range t.cells[:min(len(t.cells), layoutCells(t.Layout))] {
+			if c.symbol != "" && c.share == nil {
+				pending = append(pending, c)
+			}
+		}
+	}
+	for i, c := range pending {
+		a.spawn(func() {
+			// Stagger by a fraction of a second per chart, after the shown
+			// tab's first request has had time to go out.
+			time.Sleep(time.Duration(i+1) * hiddenTabDelay)
+			a.post(func() {
+				if c.share != nil || c.symbol == "" {
+					return // the user got here first
+				}
+				a.on(c, func() { a.open(c.symbol, c.interval) })
+			})
+		})
 	}
 }
 
@@ -624,6 +706,9 @@ func (a *application) current() settings {
 	}
 	a.set.Active = a.active
 	a.captureTab()
+	a.captureAutoRuns()
+	a.rememberRealStops()
+	a.rememberRealSize()
 	s := a.set
 	if a.editing {
 		s.Chart = a.before
@@ -634,9 +719,6 @@ func (a *application) current() settings {
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
-	if len(a.cells) > 0 && a.cell == a.activeCell() && (sym != a.symbol || iv != a.interval) {
-		a.resetTradingChartContext()
-	}
 	a.park()
 	a.cell.marketSource = nil
 	a.ctx, a.stop = context.WithCancel(context.Background())
@@ -657,7 +739,9 @@ func (a *application) open(sym, iv string) {
 	if beforeCompares > 0 && len(a.compares) == 0 {
 		a.restoreCompareScale()
 	}
-	a.save()
+	if !a.opening { // starting up: the settings on disk are already this
+		a.save()
+	}
 	a.loadCompares()
 	if a.cell == a.activeCell() {
 		a.syncOrderBook()
@@ -728,6 +812,14 @@ func (a *application) followFunding(ctx context.Context, f *sharedFeed, perp mar
 		}
 	}
 }
+
+// Startup asks the venue for a short first page so the chart appears in about
+// a second even when the connection is slow, then fetches the older bars in
+// the background. A full page up front can take ten seconds on a slow route.
+const (
+	firstPageBars = 300
+	fullPageBars  = 1000
+)
 
 // feed loads the newest page, then follows the live bar, reconnecting with a
 // growing pause and filling in what it missed meanwhile, for the cells f
@@ -891,7 +983,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFailed = time.Now()
 		return
 	}
-	a.atStart = len(got) < 1000
+	a.atStart = len(got) < fullPageBars
 	if len(a.bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
 	}
@@ -1034,16 +1126,16 @@ func (a *application) foundFor(query string) *foundCache {
 	if !f.done || f.q != q || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
 		pairs := slices.Concat(a.all, a.perps, a.others)
 		if q == "" {
-			hits := browseHits(pairs, watch)
-			*f = foundCache{done: true, gen: a.searchGen, watch: slices.Clone(watch), hits: hits, groups: groupHits(hits)}
+			hits := browseHits(pairs, watch, a.oandaList, a.bqList)
+			*f = foundCache{done: true, gen: a.searchGen, watch: slices.Clone(watch), hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 			return f
 		}
 		local := localMarkets
 		if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, local, a.stocksFor(q), a.zhFound[q], math.MaxInt)
-		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits)}
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
 }
@@ -1125,6 +1217,145 @@ func (a *application) loadUS() {
 				return
 			}
 			a.usList, a.usByID = list, byID
+			a.searchGen++
+		})
+	})
+}
+
+// applyOanda takes the settings' token, account and hosts. A list read with
+// the one before is dropped: another account has other markets.
+func (a *application) applyOanda() {
+	a.oanda.Token, a.oanda.Account, a.oanda.Live = a.set.Oanda.Token, strings.TrimSpace(a.set.Oanda.Account), a.set.Oanda.Live
+	a.oandaList, a.oandaByID, a.oandaKinds = nil, nil, nil
+	a.oandaFailed = time.Time{}
+	// A load for the old account may still be out: let the new one run, and
+	// ignore the old answer when it comes back.
+	a.oandaGen++
+	a.oandaLoading = false
+	a.searchGen++
+	a.loadOanda()
+	a.watchQuotes()
+}
+
+// oandaAccountOK tells an account number OANDA hands out from anything else:
+// digits and dashes, as 101-001-1234567-001 reads. The account names a cache
+// file and rides in OANDA's URLs, so nothing else is taken: a ".." in it would
+// write the cache outside the folder it belongs in. Its groups are not fixed,
+// so the shape is not either: accounts run from seven digits to eight between
+// the dashes.
+func oandaAccountOK(s string) bool {
+	if len(s) < 12 || len(s) > 24 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// loadOanda reads the markets the OANDA account has from the cache folder or,
+// a day old or missing, from OANDA, keeping the old one if it does not answer.
+// With no token, or an account that does not read as one, there is nothing to
+// ask.
+func (a *application) loadOanda() {
+	if a.oandaList != nil || a.oandaLoading || a.oanda.Token == "" || !oandaAccountOK(a.oanda.Account) || time.Since(a.oandaFailed) < iconRetry {
+		return
+	}
+	a.oandaLoading = true
+	gen := a.oandaGen
+	file, fetch := "", a.oandaFetch
+	if a.icons.dir != "" {
+		file = filepath.Join(a.icons.dir, "oanda-symbols-"+a.oanda.Account+".json")
+	}
+	a.spawn(func() {
+		var list []market.Instrument
+		var kinds map[string]string
+		fresh := false
+		if fi, err := os.Stat(file); file != "" && err == nil {
+			if data, err := os.ReadFile(file); err == nil {
+				list, kinds, _ = market.ParseOandaList(data)
+				fresh = list != nil && time.Since(fi.ModTime()) < iconListAge
+			}
+		}
+		if !fresh {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			data, err := fetch(ctx)
+			cancel()
+			if err == nil {
+				if got, gotKinds, err := market.ParseOandaList(data); err == nil {
+					list, kinds = got, gotKinds
+					if file != "" {
+						writeFile(file, data)
+					}
+				}
+			}
+		}
+		byID := make(map[string]int, len(list))
+		for i, in := range list {
+			byID[in.ID] = i
+		}
+		a.post(func() {
+			if gen != a.oandaGen { // the account changed while this was loading
+				return
+			}
+			a.oandaLoading = false
+			if list == nil {
+				a.oandaFailed = time.Now()
+				return
+			}
+			a.oandaList, a.oandaByID, a.oandaKinds = list, byID, kinds
+			a.searchGen++
+		})
+	})
+}
+
+// loadBiquote reads the markets biquote quotes from the cache folder or, a
+// day old or missing, from biquote, keeping the old one if it does not answer.
+func (a *application) loadBiquote() {
+	if a.bqList != nil || a.bqLoading || time.Since(a.bqFailed) < iconRetry {
+		return
+	}
+	a.bqLoading = true
+	file, fetch := "", a.bqFetch
+	if a.icons.dir != "" {
+		file = filepath.Join(a.icons.dir, "biquote-symbols.json")
+	}
+	a.spawn(func() {
+		var list []market.Instrument
+		var kinds map[string]string
+		fresh := false
+		if fi, err := os.Stat(file); file != "" && err == nil {
+			if data, err := os.ReadFile(file); err == nil {
+				list, kinds, _ = market.ParseBiquoteList(data)
+				fresh = list != nil && time.Since(fi.ModTime()) < iconListAge
+			}
+		}
+		if !fresh {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			data, err := fetch(ctx)
+			cancel()
+			if err == nil {
+				if got, gotKinds, err := market.ParseBiquoteList(data); err == nil {
+					list, kinds = got, gotKinds
+					if file != "" {
+						writeFile(file, data)
+					}
+				}
+			}
+		}
+		byID := make(map[string]int, len(list))
+		for i, in := range list {
+			byID[in.ID] = i
+		}
+		a.post(func() {
+			a.bqLoading = false
+			if list == nil {
+				a.bqFailed = time.Now()
+				return
+			}
+			a.bqList, a.bqByID, a.bqKinds = list, byID, bqSectionsOf(kinds)
 			a.searchGen++
 		})
 	})
@@ -1298,16 +1529,27 @@ type hitGroup struct {
 }
 
 // groupHits parts hits, best first, by section, the section of the best
-// first: typing btc puts the coins first, nvda the stocks.
-func groupHits(hits []market.Ticker) []hitGroup {
+// first: typing btc puts the coins first, nvda the stocks. kinds file a
+// venue's markets under its own sections: OANDA's pairs, indices and CFDs,
+// Biquote's kinds.
+func groupHits(hits []market.Ticker, kinds ...map[string]string) []hitGroup {
 	var out []hitGroup
 	at := map[string]int{}
 	for _, h := range hits {
 		key := sectionOf(h.Symbol)
+		for _, m := range kinds {
+			if kind := m[h.Symbol]; kind != "" {
+				key = kind
+			}
+		}
 		i, ok := at[key]
 		if !ok {
 			i, at[key] = len(out), len(out)
-			out = append(out, hitGroup{sec: sections[slices.IndexFunc(sections, func(s watchSection) bool { return s.key == key })]})
+			sec := watchSection{key: key, label: sectionLabel(key)}
+			if j := slices.IndexFunc(sections, func(s watchSection) bool { return s.key == key }); j >= 0 {
+				sec = sections[j]
+			}
+			out = append(out, hitGroup{sec: sec})
 		}
 		out[i].hits = append(out[i].hits, h)
 	}
@@ -1346,6 +1588,10 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 		return a.east
 	case market.IsCnFuture(sym):
 		return a.tq
+	case market.IsOanda(sym):
+		return a.oanda
+	case market.IsBiquote(sym):
+		return a.bq
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
@@ -1406,6 +1652,10 @@ func byFeed(names []string) (groups [][]string) {
 			return "east"
 		case market.IsCnFuture(n):
 			return "cnfuture"
+		case market.IsOanda(n):
+			return "oanda"
+		case market.IsBiquote(n):
+			return "biquote"
 		}
 		ex, _ := market.ExchangeOf(n)
 		if market.IsPerp(n) {
@@ -1421,7 +1671,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture") {
+	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -1511,9 +1761,18 @@ func fetchOtherTickers(ctx context.Context, h *http.Client) ([]market.Ticker, er
 	}
 	wg.Wait()
 	var out []market.Ticker
+	seen := make(map[string]bool)
 	for i := range feeds {
 		if errs[i] == nil {
-			out = append(out, got[i]...)
+			for _, t := range got[i] {
+				// Hyperliquid's feed serves both names of its perpetual;
+				// keep one copy of a symbol in the search list.
+				if seen[t.Symbol] {
+					continue
+				}
+				seen[t.Symbol] = true
+				out = append(out, t)
+			}
 		}
 	}
 	if len(out) == 0 {
@@ -1735,6 +1994,12 @@ func (a *application) tick(sym string) float64 {
 	if s, ok := a.infos[sym]; ok && s.Tick > 0 {
 		return s.Tick
 	}
+	if i, ok := a.oandaByID[sym]; ok && a.oandaList[i].Tick > 0 {
+		return a.oandaList[i].Tick
+	}
+	if i, ok := a.bqByID[sym]; ok && a.bqList[i].Tick > 0 {
+		return a.bqList[i].Tick // the search knows its markets' steps before they are opened
+	}
 	in, _ := market.InstrumentOf(sym)
 	return in.Tick
 }
@@ -1746,6 +2011,15 @@ func (a *application) after(sym string) string {
 	_, quote := a.names(sym)
 	if market.IsPerp(sym) {
 		return suffix(quote) + " " + a.perpKind(sym)
+	}
+	if market.IsOanda(sym) { // what it is, as OANDA names it: "Gold/USD"
+		if s, ok := a.infos[sym]; ok && s.Desc != "" {
+			return " " + lang.T(s.Desc)
+		}
+		if i, ok := a.oandaByID[sym]; ok && a.oandaList[i].Name != "" {
+			return " " + lang.T(a.oandaList[i].Name)
+		}
+		return ""
 	}
 	if !market.IsListed(sym) {
 		return suffix(quote)
@@ -1813,6 +2087,12 @@ func (a *application) perpKind(sym string) string {
 // venue is where sym trades, and how late its prices are, for the legend:
 // 上交所, 港交所, Cboe · 晚 15 分钟.
 func venue(sym string) string {
+	if market.IsOanda(sym) {
+		return "Oanda"
+	}
+	if market.IsBiquote(sym) {
+		return "Biquote"
+	}
 	in, ok := market.InstrumentOf(sym)
 	where := lang.T(cmp.Or(in.Venue, "美股"))
 	ex, _ := market.ExchangeOf(sym)
@@ -1838,6 +2118,12 @@ func venue(sym string) string {
 // row and the top bar, when it is not Binance's, which one without a tag
 // is: "Bybit".
 func exchangeTag(sym string) string {
+	if market.IsOanda(sym) {
+		return "Oanda"
+	}
+	if market.IsBiquote(sym) {
+		return "Biquote"
+	}
 	if ex, ok := market.ExchangeOf(sym); ok && ex.Prefix != "" {
 		return ex.Name
 	}
@@ -1883,10 +2169,11 @@ func (a *application) intervalMs() int64 {
 	return iv.ms
 }
 
-// errText is what a feed's error says, for people: Eastmoney's resting in
-// the language shown, the rest as the source put it.
+// errText is what a feed's error says, for people: Eastmoney's resting and
+// an exchange's throttle in the language shown, the rest as the source put
+// it.
 func errText(err error) string {
-	for _, known := range []error{market.ErrEastmoneyResting, market.ErrTqLogin, market.ErrTqRefused} {
+	for _, known := range []error{market.ErrEastmoneyResting, market.ErrThrottled, market.ErrTqLogin, market.ErrTqRefused} {
 		if errors.Is(err, known) {
 			return lang.T(known.Error())
 		}

@@ -143,7 +143,6 @@ func (a *application) showTab(i int) {
 
 // showCaptured shows tab i, the one shown kept already.
 func (a *application) showCaptured(i int) {
-	a.resetTradingChartContext()
 	t := a.tabs[i]
 	for _, c := range a.cells {
 		c.dispCache = displayBarCache{}

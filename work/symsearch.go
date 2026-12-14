@@ -20,6 +20,70 @@ func (a *application) filter(q string) searchFilter {
 	return searchFilter{q, a.set.SearchKind, a.set.SearchExchange}
 }
 
+// oandaSections are OANDA's own, as the search parts them: its pairs, the
+// CFDs that track an index, and the rest of its CFDs and metals.
+var oandaSections = []watchSection{
+	{"oanda_forex", "Oanda 外汇"},
+	{"oanda_index", "Oanda 指数"},
+	{"oanda_commodity", "Oanda 商品"},
+}
+
+// bqSectionsOf is biquote's kinds as the sections the search files them in.
+func bqSectionsOf(kinds map[string]string) map[string]string {
+	out := make(map[string]string, len(kinds))
+	for id, kind := range kinds {
+		if sec := bqKindSection(kind); sec != "" {
+			out[id] = sec
+		}
+	}
+	return out
+}
+
+// bqSections are biquote's own kinds, as the venue names them, in the order
+// the filters show them.
+var bqSections = []watchSection{
+	{"bq_forex", "Biquote 外汇"},
+	{"bq_stock", "Biquote 股票"},
+	{"bq_crypto", "Biquote 加密"},
+	{"bq_commodity", "Biquote 商品"},
+	{"bq_index", "Biquote 指数"},
+}
+
+// bqKindSection is the section biquote's kind goes in, "" for a kind we do
+// not know.
+func bqKindSection(kind string) string {
+	switch kind {
+	case "Forex":
+		return "bq_forex"
+	case "Stock":
+		return "bq_stock"
+	case "Crypto":
+		return "bq_crypto"
+	case "Commodity":
+		return "bq_commodity"
+	case "Index":
+		return "bq_index"
+	}
+	return ""
+}
+
+// sectionLabel is the name a section shows under, a data source's own kind
+// among them and one of ours where the search parts one out.
+func sectionLabel(key string) string {
+	switch key {
+	case "oanda":
+		return "Oanda"
+	case "bq":
+		return "Biquote"
+	}
+	for _, list := range [][]watchSection{sections, oandaSections, bqSections} {
+		if i := slices.IndexFunc(list, func(s watchSection) bool { return s.key == key }); i >= 0 {
+			return list[i].label
+		}
+	}
+	return key
+}
+
 var searchVenues = []struct {
 	option
 	kinds string
@@ -43,9 +107,17 @@ var searchVenues = []struct {
 	{option{"HKEX", "港交所"}, "hk"},
 	{option{"KRX", "韩国交易所"}, "kr"},
 	{option{"TSE", "东京证券交易所"}, "jp"},
+	{option{"Oanda", "Oanda"}, "oanda"},
+	{option{"Biquote", "Biquote"}, "bq"},
 }
 
 func symbolExchange(sym string) string {
+	if market.IsOanda(sym) {
+		return "Oanda"
+	}
+	if market.IsBiquote(sym) {
+		return "Biquote"
+	}
 	if ex, ok := market.ExchangeOf(sym); ok {
 		return ex.Name
 	}
@@ -53,7 +125,7 @@ func symbolExchange(sym string) string {
 	return ex
 }
 
-func browseHits(pairs []market.Ticker, watch []string) []market.Ticker {
+func browseHits(pairs []market.Ticker, watch []string, extra ...[]market.Instrument) []market.Ticker {
 	byID := make(map[string]market.Ticker, len(pairs))
 	for _, pair := range pairs {
 		byID[pair.Symbol] = pair
@@ -73,6 +145,11 @@ func browseHits(pairs []market.Ticker, watch []string) []market.Ticker {
 	}
 	for _, in := range localMarkets {
 		add(market.Ticker{Symbol: in.ID})
+	}
+	for _, list := range extra {
+		for _, in := range list {
+			add(market.Ticker{Symbol: in.ID})
+		}
 	}
 	for _, in := range market.PopularOnly() {
 		add(market.Ticker{Symbol: in.ID})

@@ -19,6 +19,7 @@ github.com/joho/godotenv         v1.4.0     github.com/joho/godotenv/
 github.com/longbridge/openapi-go v0.31.0    github.com/longbridge/openapi-go/
 github.com/longbridge/openapi-protobufs/gen/go v0.7.0     github.com/longbridge/openapi-protobufs/gen/go/
 github.com/longbridge/openapi-protocol/go v0.5.0     github.com/longbridge/openapi-protocol/go/
+github.com/mozillazg/go-pinyin   v0.21.0    github.com/mozillazg/go-pinyin/
 github.com/pkg/errors            v0.9.1     github.com/pkg/errors/
 github.com/shopspring/decimal    v1.3.1     github.com/shopspring/decimal/
 golang.org/x/image               v0.46.0    golang.org/x/image/

@@ -54,6 +54,9 @@ func TestLoadSettingsKeepsNewDefaults(t *testing.T) {
 	if s.Chart.Type != "line" || s.Chart.Up.or(mygostyle.Color{}) != mygostyle.Hex("#ff0000") || s.Chart.Volume || !s.Chart.Body || s.Chart.TextSize != defaultStyle().TextSize {
 		t.Fatalf("partial file: %+v", s.Chart)
 	}
+	if s.AutoTrade.SignalMessage != defaultSignalMessage {
+		t.Fatalf("old file missing signal message default: %q", s.AutoTrade.SignalMessage)
+	}
 }
 
 func openSettings(t *testing.T, tt *ui.Tester, page string) {
@@ -483,6 +486,7 @@ func syncPageOf(t *testing.T, a *application) *ui.Tester {
 // backup of what it had.
 func TestConfigBundleExportImport(t *testing.T) {
 	a := setupApp(t)
+	a.set.Oanda = oandaSettings{Token: "a-oanda-token", Account: "001-001-1234567-001"}
 	var data []byte
 	a.syncer.saveFile = func(name string, d []byte) (string, error) {
 		data = d
@@ -496,12 +500,16 @@ func TestConfigBundleExportImport(t *testing.T) {
 		strings.Contains(string(data), "a-hub-secret") || strings.Contains(string(data), "http://127.0.0.1:44130") {
 		t.Fatal("the bundle carries the 快期 login or Longbridge Hub config")
 	}
+	if strings.Contains(string(data), "a-oanda-token") || strings.Contains(string(data), a.set.Oanda.Account) {
+		t.Fatal("the bundle carries the OANDA token or account")
+	}
 
 	b := testApp()
 	b.indDir, b.file = t.TempDir(), filepath.Join(t.TempDir(), "settings.json")
 	b.set.TqUser, b.set.TqPass = "b-user", "b-secret"
 	b.set.HubOff, b.set.HubURL, b.set.HubToken = true, "http://127.0.0.1:44131", "b-hub-secret"
 	b.set.HubEmbeddedOff, b.set.HubRegion = false, ""
+	b.set.Oanda = oandaSettings{Token: "b-oanda-token", Account: "002-002-7654321-002", Live: true}
 	b.syncer.openFile = func() ([]byte, error) { return data, nil }
 	click(t, syncPageOf(t, b), "导入配置…")
 	if b.dialog {
@@ -517,6 +525,9 @@ func TestConfigBundleExportImport(t *testing.T) {
 	}
 	if !b.set.HubOff || b.set.HubURL != "http://127.0.0.1:44131" || b.set.HubToken != "b-hub-secret" || b.set.HubEmbeddedOff || b.set.HubRegion != "" {
 		t.Fatalf("the import took the other machine's Longbridge Hub config: %+v", b.set)
+	}
+	if b.set.Oanda.Token != "b-oanda-token" || b.set.Oanda.Account != "002-002-7654321-002" || !b.set.Oanda.Live {
+		t.Fatalf("the import took the other machine's OANDA account: %+v", b.set.Oanda)
 	}
 	if _, err := os.Stat(filepath.Join(b.indDir, "Mine.pine")); err != nil {
 		t.Fatal("the script did not come along:", err)
@@ -713,5 +724,27 @@ func TestSettingsPagesGroupTheirSettings(t *testing.T) {
 			}
 		}
 		click(t, tt, "取消")
+	}
+}
+
+// Cancelling the settings dialog must also roll back the signal message
+// template; leaving it edited while the toggle and URL are restored would
+// send an unexpected payload on the next signal.
+func TestCancelRestoresSignalMessage(t *testing.T) {
+	a := testApp()
+	original := defaultSignalMessage
+	a.set.AutoTrade.SignalMessage = original
+	a.set.AutoTrade.SignalHook = true
+	a.set.AutoTrade.SignalWebhook = "https://hook.invalid/original"
+	a.openSettings()
+	a.set.AutoTrade.SignalMessage = `{"contracts":"{{strategy.order.contracts}}"}`
+	a.set.AutoTrade.SignalHook = false
+	a.set.AutoTrade.SignalWebhook = "https://hook.invalid/changed"
+	a.closeSettings(false)
+	if a.set.AutoTrade.SignalMessage != original {
+		t.Fatalf("message not restored: %q", a.set.AutoTrade.SignalMessage)
+	}
+	if !a.set.AutoTrade.SignalHook || a.set.AutoTrade.SignalWebhook != "https://hook.invalid/original" {
+		t.Fatalf("hook toggle/url not restored: %v %q", a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook)
 	}
 }

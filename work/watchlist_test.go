@@ -281,7 +281,6 @@ func TestWatchColumn(t *testing.T) {
 	}
 	drag := func(dx float32) {
 		t.Helper()
-		// By the middle below the fold button, which takes the middle itself.
 		x, y := edge.X+edge.W/2, edge.Y+edge.H*3/4
 		tt.Press(testPoint(x, y), 0)
 		for i := 1; i <= 4; i++ {
@@ -317,6 +316,10 @@ func TestWatchColumn(t *testing.T) {
 	tt.Frame()
 	if w := a.watchWidth(); w != 900-chartMinW {
 		t.Fatalf("in a window 900 wide the column is %v, want %v", w, 900-chartMinW)
+	}
+	edge, _ = tt.Find("拖动调整自选列表的宽度")
+	if math.Abs(float64(edge.X-chartMinW)) > 1 {
+		t.Fatalf("in a window 900 wide the column's edge is at %v, want %v", edge.X, chartMinW)
 	}
 
 	tt.Resize(1320, 820)
@@ -580,5 +583,27 @@ func TestWatchlistLook(t *testing.T) {
 			t.Errorf("dark %v: the 🔍 at %+v, the columns' menu at %+v", dark, s, cols)
 		}
 		shot(t, tt, "watchlist-look-"+map[bool]string{false: "light", true: "dark"}[dark])
+	}
+}
+
+// A data source's market goes into a section of its own, as the others do:
+// watching one puts a row under its venue's heading.
+func TestWatchlistVenueSections(t *testing.T) {
+	a := testApp()
+	a.set.Watch = []string{"Oanda:XAUUSD", "Biquote:XAUUSD"}
+	rows := a.watchRows()
+	secs, syms := []string{}, []string{}
+	for _, r := range rows {
+		if r.sym == "" {
+			secs = append(secs, r.sec.key+"="+r.sec.label)
+			continue
+		}
+		syms = append(syms, r.sym)
+	}
+	if !slices.Equal(secs, []string{"oanda=Oanda", "bq=Biquote"}) {
+		t.Fatalf("the headings are %v", secs)
+	}
+	if !slices.Equal(syms, []string{"Oanda:XAUUSD", "Biquote:XAUUSD"}) {
+		t.Fatalf("the rows are %v", syms)
 	}
 }

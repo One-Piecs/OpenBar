@@ -32,7 +32,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			}
 		}
 	} else {
-		bars, err = feed.Klines(ctx, sym, providerInterval, 0, 1000)
+		bars, err = feed.Klines(ctx, sym, providerInterval, 0, firstPageBars)
 	}
 	if ctx.Err() != nil {
 		return
@@ -57,8 +57,15 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			} else {
 				a.feedPage, a.bars = nil, slices.Clone(bars)
 			}
-			a.atStart = len(bars) < 1000 && (initialSource == nil || !initialSource.vendorOHLCV)
+			if initialSource == nil {
+				a.atStart = len(bars) < firstPageBars
+			} else {
+				a.atStart = len(bars) < fullPageBars && !initialSource.vendorOHLCV
+			}
 			a.historyChanged()
+			if a.cell == a.activeCell() {
+				a.strategySignalHook()
+			}
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
 				a.invalidateWaveInputs(sym, iv)
 			}
@@ -134,6 +141,9 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						a.feedPage = nil
 						a.addBars([]market.Bar{bar})
 					}
+					if a.cell == a.activeCell() {
+						a.strategySignalHook()
+					}
 					liveBars = a.live()
 					if sourceEpoch != nil && sourceEpoch.source == market.ChartHub {
 						if len(liveBars) > 0 && bar.T == liveBars[len(liveBars)-1].T {
@@ -145,6 +155,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					if q, ok := a.quotes[sym]; ok && q.ExchangeTime == 0 && len(liveBars) > 0 && bar.T == liveBars[len(liveBars)-1].T && a.fresherThanQuote(bar) {
 						q.Last = bar.C
 						a.quotes[sym] = q
+						a.refreshWatch()
 					}
 				})
 				if len(liveBars) > 0 && !state.integrity.uncertain() && state.recoveryAnchor.Load() == 0 && (sourceEpoch == nil || !sourceEpoch.candles.overdue(time.Now().UnixMilli())) {
