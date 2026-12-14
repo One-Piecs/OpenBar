@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -301,6 +302,23 @@ func isNewsHost(host string) bool {
 	return false
 }
 
+func canonicalNewsHost(host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	for _, pair := range [][2]string{
+		{"longbridge.cn", "longbridge.com"},
+		{"longportapp.cn", "longportapp.com"},
+	} {
+		cn, com := pair[0], pair[1]
+		if host == cn {
+			return com
+		}
+		if strings.HasSuffix(host, "."+cn) {
+			return strings.TrimSuffix(host, cn) + com
+		}
+	}
+	return host
+}
+
 func isNewsLocale(seg string) bool {
 	switch strings.ToLower(seg) {
 	case "zh-cn", "zh-hk", "en":
@@ -332,6 +350,13 @@ func localizeNewsURL(rawURL, langCode string) string {
 	}
 	if !isNewsHost(u.Hostname()) {
 		return u.String()
+	}
+	if canonical := canonicalNewsHost(u.Hostname()); canonical != "" && canonical != strings.ToLower(u.Hostname()) {
+		if port := u.Port(); port != "" {
+			u.Host = net.JoinHostPort(canonical, port)
+		} else {
+			u.Host = canonical
+		}
 	}
 	locale := newsCanonicalLocale(langCode)
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")

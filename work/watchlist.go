@@ -1140,6 +1140,7 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 							}
 						})
 					})
+					ui.Show(func() bool { return !newsSelected() }, func() { a.watchStockDetail(t, k) })
 				})
 			})
 			// Last, over what it covers: the top edge, dragged.

@@ -180,6 +180,7 @@ type application struct {
 	detailTab                        detailTab            // active tab in market detail (quote, news, chan, wave)
 	news                             map[string]newsState // Longbridge Hub news articles, keyed by symbol|lang
 	newsNow                          func() time.Time     // clock for relative news timestamps (time.Now in production)
+	stockDetail                      stockDetailStore     // Longbridge Hub stock detail & analytics state
 	paper                            paperForm            // the live paper trading bar's order being made
 	trading                          tradingState
 	realTrade                        realTradingState

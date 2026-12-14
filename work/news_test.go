@@ -156,8 +156,8 @@ func TestWatchDetailNewsTab(t *testing.T) {
 
 	// 3. Clicking a news item opens its localized URL externally.
 	click(t, tt, "GPU 与 TPU，做对了什么？")
-	if openedURL != "https://longbridge.cn/zh-CN/news/101" {
-		t.Fatalf("openedURL = %q, want https://longbridge.cn/zh-CN/news/101", openedURL)
+	if openedURL != "https://longbridge.com/zh-CN/news/101" {
+		t.Fatalf("openedURL = %q, want https://longbridge.com/zh-CN/news/101", openedURL)
 	}
 
 	// 4. Refresh button sends refresh=1 and updates list.
@@ -190,8 +190,8 @@ func TestWatchDetailNewsTab(t *testing.T) {
 		}
 	}
 	click(t, tt, "AI Advances in Quantum Security")
-	if openedURL != "https://longbridge.cn/en/news/201" {
-		t.Fatalf("EN openedURL = %q, want https://longbridge.cn/en/news/201", openedURL)
+	if openedURL != "https://longbridge.com/en/news/201" {
+		t.Fatalf("EN openedURL = %q, want https://longbridge.com/en/news/201", openedURL)
 	}
 
 	// 7. Hub returning 404 renders friendly upgrade prompt without breaking hub resolver.
@@ -266,12 +266,14 @@ func TestLocalizeNewsURL(t *testing.T) {
 		lang string
 		want string
 	}{
-		{"https://longbridge.cn/news/307841392", "zh-CN", "https://longbridge.cn/zh-CN/news/307841392"},
-		{"https://longbridge.cn/news/307841392", "en", "https://longbridge.cn/en/news/307841392"},
+		{"https://longbridge.cn/news/307841392", "zh-CN", "https://longbridge.com/zh-CN/news/307841392"},
+		{"https://longbridge.cn/news/307841392", "en", "https://longbridge.com/en/news/307841392"},
+		{"https://longbridge.cn/zh-CN/news/308701629", "zh-CN", "https://longbridge.com/zh-CN/news/308701629"},
 		{"https://longbridge.com/en/news/307841392?foo=bar", "zh-CN", "https://longbridge.com/zh-CN/news/307841392?foo=bar"},
-		{"https://longbridge.cn/zh-CN/news/307841392", "en", "https://longbridge.cn/en/news/307841392"},
+		{"https://longbridge.cn/zh-CN/news/307841392", "en", "https://longbridge.com/en/news/307841392"},
+		{"https://longportapp.cn/news/123", "zh-CN", "https://longportapp.com/zh-CN/news/123"},
 		{"https://longportapp.com/hk/en/news/307841392", "zh-HK", "https://longportapp.com/hk/zh-HK/news/307841392"},
-		{"https://longbridge.cn/topics/45589272", "zh-CN", "https://longbridge.cn/zh-CN/topics/45589272"},
+		{"https://longbridge.cn/topics/45589272", "zh-CN", "https://longbridge.com/zh-CN/topics/45589272"},
 		{"https://example.com/news/307841392", "zh-CN", "https://example.com/news/307841392"},
 		{"javascript:alert(1)", "zh-CN", ""},
 	}
@@ -478,7 +480,7 @@ func TestWatchDetailNewsFlashFallbackAndOrder(t *testing.T) {
 	}
 
 	click(t, tt, wantFlashText)
-	if openedURL != "https://longbridge.cn/zh-CN/news/307767502" {
-		t.Fatalf("openedURL = %q, want https://longbridge.cn/zh-CN/news/307767502", openedURL)
+	if openedURL != "https://longbridge.com/zh-CN/news/307767502" {
+		t.Fatalf("openedURL = %q, want https://longbridge.com/zh-CN/news/307767502", openedURL)
 	}
 }

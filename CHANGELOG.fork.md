@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- **复刻 TradingView 右下个股详情面板（美/港/A 股）**：升级内嵌 `longbridge-hub/v2` 至 `56b2cc1a`（新增 `/v1/stock-detail` 聚合接口及 A 股 Eastmoney F10 基本面兜底）；OpenBar 新增 `Longbridge.StockDetail` 兼容客户端（旧版远端 Hub 自动回退 `/v1/static` + `/v1/calc-indexes`）、本地日线指标计算（30 日均量、1W–1Y 区间表现、多年季节性曲线、1Y Beta、技术指标综合仪表盘），以及右侧详情面板的成交量对比、新闻高亮卡、关键统计、EPS、股利派息率环形图、年度/季度三表切换与分组柱折图、3×2 表现网格、季节性曲线、技术指标与分析师评级仪表盘、美股期权成交/未平仓分布、社区帖子与公司概览（含完整中英双语，上游文件仅 1 行钩子最小侵入）。
+- **修复长桥资讯外链打开异常**：在 `localizeNewsURL` 中自动将 `longbridge.cn` / `longportapp.cn`（含子域名）归一化为 `.com`，避免打开资讯或社区文章时提示“文章不存在”。
+- **验证范围**：离线全量 Go 测试、Wave 黄金样本校验、核心包竞态检测与 macOS / Windows `go vet` 通过；正式签名安装包与更新清单由 GitHub Actions 发布流水线完成构建和校验。
+
 ## 0.18.2.202612141448 (基于上游 v0.18.2)
 
 - **长桥（Longbridge）模拟盘交易接入**：新增交易所 API 长桥模拟盘支持（`Stock` + `Demo` + `x-papertrading: true`），覆盖美股（`.US`）、港股（`.HK`）与 A 股（`.SH`/`.SZ`）个股图表映射、浮窗手工下单/撤单/平仓（先撤保护单再平仓）以及 Pine 策略自动交易（仅做多、整股折算、异常中断 ClientID 对账恢复）；强制拦截 `us_` 美区账户凭据防止误入实盘。
