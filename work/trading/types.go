@@ -16,24 +16,33 @@ type Exchange string
 type Market string
 
 const (
-	Binance   Exchange = "binance"
-	OKX       Exchange = "okx"
-	Bitget    Exchange = "bitget"
-	Spot      Market   = "spot"
-	Perpetual Market   = "perpetual"
+	Binance    Exchange = "binance"
+	OKX        Exchange = "okx"
+	Bitget     Exchange = "bitget"
+	Longbridge Exchange = "longbridge"
+	Spot       Market   = "spot"
+	Perpetual  Market   = "perpetual"
+	Stock      Market   = "stock"
 )
+
+func (m Market) HasPositions() bool { return m == Perpetual || m == Stock }
+func (m Market) IsPerpetual() bool  { return m == Perpetual }
+func (m Market) IsStock() bool      { return m == Stock }
 
 // Credentials are excluded from ordinary JSON snapshots. SaveConfigs is the disk boundary.
 type Config struct {
-	ID, Name    string
-	Default     bool
-	Exchange    Exchange
-	Market      Market
-	AccountMode string
-	APIKey      string `json:"-"`
-	Secret      string `json:"-"`
-	Passphrase  string `json:"-"`
-	Demo        bool
+	ID, Name      string
+	Default       bool
+	Exchange      Exchange
+	Market        Market
+	AccountMode   string
+	AuthMode      string // Longbridge: "" / "apikey" or "oauth"
+	Region        string // Longbridge: "" / "global" or "cn"
+	OAuthClientID string `json:"-"` // Longbridge OAuth public client_id
+	APIKey        string `json:"-"`
+	Secret        string `json:"-"`
+	Passphrase    string `json:"-"`
+	Demo          bool
 }
 
 type Balance struct{ Asset, Free, Locked, Total string }
@@ -45,6 +54,7 @@ type Order struct {
 	AvgPrice                                                                      string // actual average fill price (avgPrice / avgPx / priceAvg), used for realized PnL
 	ReduceOnly                                                                    bool
 	Algo                                                                          bool
+	Attached                                                                      bool
 }
 type Position struct {
 	Symbol, Side, Amount, EntryPrice, MarkPrice, UnrealizedPnL, MarginMode, PositionSide string
@@ -134,6 +144,12 @@ func clientID() (string, error) {
 }
 
 func (c Config) Validate() error {
+	if c.Exchange == Longbridge {
+		return validateLongbridgeConfig(c)
+	}
+	if c.AuthMode != "" || c.Region != "" || c.OAuthClientID != "" {
+		return errors.New("Longbridge auth options are only applicable to Longbridge")
+	}
 	if c.Exchange == Bitget {
 		if c.AccountMode != "" && c.AccountMode != "classic" && c.AccountMode != "unified" {
 			return errors.New("Bitget account mode must be classic or unified")
@@ -162,6 +178,9 @@ func (c Config) Validate() error {
 }
 
 func (c *Client) validateSymbol(symbol string) error {
+	if c.cfg.Exchange == Longbridge {
+		return validateLongbridgeSymbol(symbol)
+	}
 	if len(symbol) > 50 || !symbolPattern.MatchString(symbol) {
 		return errors.New("Enter an exchange-native symbol")
 	}
@@ -191,6 +210,11 @@ func (c *Client) validateOrder(r OrderRequest) error {
 	if !positive(r.Amount) {
 		return errors.New("Amount must be a positive decimal")
 	}
+	if c.cfg.Exchange == Longbridge {
+		if _, err := parseWholeShares(r.Amount); err != nil {
+			return err
+		}
+	}
 	if r.Type == "limit" && !positive(r.Price) {
 		return errors.New("Limit price must be a positive decimal")
 	}
@@ -208,6 +232,9 @@ func (c *Client) validateOrder(r OrderRequest) error {
 	}
 	if c.cfg.Exchange == Bitget && c.cfg.Market == Spot && r.Type == "market" && r.Side == "buy" && r.QuantityUnit != "quote" {
 		return errors.New("Bitget spot market buys require an explicit quote amount")
+	}
+	if c.cfg.Market == Stock {
+		return validateLongbridgeOrder(r)
 	}
 	if c.cfg.Market == Spot {
 		if r.ReduceOnly || r.PositionSide != "" || r.MarginMode != "" {
@@ -240,6 +267,8 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 		return c.binancePlace(ctx, r)
 	case OKX:
 		return c.okxPlace(ctx, r)
+	case Longbridge:
+		return c.longbridgePlace(ctx, r)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPlace(ctx, r)
@@ -249,7 +278,7 @@ func (c *Client) Place(ctx context.Context, r OrderRequest) (Order, error) {
 }
 
 func (c *Client) currentPosition(ctx context.Context, p Position) (Position, error) {
-	if c.cfg.Market != Perpetual {
+	if !c.cfg.Market.HasPositions() {
 		return Position{}, errors.New("Positions require a perpetual account")
 	}
 	if e := c.validateSymbol(p.Symbol); e != nil {
@@ -269,6 +298,9 @@ func (c *Client) currentPosition(ctx context.Context, p Position) (Position, err
 		if v.Symbol == p.Symbol && v.Side == p.Side && v.PositionSide == p.PositionSide && v.MarginMode == p.MarginMode && positive(v.Amount) {
 			if compare(v.Amount, p.Amount) > 0 {
 				v.Amount = p.Amount
+			}
+			if c.cfg.Exchange == Longbridge && v.MarkPrice == "" && positive(p.MarkPrice) {
+				v.MarkPrice = p.MarkPrice
 			}
 			return v, nil
 		}
@@ -315,11 +347,15 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 	if e != nil {
 		return nil, e
 	}
-	if !positive(p.MarkPrice) {
-		return nil, errors.New("A current mark price is required to set protection")
+	if e := validateLongbridgeProtect(c.cfg, p, stopLoss, takeProfit); e != nil {
+		return nil, e
 	}
-	if (p.Side == "long" && (stopLoss != "" && compare(stopLoss, p.MarkPrice) >= 0 || takeProfit != "" && compare(takeProfit, p.MarkPrice) <= 0)) || (p.Side == "short" && (stopLoss != "" && compare(stopLoss, p.MarkPrice) <= 0 || takeProfit != "" && compare(takeProfit, p.MarkPrice) >= 0)) {
-		return nil, errors.New("Stop loss and take profit must be on the correct side of the current mark price")
+	if positive(p.MarkPrice) {
+		if (p.Side == "long" && (stopLoss != "" && compare(stopLoss, p.MarkPrice) >= 0 || takeProfit != "" && compare(takeProfit, p.MarkPrice) <= 0)) || (p.Side == "short" && (stopLoss != "" && compare(stopLoss, p.MarkPrice) <= 0 || takeProfit != "" && compare(takeProfit, p.MarkPrice) >= 0)) {
+			return nil, errors.New("Stop loss and take profit must be on the correct side of the current mark price")
+		}
+	} else if c.cfg.Exchange != Longbridge {
+		return nil, errors.New("A current mark price is required to set protection")
 	}
 	var orders []Order
 	for _, v := range []struct{ price, kind, id string }{{stopLoss, "stop_loss", stopLossID}, {takeProfit, "take_profit", takeProfitID}} {
@@ -339,6 +375,8 @@ func (c *Client) ProtectWithClientIDs(ctx context.Context, p Position, stopLoss,
 			o, e = c.binanceProtect(ctx, p, v.price, v.kind, id)
 		case OKX:
 			o, e = c.okxProtect(ctx, p, v.price, v.kind, id)
+		case Longbridge:
+			o, e = c.longbridgeProtect(ctx, p, v.price, v.kind, id)
 		default:
 			if c.cfg.AccountMode == "unified" {
 				o, e = c.utaProtect(ctx, p, v.price, v.kind, id)

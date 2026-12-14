@@ -197,6 +197,9 @@ type entryTradingAPI interface {
 }
 
 func realChartSymbol(cfg trading.Config, chart string) (string, error) {
+	if cfg.Exchange == trading.Longbridge {
+		return longbridgeRealChartSymbol(chart)
+	}
 	if market.IsListed(chart) || market.IsCnFuture(chart) {
 		return "", errors.New(lang.T("真实交易仅支持加密货币图表"))
 	}
@@ -436,6 +439,7 @@ func (a *application) stopRealTrading() {
 }
 
 func (a *application) shutdownRealTrading() {
+	a.cancelTradingOAuth()
 	a.stopRealTrading()
 	if a.realTrade.guardStop != nil {
 		a.realTrade.guardStop()
@@ -479,7 +483,7 @@ func (a *application) refreshRealTrading(history bool) {
 	loadLeverage := id.Config.Market == trading.Perpetual && (history || s.LeverageAt.IsZero() || time.Since(s.LeverageAt) > time.Minute)
 	// Resolve UI-owned run state before dispatching the network worker.
 	orderSymbols := []string{id.Symbol}
-	if id.Config.Market == trading.Perpetual {
+	if id.Config.Market.HasPositions() {
 		seen := map[string]bool{id.Symbol: true}
 		for _, run := range a.runningAutoRuns() {
 			runID, e := a.autoIdentityFor(run)
@@ -494,11 +498,11 @@ func (a *application) refreshRealTrading(history bool) {
 		defer orderCancel()
 		defer cancel()
 		balances, be := client.Balances(ctx)
-		// Perpetual positions are read across the whole account: strategy runs
+		// Perpetual / stock positions are read across the whole account: strategy runs
 		// on other charts must see their own market's position to close it on
 		// an exit signal. The views filter by the active symbol already.
 		querySymbol := id.Symbol
-		if id.Config.Market == trading.Perpetual {
+		if id.Config.Market.HasPositions() {
 			querySymbol = ""
 		}
 		positions, pe := client.Positions(ctx, querySymbol)
@@ -537,6 +541,9 @@ func (a *application) refreshRealTrading(history bool) {
 				s.Balances = balances
 			}
 			if pe == nil {
+				if id.Config.Exchange == trading.Longbridge {
+					positions = a.enrichLongbridgePositions(positions, id.Chart, id.Symbol)
+				}
 				s.Positions = positions
 				s.Levels = nil
 				s.Revision++
@@ -637,9 +644,11 @@ func (a *application) reviewRealEntry(side string) {
 	if r.Type == "limit" {
 		r.Price = price
 	}
-	if s.Config.Market == trading.Perpetual {
+	if s.Config.Market.HasPositions() {
 		r.PositionSide = a.realEntryPositionSide(side, false)
-		r.MarginMode = s.MarginMode
+		if s.Config.Market == trading.Perpetual {
+			r.MarginMode = s.MarginMode
+		}
 	} else if r.Type == "market" && side == "buy" {
 		r.QuantityUnit = s.QuantityUnit
 	}
@@ -866,8 +875,10 @@ func (a *application) submitRealAction(action realAction) {
 			orders = append(orders, result.Protection...)
 		case "close":
 			var o trading.Order
-			o, e = client.Close(ctx, action.Position)
-			orders = append(orders, o)
+			if e = cancelLongbridgeProtectionBeforeClose(ctx, client, action); e == nil {
+				o, e = client.Close(ctx, action.Position)
+				orders = append(orders, o)
+			}
 		case "protect":
 			orders, e = ext.ReplaceProtection(ctx, action.Position, action.Old, action.SL, action.TP)
 		case "cancel":

@@ -54,6 +54,8 @@ func NewClient(cfg Config, h *http.Client) (*Client, error) {
 		host = "https://www.okx.com"
 	case Bitget:
 		host = "https://api.bitget.com"
+	case Longbridge:
+		host = longbridgeEndpoint(cfg.Region, "")
 	}
 	return &Client{cfg: cfg, http: &copyHTTP, host: host, now: time.Now}, nil
 }
@@ -343,6 +345,8 @@ func (c *Client) Balances(ctx context.Context) ([]Balance, error) {
 		return c.binanceBalances(ctx)
 	case OKX:
 		return c.okxBalances(ctx)
+	case Longbridge:
+		return c.longbridgeBalances(ctx)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaBalances(ctx)
@@ -359,6 +363,8 @@ func (c *Client) Orders(ctx context.Context, symbol string, history bool) ([]Ord
 		return c.binanceOrders(ctx, symbol, history)
 	case OKX:
 		return c.okxOrders(ctx, symbol, history)
+	case Longbridge:
+		return c.longbridgeOrders(ctx, symbol, history)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaOrders(ctx, symbol, history)
@@ -367,7 +373,7 @@ func (c *Client) Orders(ctx context.Context, symbol string, history bool) ([]Ord
 	}
 }
 func (c *Client) Positions(ctx context.Context, symbol string) ([]Position, error) {
-	if c.cfg.Market == Spot {
+	if !c.cfg.Market.HasPositions() {
 		return []Position{}, nil
 	}
 	if symbol != "" {
@@ -380,6 +386,8 @@ func (c *Client) Positions(ctx context.Context, symbol string) ([]Position, erro
 		return c.binancePositions(ctx, symbol)
 	case OKX:
 		return c.okxPositions(ctx, symbol)
+	case Longbridge:
+		return c.longbridgePositions(ctx, symbol)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaPositions(ctx, symbol)
@@ -402,6 +410,8 @@ func (c *Client) Cancel(ctx context.Context, o Order) error {
 		return c.binanceCancel(ctx, o)
 	case OKX:
 		return c.okxCancel(ctx, o)
+	case Longbridge:
+		return c.longbridgeCancel(ctx, o)
 	default:
 		if c.cfg.AccountMode == "unified" {
 			return c.utaCancel(ctx, o)

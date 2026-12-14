@@ -78,7 +78,8 @@ func main() {
 			continue
 		}
 		native := *symbol
-		if cfg.Exchange == trading.OKX {
+		switch cfg.Exchange {
+		case trading.OKX:
 			if !strings.HasSuffix(native, "USDT") {
 				a.Checks = append(a.Checks, check{Name: lang.T("交易对转换"), Status: "FAIL", Error: "Use a USDT symbol"})
 				r.Accounts = append(r.Accounts, a)
@@ -87,6 +88,10 @@ func main() {
 			native = strings.TrimSuffix(native, "USDT") + "-USDT"
 			if cfg.Market == trading.Perpetual {
 				native += "-SWAP"
+			}
+		case trading.Longbridge:
+			if native == "BTCUSDT" {
+				native = "AAPL.US"
 			}
 		}
 		call := func(name string, fn func(context.Context) (any, error)) {

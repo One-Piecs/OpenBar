@@ -10,7 +10,7 @@ import (
 // "hedge" for long/short. Orders must carry a positionSide the account
 // accepts, otherwise Binance answers "position side does not match setting".
 func (c *Client) PositionMode(ctx context.Context) (string, error) {
-	if c.cfg.Market == Spot {
+	if c.cfg.Market != Perpetual {
 		return "net", nil
 	}
 	switch c.cfg.Exchange {

@@ -64,6 +64,9 @@ var realSizes = []float64{0.1, 0.25, 0.5, 0.8, 1}
 // because spot has no leverage.
 func (a *application) realLeverage() float64 {
 	s := &a.realTrade
+	if s.Config.Market == trading.Stock {
+		return 1
+	}
 	for _, p := range s.Positions {
 		if p.Symbol != s.Symbol {
 			continue
@@ -123,6 +126,9 @@ func realPositionModeText(mode string) string {
 }
 
 func (a *application) realLeverageText() string {
+	if a.realTrade.Config.Market == trading.Stock {
+		return "1x"
+	}
 	if v := a.realLeverage(); v > 0 {
 		return leverageText(v)
 	}
@@ -211,6 +217,9 @@ func (a *application) realOrderAmount(side, price string) (string, string) {
 			return "", lang.F("按百分比估算的名义金额 %s USDT 低于交易所最低 %s USDT，请提高百分比或改用固定数量", a.realMoney(notional), a.realMoney(sp.MinValue(px)))
 		}
 		return amount, lang.F("%s 可用 %s × %s × 杠杆 %s ÷ 市价估算为 %s %s（约 %s）", lang.T("按"), a.realMoney(free), sizeText(pct), leverageText(lev), amount, unit, a.realMoney(notional))
+	}
+	if s.Config.Market == trading.Stock {
+		return a.realStockOrderAmount(free, pct, px)
 	}
 	amount := floorText(free * pct * lev / px)
 	return amount, lang.F("%s 可用 %s × %s × 杠杆 %s ÷ 市价估算为 %s %s", lang.T("按"), a.realMoney(free), sizeText(pct), leverageText(lev), amount, lang.T("基础币"))
@@ -471,12 +480,13 @@ func realHintText(t *ui.Theme, k palette, key, text string, size, maxW float32, 
 func (a *application) realAccountPill(t *ui.Theme, k palette, compact bool) {
 	s := &a.realTrade
 	_, _, pnl := a.realBalance()
+	quote := a.realQuote()
 	text, col := lang.F("权益 %s", a.realMoneyShort()), t.Text
 	if p := a.realAnyPosition(); p != nil {
 		if p.Side == "long" {
-			text, col = lang.F("多 %s", formatCompactSignedUSD(pnl)), k.move(pnl)
+			text, col = lang.F("多 %s", formatCompactSignedCurrency(pnl, quote)), k.move(pnl)
 		} else {
-			text, col = lang.F("空 %s", formatCompactSignedUSD(pnl)), k.move(pnl)
+			text, col = lang.F("空 %s", formatCompactSignedCurrency(pnl, quote)), k.move(pnl)
 		}
 	} else if compact {
 		text = a.realMoneyShort()
@@ -500,7 +510,7 @@ func (a *application) realAccountPill(t *ui.Theme, k palette, compact bool) {
 
 func (a *application) realMoneyShort() string {
 	balance, _, _ := a.realBalance()
-	return formatWholeUSD(balance)
+	return formatWholeCurrency(balance, a.realQuote())
 }
 
 // realSymbolHere reports whether the chart actually shows the account's
@@ -572,6 +582,10 @@ func (a *application) realOrderControls(t *ui.Theme, k palette, compact bool) {
 			}
 			replayDivider(k, false)
 			ui.Text(lang.T("账户杠杆")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.Padding(4, 6))
+			if s.Config.Market == trading.Stock {
+				ui.Text(lang.T("股票模拟盘固定 1x，不支持杠杆调节。")).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 6, 4, 6))
+				return
+			}
 			ui.Text(lang.T("真实账户的杠杆由交易所设置，请在交易所调整后刷新账户。")).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 6, 4, 6))
 			if v := a.realLeverage(); v > 0 {
 				if src := a.realLeverageSource(); src != "" {
@@ -606,6 +620,8 @@ func (a *application) realOrderControls(t *ui.Theme, k palette, compact bool) {
 				}
 				replayDivider(k, false)
 				ui.Text(lang.F("账户仓位模式：%s（交易所自动适配）", realPositionModeText(s.PositionMode))).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted))
+			}
+			if s.Config.Market.HasPositions() {
 				replayDivider(k, false)
 				ui.Text(lang.T("入场止盈止损")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted))
 				for _, in := range []struct {
@@ -653,10 +669,11 @@ func (a *application) realOrderControls(t *ui.Theme, k palette, compact bool) {
 			Label(lang.T("真实委托数量")).ReadOnly(s.Writing)
 	}
 	unit := lang.T("基础币")
-	if s.Config.Exchange == trading.OKX && s.Config.Market == trading.Perpetual {
+	if s.Config.Market == trading.Stock {
+		unit = lang.T("股")
+	} else if s.Config.Exchange == trading.OKX && s.Config.Market == trading.Perpetual {
 		unit = lang.T("张")
-	}
-	if s.Config.Exchange == trading.Bitget && s.Config.Market == trading.Spot {
+	} else if s.Config.Exchange == trading.Bitget && s.Config.Market == trading.Spot {
 		unit = lang.T("金额")
 	}
 	ui.Text(unit).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
@@ -1124,7 +1141,7 @@ func (a *application) realPositionTag(t *ui.Theme, k palette, level realLevel) {
 		fixedText(ui.Span{Text: side + " " + a.commaPrice(p.Symbol, level.Price), Style: mygostyle.Of(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.TextColor(ink))})
 	})
 	right.Children(func() {
-		fixedText(ui.Span{Text: formatSignedUSD(pnl) + " (" + pctText(retPct, 1) + ")", Style: mygostyle.Of(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.TextColor(k.move(pnl)))})
+		fixedText(ui.Span{Text: formatSignedCurrency(pnl, a.realQuote()) + " (" + pctText(retPct, 1) + ")", Style: mygostyle.Of(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.TextColor(k.move(pnl)))})
 	})
 	submit := func() {
 		defer a.publishUI()
@@ -1505,13 +1522,7 @@ func (a *application) realStopDialog(t *ui.Theme, k palette) {
 }
 
 func (a *application) realQuote() string {
-	s := a.realTrade.Symbol
-	for _, quote := range []string{"USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB", "EUR", "TRY"} {
-		if strings.HasSuffix(strings.TrimSuffix(s, "-SWAP"), quote) {
-			return quote
-		}
-	}
-	return "USDT"
+	return tradingQuoteAsset(a.realTrade.Symbol)
 }
 func (a *application) realMoney(v float64) string {
 	return strconv.FormatFloat(v, 'f', 2, 64) + " " + a.realQuote()

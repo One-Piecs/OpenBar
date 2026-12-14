@@ -20,8 +20,11 @@ func (c *Client) PlaceEntry(ctx context.Context, r OrderRequest, stopLoss, takeP
 		return EntryResult{}, e
 	}
 	if stopLoss != "" || takeProfit != "" {
-		if c.cfg.Market != Perpetual {
+		if !c.cfg.Market.HasPositions() {
 			return EntryResult{}, errors.New("Entry stop loss and take profit require a perpetual account")
+		}
+		if c.cfg.Market == Stock && r.Side == "sell" {
+			return EntryResult{}, errors.New("Stock entry stop loss and take profit are only supported for buy orders")
 		}
 		if r.ReduceOnly {
 			return EntryResult{}, errors.New("Attached entry protection cannot be used on a reduce-only order")

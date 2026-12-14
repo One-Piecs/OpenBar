@@ -61,7 +61,7 @@ func (a *application) autoIdentityFor(run *autoTradeRuntime) (realIdentity, erro
 	if cfg.ID == "" {
 		cfg = a.realTrade.Config
 	}
-	if cfg.Market != trading.Perpetual {
+	if !cfg.Market.HasPositions() {
 		return realIdentity{}, errors.New(lang.T("策略自动交易仅支持永续合约账户：现货无法按平仓信号卖出"))
 	}
 	native, err := realChartSymbol(cfg, run.Symbol)
@@ -264,6 +264,7 @@ func (a *application) autoAccountStillValid(cfg trading.Config) bool {
 			continue
 		}
 		return p.Exchange == cfg.Exchange && p.Market == cfg.Market && p.AccountMode == cfg.AccountMode &&
+			p.AuthMode == cfg.AuthMode && p.Region == cfg.Region && p.OAuthClientID == cfg.OAuthClientID &&
 			p.APIKey == cfg.APIKey && p.Secret == cfg.Secret &&
 			p.Passphrase == cfg.Passphrase && p.Demo == cfg.Demo
 	}
@@ -387,6 +388,9 @@ func (a *application) autoAccountStateFor(cfg trading.Config) *autoAccountState 
 }
 
 func sameTradingAccount(left, right trading.Config) bool {
+	if left.Exchange == trading.Longbridge && left.LongbridgeAuthMode() == "oauth" && right.Exchange == trading.Longbridge && right.LongbridgeAuthMode() == "oauth" && left.OAuthClientID != "" {
+		return left.OAuthClientID == right.OAuthClientID && left.Market == right.Market && left.Demo == right.Demo && left.Region == right.Region
+	}
 	return trading.ProfileID(left) == trading.ProfileID(right) ||
 		left.APIKey != "" && left.APIKey == right.APIKey &&
 			left.Exchange == right.Exchange && left.Market == right.Market &&
@@ -575,6 +579,9 @@ func (a *application) refreshAutoAccount(st *autoAccountState, ids []realIdentit
 				st.Balances = balances
 			}
 			if pe == nil {
+				if cfg.Exchange == trading.Longbridge {
+					positions = a.enrichLongbridgePositions(positions, "", "")
+				}
 				st.Positions = positions
 			}
 			if oe == nil {
@@ -623,8 +630,9 @@ func (a *application) autoBalance(st *autoAccountState, symbol string) (float64,
 	if st.Config.Market == trading.Perpetual {
 		mode = autoMarginMode(st, symbol)
 	}
+	quote := tradingQuoteAsset(symbol)
 	for _, b := range st.Balances {
-		if strings.EqualFold(b.Asset, "USDT") {
+		if strings.EqualFold(b.Asset, quote) {
 			total += realValue(b.Total)
 			usable, _ := balanceForMode(b, mode)
 			free += realValue(usable)

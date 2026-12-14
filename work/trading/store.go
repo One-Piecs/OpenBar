@@ -13,6 +13,9 @@ type storedConfig struct {
 	Exchange                   Exchange
 	Market                     Market
 	AccountMode                string
+	AuthMode                   string `json:",omitempty"`
+	Region                     string `json:",omitempty"`
+	OAuthClientID              string `json:",omitempty"`
 	APIKey, Secret, Passphrase string
 	Demo                       bool
 }
@@ -41,7 +44,12 @@ func LoadConfigs(path string) ([]Config, error) {
 	}
 	var out []Config
 	for _, r := range records {
-		cfg := Config{ID: r.ID, Name: r.Name, Default: r.Default, Exchange: r.Exchange, Market: r.Market, AccountMode: r.AccountMode, APIKey: r.APIKey, Secret: r.Secret, Passphrase: r.Passphrase, Demo: r.Demo}
+		cfg := Config{
+			ID: r.ID, Name: r.Name, Default: r.Default,
+			Exchange: r.Exchange, Market: r.Market, AccountMode: r.AccountMode,
+			AuthMode: r.AuthMode, Region: r.Region, OAuthClientID: r.OAuthClientID,
+			APIKey: r.APIKey, Secret: r.Secret, Passphrase: r.Passphrase, Demo: r.Demo,
+		}
 		if e := cfg.Validate(); e != nil {
 			return nil, e
 		}
@@ -85,7 +93,12 @@ func SaveConfigs(path string, configs []Config) error {
 		if e := c.Validate(); e != nil {
 			return e
 		}
-		records = append(records, storedConfig{ID: c.ID, Name: c.Name, Default: c.Default, Exchange: c.Exchange, Market: c.Market, AccountMode: c.AccountMode, APIKey: c.APIKey, Secret: c.Secret, Passphrase: c.Passphrase, Demo: c.Demo})
+		records = append(records, storedConfig{
+			ID: c.ID, Name: c.Name, Default: c.Default,
+			Exchange: c.Exchange, Market: c.Market, AccountMode: c.AccountMode,
+			AuthMode: c.AuthMode, Region: c.Region, OAuthClientID: c.OAuthClientID,
+			APIKey: c.APIKey, Secret: c.Secret, Passphrase: c.Passphrase, Demo: c.Demo,
+		})
 	}
 	b, e := json.MarshalIndent(records, "", "  ")
 	if e != nil {

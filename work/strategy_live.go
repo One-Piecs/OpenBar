@@ -174,7 +174,7 @@ func (a *application) armAutoTrade() {
 	account := runCfg.Account
 	// A spot account has no position to close on an exit signal, so the
 	// bridge would only ever buy.
-	if account.Market != trading.Perpetual {
+	if !account.Market.HasPositions() {
 		at.Error = lang.T("策略自动交易仅支持永续合约账户：现货无法按平仓信号卖出")
 		return
 	}
@@ -782,6 +782,10 @@ func (a *application) autoEntry(at *autoTradeRuntime, sig pine.StrategySignal) {
 		a.autoSignalFailure(at, sig, action, at.Symbol, a.autoOrdersErr)
 		return
 	}
+	if sig.Side < 0 && at.Cfg.Account.Market == trading.Stock {
+		a.autoSignalFailure(at, sig, action, at.Symbol, lang.T("长桥模拟盘股票账户暂不支持做空信号，已忽略"))
+		return
+	}
 	if sig.Side < 0 && !cfg.AllowShort {
 		a.autoSignalFailure(at, sig, action, at.Symbol, lang.T("策略出现空头信号，但允许做空未开启"))
 		return
@@ -1043,14 +1047,15 @@ func (a *application) autoOrderAmount(cfg *autoRunCfg, st *autoAccountState, sym
 	if free <= 0 {
 		return "", lang.T("可用计价币余额不足，无法按百分比下单")
 	}
-	money := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " USDT" }
+	quote := tradingQuoteAsset(symbol)
+	money := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " " + quote }
 	// Label the balance by its real meaning: on perpetual accounts "free" is
 	// the exchange's max available-to-open margin for the symbol's mode, not
 	// the wallet balance. Venues that do not report that figure use the wallet
 	// amount and must be labelled as such.
 	freeLabel := lang.T("可用余额")
 	if st.Config.Market == trading.Perpetual {
-		freeLabel = balanceModeLabel(st.Balances, "USDT", autoMarginMode(st, symbol))
+		freeLabel = balanceModeLabel(st.Balances, quote, autoMarginMode(st, symbol))
 	}
 	lev, levKnown := 1.0, false
 	levText := "1"
@@ -1090,6 +1095,9 @@ func (a *application) autoOrderAmount(cfg *autoRunCfg, st *autoAccountState, sym
 			return "", lang.F("按百分比估算的名义金额 %s 低于交易所最低 %s，请提高百分比或改用固定数量", money(notional), money(sp.MinValue(px)))
 		}
 		return amount, lang.F("%s%s %s × %s × 杠杆 %s ÷ 市价估算为 %s %s（约 %s）", lang.T("按"), freeLabel, money(free), sizeText(pct), levText, amount, unit, money(notional))
+	}
+	if st.Config.Market == trading.Stock {
+		return autoStockOrderAmount(freeLabel, free, pct, px, money)
 	}
 	amount := floorText(free * pct * lev / px)
 	return amount, lang.F("%s%s %s × %s × 杠杆 %s ÷ 市价估算为 %s %s", lang.T("按"), freeLabel, money(free), sizeText(pct), levText, amount, lang.T("基础币"))
@@ -1441,6 +1449,9 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 
 						allowShortValue := ui.NewSignal(cfg.AllowShort)
 						ui.Checkbox(allowShortValue, lang.T("跟随空头信号")).OnChange(func() { cfg.AllowShort = allowShortValue.Peek() }).Key("auto-short").Style(mygostyle.NoShrink(true))
+						if acct, err := a.autoAccountConfig(); err == nil && acct.Market == trading.Stock {
+							ui.Text(lang.T("股票模拟盘仅执行多头信号，自动忽略空头开仓。")).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted))
+						}
 
 						rule()
 						ui.Text(lang.T("止盈止损")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600))

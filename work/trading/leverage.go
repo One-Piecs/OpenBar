@@ -21,7 +21,7 @@ type LeverageSetting struct {
 // Spot has no leverage and returns an empty slice. Read failures are returned
 // to the caller, which may keep using position leverage as a fallback.
 func (c *Client) AccountLeverages(ctx context.Context, symbol string) ([]LeverageSetting, error) {
-	if c.cfg.Market == Spot {
+	if c.cfg.Market != Perpetual {
 		return nil, nil
 	}
 	if symbol != "" {

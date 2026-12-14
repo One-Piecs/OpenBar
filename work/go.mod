@@ -6,8 +6,10 @@ require (
 	github.com/One-Piecs/longbridge-hub/v2 v2.3.6
 	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v1.0.0-beta.11
+	github.com/longbridge/openapi-go v0.31.0
 	github.com/mozillazg/go-pinyin v0.21.0
 	golang.org/x/image v0.46.0
+	golang.org/x/oauth2 v0.35.0
 	golang.org/x/sys v0.49.0
 	golang.org/x/text v0.43.0
 )
@@ -23,13 +25,11 @@ require (
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/jinzhu/copier v0.3.5 // indirect
 	github.com/joho/godotenv v1.4.0 // indirect
-	github.com/longbridge/openapi-go v0.31.0 // indirect
 	github.com/longbridge/openapi-protobufs/gen/go v0.7.0 // indirect
 	github.com/longbridge/openapi-protocol/go v0.5.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/shopspring/decimal v1.3.1 // indirect
 	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/oauth2 v0.35.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

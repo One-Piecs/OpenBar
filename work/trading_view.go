@@ -103,6 +103,7 @@ type tradingState struct {
 	operation                                                         string
 	stop                                                              context.CancelFunc
 	makeClient                                                        func(trading.Config, *http.Client) (tradingAPI, error)
+	lbOAuth                                                           longbridgeOAuthUI
 }
 
 func (s *tradingState) currentIdentity() tradingIdentity {
@@ -120,7 +121,7 @@ func tradingAccountMode(cfg trading.Config) string {
 }
 
 func sameTradingProfile(a, b trading.Config) bool {
-	return a.Exchange == b.Exchange && a.Market == b.Market && a.Demo == b.Demo && tradingAccountMode(a) == tradingAccountMode(b)
+	return a.Exchange == b.Exchange && a.Market == b.Market && a.Demo == b.Demo && tradingAccountMode(a) == tradingAccountMode(b) && sameLongbridgeProfile(a, b)
 }
 
 func (a *application) stopTrading() {
@@ -203,17 +204,13 @@ func (a *application) closeTrading() {
 		return
 	}
 	a.stopTrading()
+	a.cancelTradingOAuth()
 	a.trading.Open, a.trading.Enabled = false, false
 	a.trading.Pending = nil
 }
 
 func (a *application) chooseTradingProfile(exchange trading.Exchange, market trading.Market, demo bool) {
-	s := &a.trading
-	cfg := trading.Config{Exchange: exchange, Market: market, Demo: demo}
-	if exchange == trading.Bitget && s.Config.Exchange == trading.Bitget {
-		cfg.AccountMode = s.Config.AccountMode
-	}
-	a.selectTradingProfile(cfg)
+	a.selectTradingProfile(chooseLongbridgeProfile(a.trading.Config, exchange, market, demo))
 }
 
 func (a *application) chooseTradingAccountMode(mode string) {
@@ -224,6 +221,8 @@ func (a *application) chooseTradingAccountMode(mode string) {
 func (a *application) selectTradingProfile(cfg trading.Config) {
 	defer a.publishUI()
 	s := &a.trading
+	a.cancelTradingOAuth()
+	s.lbOAuth.Err = ""
 	for _, p := range s.Profiles {
 		if cfg.ID != "" && trading.ProfileID(p) == cfg.ID || cfg.ID == "" && sameTradingProfile(p, cfg) {
 			cfg = p
@@ -231,12 +230,15 @@ func (a *application) selectTradingProfile(cfg trading.Config) {
 		}
 	}
 	s.Config = cfg
-	if cfg.Exchange == trading.OKX {
+	switch cfg.Exchange {
+	case trading.OKX:
 		s.Symbol = "BTC-USDT"
 		if cfg.Market == trading.Perpetual {
 			s.Symbol = "BTC-USDT-SWAP"
 		}
-	} else {
+	case trading.Longbridge:
+		s.Symbol = "AAPL.US"
+	default:
 		s.Symbol = "BTCUSDT"
 	}
 	s.PositionSide, s.QuantityUnit = "net", "base"
@@ -325,7 +327,14 @@ func (a *application) newTradingProfile() {
 		s.Message = err.Error()
 		return
 	}
-	a.selectTradingProfile(trading.Config{ID: id, Exchange: s.Config.Exchange, Market: s.Config.Market, AccountMode: s.Config.AccountMode, Demo: s.Config.Demo})
+	next := trading.Config{ID: id, Exchange: s.Config.Exchange, Market: s.Config.Market, AccountMode: s.Config.AccountMode, Demo: s.Config.Demo}
+	if next.Exchange == trading.Longbridge {
+		next.Market = trading.Stock
+		next.Demo = true
+		next.AuthMode = s.Config.AuthMode
+		next.Region = s.Config.Region
+	}
+	a.selectTradingProfile(next)
 }
 
 func (a *application) setDefaultTradingProfile() {
@@ -372,15 +381,21 @@ func brokerName(e trading.Exchange) string {
 		return "OKX"
 	case trading.Bitget:
 		return "Bitget"
+	case trading.Longbridge:
+		return "Longbridge"
 	}
 	return string(e)
 }
 
 func marketName(m trading.Market) string {
-	if m == trading.Perpetual {
+	switch m {
+	case trading.Perpetual:
 		return lang.T("USDT 永续")
+	case trading.Stock:
+		return lang.T("股票（美/港/A股）")
+	default:
+		return lang.T("现货")
 	}
-	return lang.T("现货")
 }
 
 // tradingAccountName is the account's own name, or its exchange's and the
@@ -411,7 +426,7 @@ func tradingAccountKind(c trading.Config) string {
 		}
 		kind += " · " + mode
 	}
-	return kind
+	return kind + longbridgeAccountKindSuffix(c)
 }
 
 func tradingProfileLabel(c trading.Config) string {
@@ -603,7 +618,12 @@ func (a *application) tradingDialog(t *ui.Theme, k palette) {
 				// The exchange, the account it is on, and the pages.
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(0, 24, 0, 24), mygostyle.Gap(12), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
-						exchanges := []tradeOption{{string(trading.Binance), brokerName(trading.Binance)}, {string(trading.OKX), brokerName(trading.OKX)}, {string(trading.Bitget), brokerName(trading.Bitget)}}
+						exchanges := []tradeOption{
+							{string(trading.Binance), brokerName(trading.Binance)},
+							{string(trading.OKX), brokerName(trading.OKX)},
+							{string(trading.Bitget), brokerName(trading.Bitget)},
+							{string(trading.Longbridge), brokerName(trading.Longbridge)},
+						}
 						tradeSegments(t, k, "trade-exchange", exchanges, string(s.Config.Exchange), s.Busy, func(ex string) {
 							a.chooseTradingProfile(trading.Exchange(ex), s.Config.Market, s.Config.Demo)
 						})
@@ -626,7 +646,7 @@ func (a *application) tradingDialog(t *ui.Theme, k palette) {
 			ui.ScrollView().Key("trade-body").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(18, 24, 20, 24), mygostyle.Gap(12)).Children(func() {
 					tradeRegion(a, func() tradePageState {
-						return tradePageState{s.Tab, s.Config.ID, s.Config.Exchange, s.Config.Market, s.Config.Demo, s.Config.AccountMode, s.Side, s.Kind, s.MarginMode, s.PositionSide, s.QuantityUnit, s.History, s.Busy, s.Pending, firstTradeRow(s.Profiles)}
+						return tradePageState{s.Tab, s.Config.ID, s.Config.Exchange, s.Config.Market, s.Config.Demo, s.Config.AccountMode, s.lbOAuthKey(), s.Side, s.Kind, s.MarginMode, s.PositionSide, s.QuantityUnit, s.History, s.Busy, s.Pending, firstTradeRow(s.Profiles)}
 					}, func() {
 						if s.Pending != nil {
 							a.tradeConfirmation(t, k)
@@ -675,14 +695,16 @@ type tradeFooterState struct {
 	message       string
 }
 type tradePageState struct {
-	tab, id                                         string
-	exchange                                        trading.Exchange
-	market                                          trading.Market
-	demo                                            bool
-	accountMode, side, kind, margin, position, unit string
-	history, busy                                   bool
-	pending                                         *tradeAction
-	profiles                                        *trading.Config
+	tab, id                            string
+	exchange                           trading.Exchange
+	market                             trading.Market
+	demo                               bool
+	accountMode                        string
+	lbOAuth                            longbridgeOAuthKey
+	side, kind, margin, position, unit string
+	history, busy                      bool
+	pending                            *tradeAction
+	profiles                           *trading.Config
 }
 
 func firstTradeRow[T any](rows []T) *T {
@@ -843,6 +865,10 @@ func (a *application) tradeConfigView(t *ui.Theme, k palette) {
 			tradeField(t, "账户名称", func() {
 				a.tradeTextInput(k, "trade-profile-name", "账户名称", &s.Config.Name, false, s.Busy).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
 			})
+			if s.Config.Exchange == trading.Longbridge {
+				a.tradeLongbridgeConfigForm(t, k)
+				return
+			}
 			tradeField(t, "市场", func() {
 				markets := []tradeOption{{string(trading.Spot), lang.T("现货")}, {string(trading.Perpetual), lang.T("USDT 永续")}}
 				tradeSegments(t, k, "trade-market", markets, string(s.Config.Market), s.Busy, func(m string) {
@@ -928,14 +954,20 @@ func (a *application) tradeAccountRow(t *ui.Theme, k palette, p trading.Config, 
 func (a *application) tradeSymbolInput(t *ui.Theme, k palette) {
 	s := &a.trading
 	example := "BTCUSDT"
-	if s.Config.Exchange == trading.OKX {
+	hint := "BTCUSDT"
+	switch s.Config.Exchange {
+	case trading.OKX:
 		example = "BTC-USDT"
 		if s.Config.Market == trading.Perpetual {
 			example = "BTC-USDT-SWAP"
 		}
+		hint = example
+	case trading.Longbridge:
+		example = "AAPL.US"
+		hint = "AAPL.US / 700.HK / 600519.SH"
 	}
 	a.tradeTextInput(k, "trade-symbol", "交易所原生品种代码", &s.Symbol, false, s.Busy).Placeholder(example).Style(mygostyle.Width(200))
-	ui.Text(lang.F("代码示例：%s", example)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+	ui.Text(lang.F("代码示例：%s", hint)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 }
 
 // tradeWords are the exchanges' words for sides, order types and margin, as
@@ -1202,6 +1234,8 @@ func (a *application) tradeOrderView(t *ui.Theme, k palette) {
 			a.tradeTextInput(k, "trade-amount", "委托数量", &s.Amount, false, s.Busy).Style(mygostyle.Width(200))
 			if s.Config.Market == trading.Perpetual && s.Config.Exchange == trading.OKX {
 				ui.Text(lang.T("OKX 永续数量单位为张，其他交易所为基础币数量。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0))
+			} else if s.Config.Exchange == trading.Longbridge {
+				ui.Text(lang.T("股票数量须为正整数股；港股与 A 股请按每手股数填写。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0))
 			}
 		})
 		if s.Kind == "limit" {
@@ -1277,6 +1311,8 @@ func (a *application) tradeConfirmation(t *ui.Theme, k palette) {
 				}
 				if cfg.Market == trading.Perpetual && cfg.Exchange == trading.OKX {
 					unit = lang.T("合约张数")
+				} else if cfg.Market == trading.Stock {
+					unit = lang.T("股")
 				}
 				line("品种", r.Symbol, t.Text)
 				line("方向", tradeWord(r.Side)+" · "+tradeWord(r.Type), tradeSideInk(t, k, r.Side))
