@@ -8,16 +8,20 @@ import (
 
 	"candle/lang"
 	"candle/market"
+	"candle/pine"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	chanBoxForwardBars = 4  // extends 4 bars past newest bar (matches Pine bar_index + 4)
-	chanBoxMinWidth    = 48 // DIPs: readable minimum width when zoomed out
-	chanTagTip         = 5  // triangular pointer width in DIPs
-	chanTagLeader      = 4  // horizontal offset for de-overlapped connector lines
-	chanTagGap         = 3  // minimum vertical gap between adjacent tag pills
+	chanBoxForwardBars  = 4   // extends 4 bars past newest bar (matches Pine bar_index + 4)
+	chanBoxMinWidth     = 48  // DIPs: readable minimum width when zoomed out
+	chanTagTip          = 5   // triangular pointer width in DIPs
+	chanTagLeader       = 4   // horizontal offset for de-overlapped connector lines
+	chanTagGap          = 3   // minimum vertical gap between adjacent tag pills
+	chanObstacleGap     = 14  // horizontal gap between Pine objects and shifted Chan box
+	chanSideBoxMinWidth = 64  // compact minimum box width when shifted side-by-side
+	chanSideBoxMaxWidth = 112 // maximum box width when shifted side-by-side
 )
 
 type chanZoneTag struct {
@@ -314,9 +318,9 @@ func chanPlanVisual(p chanPlan, startIdx, lastIdx int, format func(float64) stri
 	if !chanFinitePos(entry) {
 		entry = p.EntryLow
 	}
-	header := lang.T("做多")
+	header := lang.T("缠论") + " · " + lang.T("做多")
 	if !p.Long {
-		header = lang.T("做空")
+		header = lang.T("缠论") + " · " + lang.T("做空")
 	}
 	if status := map[string]string{"waiting": "未触发", "triggered": "已触发", "invalidated": "已失效", "target": "目标已到"}[p.Status]; status != "" {
 		header += " · " + lang.T(status)
@@ -331,7 +335,7 @@ func chanForecastVisual(f chanForecast, side *chanForecastSide, snapshot chanFor
 		if !chanFinitePos(entry) {
 			entry = side.ZoneLow
 		}
-		header := chanForecastKindText(*side)
+		header := lang.T("缠论") + " · " + chanForecastKindText(*side)
 		if side.Side != f.Direction {
 			header += " · " + lang.T("备选")
 		}
@@ -355,7 +359,7 @@ func chanForecastVisual(f chanForecast, side *chanForecastSide, snapshot chanFor
 		)
 	}
 	vis := chanTradeVisual{
-		header:   lang.T("方向待明"),
+		header:   lang.T("缠论") + " · " + lang.T("方向待明"),
 		startIdx: startIdx,
 		lastIdx:  lastIdx,
 	}
@@ -409,6 +413,159 @@ func drawChanPointerTag(p *ui.Painter, anchorX float32, tag chanZoneTag) {
 	label(p, pill.X+pill.W/2, tag.drawY, tag.sp, alignCenter)
 }
 
+func pineLabelRect(cv canvas, s *series, lb pine.Label) (ui.Rect, bool) {
+	if lb.Style == pine.LabelNone {
+		return ui.Rect{}, false
+	}
+	if _, filled := toColor(lb.Color); !filled {
+		return ui.Rect{}, false
+	}
+	x := cv.x(lb.X)
+	loc := lb.YLoc
+	if !cv.main && loc != pine.LocAbsolute {
+		loc = map[int]int{pine.LocAboveBar: pine.LocTop, pine.LocBelowBar: pine.LocBottom}[loc]
+	}
+	var y float32
+	switch loc {
+	case pine.LocAboveBar:
+		y = cv.y(barHigh(s, lb.X)) - 4
+	case pine.LocBelowBar:
+		y = cv.y(barLow(s, lb.X)) + 4
+	case pine.LocTop:
+		y = cv.r.Y + 4
+	case pine.LocBottom:
+		y = cv.r.Y + cv.r.H - 4
+	default:
+		y = cv.y(lb.Y)
+	}
+	if math.IsNaN(float64(x)) || math.IsNaN(float64(y)) {
+		return ui.Rect{}, false
+	}
+	fs := float32(lb.Size)
+	if lb.Size <= 5 {
+		fs = labelFont[max(lb.Size, 0)]
+	}
+	w, th := paintTextSize(cv.p, 0, span(lb.Text, fs, cv.k.text, 500))
+	bw, bh := w+fs, th+fs*0.6
+	const tip = float32(5)
+	var r ui.Rect
+	switch lb.Style {
+	case pine.ShapeLabelDown:
+		r = ui.Rect{X: x - bw/2, Y: y - tip - bh, W: bw, H: tip + bh}
+	case pine.ShapeLabelUp:
+		r = ui.Rect{X: x - bw/2, Y: y, W: bw, H: tip + bh}
+	case pine.LabelLeft:
+		r = ui.Rect{X: x, Y: y - bh/2, W: tip + bw, H: bh}
+	case pine.LabelRight:
+		r = ui.Rect{X: x - tip - bw, Y: y - bh/2, W: tip + bw, H: bh}
+	case pine.LabelCenter:
+		r = ui.Rect{X: x - bw/2, Y: y - bh/2, W: bw, H: bh}
+	default:
+		sz := shapeSizes[min(max(lb.Size, 0), len(shapeSizes)-1)]
+		topY := y - sz/2
+		if lb.Text != "" {
+			topY = y - sz/2 - th - 2
+		}
+		width := max(sz, w)
+		r = ui.Rect{X: x - width/2, Y: topY, W: width, H: (y + sz/2) - topY}
+	}
+	return r, r.W > 0 && r.H > 0
+}
+
+func (a *application) pineOverlayObstacleRects(cv canvas) []ui.Rect {
+	var rects []ui.Rect
+	for i := range a.indicators {
+		ind := &a.indicators[i]
+		if ind.Hidden || ind.Kind == forkChanKind {
+			continue
+		}
+		k, ok := kindOf(ind.Kind)
+		if !ok || k.script == nil {
+			continue
+		}
+		s := a.chartSeriesFor(ind)
+		if s == nil || s.vm == nil || s.vm.Err != nil {
+			continue
+		}
+		objs := s.drawingObjects()
+		if !ind.itemHidden("boxes") {
+			for _, b := range objs.boxes {
+				if !onCandles(k.pane, b.Overlay) || b.Extend == pine.ExtendRight || b.Extend == pine.ExtendBoth {
+					continue
+				}
+				lo, hi := min(b.Left, b.Right), max(b.Left, b.Right)
+				if hi < cv.from-1 || lo > cv.to+50 {
+					continue
+				}
+				bx0, bx1 := cv.x(lo), cv.x(hi)
+				by0, by1 := cv.y(max(b.Top, b.Bottom)), cv.y(min(b.Top, b.Bottom))
+				if math.IsNaN(float64(bx0)) || math.IsNaN(float64(bx1)) || math.IsNaN(float64(by0)) || math.IsNaN(float64(by1)) {
+					continue
+				}
+				if bx1 <= bx0 || by1 <= by0 || bx1-bx0 > cv.r.W*0.75 {
+					continue
+				}
+				_, bgOK := toColor(b.Bg)
+				_, bcOK := toColor(b.Border)
+				if !bgOK && (!bcOK || b.BorderWidth <= 0) {
+					continue
+				}
+				rects = append(rects, ui.Rect{X: bx0, Y: by0, W: bx1 - bx0, H: by1 - by0})
+			}
+		}
+		if !ind.itemHidden("labels") {
+			for _, lb := range objs.labels {
+				if !onCandles(k.pane, lb.Overlay) || lb.X < cv.from-50 || lb.X > cv.to+50 {
+					continue
+				}
+				if r, ok := pineLabelRect(cv, s, lb); ok {
+					rects = append(rects, r)
+				}
+			}
+		}
+	}
+	return rects
+}
+
+func chanAvoidPineRects(x0, x1, top, bottom, tagFootprintW, maxSideW float32, obstacles []ui.Rect) (nx0, nx1 float32, shifted bool) {
+	if len(obstacles) == 0 || bottom <= top {
+		return x0, x1, false
+	}
+	vOverlaps := func(r ui.Rect) bool {
+		return bottom+4 > r.Y && top-4 < r.Y+r.H
+	}
+	overlapsAny := false
+	for _, r := range obstacles {
+		if vOverlaps(r) && x0 < r.X+r.W+4 && x1+tagFootprintW > r.X-4 {
+			overlapsAny = true
+			break
+		}
+	}
+	if !overlapsAny {
+		return x0, x1, false
+	}
+	sideW := min(max(x1-x0, chanSideBoxMinWidth), max(chanSideBoxMinWidth, maxSideW))
+	candX0 := x0
+	for range len(obstacles) + 1 {
+		moved := false
+		for _, r := range obstacles {
+			if !vOverlaps(r) {
+				continue
+			}
+			if candX0 < r.X+r.W+chanObstacleGap && candX0+sideW+tagFootprintW > r.X-4 {
+				if next := r.X + r.W + chanObstacleGap; next > candX0 {
+					candX0 = next
+					moved = true
+				}
+			}
+		}
+		if !moved {
+			break
+		}
+	}
+	return candX0, candX0 + sideW, true
+}
+
 func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 	x0, x1 := chanBoxX(cv.x, vis.startIdx, vis.lastIdx)
 	if math.IsNaN(float64(x0)) || math.IsNaN(float64(x1)) {
@@ -429,21 +586,21 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 		maxTagW = max(maxTagW, t.pillW)
 		visible = append(visible, t)
 	}
-	if x0 > cv.r.X+cv.r.W || x1+chanTagTip+chanTagLeader+maxTagW+4 < cv.r.X {
-		return
+
+	var tagFootprintW float32
+	if len(visible) > 0 {
+		slices.SortStableFunc(visible, func(a, b chanZoneTag) int { return cmp.Compare(a.actualY, b.actualY) })
+		layoutChanTagYs(visible, cv.r.Y+4, cv.r.Y+cv.r.H-4)
+		tagFootprintW = chanTagTip + maxTagW
+		for _, t := range visible {
+			if math.Abs(float64(t.drawY-t.actualY)) > 1.5 {
+				tagFootprintW += chanTagLeader
+				break
+			}
+		}
 	}
 
 	pal := chanVisualPalette(cv.k.bg)
-	visiblePlot := ui.Rect{
-		X: max(x0, cv.r.X),
-		Y: cv.r.Y,
-		W: max(0, min(x1, cv.r.X+cv.r.W)-max(x0, cv.r.X)),
-		H: cv.r.H,
-	}
-	rectBetween := func(ya, yb float32) ui.Rect {
-		return ui.Rect{X: x0, Y: min(ya, yb), W: x1 - x0, H: float32(math.Abs(float64(yb - ya)))}
-	}
-
 	hasBounds := false
 	var boxTop, boxBot float32
 	trackY := func(y float32) {
@@ -457,18 +614,87 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 		boxTop = min(boxTop, y)
 		boxBot = max(boxBot, y)
 	}
+	if vis.hasSetup && chanFinitePos(vis.entry) {
+		trackY(cv.y(vis.entry))
+		if chanFinitePos(vis.target2) {
+			trackY(cv.y(vis.target2))
+		}
+		if chanFinitePos(vis.target1) {
+			trackY(cv.y(vis.target1))
+		}
+		if chanFinitePos(vis.stop) {
+			trackY(cv.y(vis.stop))
+		}
+		if chanFinitePos(vis.entryLow) && chanFinitePos(vis.entryHigh) && vis.entryHigh > vis.entryLow {
+			trackY(cv.y(vis.entryLow))
+			trackY(cv.y(vis.entryHigh))
+		}
+	} else if vis.refHigh > vis.refLow {
+		trackY(cv.y(vis.refHigh))
+		trackY(cv.y(vis.refLow))
+	} else {
+		for _, t := range visible {
+			trackY(t.actualY)
+		}
+	}
+
+	var hSpan ui.Span
+	var pw, ph, hy float32
+	hasHeader := false
+	if vis.header != "" && hasBounds {
+		hSpan = span(vis.header, 10.5, pal.entryFg, 600)
+		hw, hh := paintTextSize(cv.p, 0, hSpan)
+		pw, ph = hw+10, hh+4
+		hy = boxTop - ph - 4
+		if hy < cv.r.Y+4 {
+			hy = boxBot + 4
+		}
+		hasHeader = hy >= cv.r.Y+2 && hy+ph <= cv.r.Y+cv.r.H-2
+	}
+
+	groupTop, groupBot := boxTop, boxBot
+	hasGroup := hasBounds
+	expandGroupY := func(lo, hi float32) {
+		if !hasGroup {
+			groupTop, groupBot, hasGroup = lo, hi, true
+			return
+		}
+		groupTop = min(groupTop, lo)
+		groupBot = max(groupBot, hi)
+	}
+	if hasHeader {
+		expandGroupY(hy, hy+ph)
+	}
+	for _, t := range visible {
+		expandGroupY(t.drawY-t.pillH/2, t.drawY+t.pillH/2)
+	}
+	if hasGroup {
+		maxSideW := min(float32(chanSideBoxMaxWidth), max(float32(chanSideBoxMinWidth), float32(chanBoxForwardBars)*cv.sp))
+		x0, x1, _ = chanAvoidPineRects(x0, x1, groupTop, groupBot, tagFootprintW, maxSideW, a.pineOverlayObstacleRects(cv))
+	}
+	if x0 > cv.r.X+cv.r.W || x1+tagFootprintW+4 < cv.r.X {
+		return
+	}
+
+	visiblePlot := ui.Rect{
+		X: max(x0, cv.r.X),
+		Y: cv.r.Y,
+		W: max(0, min(x1, cv.r.X+cv.r.W)-max(x0, cv.r.X)),
+		H: cv.r.H,
+	}
+	rectBetween := func(ya, yb float32) ui.Rect {
+		return ui.Rect{X: x0, Y: min(ya, yb), W: x1 - x0, H: float32(math.Abs(float64(yb - ya)))}
+	}
 
 	if vis.hasSetup && chanFinitePos(vis.entry) {
 		yEntry := cv.y(vis.entry)
-		trackY(yEntry)
 
 		if chanFinitePos(vis.target2) {
 			yT2 := cv.y(vis.target2)
-			trackY(yT2)
 			rewardRect := rectBetween(yEntry, yT2)
 			if rewardRect.H >= 1 {
 				cv.p.Fill(rewardRect, pal.bull.Alpha(0.14), 0)
-				strokeBox(cv.p, rewardRect, 1, pal.bull.Alpha(0.55), lineSolid)
+				strokeBox(cv.p, rewardRect, 1, pal.bull.Alpha(0.7), lineDashed)
 			}
 			visReward := intersectChanRect(rewardRect, visiblePlot)
 			var rSpan ui.Span
@@ -484,7 +710,6 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 			}
 			if chanFinitePos(vis.target1) {
 				yT1 := cv.y(vis.target1)
-				trackY(yT1)
 				if yT1 > rewardRect.Y+1 && yT1 < rewardRect.Y+rewardRect.H-1 {
 					midT1 := cv.mid(yT1)
 					t1Col := pal.bull.Alpha(0.75)
@@ -509,11 +734,10 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 
 		if chanFinitePos(vis.stop) {
 			yStop := cv.y(vis.stop)
-			trackY(yStop)
 			riskRect := rectBetween(yEntry, yStop)
 			if riskRect.H >= 1 {
 				cv.p.Fill(riskRect, pal.bear.Alpha(0.15), 0)
-				strokeBox(cv.p, riskRect, 1, pal.bear.Alpha(0.55), lineSolid)
+				strokeBox(cv.p, riskRect, 1, pal.bear.Alpha(0.7), lineDashed)
 			}
 			visRisk := intersectChanRect(riskRect, visiblePlot)
 			if vis.riskLabel != "" {
@@ -529,8 +753,6 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 
 		if chanFinitePos(vis.entryLow) && chanFinitePos(vis.entryHigh) && vis.entryHigh > vis.entryLow {
 			yEL, yEH := cv.y(vis.entryLow), cv.y(vis.entryHigh)
-			trackY(yEL)
-			trackY(yEH)
 			if strip := rectBetween(yEH, yEL); strip.H >= 1 {
 				cv.p.Fill(strip, pal.entryLine.Alpha(0.09), 0)
 			}
@@ -539,8 +761,6 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 		strokeLine(cv.p, x0, midEntry, x1, midEntry, 1, pal.entryLine.Alpha(0.65), lineSolid)
 	} else if vis.refHigh > vis.refLow {
 		yTop, yBot := cv.y(vis.refHigh), cv.y(vis.refLow)
-		trackY(yTop)
-		trackY(yBot)
 		box := rectBetween(yTop, yBot)
 		if box.H >= 1 {
 			cv.p.Fill(box, cv.k.muted.Alpha(0.07), 0)
@@ -549,32 +769,17 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 		dash(cv.p, x0, cv.mid(yBot), x1, cv.mid(yBot), 1, pal.bull.Alpha(0.75), "dashed")
 	} else {
 		for _, t := range visible {
-			trackY(t.actualY)
 			dash(cv.p, x0, cv.mid(t.actualY), x1, cv.mid(t.actualY), 1, t.bg.Alpha(0.75), "dashed")
 		}
 	}
 
-	if vis.header != "" && hasBounds {
-		hSpan := span(vis.header, 10.5, pal.entryFg, 600)
-		hw, hh := paintTextSize(cv.p, 0, hSpan)
-		pw, ph := hw+10, hh+4
-		hx := min(max(x0, cv.r.X+4), max(cv.r.X+4, cv.r.X+cv.r.W-pw-4))
-		hy := boxTop - ph - 4
-		if hy < cv.r.Y+4 {
-			hy = boxBot + 4
-		}
-		if hy >= cv.r.Y+2 && hy+ph <= cv.r.Y+cv.r.H-2 {
-			pill := ui.Rect{X: hx, Y: hy, W: pw, H: ph}
-			cv.p.Fill(pill, pal.entryBg.Alpha(0.88), 3)
-			label(cv.p, pill.X+pill.W/2, pill.Y+pill.H/2, hSpan, alignCenter)
-		}
+	if hasHeader {
+		hx := max(x0, cv.r.X+4)
+		pill := ui.Rect{X: hx, Y: hy, W: pw, H: ph}
+		cv.p.Fill(pill, pal.entryBg.Alpha(0.88), 3)
+		label(cv.p, pill.X+pill.W/2, pill.Y+pill.H/2, hSpan, alignCenter)
 	}
 
-	if len(visible) == 0 {
-		return
-	}
-	slices.SortStableFunc(visible, func(a, b chanZoneTag) int { return cmp.Compare(a.actualY, b.actualY) })
-	layoutChanTagYs(visible, cv.r.Y+4, cv.r.Y+cv.r.H-4)
 	for _, t := range visible {
 		drawChanPointerTag(cv.p, x1, t)
 	}

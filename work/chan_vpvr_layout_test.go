@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -301,4 +302,126 @@ func TestChanReplayOverlayPreview(t *testing.T) {
 	tt := newTester(a, false)
 	tt.Frame()
 	shot(t, tt, "chan-replay-anchored")
+}
+
+func TestChanAvoidsOverlappingPineTradeObjects(t *testing.T) {
+	obstacles := []ui.Rect{
+		{X: 300, Y: 100, W: 80, H: 140}, // Pine box
+		{X: 380, Y: 100, W: 70, H: 20},  // Pine right-side pill
+	}
+	// Far left or vertically disjoint obstacle leaves Chan anchored in place.
+	if nx0, nx1, shifted := chanAvoidPineRects(120, 200, 110, 230, 75, 96, obstacles); shifted || nx0 != 120 || nx1 != 200 {
+		t.Fatalf("non-overlapping left setup shifted: nx0=%v nx1=%v shifted=%v", nx0, nx1, shifted)
+	}
+	if nx0, nx1, shifted := chanAvoidPineRects(300, 380, 300, 420, 75, 96, obstacles); shifted || nx0 != 300 || nx1 != 380 {
+		t.Fatalf("vertically disjoint setup shifted: nx0=%v nx1=%v shifted=%v", nx0, nx1, shifted)
+	}
+
+	// Overlapping Pine box + label pushes Chan side-by-side right of the Pine tags.
+	nx0, nx1, shifted := chanAvoidPineRects(260, 440, 110, 230, 75, 96, obstacles)
+	wantX0 := float32(450 + chanObstacleGap)
+	if !shifted || math.Abs(float64(nx0-wantX0)) > 0.01 || math.Abs(float64((nx1-nx0)-96)) > 0.01 {
+		t.Fatalf("unexpected side-by-side shift: nx0=%v nx1=%v shifted=%v (want x0=%v w=96)", nx0, nx1, shifted, wantX0)
+	}
+
+	// Two adjacent Pine columns push Chan cleanly past both columns.
+	twoCols := append(obstacles, ui.Rect{X: 464, Y: 120, W: 90, H: 100})
+	nx0, nx1, shifted = chanAvoidPineRects(260, 340, 110, 230, 75, 96, twoCols)
+	if !shifted || nx0 < 554+chanObstacleGap-0.01 || nx1-nx0 < chanSideBoxMinWidth-0.01 {
+		t.Fatalf("did not clear two Pine columns: nx0=%v nx1=%v shifted=%v", nx0, nx1, shifted)
+	}
+
+	// Panning both chart objects and Chan box preserves 1:1 tracking.
+	const panDX = float32(45)
+	pannedObs := make([]ui.Rect, len(obstacles))
+	for i, r := range obstacles {
+		r.X += panDX
+		pannedObs[i] = r
+	}
+	px0, px1, pShifted := chanAvoidPineRects(260+panDX, 440+panDX, 110, 230, 75, 96, pannedObs)
+	if !pShifted || math.Abs(float64((px0-wantX0)-panDX)) > 0.01 || math.Abs(float64((px1-px0)-96)) > 0.01 {
+		t.Fatalf("panned side-by-side shift broken: px0=%v px1=%v", px0, px1)
+	}
+}
+
+func TestChanWithPineTradeOverlayPreview(t *testing.T) {
+	a, dir := customApp(t)
+	a.set.Chart.WatchDetail = false
+	a.view = view{spacing: 14, offset: 34}
+
+	files, _ := readScripts(dir, nil)
+	const astraMock = `//@version=6
+indicator("Astra OB Mock", overlay=true, max_labels_count=50, max_boxes_count=50)
+if barstate.islast
+    box.new(bar_index - 6, close * 1.005, bar_index + 4, close, border_color=#00E676, bgcolor=color.new(#00E676, 85), text="收益 3R", text_color=#00E676, text_size=size.tiny)
+    box.new(bar_index - 6, close, bar_index + 4, close * 0.998, border_color=#FF5252, bgcolor=color.new(#FF5252, 85), text="风险 1R", text_color=#FF5252, text_size=size.tiny)
+    label.new(bar_index + 4, close * 1.005, "T2 80250", style=label.style_label_left, color=#00E676, textcolor=#0B0E14, size=size.tiny)
+    label.new(bar_index + 4, close * 1.0025, "T1 80050", style=label.style_label_left, color=#4AEF9B, textcolor=#0B0E14, size=size.tiny)
+    label.new(bar_index + 4, close, "入场 79853", style=label.style_label_left, color=#161B26, textcolor=#E0E3EB, size=size.tiny)
+    label.new(bar_index + 4, close * 0.998, "止损 79693", style=label.style_label_left, color=#FF5252, textcolor=#FFFFFF, size=size.tiny)
+    label.new(bar_index + 1, close * 1.005, "PDH", style=label.style_none, textcolor=#787B86, size=size.tiny)
+`
+	write(t, filepath.Join(dir, "astra_mock.pine"), astraMock)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	if findInd(a, "pine:astra_mock") == nil {
+		t.Fatal("failed to register mock Pine indicator")
+	}
+
+	k, _ := kindOf(forkChanKind)
+	a.addIndicator(k)
+	a.chanShowPlan = true
+	a.chanShort = true
+	chanInd := findInd(a, forkChanKind)
+	s := a.seriesFor(chanInd)
+	n := len(a.bars)
+	genIdx := n - 6
+	price := a.bars[n-1].C
+	s.planReady = true
+	s.plans[1] = chanPlan{
+		Long: false, Status: "waiting", Generated: a.bars[genIdx].T, GeneratedIndex: genIdx,
+		EntryLow: price * 0.999, EntryHigh: price * 1.000, Trigger: price * 0.9995,
+		Stop: price * 1.001, Target1: price * 0.9975, Target2: price * 0.9955,
+	}
+
+	tt := newTester(a, true)
+	tt.Frame()
+
+	// Verify obstacle detector saw the 2 Pine boxes + 4 filled labels and excluded style_none ("PDH").
+	checked := false
+	obsTester := ui.NewTester(func() {
+		ui.Box().Style(mygostyle.Width(800), mygostyle.Height(600)).Draw(func(p *ui.Painter, plot ui.Rect) {
+			checked = true
+			lo, hi := price*0.99, price*1.01
+			cv := canvas{
+				p:    p,
+				r:    plot,
+				x:    func(i int) float32 { return plot.X + a.view.x(i, plot.W, n) },
+				y:    func(pr float64) float32 { return plot.Y + plot.H - float32((pr-lo)/(hi-lo))*plot.H },
+				from: max(0, n-60),
+				to:   n - 1,
+				k:    themePalette(true),
+				main: true,
+			}
+			obstacles := a.pineOverlayObstacleRects(cv)
+			if len(obstacles) != 6 {
+				t.Fatalf("expected 6 Pine obstacles (2 boxes + 4 filled labels), got %d: %+v", len(obstacles), obstacles)
+			}
+			var maxObsRight float32
+			for _, r := range obstacles {
+				maxObsRight = max(maxObsRight, r.X+r.W)
+			}
+			x0, x1 := chanBoxX(cv.x, genIdx, n-1)
+			nx0, nx1, shifted := chanAvoidPineRects(x0, x1, 0, plot.H, 100, 96, obstacles)
+			if !shifted || nx0 < maxObsRight+chanObstacleGap-0.01 || nx1 <= nx0 {
+				t.Fatalf("expected Chan shifted right of Pine obstacles (maxRight=%.1f): nx0=%.1f nx1=%.1f shifted=%v", maxObsRight, nx0, nx1, shifted)
+			}
+		})
+	}, 800, 600)
+	obsTester.Frame()
+	if !checked {
+		t.Fatal("obstacle verification draw callback did not run")
+	}
+
+	shot(t, tt, "chan-pine-side-by-side")
 }
