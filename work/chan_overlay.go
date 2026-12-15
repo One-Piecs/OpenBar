@@ -4,7 +4,12 @@ import "math"
 
 // chanOverlayRange adds the existing Chan callout prices to the chart range.
 func (a *application) chanOverlayRange(ind *indicator, s *series, to, displayCount int, lo, hi float64, log bool) (float64, float64) {
-	if displayCount > 0 && to == displayCount-1 && chanShowCallouts(ind.Params) && a.chanSeriesCalloutsVisible(s) {
+	bars, _ := a.displayBars()
+	if displayCount > 0 && len(bars) > 0 && chanShowCallouts(ind.Params) {
+		startIdx, ok := a.chanCalloutStartIndex(s, bars)
+		if !ok || to < startIdx {
+			return lo, hi
+		}
 		addVal := func(v float64) {
 			if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) && (!log || v > 0) {
 				lo = min(lo, v)
@@ -42,18 +47,20 @@ func (a *application) drawChanOverlay(cv canvas, ind *indicator, s *series) {
 	if a.set.Chart.Type != "renko" {
 		drawChan(cv, &s.structure, ind.Params, func(v float64) string { return formatPrice(v, a.chartDecimals(v)) })
 		if chanShowBreakoutVWAP(ind.Params) && s.planReady && a.chanDataFresh() {
-			drawChanBreakoutVWAP(cv,s.breakoutVWAP)
+			drawChanBreakoutVWAP(cv, s.breakoutVWAP)
 		}
 		if chanShowDivergence(ind.Params) {
 			drawChanDivergence(cv, s.divergenceSignals)
 		}
 	}
-	display, _ := a.displayBars()
-	if len(display) > 0 && cv.to == len(display)-1 && chanShowCallouts(ind.Params) && a.chanSeriesCalloutsVisible(s) {
-		if !a.chanShowPlan {
-			a.drawChanForecast(cv, s.forecast, a.chanDataFresh(), s.forecastSnapshot)
-		} else if plan, ok := a.chanChartPlan(s); ok {
-			a.drawChanPlan(cv, plan)
+	if chanShowCallouts(ind.Params) && a.chanSeriesCalloutsVisible(s) {
+		bars, _, _ := a.chartDisplayBars()
+		if startIdx, ok := a.chanCalloutStartIndex(s, bars); ok && cv.to >= startIdx {
+			if !a.chanShowPlan {
+				a.drawChanForecast(cv, bars, startIdx, s.forecast, a.chanDataFresh(), s.forecastSnapshot)
+			} else if plan, ok := a.chanChartPlan(s); ok {
+				a.drawChanPlan(cv, bars, startIdx, plan)
+			}
 		}
 	}
 }

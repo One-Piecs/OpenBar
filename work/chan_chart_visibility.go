@@ -1,7 +1,7 @@
 package main
 
 // Terminal snapshots remain in the detail/history view but do not reserve
-// chart space. Keep this decision shared by rendering, range and VPVR.
+// chart space. Keep this decision shared by rendering and range.
 func (a *application) chanForecastChartVisible(f chanForecast, fresh bool, snapshot chanForecastSnapshot) bool {
 	if !fresh || f.Status != "ready" || snapshot.terminal() {
 		return false

@@ -278,8 +278,6 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 		return
 	}
 	rightEdge := plot.X + plot.W
-	base, _ := a.displayBars()
-	avoidChan := a.chanCalloutsActive(min(to, len(base)-1))
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if ind.Hidden || ind.Kind != "vpvr" {
@@ -311,7 +309,7 @@ func (a *application) drawVPVR(p *ui.Painter, plot ui.Rect, bars []market.Bar, f
 			}
 		}
 
-		maxBarW := chanVPVRWidth(plot.W, widthPct, avoidChan)
+		maxBarW := plot.W * float32(widthPct/100)
 		for idx, bin := range prof.Bins {
 			if bin.Total <= 0 || maxBarW <= 0 {
 				continue
