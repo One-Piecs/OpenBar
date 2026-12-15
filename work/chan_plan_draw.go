@@ -566,6 +566,30 @@ func chanAvoidPineRects(x0, x1, top, bottom, tagFootprintW, maxSideW float32, ob
 	return candX0, candX0 + sideW, true
 }
 
+func chanHeaderRect(x1, boxTop, boxBot, width, height float32, tags []chanZoneTag, plot ui.Rect, obstacles []ui.Rect) (ui.Rect, bool) {
+	for _, tag := range tags {
+		boxTop = min(boxTop, tag.drawY-tag.pillH/2)
+		boxBot = max(boxBot, tag.drawY+tag.pillH/2)
+	}
+	for _, y := range []float32{boxTop - height - 4, boxBot + 4} {
+		r := ui.Rect{X: x1 + chanTagTip - 1, Y: y, W: width, H: height}
+		if y < plot.Y+2 || y+height > plot.Y+plot.H-2 {
+			continue
+		}
+		clear := true
+		for _, obstacle := range obstacles {
+			if meets(r, obstacle) {
+				clear = false
+				break
+			}
+		}
+		if clear {
+			return r, true
+		}
+	}
+	return ui.Rect{}, false
+}
+
 func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 	x0, x1 := chanBoxX(cv.x, vis.startIdx, vis.lastIdx)
 	if math.IsNaN(float64(x0)) || math.IsNaN(float64(x1)) {
@@ -639,17 +663,14 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 	}
 
 	var hSpan ui.Span
-	var pw, ph, hy float32
+	var header ui.Rect
 	hasHeader := false
 	if vis.header != "" && hasBounds {
 		hSpan = span(vis.header, 10.5, pal.entryFg, 600)
 		hw, hh := paintTextSize(cv.p, 0, hSpan)
-		pw, ph = hw+10, hh+4
-		hy = boxTop - ph - 4
-		if hy < cv.r.Y+4 {
-			hy = boxBot + 4
-		}
-		hasHeader = hy >= cv.r.Y+2 && hy+ph <= cv.r.Y+cv.r.H-2
+		header, hasHeader = chanHeaderRect(x1, boxTop, boxBot, hw+10, hh+4, visible, cv.r, a.chanHeaderObstacles())
+		header.W, header.H = hw+10, hh+4
+		tagFootprintW = max(tagFootprintW, chanTagTip-1+header.W)
 	}
 
 	groupTop, groupBot := boxTop, boxBot
@@ -663,14 +684,29 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 		groupBot = max(groupBot, hi)
 	}
 	if hasHeader {
-		expandGroupY(hy, hy+ph)
+		expandGroupY(header.Y, header.Y+header.H)
 	}
 	for _, t := range visible {
 		expandGroupY(t.drawY-t.pillH/2, t.drawY+t.pillH/2)
 	}
 	if hasGroup {
 		maxSideW := min(float32(chanSideBoxMaxWidth), max(float32(chanSideBoxMinWidth), float32(chanBoxForwardBars)*cv.sp))
-		x0, x1, _ = chanAvoidPineRects(x0, x1, groupTop, groupBot, tagFootprintW, maxSideW, a.pineOverlayObstacleRects(cv))
+		pineObstacles := a.pineOverlayObstacleRects(cv)
+		for range len(pineObstacles) + 2 {
+			if vis.header != "" && hasBounds {
+				width, height := header.W, header.H
+				header, hasHeader = chanHeaderRect(x1, boxTop, boxBot, width, height, visible, cv.r, a.chanHeaderObstacles())
+				header.W, header.H = width, height
+				if hasHeader {
+					expandGroupY(header.Y, header.Y+header.H)
+				}
+			}
+			nx0, nx1, shifted := chanAvoidPineRects(x0, x1, groupTop, groupBot, tagFootprintW, maxSideW, pineObstacles)
+			x0, x1 = nx0, nx1
+			if !shifted {
+				break
+			}
+		}
 	}
 	if x0 > cv.r.X+cv.r.W || x1+tagFootprintW+4 < cv.r.X {
 		return
@@ -774,10 +810,8 @@ func (a *application) drawChanTradeVisual(cv canvas, vis chanTradeVisual) {
 	}
 
 	if hasHeader {
-		hx := max(x0, cv.r.X+4)
-		pill := ui.Rect{X: hx, Y: hy, W: pw, H: ph}
-		cv.p.Fill(pill, pal.entryBg.Alpha(0.88), 3)
-		label(cv.p, pill.X+pill.W/2, pill.Y+pill.H/2, hSpan, alignCenter)
+		cv.p.Fill(header, pal.entryBg.Alpha(0.88), 3)
+		label(cv.p, header.X+header.W/2, header.Y+header.H/2, hSpan, alignCenter)
 	}
 
 	for _, t := range visible {

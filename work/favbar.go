@@ -105,6 +105,7 @@ func (a *application) moveFav(dx, dy float32) {
 	rw, rh := a.favRoom()
 	x, y := a.favAt()
 	dropAt(&a.set.FavX, &a.set.FavY, x, y, dx, dy, rw, rh)
+	a.chanFavBarMoved()
 }
 
 // dropAt moves a dragged bar's top left x, y by dx, dy, keeping it in the

@@ -227,6 +227,10 @@ func TestChanVPVRPreview(t *testing.T) {
 	}
 	tt := newTester(a, false)
 	tt.Frame()
+	button, ok := tt.Find("价位")
+	if !ok || !meets(a.chanChartControlRect(true, true), button) {
+		t.Fatalf("control bounds do not cover the visible Chan buttons: button=%+v bounds=%+v", button, a.chanChartControlRect(true, true))
+	}
 	shot(t, tt, "chan-vpvr-anchored")
 }
 
@@ -424,4 +428,33 @@ if barstate.islast
 	}
 
 	shot(t, tt, "chan-pine-side-by-side")
+}
+
+func TestChanHeaderAlignedWithPriceTags(t *testing.T) {
+	plot := ui.Rect{X: 0, Y: 0, W: 800, H: 400}
+	tags := []chanZoneTag{{drawY: 120, pillH: 20}, {drawY: 220, pillH: 20}}
+	r, ok := chanHeaderRect(300, 125, 215, 160, 18, tags, plot, nil)
+	if !ok || r.X != 300+chanTagTip-1 || r.Y+r.H+4 > tags[0].drawY-tags[0].pillH/2 {
+		t.Fatalf("header must align to the price label column and clear the top tag: %+v, visible=%v", r, ok)
+	}
+	moved, ok := chanHeaderRect(350, 125, 215, 160, 18, tags, plot, nil)
+	if !ok || moved.X-r.X != 50 {
+		t.Fatalf("header should move with the box: before=%+v after=%+v", r, moved)
+	}
+	tags[0].drawY = 10
+	r, ok = chanHeaderRect(300, 10, 215, 160, 18, tags, plot, nil)
+	if !ok || r.Y < tags[1].drawY+tags[1].pillH/2+4 {
+		t.Fatalf("header should fall below the tags when there is no space above: %+v, visible=%v", r, ok)
+	}
+	tags[0].drawY = 120
+	obstacles := []ui.Rect{{X: 300, Y: 75, W: 200, H: 40}}
+	r, ok = chanHeaderRect(300, 125, 215, 160, 18, tags, plot, obstacles)
+	if !ok || r.Y < tags[1].drawY+tags[1].pillH/2+4 || meets(r, obstacles[0]) {
+		t.Fatalf("header must avoid chart controls: %+v, visible=%v", r, ok)
+	}
+	tags[0].drawY = 10
+	plot.H = 240
+	if _, ok := chanHeaderRect(300, 10, 215, 160, 18, tags, plot, nil); ok {
+		t.Fatal("header must not overlap tags when neither side has room")
+	}
 }

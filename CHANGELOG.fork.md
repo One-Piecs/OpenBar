@@ -2,6 +2,11 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- **缠论价位标签对齐与避让**：计划和预判的状态标签与右侧价格标签左对齐，避免遮挡信号附近的 K 线；当顶部被缠论按钮或浮动工具栏占用时，自动移至价签列下方。拖动工具栏后同步刷新布局，空间不足时隐藏状态标签以避免重叠。
+- **保留多指标避让**：状态标签宽度参与 Pine 图形碰撞检测，交易框和标签继续随 K 线移动。
+
 ## 0.19.0.202612152047 (基于上游 v0.19.0)
 
 - **同步上游 v0.19.0**：新增 Bybit、Gate、Coinbase、Coinbase International、Kraken、Kraken Futures 和 Hyperliquid 交易接入，印度股票与指数，指标线型、价格轴缩放选项，以及 Pine `plotcandle` / `plotbar` 和图表颜色支持。
