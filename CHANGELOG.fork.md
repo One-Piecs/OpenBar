@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.19.0.202612152047 (基于上游 v0.19.0)
 
 - **同步上游 v0.19.0**：新增 Bybit、Gate、Coinbase、Coinbase International、Kraken、Kraken Futures 和 Hyperliquid 交易接入，印度股票与指数，指标线型、价格轴缩放选项，以及 Pine `plotcandle` / `plotbar` 和图表颜色支持。
 - **缠论与 Pine 图形自动避让**：当价位区域与其他 Pine 指标的方框或价签重叠时，缠论交易框及价签自动并排错开；缠论标题和虚线边框用于区分指标。
