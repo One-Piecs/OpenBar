@@ -57,7 +57,8 @@ func testAppFrom(set settings) *application {
 	a.yahoo.HTTP = offlineHTTP
 	a.east.HTTP = offlineHTTP
 	a.webhookHTTP = offlineHTTP
-	a.usFetch = func(context.Context) ([]byte, error) { return nil, errors.New("offline test") }
+	a.us.fetch = func(context.Context) ([]byte, error) { return nil, errors.New("offline test") }
+	a.nse.fetch = a.us.fetch
 	a.spawn = func(func()) {}
 	a.set.DrawTools = true // the tests draw from the column, which starts folded away
 	a.open("BTCUSDT", "1h")
@@ -554,6 +555,37 @@ func TestWheelGlides(t *testing.T) {
 	}
 }
 
+func TestChartPinch(t *testing.T) {
+	a := layoutApp("2h", [2]string{"BTCUSDT", "1h"})
+	a.set.Sync.Time = false
+	tt := newTester(a, true)
+	one, two := a.cells[0], a.cells[1]
+	x, n := two.plotW*0.3, len(two.bars)
+	at := two.view.index(x, two.plotW, n)
+	pinch := func(scale float32) {
+		t.Helper()
+		want := two.view.spacing * scale
+		tt.Pinch(testPoint(two.bounds.X+x, two.bounds.Y+200), scale)
+		tt.Frame()
+		if two.glide.moving() || !near(two.view.spacing, want) {
+			t.Errorf("pinch by %g: spacing %g, want %g at once without glide", scale, two.view.spacing, want)
+		}
+		if got := two.view.index(x, two.plotW, n); !near(got, at) {
+			t.Errorf("pinch by %g: bar under fingers moved from %g to %g", scale, at, got)
+		}
+	}
+	before := one.view
+	pinch(1.5)
+	if one.view != before {
+		t.Errorf("time sync off: first chart moved from %+v to %+v", before, one.view)
+	}
+	a.set.Sync.Time = true
+	pinch(0.8)
+	if one.view != two.view {
+		t.Errorf("time sync on: first chart at %+v, want %+v", one.view, two.view)
+	}
+}
+
 // A glide stops where it is when the chart is taken in hand, when another
 // interval shows, or when its view moves under it.
 func TestWheelGlideStops(t *testing.T) {
@@ -588,6 +620,10 @@ func TestWheelGlideStops(t *testing.T) {
 	start()
 	a.view.pan(25) // as the sync or a reset moves it
 	held("moved")
+
+	start()
+	tt.Pinch(testPoint(x, y), 1.1)
+	held("pinched")
 
 	start()
 	pickInterval(t, tt, "4小时")

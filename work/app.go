@@ -134,9 +134,9 @@ type application struct {
 	others        []market.Ticker // the other exchanges' markets, for the search
 	query         string          // what is typed in the search box
 	qb            searchBox       // the box's caret, selection and composition
-	stopWatch     context.CancelFunc
 	marketSync    marketSyncState
 	watchedQuoted []string
+	stopWatch     context.CancelFunc
 	icons         icons                          // the coins' icons
 	usFound       map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
 	usNames       map[string]string              // the stocks' names, from those answers
@@ -144,11 +144,8 @@ type application struct {
 	zhFound       map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
 	zhNames       map[string]string              // the US stocks' Chinese names, from those answers
 	zhAsking      string                         // the query being asked
-	usList        []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
-	usByID        map[string]int                 // where in usList each ID is
-	usLoading     bool
-	usFailed      time.Time // when the list last did not come
-	usFetch       func(context.Context) ([]byte, error)
+	us            stockDir                       // the US stocks and ETFs, from Nasdaq's list
+	nse           stockDir                       // India's NSE shares, from the NSE's list
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
 	oandaList    []market.Instrument
@@ -399,7 +396,10 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		waveData: newWaveDataManager(),
 		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, news: map[string]newsState{}, newsNow: time.Now,
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
-		usFetch:        func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) },
+		us: stockDir{file: "us-symbols.txt", parse: market.ParseUSList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) }},
+		nse: stockDir{file: "nse-symbols.csv", parse: market.ParseNSEList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.NSEList(ctx, bin.HTTP) }},
 		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
 		spawn:          func(f func()) { go f() },
 		infos:          map[string]market.Symbol{},
@@ -543,7 +543,7 @@ func (a *application) start() {
 	a.loadAll()
 	a.loadPerps()
 	a.loadExchanges()
-	a.loadUS()
+	a.loadStocks()
 	a.loadOanda()
 	a.loadBiquote()
 	a.loadIcons(false)
@@ -1135,7 +1135,7 @@ func (a *application) foundFor(query string) *foundCache {
 		if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.nse.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1144,8 +1144,8 @@ func (a *application) foundFor(query string) *foundCache {
 // stocksFor is the US stocks the search looks through: Nasdaq's list, or
 // until it is in, the popular ones and what Yahoo found for q.
 func (a *application) stocksFor(q string) []market.Instrument {
-	if a.usList != nil {
-		return a.usList
+	if a.us.list != nil {
+		return a.us.list
 	}
 	return market.WithPopular(slices.Clone(a.usFound[q]))
 }
@@ -1173,23 +1173,41 @@ func (a *application) loadSymbolInfoCache() []string {
 	return refresh
 }
 
-// loadUS reads the list of US stocks from the cache folder or, a week old or
-// missing, from Nasdaq, keeping the old one if Nasdaq does not answer.
-func (a *application) loadUS() {
-	if a.usList != nil || a.usLoading || time.Since(a.usFailed) < iconRetry {
+// A stockDir is an exchange's list of stocks the search looks through on
+// the computer, kept in the cache folder.
+type stockDir struct {
+	file    string // its copy's name in the cache folder
+	fetch   func(context.Context) ([]byte, error)
+	parse   func([]byte) ([]market.Instrument, error)
+	list    []market.Instrument
+	byID    map[string]int // where in list each ID is
+	loading bool
+	failed  time.Time // when the list last did not come
+}
+
+// loadStocks reads the lists of stocks, Nasdaq's and the NSE's.
+func (a *application) loadStocks() {
+	a.loadDir(&a.us)
+	a.loadDir(&a.nse)
+}
+
+// loadDir reads d's list from the cache folder or, a week old or missing,
+// from the exchange, keeping the old one if the exchange does not answer.
+func (a *application) loadDir(d *stockDir) {
+	if d.list != nil || d.loading || time.Since(d.failed) < iconRetry {
 		return
 	}
-	a.usLoading = true
-	file, fetch := "", a.usFetch
+	d.loading = true
+	file, fetch, parse := "", d.fetch, d.parse
 	if a.icons.dir != "" {
-		file = filepath.Join(a.icons.dir, "us-symbols.txt")
+		file = filepath.Join(a.icons.dir, d.file)
 	}
 	a.spawn(func() {
 		var list []market.Instrument
 		fresh := false
 		if fi, err := os.Stat(file); file != "" && err == nil {
 			if data, err := os.ReadFile(file); err == nil {
-				list, _ = market.ParseUSList(data)
+				list, _ = parse(data)
 				fresh = list != nil && time.Since(fi.ModTime()) < iconListAge
 			}
 		}
@@ -1198,7 +1216,7 @@ func (a *application) loadUS() {
 			data, err := fetch(ctx)
 			cancel()
 			if err == nil {
-				if got, err := market.ParseUSList(data); err == nil {
+				if got, err := parse(data); err == nil {
 					list = got
 					if file != "" {
 						writeFile(file, data)
@@ -1212,12 +1230,12 @@ func (a *application) loadUS() {
 		}
 		a.post(func() {
 			defer a.publishUI()
-			a.usLoading = false
+			d.loading = false
 			if list == nil {
-				a.usFailed = time.Now()
+				d.failed = time.Now()
 				return
 			}
-			a.usList, a.usByID = list, byID
+			d.list, d.byID = list, byID
 			a.searchGen++
 		})
 	})
@@ -1366,7 +1384,7 @@ func (a *application) loadBiquote() {
 // typing stops, while Nasdaq's list is not in. Answers are kept by query.
 func (a *application) searchUS(query string) {
 	q := strings.TrimSpace(query)
-	if q == "" || a.usList != nil || a.usFound[q] != nil || a.usAsking == q {
+	if q == "" || a.us.list != nil || a.usFound[q] != nil || a.usAsking == q {
 		return
 	}
 	a.usAsking = q
@@ -2026,8 +2044,10 @@ func (a *application) after(sym string) string {
 		return suffix(quote)
 	}
 	in := popularByID[sym]
-	if i, ok := a.usByID[sym]; ok {
-		in = a.usList[i]
+	for _, d := range []*stockDir{&a.us, &a.nse} {
+		if i, ok := d.byID[sym]; ok {
+			in = d.list[i]
+		}
 	}
 	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && !lang.English() { // 英伟达, as the futures read in Chinese
 		return " " + zh

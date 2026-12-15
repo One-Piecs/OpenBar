@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"candle/market"
 	"candle/pine"
 	"candle/wave"
 )
@@ -170,23 +169,10 @@ func loadLoc(name string) *time.Location {
 	return time.UTC
 }
 
-// pineEnv is what the scripts know of the chart, and a key that changes
-// with it: the exchange's clock and its trading days, as on TradingView,
-// which starts a pair's day at midnight UTC.
 func (a *application) pineEnv() (pine.Env, string) {
 	iv, _ := intervalOf(a.interval)
 	session := waveMarketSessionTag(a, a.symbol)
-	env := pine.Env{Tick: a.tick(a.symbol), Ticker: a.symbol, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: a.interval, Calendar: wave.CalendarForSymbol(a.symbol), Session: session, Loc: time.UTC,
-		DayOf: midnights(time.UTC)}
-	if in, ok := market.InstrumentOf(a.symbol); ok {
-		env.DayOf, env.Loc = in.SessionStart, newYork
-		switch {
-		case in.Loc != nil:
-			env.Loc = in.Loc
-		case in.Future:
-			env.Loc = chicago
-		}
-	}
+	env, _ := a.indEnvFor(a.symbol, a.interval, false)
 	if n := len(a.bars); n > 0 {
 		nowMs := time.Now().UnixMilli() + a.clock
 		if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(env.Calendar, env.Session, a.interval, time.UnixMilli(a.bars[n-1].T)); ok {
@@ -201,7 +187,7 @@ func (a *application) pineEnv() (pine.Env, string) {
 	if wcfg != nil {
 		cfgHash = wcfg.Hash()
 	}
-	return env, fmt.Sprint(a.symbol, iv.ms, env.Tick, env.LastClosed, cfgHash)
+	return env, fmt.Sprint(a.symbol, iv.ms, session, env.Tick, env.LastClosed, cfgHash, uint32(env.ChartBG), uint32(env.ChartFG))
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.

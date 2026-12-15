@@ -5,6 +5,7 @@ on:
     branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion, feat/chan-divergence-signals, fix/chan-forecast-stability, fix/chan-higher-rule-parity, refactor/chan-panel-workspace]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -149,6 +150,9 @@ jobs:
           go build -o /dev/null tools/release.go
           go build -o /dev/null tools/licenses.go
           go build -o /dev/null tools/wave_golden_manifest.go
+
+      - name: Phishing comment rules
+        run: node .github/scripts/phishing.test.js
 
   pr-preview:
     name: PR Preview (${{ matrix.platform }})

@@ -107,6 +107,8 @@ const (
 	StyleArea
 	StyleAreaBr
 	StyleStepBr
+	StyleCandles
+	StyleBars
 )
 
 // Plot is a series the script draws.
@@ -120,6 +122,15 @@ type Plot struct {
 	Hidden   bool // display.none: worked out, not drawn
 	// ForceOverlay draws it over the candles, its script in a pane.
 	ForceOverlay bool
+}
+
+// OHLC tells a plotcandle or plotbar, whose open, high and low are in
+// Machine.PlotCandles.
+func (p Plot) OHLC() bool { return p.Style == StyleCandles || p.Style == StyleBars }
+
+type CandleSeries struct {
+	Open, High, Low []float64
+	Wick, Border    []float64
 }
 
 // Line styles.
@@ -208,6 +219,8 @@ type Shape struct {
 
 // Env is what a script knows of the chart it runs on.
 type Env struct {
+	ChartBG        float64
+	ChartFG        float64
 	Tick           float64 // syminfo.mintick
 	Ticker         string
 	IntervalMs     int64
@@ -230,6 +243,7 @@ type Machine struct {
 	PlotColors  [][]float64 // packed colors, NaN for none: not drawn
 	PlotOffset  []int       // bars to the right each plot is drawn
 	PlotWidth   []float64
+	PlotCandles []CandleSeries
 	HlinePrice  []float64
 	HlineColor  []float64
 	FillColors  [][]float64
@@ -374,8 +388,13 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	if m == nil || m.s != s || m.Err != nil || from < 0 || from > m.n {
 		m, from = &Machine{s: s}, 0
 	}
+	if env.ChartBG == 0 && env.ChartFG == 0 {
+		env.ChartBG, env.ChartFG = 0x131722ff, 0xffffffff
+	}
 	sameInputs := m.setInputs(s, inputs)
-	if from == 0 && sameInputs && m.samePrefix(bars, env) {
+	if m.env.ChartBG != env.ChartBG || m.env.ChartFG != env.ChartFG {
+		from = 0
+	} else if from == 0 && sameInputs && m.samePrefix(bars, env) {
 		from = m.n - 1
 	}
 	resized := len(bars) != m.n
@@ -517,6 +536,18 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		}
 	}
 	m.Plots = growAll(m.Plots, len(s.Plots))
+	if len(m.PlotCandles) != len(s.Plots) {
+		m.PlotCandles = make([]CandleSeries, len(s.Plots))
+	}
+	for j, p := range s.Plots {
+		if p.OHLC() {
+			c := &m.PlotCandles[j]
+			for _, row := range []*[]float64{&c.Open, &c.High, &c.Low, &c.Wick, &c.Border} {
+				*row = grow(*row)
+				m.writable = append(m.writable, *row)
+			}
+		}
+	}
 	prepare := func(row *[]float64, constant bool, v float64) {
 		if constant {
 			*row = m.constantSeries(v, n)

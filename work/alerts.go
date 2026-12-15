@@ -419,9 +419,11 @@ func (a *application) canAlertIndicator(kind *indKind) bool {
 
 func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, string) {
 	iv, _ := intervalOf(ivKey)
+	bg := a.set.Chart.Background.or(a.pal.bg)
+	fg := onColor(bg)
 	session := waveMarketSessionTag(a, sym)
 	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Session: session, Loc: time.UTC,
-		DayOf: midnights(time.UTC), LastClosed: closed}
+		DayOf: midnights(time.UTC), LastClosed: closed, ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A)}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
 		switch {
@@ -431,7 +433,7 @@ func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, strin
 			env.Loc = chicago
 		}
 	}
-	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed)
+	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG))
 }
 
 func (a *application) evalIndAlertSeries(al *priceAlert, kind *indKind, bars []market.Bar, closed bool) *series {

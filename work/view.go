@@ -109,6 +109,10 @@ func modelValue[T comparable](a *application, read func() T) *ui.Signal[T] {
 // publishUI hands the window what changed. Its readers mean the chart shown,
 // so they read on it even when a synced chart or another tab's published.
 func (a *application) publishUI() {
+	if a.trading.Open {
+		a.syncTradingIdentity()
+		a.autoRefreshTradeTab(a.trading.Tab)
+	}
 	a.on(a.activeCell(), func() {
 		for _, publish := range a.uiReaders {
 			publish()
@@ -215,7 +219,7 @@ func (a *application) render() {
 				})
 				a.syncLiqs()
 				a.strategySignalHook()
-				region(a.bottomBar)
+				ui.DynamicOn(func() bool { return panelState.Get().tools }, func(bool) { region(a.bottomBar) })
 				ui.Show(func() bool { return panelState.Get().chanBottom }, func() { region(func(t *ui.Theme, k palette) { a.chanPricePanel(t, k) }) })
 				ui.Show(func() bool { return panelState.Get().waveBottom }, func() { region(func(t *ui.Theme, k palette) { a.waveDockPanel(t, k) }) })
 				ui.Show(func() bool { return panelState.Get().watch == "bottom" }, func() {
@@ -782,6 +786,14 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			}
 		})
 	}
+	viewChanged := func(was view) {
+		if a.view != was {
+			a.syncTime()
+			cl.repaintData()
+			a.syncChart()
+			a.publishUI()
+		}
+	}
 	box.Style(mygostyle.Cursor(cursorShape)).OnHover(func(in bool) { over = in; refreshPointer() }).OnPointerMove(func(x, y float32) {
 		r := box.Bounds()
 		hx, hy, over = x, y, x >= 0 && y >= 0 && x < r.W && y < r.H
@@ -807,12 +819,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			if ev.Kind != ui.PointerMove {
 				a.publishUI()
 			}
-			if a.view != was {
-				a.syncTime()
-				cl.repaintData()
-				a.syncChart()
-				a.publishUI()
-			}
+			viewChanged(was)
 		})
 		refreshPointer()
 	}).OnPinch(func(ev ui.Pinch) {
@@ -828,12 +835,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		return a.onCell(cl, func() bool {
 			was := a.view
 			took := a.chartScroll(ev, a.chartTime())
-			if a.view != was {
-				a.syncTime()
-				cl.repaintData()
-				a.syncChart()
-				a.publishUI()
-			}
+			viewChanged(was)
 			box.Repaint()
 			return took
 		})
@@ -1217,6 +1219,11 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 		a.publishUI()
 		a.cell.repaintData()
 	})
+	m.Item(lang.T("仅缩放 K 线")).ID("price-only").Checked(st.PriceOnly).OnClick(func() {
+		st.PriceOnly = !st.PriceOnly
+		a.save()
+		a.cell.repaintData()
+	})
 	for _, o := range scaleModes {
 		m.Item(lang.F("%s坐标", lang.T(o.label))).ID("scale-" + o.key).Checked(st.Scale == o.key).OnClick(func() {
 			st.Scale = o.key
@@ -1402,45 +1409,54 @@ func (a *application) chartPinch(ev ui.Pinch) bool {
 }
 
 func (a *application) chartScroll(ev ui.ScrollEvent, now time.Time) bool {
+	sideways := math.Abs(float64(ev.DX)) > math.Abs(float64(ev.DY))
+	f := math.Pow(zoomPerNotch, float64(-ev.DY/notch))
+	if ev.X > a.plotW || ev.Precise && !sideways {
+		return a.chartZoom(ev.X, ev.Y, f)
+	}
+	bars, _ := a.displayBars()
+	if len(bars) == 0 || a.plotW <= 0 {
+		return false
+	}
+	switch {
+	case ev.Precise:
+		a.view.pan(-ev.DX)
+		a.clampView(&a.view, a.plotW, len(bars))
+	case sideways:
+		a.wheel(1, ev.X, -ev.DX, now)
+	default:
+		a.wheel(f, ev.X, 0, now)
+	}
+	return true
+}
+
+// A pinch or precise scroll scales bar spacing under the pointer, or the
+// inverse price range when over a price axis.
+func (a *application) chartZoom(x, y float32, f float64) bool {
 	bars, _ := a.displayBars()
 	n := len(bars)
 	if n == 0 || a.plotW <= 0 {
 		return false
 	}
-	onAxis := ev.X > a.plotW
-	if onAxis && ev.Y >= a.plotH {
-		pn, ok := a.paneAt(ev.Y)
+	switch {
+	case x <= a.plotW:
+		a.view.zoom(float32(f), x, a.plotW, n, a.widest())
+		a.clampView(&a.view, a.plotW, n)
+	case y < a.plotH:
+		if !a.manualScale() {
+			return false
+		}
+		a.scale.zoom(1/f, a.scale.at(y, a.axis), a.axis)
+	default:
+		pn, ok := a.paneAt(y)
 		if !ok {
 			return false
 		}
 		pv := a.paneView(a.indicators[pn.idx].ID)
 		if holdPrices(&pv.scale, pv.shown) {
-			pv.scale.zoom(math.Pow(zoomPerNotch, float64(ev.DY/notch)), pv.scale.at(ev.Y-pn.y, pv.ax), pv.ax)
+			pv.scale.zoom(1/f, pv.scale.at(y-pn.y, pv.ax), pv.ax)
 		}
-		return true
 	}
-	if onAxis {
-		if !a.manualScale() {
-			return false
-		}
-		a.scale.zoom(math.Pow(zoomPerNotch, float64(ev.DY/notch)), a.scale.at(ev.Y, a.axis), a.axis)
-		return true
-	}
-	sideways := math.Abs(float64(ev.DX)) > math.Abs(float64(ev.DY))
-	f := math.Pow(zoomPerNotch, float64(-ev.DY/notch))
-	switch {
-	case !ev.Precise && sideways: // a mouse wheel's notches ease in; a touchpad follows the fingers
-		a.wheel(1, ev.X, -ev.DX, now)
-		return true
-	case !ev.Precise:
-		a.wheel(f, ev.X, 0, now)
-		return true
-	case sideways:
-		a.view.pan(-ev.DX)
-	default:
-		a.view.zoom(float32(f), ev.X, a.plotW, n, a.widest())
-	}
-	a.clampView(&a.view, a.plotW, n)
 	return true
 }
 
