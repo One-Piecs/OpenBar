@@ -14,6 +14,9 @@ plot(slow, "慢均线", color = #2962ff, linewidth = 2)
 longCond = ta.crossover(fast, slow)
 shortCond = ta.crossunder(fast, slow)
 
+alertcondition(longCond and barstate.isconfirmed, title = "金叉", message = "EMA Golden Cross | {{ticker}} | {{interval}} | {{close}}")
+alertcondition(shortCond and barstate.isconfirmed, title = "死叉", message = "EMA Death Cross | {{ticker}} | {{interval}} | {{close}}")
+
 if longCond
     strategy.entry("金叉做多", strategy.long)
 if shortCond

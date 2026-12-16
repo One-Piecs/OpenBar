@@ -766,6 +766,9 @@ func (a *application) alertTargets(sym string) []option {
 func (a *application) pickAlertTarget(target string) {
 	defer a.publishUI()
 	f := &a.af
+	if msg := a.alertTargetMessage(f.target); msg != "" && f.note == msg {
+		f.note = ""
+	}
 	f.target, f.err = target, ""
 	if target == "liq" {
 		f.price = strconv.Itoa(deriv.LargeLiquidation)
@@ -830,10 +833,11 @@ func (a *application) alertsDialog(t *ui.Theme, k palette) {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			dialogHeader(t, k, "价格警报", "关闭警报", func() { a.alertsOpen = false; a.publishUI() })
 			type formMode struct {
-				id             int64
-				symbol, target string
+				id                   int64
+				symbol, target, cond string
+				repeat               bool
 			}
-			mode := modelValue(a, func() formMode { return formMode{f.editID, f.symbol, f.target} })
+			mode := modelValue(a, func() formMode { return formMode{f.editID, f.symbol, f.target, f.cond, f.repeat} })
 			ui.DynamicOn(mode.Get, func(formMode) { a.alertFormView(t, k, f) })
 			ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(k.line))
 			type listState struct {
@@ -925,6 +929,7 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 				conds := []tradeOption{{"cross", lang.T("穿过")}, {"up", lang.T("上穿")}, {"down", lang.T("下穿")}}
 				tradeSegments(t, k, "alert-cond", conds, f.cond, false, func(picked string) {
 					f.cond = picked
+					a.publishUI()
 				})
 				ui.Box().Style(mygostyle.Width(8))
 			}
@@ -935,6 +940,7 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 			}
 			tradeSegments(t, k, "alert-mode", []tradeOption{{"once", lang.T("仅一次")}, {"every", lang.T("每次")}}, curMode, false, func(picked string) {
 				f.repeat = picked == "every"
+				a.publishUI()
 			})
 		})
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
