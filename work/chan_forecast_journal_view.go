@@ -9,11 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *application) watchChanForecastJournal(t *ui.Theme, k palette, s *series) {
+func (a *application) watchChanForecastJournal(t *ui.Theme, k palette, s *series, onPress func(bool)) {
 	if len(s.forecastJournal) == 0 {
 		return
 	}
-	ui.Button(lang.F("预判事件日志（%d）", len(s.forecastJournal))).Key("chan-journal").OnClick(func() {
+	ui.Button(lang.F("预判事件日志（%d）", len(s.forecastJournal))).Key("chan-journal").OnPress(onPress).OnClick(func() {
 		s.forecastJournalOpen = !s.forecastJournalOpen
 		a.refreshAnalysisUI()
 	})
@@ -45,13 +45,13 @@ func (a *application) watchChanForecastJournal(t *ui.Theme, k palette, s *series
 	ui.Text(lang.F("记录 %d · 跟踪中 %d · 已结束 %d", total, active, ended)).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))
 	ui.Text(lang.T("仅当前标的、周期和行情口径；不同模型分开统计。")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 	if legacy > 0 {
-		ui.Button(lang.F("旧版历史记录（%d）", legacy)).Key("chan-journal-legacy").OnClick(func() {
+		ui.Button(lang.F("旧版历史记录（%d）", legacy)).Key("chan-journal-legacy").OnPress(onPress).OnClick(func() {
 			s.journalLegacyOpen = !s.journalLegacyOpen
 			a.refreshAnalysisUI()
 		})
 		ui.Text(lang.F("旧记录数据异常 %d · 缺失事件不追补", legacyIssues)).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 	}
-	ui.Button(lang.T("详细统计")).Key("chan-journal-tech").OnClick(func() {
+	ui.Button(lang.T("详细统计")).Key("chan-journal-tech").OnPress(onPress).OnClick(func() {
 		s.journalTechOpen = !s.journalTechOpen
 		a.refreshAnalysisUI()
 	})
@@ -97,7 +97,7 @@ func (a *application) watchChanForecastJournal(t *ui.Theme, k palette, s *series
 			}
 			ui.Text(stamp(e.Bar.T)+" · "+label+" · "+a.priceText(a.symbol, e.Bar.C)).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		}
-		a.watchChanJournalMinute(t, k, s, r)
+		a.watchChanJournalMinute(t, k, s, r, onPress)
 		if r.Reason != "" && len(r.Events) == 0 {
 			ui.Text(lang.T(chanForecastSnapshotReason(r.Reason))).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		}

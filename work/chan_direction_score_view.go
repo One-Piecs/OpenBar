@@ -7,12 +7,13 @@ import (
 	"math"
 )
 
-func (a *application) watchChanDirection(t *ui.Theme, k palette, s *series) {
+func (a *application) watchChanDirection(t *ui.Theme, k palette, s *series, onPress func(bool)) {
 	if a.replay.active {
 		return
 	}
-	ui.Button(lang.T("方向计分板 · 未来12根收盘K线")).Key("chan-direction-score").OnClick(func() {
+	ui.Button(lang.T("方向计分板 · 未来12根收盘K线")).Key("chan-direction-score").OnPress(onPress).OnClick(func() {
 		s.directionOpen = !s.directionOpen
+		a.refreshAnalysisUI()
 	})
 	if !s.directionOpen {
 		return
@@ -24,8 +25,9 @@ func (a *application) watchChanDirection(t *ui.Theme, k palette, s *series) {
 		ui.Text(lang.T("尚无可核实的方向观察")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 	}
 	if len(s.directionBooks) > 0 {
-		ui.Button(lang.T("方向详细统计")).Key("chan-direction-tech").OnClick(func() {
+		ui.Button(lang.T("方向详细统计")).Key("chan-direction-tech").OnPress(onPress).OnClick(func() {
 			s.directionTechOpen = !s.directionTechOpen
+			a.refreshAnalysisUI()
 		})
 	}
 	for i, b := range s.directionBooks {

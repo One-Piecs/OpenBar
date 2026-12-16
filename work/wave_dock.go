@@ -98,12 +98,8 @@ func (a *application) waveDockPanel(t *ui.Theme, k palette) {
 			} else {
 				a.watchWaveWorkspaceTabs(t, k)
 				ui.ScrollView().Key("wave-dock-scroll-"+a.waveWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-					ui.Dynamic(func() {
-						a.analysisRevision.Get()
-						if revision := current.cell.dataRevision; revision != nil {
-							revision.Get()
-						}
-						a.watchWaveDetail(t, k, false)
+					a.liveAnalysisBody(current.cell, func(onPress func(bool)) {
+						a.watchWaveDetail(t, k, false, onPress)
 					})
 				})
 			}

@@ -30,3 +30,54 @@ func (a *application) repaintAnalysisResult(owner *cell) {
 		})
 	}
 }
+
+type analysisViewRevision struct {
+	gen            int
+	analysis, data uint64
+}
+
+// Keep the pressed button mounted while live results update. A chart change
+// still replaces the old controls immediately.
+func (a *application) liveAnalysisBody(cl *cell, build func(onPress func(bool))) {
+	ctx := ui.Current()
+	held := ui.NewSignal(false)
+	var shown analysisViewRevision
+	var cancelRelease func()
+	ui.OnCleanup(func() {
+		if cancelRelease != nil {
+			cancelRelease()
+		}
+	})
+	onPress := func(down bool) {
+		if cancelRelease != nil {
+			cancelRelease()
+			cancelRelease = nil
+		}
+		if down {
+			held.Set(true)
+			return
+		}
+		// Let MyGo deliver the click (or cancel) before rebuilding its target.
+		cancelRelease = ctx.After(0, func() {
+			cancelRelease = nil
+			held.Set(false)
+		})
+	}
+	ui.DynamicOn(func() analysisViewRevision {
+		next := analysisViewRevision{gen: cl.gen, analysis: a.analysisRevision.Get()}
+		if cl.dataRevision != nil {
+			next.data = cl.dataRevision.Get()
+		}
+		if held.Get() && next.gen == shown.gen {
+			return shown
+		}
+		return next
+	}, func(next analysisViewRevision) {
+		changedChart := next.gen != shown.gen
+		shown = next
+		if changedChart {
+			held.Set(false)
+		}
+		build(onPress)
+	})
+}

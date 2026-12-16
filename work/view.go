@@ -965,12 +965,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			a.realTradingBar(t, k)
 			a.realTradingOverlay(t, k)
 		})
-		ui.Dynamic(func() {
-			a.analysisRevision.Get()
-			cl.dataRevision.Get()
-			box.Size().Get()
-			a.on(cl, func() { a.chanChartControls(k) })
-		})
+		a.mountChanChartControls(k, cl, box.Size().Get)
 	})
 	ui.Show(modelValue(a, func() bool { return cl.older }), func() {
 		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14), mygostyle.Bottom(timeH+10), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)

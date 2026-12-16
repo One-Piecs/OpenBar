@@ -104,12 +104,8 @@ func (a *application) chanPricePanel(t *ui.Theme, k palette) {
 				// Per-page scroll identity avoids carrying a deep scroll offset into
 				// another page. The selected tab never owns the analysis state.
 				ui.ScrollView().Key("chan-price-scroll-"+a.chanWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-					ui.Dynamic(func() {
-						a.analysisRevision.Get()
-						if revision := current.cell.dataRevision; revision != nil {
-							revision.Get()
-						}
-						a.watchChanDetail(t, k, false)
+					a.liveAnalysisBody(current.cell, func(onPress func(bool)) {
+						a.watchChanDetail(t, k, false, onPress)
 					})
 				})
 			}

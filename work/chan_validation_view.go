@@ -43,14 +43,14 @@ func chanValidationIssueText(reason string) string {
 	}
 }
 
-func (a *application) watchChanValidation(t *ui.Theme, k palette, s *series, ind *indicator) {
+func (a *application) watchChanValidation(t *ui.Theme, k palette, s *series, ind *indicator, onPress func(bool)) {
 	chanCard(k, func() {
 		ui.Text(lang.T("CHAN 专项验证")).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))
 		if s.validationBusy {
 			ui.Text(lang.T("正在计算历史验证")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 			return
 		}
-		ui.Button(lang.T("运行三段历史验证")).Key("chan-validation-run").Disabled(!a.chanDataFresh()).OnClick(func() {
+		ui.Button(lang.T("运行三段历史验证")).Key("chan-validation-run").Disabled(!a.chanDataFresh()).OnPress(onPress).OnClick(func() {
 			bars := a.chanClosedInput()
 			if len(bars) > chanValidationMaxBars {
 				bars = bars[len(bars)-chanValidationMaxBars:]
@@ -147,7 +147,7 @@ func (a *application) watchChanValidation(t *ui.Theme, k palette, s *series, ind
 			if s.validationDetailsOpen {
 				details = lang.T("收起三段验证明细")
 			}
-			ui.Button(details).Key("chan-validation-details").OnClick(func() {
+			ui.Button(details).Key("chan-validation-details").OnPress(onPress).OnClick(func() {
 				s.validationDetailsOpen = !s.validationDetailsOpen
 				a.refreshAnalysisUI()
 			})
@@ -176,7 +176,7 @@ func (a *application) watchChanValidation(t *ui.Theme, k palette, s *series, ind
 		if r.Status == "unvalidated" {
 			ui.Text(lang.T("历史固定规则研究，不是独立前瞻证据，不启用趋势过滤。")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		}
-		ui.Button(lang.T("导出CHAN验证报告")).Key("chan-validation-export").OnClick(func() {
+		ui.Button(lang.T("导出CHAN验证报告")).Key("chan-validation-export").OnPress(onPress).OnClick(func() {
 			data, err := buildXLSX(chanValidationSheets(*r))
 			if err == nil {
 				var path string

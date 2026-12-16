@@ -639,7 +639,7 @@ func TestChanForecastUIAndDecoupling(t *testing.T) {
 	if _, ok := tt.Find("做空"); !ok {
 		t.Fatal("directional forecast missing short toggle")
 	}
-	click(t, tt, "做空")
+	slowAnalysisClick(tt, a, chanButtonPoint(t, tt, "做空", true))
 	if a.chanForecastPick != -1 || !a.chanShort {
 		t.Fatalf("clicking short toggle did not update forecast selection: pick=%d short=%v", a.chanForecastPick, a.chanShort)
 	}

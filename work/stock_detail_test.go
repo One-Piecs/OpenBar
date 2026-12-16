@@ -49,11 +49,15 @@ func makeTestDailyCandles(baseClose float64, count int, endTime time.Time) []map
 
 func scrollDetailClick(t *testing.T, tt *ui.Tester, pt ui.Point, label string) {
 	t.Helper()
+	scrollDetailTo(tt, pt, label)
+	click(t, tt, label)
+}
+
+func scrollDetailTo(tt *ui.Tester, pt ui.Point, label string) (ui.Point, bool) {
 	for i := 0; i < 20; i++ {
 		if r, ok := tt.Find(label); ok && r.H > 0 {
 			if r.Y >= 380 && r.Y+r.H <= 775 {
-				click(t, tt, label)
-				return
+				return r.Center(), true
 			}
 			dy := float32(200)
 			if r.Y < 380 {
@@ -66,7 +70,7 @@ func scrollDetailClick(t *testing.T, tt *ui.Tester, pt ui.Point, label string) {
 		tt.Scroll(pt, 0, 200)
 		tt.Frame()
 	}
-	click(t, tt, label)
+	return ui.Point{}, false
 }
 
 func sampleAAPLDetail(langCode string) market.StockDetail {
@@ -341,7 +345,23 @@ func TestWatchStockDetailUSFull(t *testing.T) {
 
 	// Interactive Financials statement + period switches.
 	scrollPt := testPoint(box.X+40, 520)
-	scrollDetailClick(t, tt, scrollPt, "资产负债表")
+	p, visible := scrollDetailTo(tt, scrollPt, "资产负债表")
+	if !visible {
+		t.Fatal("could not scroll the balance sheet tab into view")
+	}
+	tt.Press(p, 0)
+	q := a.quotes[a.symbol]
+	q.Last = 340
+	a.quotes[a.symbol] = q
+	a.publishUI()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("(+2.82%)") {
+		t.Fatal("analyst target upside did not update while the financial tab was pressed")
+	}
+	tt.Release(p)
+	tt.Frame()
+	tt.Frame()
 	if !tt.HasText("总资产") || !tt.HasText("资产负债率 %") {
 		t.Fatalf("expected balance sheet legend, got %v", tt.Texts())
 	}

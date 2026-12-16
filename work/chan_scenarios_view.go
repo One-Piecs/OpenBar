@@ -7,10 +7,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *application) watchChanScenarios(t *ui.Theme, k palette, s *series) {
+func (a *application) watchChanScenarios(t *ui.Theme, k palette, s *series, onPress func(bool)) {
 	chanCard(k, func() {
-		ui.Button(lang.T("条件走势推演")).Key("chan-scenarios").OnClick(func() {
+		ui.Button(lang.T("条件走势推演")).Key("chan-scenarios").OnPress(onPress).OnClick(func() {
 			s.scenariosOpen = !s.scenariosOpen
+			a.refreshAnalysisUI()
 		})
 		if !s.scenariosOpen {
 			return

@@ -49,7 +49,7 @@ func chanHistorySignals(chart chanChart, signals []chanlun.DivergenceSignal, n i
 	return out
 }
 
-func (a *application) watchChanStructureHistory(t *ui.Theme, k palette, s *series) {
+func (a *application) watchChanStructureHistory(t *ui.Theme, k palette, s *series, onPress func(bool)) {
 	chanCard(k, func() {
 		title := "历史信号与中枢"
 		btn := ui.ButtonBase().Key("chan-structure-history").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(26), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T(title))
@@ -65,7 +65,7 @@ func (a *application) watchChanStructureHistory(t *ui.Theme, k palette, s *serie
 				ui.Text(sign).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
 			})
 		})
-		btn.OnClick(func() {
+		btn.OnPress(onPress).OnClick(func() {
 			s.structureHistoryOpen = !s.structureHistoryOpen
 			a.refreshAnalysisUI()
 		})
@@ -117,13 +117,13 @@ func (a *application) watchChanStructureHistory(t *ui.Theme, k palette, s *serie
 			more.Children(func() {
 				ui.Text(lang.T("更多历史结构")).Style(mygostyle.FontSize(11), mygostyle.TextColor(k.accent))
 			})
-			more.OnClick(func() {
+			more.OnPress(onPress).OnClick(func() {
 				s.structureHistoryLimit = limit + 10
 				a.refreshAnalysisUI()
 			})
 		}
 		if limit > 3 {
-			ui.Button(lang.T("收起历史结构")).Key("chan-structure-history-less").OnClick(func() {
+			ui.Button(lang.T("收起历史结构")).Key("chan-structure-history-less").OnPress(onPress).OnClick(func() {
 				s.structureHistoryLimit = 0
 				a.refreshAnalysisUI()
 			})

@@ -13,7 +13,7 @@ type chanJournalMinuteResult struct {
 	Targets [2]chanMinuteEvidence
 }
 
-func (a *application) watchChanJournalMinute(t *ui.Theme, k palette, s *series, r chanForecastSnapshot) {
+func (a *application) watchChanJournalMinute(t *ui.Theme, k palette, s *series, r chanForecastSnapshot, onPress func(bool)) {
 	parent, ok := chanJournalAmbiguous(r)
 	if !ok || a.replay.active {
 		return
@@ -35,7 +35,7 @@ func (a *application) watchChanJournalMinute(t *ui.Theme, k palette, s *series, 
 	if s.minuteReviewBusy {
 		return
 	}
-	ui.Button(lang.T("核对同源1分钟K线")).Key("chan-minute-" + key).OnClick(func() {
+	ui.Button(lang.T("核对同源1分钟K线")).Key("chan-minute-" + key).OnPress(onPress).OnClick(func() {
 		defer a.refreshAnalysisUI()
 		feed := a.chanMinuteFeed(ctx)
 		session := analysisSessionTag(a, a.symbol)

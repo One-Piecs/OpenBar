@@ -12,14 +12,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *application) watchChanMonitor(t *ui.Theme, k palette) {
+func (a *application) watchChanMonitor(t *ui.Theme, k palette, onPress func(bool)) {
 	chanCard(k, func() {
 		ui.Text(lang.T("CHAN 自选监测")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(k.text))
 		syms := chanWatchSymbols(a.watchedSymbols())
 		key := a.chanMonitorKey(syms)
 		m := a.currentChanMonitor(syms)
 		if m == nil {
-			ui.Button(lang.T("启动自选监测")).Key("chan-monitor-start").Disabled(a.replay.active || len(syms) == 0).OnClick(func() {
+			ui.Button(lang.T("启动自选监测")).Key("chan-monitor-start").Disabled(a.replay.active || len(syms) == 0).OnPress(onPress).OnClick(func() {
 				m = &chanWatchMonitor{Key: key, Interval: a.interval, Scope: &market.ChartEndpointScope{}}
 				a.chanMonitor = m
 				a.tickChanMonitor()
@@ -27,7 +27,7 @@ func (a *application) watchChanMonitor(t *ui.Theme, k palette) {
 			})
 			return
 		}
-		ui.Button(lang.T("停止自选监测")).Key("chan-monitor-stop").OnClick(func() {
+		ui.Button(lang.T("停止自选监测")).Key("chan-monitor-stop").OnPress(onPress).OnClick(func() {
 			a.stopChanMonitor()
 			a.refreshAnalysisUI()
 		})
@@ -35,7 +35,7 @@ func (a *application) watchChanMonitor(t *ui.Theme, k palette) {
 		if m.Notices {
 			notice = lang.T("关闭事件通知")
 		}
-		ui.Button(notice).Key("chan-monitor-notices").OnClick(func() {
+		ui.Button(notice).Key("chan-monitor-notices").OnPress(onPress).OnClick(func() {
 			m.Notices = !m.Notices
 			a.refreshAnalysisUI()
 		})

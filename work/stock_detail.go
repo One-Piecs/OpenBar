@@ -68,7 +68,6 @@ type stockDetailRenderKey struct {
 	seq        int
 	newsLoaded bool
 	newsCount  int
-	quoteLast  float64
 	finKind    int
 	finPeriod  int
 	expEPS     bool
@@ -283,7 +282,6 @@ func (a *application) watchStockDetail(t *ui.Theme, _ palette) {
 		langCode := a.stockDetailLang()
 		entry := a.stockDetail.entries[stockDetailCacheKey(sym, langCode)]
 		nst := a.news[sym+"|"+a.newsLang()]
-		q := a.quotes[sym]
 		return stockDetailRenderKey{
 			sym:        sym,
 			available:  true,
@@ -295,7 +293,6 @@ func (a *application) watchStockDetail(t *ui.Theme, _ palette) {
 			seq:        entry.seq,
 			newsLoaded: nst.loaded,
 			newsCount:  len(nst.items),
-			quoteLast:  q.Last,
 			finKind:    a.stockDetail.finKind,
 			finPeriod:  a.stockDetail.finPeriod,
 			expEPS:     a.stockDetail.expEPS,
@@ -348,7 +345,6 @@ func (a *application) watchStockDetail(t *ui.Theme, _ palette) {
 func (a *application) renderStockDetailBody(sym string, entry stockDetailEntry, k palette, now time.Time) {
 	d := entry.detail
 	an := entry.analytics
-	q := a.quotes[sym]
 
 	// 1. Company & sector subtitle (only when detail profile provides metadata).
 	if entry.hasDetail && d.Profile != nil {
@@ -494,11 +490,11 @@ func (a *application) renderStockDetailBody(sym string, entry stockDetailEntry, 
 
 	// 11. Analyst Ratings.
 	if entry.hasDetail && d.Ratings != nil {
-		refPrice := q.Last
-		if refPrice <= 0 && len(entry.dailyBars) > 0 {
-			refPrice = entry.dailyBars[len(entry.dailyBars)-1].C
+		var dailyClose float64
+		if len(entry.dailyBars) > 0 {
+			dailyClose = entry.dailyBars[len(entry.dailyBars)-1].C
 		}
-		a.renderAnalystRatingsSection(d.Ratings, refPrice, k)
+		a.renderAnalystRatingsSection(sym, d.Ratings, dailyClose, k)
 	}
 
 	// 12. US Options Statistics.
@@ -1045,7 +1041,7 @@ func stockAnalystScoreAndLabel(r *market.StockAnalystRating, k palette) (float64
 	}
 }
 
-func (a *application) renderAnalystRatingsSection(r *market.StockAnalystRating, lastPrice float64, k palette) {
+func (a *application) renderAnalystRatingsSection(sym string, r *market.StockAnalystRating, dailyClose float64, k palette) {
 	detailDivider(k)
 	score, verdict, verdictCol := stockAnalystScoreAndLabel(r, k)
 	segCols := [5]mygostyle.Color{
@@ -1065,14 +1061,29 @@ func (a *application) renderAnalystRatingsSection(r *market.StockAnalystRating, 
 				ui.Text(lang.T("1年价格目标")).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))
 				ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 					ui.Text(fmt.Sprintf("%.2f", *r.TargetMean)).Style(mygostyle.FontSize(12.5), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.text))
-					if lastPrice > 0 && stockFinite(lastPrice) {
-						diffPct := (*r.TargetMean/lastPrice - 1) * 100
+					type upside struct {
+						text  string
+						color mygostyle.Color
+					}
+					display := modelValue(a, func() upside {
+						last := a.quotes[sym].Last
+						if last <= 0 {
+							last = dailyClose
+						}
+						if last <= 0 || !stockFinite(last) {
+							return upside{}
+						}
+						pct := (*r.TargetMean/last - 1) * 100
 						col := k.up
-						if diffPct < 0 {
+						if pct < 0 {
 							col = k.down
 						}
-						ui.Text(fmt.Sprintf("(%+.2f%%)", diffPct)).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col))
-					}
+						return upside{fmt.Sprintf("(%+.2f%%)", pct), col}
+					})
+					ui.Show(func() bool { return display.Get().text != "" }, func() {
+						ui.Text(func() string { return display.Get().text }).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"),
+							mygostyle.TextColor(func() mygostyle.Color { return display.Get().color }))
+					})
 				})
 			})
 		}

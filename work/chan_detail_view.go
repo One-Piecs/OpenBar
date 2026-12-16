@@ -28,7 +28,7 @@ func chanDivider(k palette) {
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(k.line))
 }
 
-func (a *application) watchChanDetail(t *ui.Theme, k palette, hasStats bool) bool {
+func (a *application) watchChanDetail(t *ui.Theme, k palette, hasStats bool, onPress func(bool)) bool {
 	for i := range a.indicators {
 		ind := &a.indicators[i]
 		if ind.Kind != forkChanKind || ind.Hidden {
@@ -48,19 +48,19 @@ func (a *application) watchChanDetail(t *ui.Theme, k palette, hasStats bool) boo
 			case chanWorkspaceStructure:
 				a.watchChanBiasCard(t, k, bias)
 				a.watchChanCenterCard(t, k, series.structure)
-				a.watchChanLinkedPeriods(t, k, series, ind)
-				a.watchChanStructureHistory(t, k, series)
-				a.watchChanScenarios(t, k, series)
+				a.watchChanLinkedPeriods(t, k, series, ind, onPress)
+				a.watchChanStructureHistory(t, k, series, onPress)
+				a.watchChanScenarios(t, k, series, onPress)
 			case chanWorkspaceTracking:
 				chanCard(k, func() {
 					ui.Text(lang.T("预判跟踪")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(k.text))
-					a.watchChanForecastHistory(t, k, series)
-					a.watchChanForecastJournal(t, k, series)
-					a.watchChanDirection(t, k, series)
+					a.watchChanForecastHistory(t, k, series, onPress)
+					a.watchChanForecastJournal(t, k, series, onPress)
+					a.watchChanDirection(t, k, series, onPress)
 				})
-				a.watchChanMonitor(t, k)
+				a.watchChanMonitor(t, k, onPress)
 			case chanWorkspaceResearch:
-				a.watchChanValidation(t, k, series, ind)
+				a.watchChanValidation(t, k, series, ind, onPress)
 				if series.planReady {
 					a.watchChanCalibrationCard(t, k, series.calibration)
 				} else {
@@ -92,9 +92,9 @@ func (a *application) watchChanDetail(t *ui.Theme, k palette, hasStats bool) boo
 							}
 							btn.Children(func() {
 								ui.Text(lang.T(mode.label)).Style(s.FontSize(11), s.FontWeight(s.Weight(weight)), s.TextColor(col), s.SingleLine(true))
-							}).OnClick(func() {
+							}).OnPress(onPress).OnClick(func() {
 								a.chanShowPlan = mode.plan
-								a.refreshAnalysisUI()
+								a.chanSelectionChanged()
 							})
 						}
 					})
@@ -106,9 +106,9 @@ func (a *application) watchChanDetail(t *ui.Theme, k palette, hasStats bool) boo
 						ui.Text(lang.T("砖形图暂不显示缠论结构线，方案仍按原始K线计算。")).Style(s.FontSize(10.5), s.TextColor(t.TextMuted))
 					}
 					if !a.chanShowPlan {
-						a.watchChanForecastCard(t, k, forecast, fresh, series)
+						a.watchChanForecastCard(t, k, forecast, fresh, series, onPress)
 					} else {
-						a.watchChanPlanCard(t, k, series)
+						a.watchChanPlanCard(t, k, series, onPress)
 					}
 				})
 
@@ -123,7 +123,7 @@ func (a *application) watchChanDetail(t *ui.Theme, k palette, hasStats bool) boo
 	return false
 }
 
-func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast chanForecast, fresh bool, series *series) {
+func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast chanForecast, fresh bool, series *series, onPress func(bool)) {
 	judgment := a.chanCurrentJudgment(series)
 	regimeText := chanForecastRegimeText(judgment.Regime)
 	regimeFG, regimeBG := t.TextMuted, k.bg
@@ -252,7 +252,7 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 					}
 					btn.Children(func() {
 						ui.Text(lang.T(choice.label)).Style(s.FontSize(11.5), s.FontWeight(s.Weight(weight)), s.TextColor(col))
-					}).OnClick(func() {
+					}).OnPress(onPress).OnClick(func() {
 						a.chanShort = choice.side == "short"
 						if choice.side == "short" {
 							a.chanForecastPick = -1
@@ -260,6 +260,7 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 							a.chanForecastPick = 1
 						}
 						a.chanForecastGen = a.gen
+						a.chanSelectionChanged()
 					})
 				}
 			})
@@ -342,7 +343,7 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 	}
 }
 
-func (a *application) watchChanPlanCard(t *ui.Theme, k palette, series *series) {
+func (a *application) watchChanPlanCard(t *ui.Theme, k palette, series *series, onPress func(bool)) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 		ui.Text(lang.T("多空交易计划")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(k.text))
 		ui.Box().Style(s.Grow(1))
@@ -397,8 +398,9 @@ func (a *application) watchChanPlanCard(t *ui.Theme, k palette, series *series) 
 			}
 			btn.Children(func() {
 				ui.Text(lang.T(choice.label)).Style(s.FontSize(11.5), s.FontWeight(s.Weight(weight)), s.TextColor(col))
-			}).OnClick(func() {
+			}).OnPress(onPress).OnClick(func() {
 				a.chanShort = choice.short
+				a.chanSelectionChanged()
 			})
 		}
 	})
@@ -648,9 +650,9 @@ func (a *application) watchChanCalibrationCard(t *ui.Theme, k palette, samples c
 }
 
 // Tracking page reuses the original immutable forecast history.
-func (a *application) watchChanForecastHistory(t *ui.Theme, k palette, series *series) {
+func (a *application) watchChanForecastHistory(t *ui.Theme, k palette, series *series, onPress func(bool)) {
 	if len(series.forecastHistory) > 0 {
-		ui.Button(lang.F("方案历史（%d）", len(series.forecastHistory))).Key("chan-forecast-history").OnClick(func() {
+		ui.Button(lang.F("方案历史（%d）", len(series.forecastHistory))).Key("chan-forecast-history").OnPress(onPress).OnClick(func() {
 			series.forecastHistoryOpen = !series.forecastHistoryOpen
 			a.refreshAnalysisUI()
 		})

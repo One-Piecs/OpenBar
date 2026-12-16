@@ -217,7 +217,7 @@ func (a *application) activeWaveIndicator() *indicator {
 	return nil
 }
 
-func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) bool {
+func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool, onPress func(bool)) bool {
 	ind := a.activeWaveIndicator()
 	if ind == nil {
 		return false
@@ -239,7 +239,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 		if ind.Kind == "autofib" {
 			scaleIdx = 6
 		}
-		ui.Button(lang.T("分析设置")).Key("wave-workspace-settings").OnClick(func() {
+		ui.Button(lang.T("分析设置")).Key("wave-workspace-settings").OnPress(onPress).OnClick(func() {
 			a.waveWorkspaceSettingsOpen = !a.waveWorkspaceSettingsOpen
 			a.refreshAnalysisUI()
 		})
@@ -275,7 +275,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 							}
 							btn.Children(func() {
 								ui.Text(lang.T(p.label)).Style(mygostyle.FontSize(10.5), mygostyle.FontWeight(mygostyle.Weight(w)), mygostyle.TextColor(fg), mygostyle.SingleLine(true))
-							}).OnClick(func() {
+							}).OnPress(onPress).OnClick(func() {
 								switchWaveIndicatorPreset(ind, wavePresetForChoice(p.idx))
 								if s.wave != nil {
 									s.wave.syncKey = ""
@@ -311,7 +311,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 						}
 						btn.Children(func() {
 							ui.Text(lang.T(p.label)).Style(mygostyle.FontSize(10.5), mygostyle.FontWeight(mygostyle.Weight(w)), mygostyle.TextColor(fg), mygostyle.SingleLine(true))
-						}).OnClick(func() {
+						}).OnPress(onPress).OnClick(func() {
 							applyWaveIndicatorParamChange(ind, scaleIdx, float64(p.idx))
 							if s.wave != nil {
 								s.wave.syncKey = ""
@@ -342,7 +342,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 		}
 		if !ok {
 			a.watchWaveWorkspaceDegrees(t, k, res)
-			analysisCard(k, func() { a.watchWaveAvailability(t, k, s.wave) })
+			analysisCard(k, func() { a.watchWaveAvailability(t, k, s.wave, onPress) })
 			if page == waveWorkspaceTracking {
 				a.watchWaveSnapshotCard(t, k, s)
 			}
@@ -358,7 +358,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 				}
 				ui.Text(lang.T("历史起始周、月、季可能不完整；仅作结构参考。")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 				ui.Text(lang.T("供应商历史校验失败，仅使用近期连续日线；完整推演、快照及共振暂停。")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
-				a.waveRetryButton(t, k, s.wave)
+				a.waveRetryButton(t, k, s.wave, onPress)
 			})
 		}
 		if referenceOnly && !res.HistoryLimited {
@@ -441,7 +441,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 								analysisBadge(waveStatusLabel(lvl.Status, lvl.Skipped), t.TextMuted, k.field)
 							}
 						})
-					}).Disabled(!waveWorkspaceDegreeAvailable(res, d)).OnClick(func() {
+					}).Disabled(!waveWorkspaceDegreeAvailable(res, d)).OnPress(onPress).OnClick(func() {
 						a.waveDegree = d
 						a.refreshAnalysisUI()
 					})
@@ -522,7 +522,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 						stamp = time.UnixMilli(res.AsOfMs).In(a.set.Chart.loc()).Format("01-02 15:04:05")
 					}
 					ui.Textf("%s · %s", srcTag, stamp).Style(mygostyle.FontSize(10), mygostyle.TextColor(t.TextMuted))
-					a.watchWaveAvailability(t, k, s.wave)
+					a.watchWaveAvailability(t, k, s.wave, onPress)
 				})
 
 			}
@@ -593,7 +593,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 									if shown {
 										ui.Text("✓").Style(mygostyle.FontSize(10), mygostyle.FontWeight(700), mygostyle.TextColor(mygostyle.Hex("#ffffff")))
 									}
-								}).Disabled(!sc.Visible).OnClick(func() {
+								}).Disabled(!sc.Visible).OnPress(onPress).OnClick(func() {
 									a.waveScenarioHidden[i] = !a.waveScenarioHidden[i]
 									a.refreshAnalysisUI()
 								})
@@ -615,7 +615,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool) boo
 		}
 
 		if page == waveWorkspaceStructure || page == waveWorkspaceScenario || row == nil {
-			analysisCard(k, func() { a.watchWaveAvailability(t, k, s.wave) })
+			analysisCard(k, func() { a.watchWaveAvailability(t, k, s.wave, onPress) })
 		}
 		if page == waveWorkspaceTracking {
 			a.watchWaveSnapshotCard(t, k, s)
@@ -700,10 +700,10 @@ func waveDiagnosticDetail(raw string) string {
 
 // Retry through the existing data manager; its shared upstream backoff
 // still applies. Never bypass source or closed-bar validation.
-func (a *application) waveRetryButton(t *ui.Theme, k palette, s *waveSeriesState) {
+func (a *application) waveRetryButton(t *ui.Theme, k palette, s *waveSeriesState, onPress func(bool)) {
 	ui.ButtonBase().Key("wave-retry").Style(mygostyle.Height(24), mygostyle.Padding(0, 10), mygostyle.Radius(4), mygostyle.Background(k.field), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("重试")).Children(func() {
 		ui.Text(lang.T("重试")).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted))
-	}).OnClick(func() {
+	}).OnPress(onPress).OnClick(func() {
 		if s == nil || s.busy {
 			return
 		}
@@ -728,7 +728,7 @@ func waveParentMissingLabel(d wave.Degree, full bool) string {
 	}
 	return lang.T("父级尚未形成")
 }
-func (a *application) watchWaveAvailability(t *ui.Theme, k palette, s *waveSeriesState) {
+func (a *application) watchWaveAvailability(t *ui.Theme, k palette, s *waveSeriesState, onPress func(bool)) {
 	ui.Text(lang.T(waveAnalysisStatus(s))).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 	if reason := a.waveHubSourceBlockReason(a.symbol); reason != "" {
 		ui.Text(lang.T(reason)).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.amber))
@@ -737,6 +737,6 @@ func (a *application) watchWaveAvailability(t *ui.Theme, k palette, s *waveSerie
 		if detail := waveDiagnosticDetail(s.err); detail != "" {
 			ui.Text(detail).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		}
-		a.waveRetryButton(t, k, s)
+		a.waveRetryButton(t, k, s, onPress)
 	}
 }

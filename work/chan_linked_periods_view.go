@@ -6,15 +6,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *application) watchChanLinkedPeriods(t *ui.Theme, k palette, s *series, ind *indicator) {
+func (a *application) watchChanLinkedPeriods(t *ui.Theme, k palette, s *series, ind *indicator, onPress func(bool)) {
 	chanCard(k, func() {
 		ctx, session, key, trusted := a.chanLinkedContext()
 		if s.linked.Key != key || s.linked.Epoch != a.cell.marketSource {
 			open := s.linked.Open
 			s.linked = chanLinkedState{Open: open, Key: key, Epoch: a.cell.marketSource}
 		}
-		ui.Button(lang.T("多周期联动 · 1H / 4H / 1D")).Key("chan-linked-open").OnClick(func() {
+		ui.Button(lang.T("多周期联动 · 1H / 4H / 1D")).Key("chan-linked-open").OnPress(onPress).OnClick(func() {
 			s.linked.Open = !s.linked.Open
+			a.refreshAnalysisUI()
 		})
 		if !s.linked.Open {
 			return
@@ -26,7 +27,7 @@ func (a *application) watchChanLinkedPeriods(t *ui.Theme, k palette, s *series, 
 		if s.linked.Busy {
 			ui.Text(lang.T("正在读取联动周期")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		} else {
-			ui.Button(lang.T("刷新联动周期")).Key("chan-linked-load").OnClick(func() {
+			ui.Button(lang.T("刷新联动周期")).Key("chan-linked-load").OnPress(onPress).OnClick(func() {
 				a.loadChanLinked(s, ctx, session, key)
 				a.refreshAnalysisUI()
 			})
