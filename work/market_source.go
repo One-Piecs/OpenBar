@@ -89,6 +89,6 @@ func(a *application)replaceMarketSourceAt(ctx context.Context,f *sharedFeed,sym,
 		})
 		if a.waveData!=nil{a.waveData.invalidateSymbol(sym)}
 		a.seedIndicatorAlerts(sym,iv,rows)
-		if source==market.ChartHub{select{case f.recoverMarket<-struct{}{}:default:}}
+		if source==market.ChartHub{f.noteDemandRecovery(market.DemandSourceSwitch)}
 	})
 }

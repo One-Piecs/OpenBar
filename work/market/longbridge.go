@@ -219,6 +219,7 @@ func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
 	}
+	countMarketDemandHTTP(ctx, path, q)
 	res, err := client.Do(req)
 	if err != nil {
 		return err

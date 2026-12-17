@@ -979,7 +979,7 @@ func (a *application) loadOlder() {
 		sourceEpoch = f.marketSource.Load()
 	}
 	a.spawn(func() {
-		got, err := marketHistoryPage(ctx, feed, sym, iv, end, 1000, sourceEpoch)
+		got, err := marketHistoryPage(market.WithDemandReason(ctx,market.DemandScroll), feed, sym, iv, end, 1000, sourceEpoch)
 		a.postStream(sym, c, func() {
 			if gen != c.gen || (f != nil && (f.marketSource.Load() != sourceEpoch || c.marketSource != sourceEpoch)) {
 				return

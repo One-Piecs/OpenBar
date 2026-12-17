@@ -844,8 +844,8 @@ func (m *waveDataManager) fetchAndCacheBars(
 	if pinned,ok:=feed.(market.PinnedHistory);ok&&pinned.Source==market.ChartHub&&key.RecentOnly&&key.Interval=="1d"&&endMs==0{
 		// Require an independently fetched vendor seed, not a live/cache
 		// window that could have incomplete historical coverage.
-		bars,err=pinned.WithChartLowPriority(true).FreshKlines(pinned.Endpoint.Context(ctx),key.Symbol,key.Interval,limit)
-	}else{bars,err=feed.Klines(ctx,key.Symbol,key.Interval,endMs,limit)}
+		bars,err=pinned.WithChartLowPriority(true).FreshKlines(market.WithDemandReason(pinned.Endpoint.Context(ctx),market.DemandWave),key.Symbol,key.Interval,limit)
+	}else{bars,err=feed.Klines(market.WithDemandReason(ctx,market.DemandWave),key.Symbol,key.Interval,endMs,limit)}
 	completed := now.Add(max(time.Duration(0), time.Since(startedWall)))
 	if err != nil {
 		msg := err.Error()

@@ -13,7 +13,7 @@ import(
 // signals. Only the UI thread reads/writes cs.marketSource or cs.Bars.
 func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,sym,iv string,cs *compareSeries,alive func()bool,stop context.CancelFunc){
 	initialEndpoint := &market.ChartEndpointScope{}
-	rows,source,err:=lb.ChartSeed(initialEndpoint.Context(ctx),sym,iv)
+	rows,source,err:=lb.ChartSeed(market.WithDemandReason(initialEndpoint.Context(ctx),market.DemandCompare),sym,iv)
 	if ctx.Err()!=nil{return}
 	if err!=nil{
 		a.post(func(){if alive(){cs.Loading=false;cs.Err=shorten(errText(err),120);stop();cs.stop=nil;cs.ctx=nil}})
@@ -55,7 +55,7 @@ func(a *application)followPinnedCompare(ctx context.Context,lb market.ChartFeed,
 			mu.Unlock()
 			if token.source!=market.ChartHub{continue}
 			query,cancel:=context.WithTimeout(token.endpoint.Context(ctx),20*time.Second)
-			got,err:=lb.FreshKlines(query,sym,iv,200)
+			got,err:=lb.FreshKlines(market.WithDemandReason(query,market.DemandCompare),sym,iv,200)
 			cancel()
 			if err==nil&&len(got)>0&&ctx.Err()==nil{
 				// Do not splice a disjoint page into the retained compare history.

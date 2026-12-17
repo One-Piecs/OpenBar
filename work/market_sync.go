@@ -181,10 +181,7 @@ func (a *application) resumeMarketQuotes() {
 	if time.Since(state.lastChartRecovery) >= 3*time.Second {
 		state.lastChartRecovery = time.Now()
 		for _, f := range a.feeds {
-			select {
-			case f.recoverMarket <- struct{}{}:
-			default:
-			}
+			f.noteDemandRecovery(market.DemandResume)
 		}
 	}
 	if state.recovering || time.Since(state.lastRecovery) < 3*time.Second {

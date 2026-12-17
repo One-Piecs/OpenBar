@@ -141,7 +141,7 @@ func(a *application) loadChanLinked(s *series,ctx chanForecastContext,session,ke
 			if work.Err()!=nil{break}
 			if len(r.Bars)>0||feed==nil{continue}
 			request,cancel:=context.WithTimeout(work,8*time.Second)
-			b,err:=feed.Klines(request,ctx.Symbol,r.Interval,cut,800)
+			b,err:=feed.Klines(market.WithDemandReason(request,market.DemandChan),ctx.Symbol,r.Interval,cut,800)
 			cancel()
 			if err!=nil{rows[i].Status="error";continue}
 			rows[i].Bars=b
