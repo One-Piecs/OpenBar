@@ -48,6 +48,7 @@ type demandHTTP struct {
 }
 type demandHTTPCount struct{ attempts,rows,large atomic.Uint64 }
 type demandCounters struct {
+ resumeSuppressed atomic.Uint64
  intents,queued,coalesced [demandReasonLimit]atomic.Uint64
  http [demandReasonLimit][demandClassLimit]demandHTTPCount
 }
@@ -67,6 +68,10 @@ func NoteDemandRecovery(r DemandReason,queued bool){
  if demandOutput==""{return}
  r=demandReason(r)
  if queued{demandStats.queued[r].Add(1)}else{demandStats.coalesced[r].Add(1)}
+}
+// Count only actual experimental skips; no inferred savings.
+func NoteDemandResumeSuppressed(){
+ if demandOutput!=""{demandStats.resumeSuppressed.Add(1)}
 }
 func countMarketDemandHTTP(ctx context.Context,path string,q url.Values){
  if demandOutput==""{return}
@@ -115,5 +120,6 @@ func WriteDemandReport(){
  if err:=json.NewEncoder(f).Encode(struct{
   Schema string `json:"schema"`
   Reasons map[string]demandRow `json:"reasons"`
- }{"openbar-producers/v1",demandStats.snapshot()});err!=nil{fmt.Fprintln(os.Stderr,"OpenBar demand report: write failed")}
+  ResumeSuppressed uint64 `json:"resumeSuppressed,omitempty"`
+ }{"openbar-producers/v1",demandStats.snapshot(),demandStats.resumeSuppressed.Load()});err!=nil{fmt.Fprintln(os.Stderr,"OpenBar demand report: write failed")}
 }

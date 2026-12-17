@@ -84,6 +84,13 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			if lastPendingEpoch==sourceEpoch&&time.Since(lastPendingAttempt)<30*time.Second{continue}
 			lastPendingEpoch,lastPendingAttempt=sourceEpoch,time.Now()
 		}
+		// Every intervening reconciliation invalidates a prior optional
+		// proof. Capture a ticket only for a full hard-recovery dispatch.
+		resumeVersion:=sourceEpoch.resume.version.Add(1)
+		var resumeIntent *marketResumeTicket
+		if reason==market.DemandRecovery{
+			resumeIntent=sourceEpoch.resume.intent.Swap(nil)
+		}
 		watermark := &sourceEpoch.watermark
 		rev := watermark.version()
 		integrityCut:=sourceEpoch.integrity.version()
@@ -103,6 +110,10 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			lastAnchor=0
 		}
 		query, cancel := context.WithTimeout(sourceEpoch.endpoint.Context(ctx), timeout)
+		var witness *market.FullFreshPageWitness
+		if resumeIntent!=nil && !pendingSeed && anchor==0 && count==1000{
+			query,witness=market.ObserveFullFreshPage(query)
+		}
 		requestFeed := lb.WithChartLowPriority(lowPriority && !pendingSeed && anchor == 0)
 		var got []market.Bar
 		var err error
@@ -248,6 +259,9 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				}
 				if wasUncertain&&!sourceEpoch.integrity.uncertain()&&sourceEpoch.recoveryAnchor.Load()==0&&!sourceEpoch.candles.overdue(time.Now().UnixMilli())&&len(latest)>0{
 					a.seedIndicatorAlerts(sym,iv,latest)
+				}
+				if resumeIntent!=nil&&witness.Matches(got)&&len(rows)==1000&&sourceEpoch.watermark.version()==rev&&sourceEpoch.integrity.version()==integrityCut{
+					a.recordMarketResumeProof(f,sourceEpoch,*resumeIntent,resumeVersion,rev,integrityCut,rows)
 				}
 			}
 		})

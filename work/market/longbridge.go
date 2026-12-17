@@ -655,6 +655,11 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 			}
 		}
 	}
+	// The witness is deliberately limited to an unfiltered, non-recursive,
+	// full latest page already attested by the Fresh response checks.
+	if depth==0 && end==0 && h.freshSnapshot && limit==1000 && len(response.Candles)==1000 && filtered==0 && len(bars)==1000{
+		recordFullFreshPage(ctx,bars)
+	}
 	return bars[max(0, len(bars)-limit):], nil
 }
 

@@ -127,10 +127,31 @@ func main() {
 		})
 		win.OnClosed(a.shutdown)
 		a.start()
-		resumeMarket := func() { win.Update(a.resumeMarketQuotes) }
-		win.OnFocus(resumeMarket)
-		win.OnShow(resumeMarket)
-		win.OnRestore(resumeMarket)
+		if os.Getenv("OPENBAR_HUB_RESUME_DEDUP") == "1" {
+			var lifecycle marketResumeWindow
+			gain := func(bit uint8) {
+				event := lifecycle.gain(bit)
+				win.Update(func() {
+					// A queued callback or a state query may observe a later
+					// native event. Uncertain order must use the legacy path.
+					if !win.IsVisible() || !win.IsFocused() || win.IsMinimized() || !lifecycle.current(event) {
+						event = marketResumeEvent{}
+					}
+					a.resumeMarketQuotesForWindow(event)
+				})
+			}
+			win.OnBlur(func(){lifecycle.loss(resumeFocus)})
+			win.OnHide(func(){lifecycle.loss(resumeShow)})
+			win.OnMinimize(func(){lifecycle.loss(resumeRestore)})
+			win.OnFocus(func(){gain(resumeFocus)})
+			win.OnShow(func(){gain(resumeShow)})
+			win.OnRestore(func(){gain(resumeRestore)})
+		} else {
+			resumeMarket := func() { win.Update(a.resumeMarketQuotes) }
+			win.OnFocus(resumeMarket)
+			win.OnShow(resumeMarket)
+			win.OnRestore(resumeMarket)
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		os.Exit(1)

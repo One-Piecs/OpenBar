@@ -29,6 +29,7 @@ type marketSourceEpoch struct{
 	vendorTailChangedAt int64 // request cut of the last changed official tail
 	vendorAlertClosedThrough int64
 	marketRecoveryState
+	resume marketResumeEpoch // optional proof, owned by this source generation
 	candles marketCandleHealth
 	vendorClosed marketVendorClosed
 	// UI-thread receipt/application timestamps, not exchange event times.

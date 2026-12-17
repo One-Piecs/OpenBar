@@ -174,6 +174,10 @@ func marketRecoveryQuoteAccepts(cut, current, incoming market.Ticker) bool {
 // Called on the UI thread on focus/show/restore. Recovery snapshots update
 // display state but are not replayed as real-time alert events.
 func (a *application) resumeMarketQuotes() {
+	a.resumeMarketQuotesForWindow(marketResumeEvent{})
+}
+
+func (a *application) resumeMarketQuotesForWindow(event marketResumeEvent) {
 	state := &a.marketSync
 	if a.set.HubOff {
 		return
@@ -181,7 +185,7 @@ func (a *application) resumeMarketQuotes() {
 	if time.Since(state.lastChartRecovery) >= 3*time.Second {
 		state.lastChartRecovery = time.Now()
 		for _, f := range a.feeds {
-			f.noteDemandRecovery(market.DemandResume)
+			a.queueMarketResume(f, event)
 		}
 	}
 	if state.recovering || time.Since(state.lastRecovery) < 3*time.Second {
