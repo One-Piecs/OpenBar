@@ -66,6 +66,7 @@ type application struct {
 	postModel        func(func()) // dispatch on the main thread without requesting a window frame
 	bin              market.Binance
 	yahoo            market.Yahoo                  // CME futures and US stocks
+	tv               market.TVScan                 // the market map's boards and logos
 	east             market.Eastmoney              // the search by Chinese names
 	oanda            market.Oanda                  // OANDA's account: forex, metals and CFDs
 	bq               market.Biquote                // biquote.io: forex, metals and CFDs, and coins
@@ -236,6 +237,7 @@ type application struct {
 	stratID    int64
 	stratRange strategyRangeState // backtest date range and its cached result
 	scr        screenerState
+	mkt        mktState
 	ob         orderBookState
 	gex        gexState
 
@@ -273,6 +275,7 @@ type application struct {
 	beforeAPI         bool
 	beforeAPIPort     int
 	apiPortInput      string
+	settingsRevision  int
 	beforeHub         hubConfig
 	hubTesting        bool
 	hubSource         market.LongbridgeSource
@@ -389,7 +392,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	}
 	embeddedHub := market.NewEmbeddedLongbridgeHub(oauthPath, set.HubRegion, "zh-CN")
 	a := &application{
-		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP},
+		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP}, tv: market.TVScan{HTTP: bin.HTTP},
 		oanda: market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:    market.Biquote{HTTP: bin.HTTP},
 		tq:    tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
@@ -714,12 +717,32 @@ func (a *application) current() settings {
 	if a.editing {
 		s.Chart = a.before
 	}
+	if a.indEditing {
+		s.Charts = slices.Clone(s.Charts)
+		inds := slices.Clone(s.Charts[s.Active].Indicators)
+		for i, ind := range inds {
+			if ind.ID == a.indEdit {
+				inds[i] = cloneIndicator(a.indBefore)
+				break
+			}
+		}
+		s.Charts[s.Active].Indicators = inds
+		s.Tabs = slices.Clone(s.Tabs)
+		s.Tabs[s.Tab].Charts = s.Charts
+	}
+	if a.drawEditing {
+		s.Drawings = maps.Clone(s.Drawings)
+		s.Drawings[a.symbol] = cloneDrawings(a.drawBefore)
+	}
 	return s
 }
 
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
+	if secondsKey(iv) && !a.hasSeconds(sym) { // a market without seconds' bars shows minutes'
+		iv = "1m"
+	}
 	a.park()
 	a.cell.marketSource = nil
 	a.ctx, a.stop = context.WithCancel(context.Background())
@@ -729,7 +752,8 @@ func (a *application) open(sym, iv string) {
 	a.symbol, a.interval = sym, iv
 	a.bars, a.loading, a.older, a.atStart, a.err, a.stream, a.drag = nil, true, false, false, "", connecting, dragNone
 	a.replay, a.ruler, a.glide = replayState{}, ruler{}, glide{} // a replay is of the bars it cut
-	a.scale = prices{}
+	// Held, the axis is fixed with no range yet: the first frame with bars gives it.
+	a.scale = prices{manual: a.set.Chart.HoldScale}
 	clear(a.paneViews)
 	a.sel, a.creating = 0, nil
 	a.olderFailed = time.Time{}
@@ -1133,6 +1157,9 @@ func (a *application) foundFor(query string) *foundCache {
 		}
 		local := localMarkets
 		if in, ok := market.CnContract(q); ok { // a month of China's futures: au2606
+			local = slices.Concat(local, []market.Instrument{in})
+		}
+		if in, ok := market.B3Share(q); ok { // a B3 ticker: petr4
 			local = slices.Concat(local, []market.Instrument{in})
 		}
 		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.nse.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
@@ -1614,6 +1641,19 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
+}
+
+// hasSeconds is whether sym's feed has bars of seconds: Binance's spot
+// pairs alone, of all the feeds, have them (#113).
+func (a *application) hasSeconds(sym string) bool {
+	_, ok := a.feedOf(sym).(market.Binance)
+	return ok
+}
+
+// secondsKey is whether key is a bar size of seconds.
+func secondsKey(key string) bool {
+	m, ok := market.ParseInterval(key)
+	return ok && m.Unit == 's'
 }
 
 // barFeed is where sym's bars come from, asking for minutes in place of

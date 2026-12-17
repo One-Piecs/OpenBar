@@ -37,6 +37,7 @@ var (
 	toolsIcon      = svg("<rect x='2' y='5' width='12' height='8.5' rx='1.5'/><path d='M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 8.8h12M7 8.8v1.6h2V8.8'/>")
 	chanPanelIcon  = svg("<path d='m1.5 12 3-6 3 4 3-5 3.5 2.5'/><rect x='4.5' y='6' width='7' height='4.5' rx='.6'/>")
 	wavePanelIcon  = svg("<path d='m1.5 13 3-5 2.5 2 3-6 2 2 2.5-3.5'/>")
+	marketMapIcon  = svg("<rect x='2' y='2' width='12' height='12' rx='1.5'/><path d='M8 2v12M8 8.5h6M2 10h6M11 8.5V14'/>")
 	screenerIcon   = svg("<circle cx='8' cy='8' r='5.8'/><circle cx='8' cy='8' r='2.6'/><path d='M8 8l4-3.2'/>")
 	strategyIcon   = svg("<path d='M2.5 12.5 6 8.5l2.8 2.2L13.5 4.5'/><path d='M10.5 4.5h3v3'/>")
 	liveTradeIcon  = svg("<path d='M9.2 1.5 3.4 8.8h3.5L6.4 14.5 12.6 7.1H9.1z'/>")
@@ -134,10 +135,10 @@ func (a *application) currentWatchButton(t *ui.Theme, k palette) {
 // without crowding the top bar.
 func (a *application) toolsButton(t *ui.Theme, k palette) {
 	b := ui.ButtonBase().Key("tools").Style(s.Width(32), s.Height(28), s.NoShrink(true), s.Margin(0, 4, 0, 2), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).
-		Label(lang.T("工具")).Tooltip(lang.T("工具：盘口深度、缠论价位面板、波浪面板、技术扫描器、策略回测、交易笔记"))
+		Label(lang.T("工具")).Tooltip(lang.T("工具：盘口深度、缠论价位面板、波浪面板、技术扫描器、市场热力图、策略回测、交易笔记"))
 	open := a.popup(&a.toolsMenu)
 	active := modelValue(a, func() bool {
-		return a.set.OrderBook || a.set.ChanPricePane || a.set.WavePane || a.set.GEX || a.scr.Open || a.stratOpen || a.notesOpen || a.set.Paper.On || a.trading.Open || a.realTrade.On
+		return a.set.OrderBook || a.set.ChanPricePane || a.set.WavePane || a.set.GEX || a.scr.Open || a.mkt.Open || a.stratOpen || a.notesOpen || a.set.Paper.On || a.trading.Open || a.realTrade.On
 	})
 	selected := func() bool { return open.Get() || active.Get() }
 	b.Style(popupButtonStyle(k, selected))
@@ -168,6 +169,7 @@ func (a *application) toolsButton(t *ui.Theme, k palette) {
 			{key: "tool-wave", label: "波浪面板", icon: wavePanelIcon, active: a.set.WavePane, do: a.toggleWavePane},
 			{key: "tool-gex", label: "期权 Gamma（GEX）", icon: gexIcon, active: a.set.GEX, do: a.toggleGEX},
 			{key: "tool-screener", label: "技术扫描器", shortcut: "Alt+S", icon: screenerIcon, active: a.scr.Open, do: a.openScreener},
+			{key: "tool-market-map", label: "市场热力图", shortcut: "Alt+H", icon: marketMapIcon, active: a.mkt.Open, do: a.openMarketMap},
 			{key: "tool-strategy", label: "策略回测", shortcut: "Alt+B", icon: strategyIcon, active: a.stratOpen, do: func() { a.openStrategyTester(0) }},
 			{key: "tool-notes", label: "交易笔记", shortcut: "Alt+N", icon: notesIcon, active: a.notesOpen, count: a.notesCount(a.symbol), do: a.openNotes},
 			{key: "tool-real-trading", label: "真实交易", icon: liveTradeIcon, active: a.realTrade.On, do: a.toggleRealTrading},
