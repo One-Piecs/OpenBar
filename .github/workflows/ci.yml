@@ -178,11 +178,11 @@ jobs:
 
   market-boundary-preview:
     name: Refactor Preview (unsigned)
-    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))))
+    if: github.event_name == 'push' && (github.ref_name == 'feat/market-demand-diagnostics' || github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))))
     needs: [test, cross-compile]
     runs-on: ubuntu-latest
     env:
-      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))) && 'chan-signals' || 'chan-wave' }}
+      PREVIEW_KIND: ${{ github.ref_name == 'feat/market-demand-diagnostics' && 'market-demand' || github.ref_name == 'refactor/market-boundary' && 'market-boundary' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))) && 'chan-signals' || 'chan-wave' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
