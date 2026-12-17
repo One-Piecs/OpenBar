@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,13 +12,15 @@ import (
 
 // Run the real reconciler against a controlled ChartFeed. Each vendor attempt
 // blocks until explicitly released or canceled. Returning an error deliberately
-// avoids the native UI event loop; these tests cover dispatch, not UI apply.
+// avoids the native UI event loop for dispatch-only cases. Successful replies
+// can be delivered through a controlled application model callback.
 type resumeGateCall struct {
 	kind string
 	count int
 	anchor int64
 	low bool
 	release chan struct{}
+	rows chan []market.Bar
 }
 type resumeGateFeed struct {
 	market.ChartFeed
@@ -30,13 +33,14 @@ func (f resumeGateFeed) WithChartLowPriority(low bool) market.ChartFeed {
 	return f
 }
 func (f resumeGateFeed) pull(ctx context.Context, kind string, count int, anchor int64) ([]market.Bar, error) {
-	call := resumeGateCall{kind:kind, count:count, anchor:anchor, low:f.low, release:make(chan struct{})}
+	call := resumeGateCall{kind:kind, count:count, anchor:anchor, low:f.low, release:make(chan struct{}), rows:make(chan []market.Bar,1)}
 	select {
 	case f.calls <- call:
 	case <-ctx.Done(): return nil, ctx.Err()
 	}
 	select {
 	case <-call.release: return nil, errors.New("fixture vendor failure")
+	case rows:=<-call.rows:return rows,nil
 	case <-ctx.Done(): return nil, ctx.Err()
 	}
 }
@@ -52,10 +56,14 @@ func (f resumeGateFeed) FreshChartSeed(ctx context.Context, _, _ string, count i
 
 func startResumeGateWorker(t *testing.T, f *sharedFeed) (resumeGateFeed,func()) {
 	t.Helper()
+	return startResumeGateWorkerForApp(t,f,&application{})
+}
+
+func startResumeGateWorkerForApp(t *testing.T, f *sharedFeed, a *application) (resumeGateFeed,func()) {
+	t.Helper()
 	ctx,cancel:=context.WithCancel(t.Context())
 	lb:=resumeGateFeed{calls:make(chan resumeGateCall,8)}
 	done:=make(chan struct{})
-	a:=&application{}
 	go func(){defer close(done);a.reconcileMarketBars(ctx,f,lb,"US:AAPL","1m")}()
 	stop:=func(){
 		cancel()
@@ -164,4 +172,91 @@ func TestMarketResumeWorkerPreviewRemainsIndependent(t *testing.T) {
 	close(first.release)
 	nextResumeGateCall(t,lb,"latest",5,0)
 	stop()
+}
+
+
+// These fixtures exercise the actual UI-model application closure, not a
+// reimplementation of its merge or integrity rules. All model mutation is
+// on the test goroutine; the worker can only enqueue a closure.
+func TestMarketResumeWorkerAppliesRecoveryEvidence(t *testing.T) {
+	for _,name:=range []string{"exact-closed-gap","newer-integrity","newer-push","source-replaced","disjoint","canceled-before-apply"}{
+		t.Run(name,func(t *testing.T){
+			a:=testApp()
+			a.set.HubOff=false
+			a.open("US:AAPL","1m")
+			a.set.Chart.Type="candle"
+			f:=a.share
+			// testApp uses the offline spawn policy. Give this test a
+			// private mailbox and control just this recovery worker.
+			f.recoverMarket=make(chan struct{},1)
+			f.previewRecovery=make(chan struct{},1)
+			epoch:=f.beginMarketSource(market.ChartHub)
+			a.cell.marketSource=epoch
+			a.feedPage=nil
+			a.replay=replayState{}
+			a.loading=false
+			bar:=func(at int64,c float64)market.Bar{
+				return market.Bar{T:at,O:100,H:110,L:90,C:c,V:20,Session:"Intraday"}
+			}
+			// All bars are well in the past; no wall-clock/session
+			// boundary can change the exact closed-row verification.
+			at:=time.Date(2026,12,9,15,0,0,0,time.UTC).UnixMilli()
+			b0,b1,b2:=bar(at,100),bar(at+60_000,101),bar(at+120_000,102)
+			before:=[]market.Bar{b0,b2}
+			a.bars=slices.Clone(before)
+			notice:=market.CandleIntegrityNotice{Times:[]int64{b1.T}}
+			epoch.integrity.note(notice)
+			queued:=make(chan func(),8)
+			a.postModel=func(fn func()){queued<-fn}
+			f.noteDemandRecovery(market.DemandResume)
+			lb,stop:=startResumeGateWorkerForApp(t,f,a)
+			call:=nextResumeGateCall(t,lb,"latest",1000,0)
+			rows:=[]market.Bar{b0,b1,b2}
+			if name=="disjoint"{rows=[]market.Bar{bar(at+600_000,104)}}
+			call.rows<-rows
+			var apply func()
+			select{
+			case apply=<-queued:
+			case <-time.After(5*time.Second):t.Fatal("successful response did not reach UI mailbox")
+			}
+			if !epoch.integrity.uncertain()||!slices.Equal(a.bars,before){
+				t.Fatal("network completion mutated UI or cleared integrity before apply")
+			}
+			switch name {
+			case "newer-integrity":
+				epoch.integrity.note(notice)
+			case "newer-push":
+				// Existing revision fence must reject this snapshot's
+				// b1 even though the retained series now has that row.
+				epoch.watermark.mark(b1.T)
+				a.bars=[]market.Bar{b0,bar(b1.T,108),b2}
+			case "source-replaced":
+				f.beginMarketSource(market.ChartFallback)
+				next:=f.beginMarketSource(market.ChartHub)
+				a.cell.marketSource=next
+				next.integrity.note(notice)
+				next.recoveryAnchor.Store(b1.T)
+			case "canceled-before-apply":
+				stop()
+			}
+			apply()
+			switch name{
+			case "exact-closed-gap":
+				if epoch.integrity.uncertain()||!slices.Equal(a.bars,rows){t.Fatal("exact closed gap not repaired",a.bars)}
+			case "newer-integrity":
+				if !epoch.integrity.uncertain()||!slices.Equal(a.bars,rows){t.Fatal("older cut cleared newer integrity notice or lost merge")}
+			case "newer-push":
+				want:=[]market.Bar{b0,bar(b1.T,108),b2}
+				if !epoch.integrity.uncertain()||!slices.Equal(a.bars,want){t.Fatal("snapshot overwrote concurrent push or cleared unverified row",a.bars)}
+			case "source-replaced":
+				next:=f.marketSource.Load()
+				if !epoch.integrity.uncertain()||!next.integrity.uncertain()||next.recoveryAnchor.Load()!=b1.T||!slices.Equal(a.bars,before){t.Fatal("retired generation mutated replacement")}
+			case "disjoint":
+				if !epoch.integrity.uncertain()||epoch.recoveryAnchor.Load()!=b2.T||!slices.Equal(a.bars,before){t.Fatal("disjoint response did not preserve repair evidence")}
+			case "canceled-before-apply":
+				if !epoch.integrity.uncertain()||!slices.Equal(a.bars,before){t.Fatal("canceled queued callback mutated model")}
+			}
+			stop()
+		})
+	}
 }
