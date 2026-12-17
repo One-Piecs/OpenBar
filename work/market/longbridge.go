@@ -497,6 +497,7 @@ func isUSClosedFlatBar(symbol, interval string, b Bar) bool {
 // FreshKlines bypasses the Hub's live/TTL caches for the newest page.
 // It deliberately does not fall back to an unverifiable or different source.
 func (h Longbridge) FreshKlines(ctx context.Context, symbol, interval string, limit int) ([]Bar, error) {
+	beginFullFreshPage(ctx,symbol,interval,limit)
 	h.freshSnapshot = true
 	return h.hubKlines(ctx, symbol, interval, 0, limit)
 }
@@ -634,6 +635,11 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 		n++
 	}
 	bars=bars[:n]
+	// Attest before any older-page repair; a reconstructed full result
+	// must not be mistaken for one direct verified latest page.
+	if depth==0 && end==0 && h.freshSnapshot && limit==1000 && len(response.Candles)==1000 && filtered==0 && len(bars)==1000{
+		recordFullFreshPage(ctx,symbol,interval,bars)
+	}
 	// A full history page can include the candle just beyond end, or filtered
 	// maintenance bars may shrink a page below limit. Fetch earlier bars up to
 	// a bounded depth so callers do not mistake a partial page for the start.
@@ -654,11 +660,6 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 				bars = append(older, bars...)
 			}
 		}
-	}
-	// The witness is deliberately limited to an unfiltered, non-recursive,
-	// full latest page already attested by the Fresh response checks.
-	if depth==0 && end==0 && h.freshSnapshot && limit==1000 && len(response.Candles)==1000 && filtered==0 && len(bars)==1000{
-		recordFullFreshPage(ctx,bars)
 	}
 	return bars[max(0, len(bars)-limit):], nil
 }
