@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.19.1.202612172126 (基于上游 v0.19.1)
 
 - 恢复双均线交叉策略的金叉、死叉告警，支持仅一次和每次触发，并在 K 线收盘后确认信号。
 - Fork 正式版统一从 `release/fork` 构建和发布。

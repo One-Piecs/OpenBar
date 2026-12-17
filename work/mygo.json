@@ -1,7 +1,7 @@
 {
   "name": "OpenBar",
   "identifier": "dev.margbug.candle",
-  "version": "0.19.1.202612171648",
+  "version": "0.19.1.202612172126",
   "out": "../outputs",
   "icon": "assets/icon-macos.png",
   "resources": [
