@@ -62,6 +62,10 @@ func parseDepthLevels(rows [][]string, desc bool) []DepthLevel {
 		}
 		out = append(out, DepthLevel{Price: p, Qty: q})
 	}
+	return cumulativeDepthLevels(out, desc)
+}
+
+func cumulativeDepthLevels(out []DepthLevel, desc bool) []DepthLevel {
 	slices.SortFunc(out, func(a, b DepthLevel) int {
 		if desc {
 			return cmp.Compare(b.Price, a.Price)

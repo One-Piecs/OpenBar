@@ -500,6 +500,7 @@ func (a *application) syncHubConfig() {
 	if a.hubResolver != nil {
 		a.hubResolver.Configure(a.hubResolverConfig())
 	}
+	a.refreshLongbridgeOrderBook()
 }
 
 func (a *application) close() {
@@ -764,12 +765,14 @@ func (a *application) open(sym, iv string) {
 	if beforeCompares > 0 && len(a.compares) == 0 {
 		a.restoreCompareScale()
 	}
+	if a.cell == a.activeCell() {
+		a.syncOrderBook()
+	}
 	if !a.opening { // starting up: the settings on disk are already this
 		a.save()
 	}
 	a.loadCompares()
 	if a.cell == a.activeCell() {
-		a.syncOrderBook()
 		a.syncGEX()
 	}
 	a.syncWatchQuotes()

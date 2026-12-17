@@ -83,6 +83,8 @@ type orderBookState struct {
 	stop      context.CancelFunc
 	fetchFn   func(ctx context.Context, sym string, limit int) (market.OrderBook, error)
 	pollEvery time.Duration // 0 uses orderBookPollInterval; <0 fetches once (for synchronous tests)
+
+	longbridge longbridgeOrderBookState
 }
 
 func (a *application) stopOrderBook() {
@@ -97,12 +99,8 @@ func (a *application) stopOrderBook() {
 func (a *application) toggleOrderBook() {
 	a.setPopup(&a.toolsMenu, false)
 	a.set.OrderBook = !a.set.OrderBook
-	a.save()
-	if !a.set.OrderBook {
-		a.stopOrderBook()
-		return
-	}
 	a.syncOrderBook()
+	a.save()
 }
 
 func (a *application) refreshOrderBook() {
@@ -123,19 +121,22 @@ func (a *application) syncOrderBook() {
 		a.stopOrderBook()
 		return
 	}
-	sym := a.symbol
-	if a.ob.Symbol == sym && (a.ob.stop != nil || !market.SupportsDepth(sym)) {
+	sym := a.activeCell().symbol
+	if a.ob.Symbol == sym && (a.ob.stop != nil || !a.supportsOrderBook(sym)) {
 		return
 	}
 	a.stopOrderBook()
 	a.ob.Symbol = sym
 	a.ob.Book = market.OrderBook{}
 	a.ob.Err = ""
-	if !market.SupportsDepth(sym) {
+	if !a.supportsOrderBook(sym) {
 		a.ob.Loading = false
 		return
 	}
 	a.ob.Loading = true
+	if a.startLongbridgeOrderBook(sym) {
+		return
+	}
 	if _, ok := a.booksOf(sym); ok && a.ob.fetchFn == nil {
 		// Streamed whole: syncBooks keeps its feed, which hands the panel
 		// the top of the book as it changes.
@@ -231,25 +232,32 @@ func (a *application) orderBookPanel(t *ui.Theme, k palette) {
 		a.syncOrderBook()
 	}
 	type panelState struct {
-		sym, err string
-		at       int64
-		loading  bool
+		sym, err             string
+		at                   int64
+		loading, showTrades  bool
+		generation, revision int
 	}
-	state := modelValue(a, func() panelState { return panelState{a.symbol, a.ob.Err, a.ob.Book.UpdatedAt, a.ob.Loading} })
+	state := modelValue(a, func() panelState {
+		return panelState{a.symbol, a.ob.Err, a.ob.Book.UpdatedAt, a.ob.Loading, a.ob.longbridge.showTrades, a.ob.Gen, a.ob.longbridge.revision}
+	})
 	ui.DynamicOn(state.Get, func(panelState) {
 		panel(ui.Column().Key("orderbook-panel"), k).Style(mygostyle.Width(orderBookWidth), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true)).
 			Label(lang.T("盘口深度")).Children(func() {
 			a.orderBookHeader(t, k)
 
-			if !market.SupportsDepth(a.symbol) {
+			if !a.supportsOrderBook(a.symbol) {
 				ui.Column().Key("ob-unsupported").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(24, 18), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
 					ui.Icon(orderBookIcon).Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.TextColor(t.TextMuted.Alpha(0.55)))
-					ui.Text(lang.T("当前品种不支持实时 L2 盘口（支持 Binance、Bybit 加密货币与永续合约）")).
+					ui.Text(a.orderBookUnavailableText()).
 						Style(mygostyle.FontSize(12.5), mygostyle.TextColor(t.TextMuted), mygostyle.TextAlign(mygostyle.Center))
 				})
 				return
 			}
 
+			if a.orderBookLongbridgeTrades(t, k) {
+				return
+			}
+			a.orderBookLongbridgeStatus(t, k)
 			hasBook := len(a.ob.Book.Bids) > 0 || len(a.ob.Book.Asks) > 0
 			if !hasBook && a.ob.Err != "" {
 				ui.Column().Key("ob-error").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(24, 18), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
@@ -357,7 +365,7 @@ func (a *application) orderBookHeader(t *ui.Theme, k palette) {
 		ui.Text(lang.T("盘口深度")).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(t.Text), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 		ui.Text(a.orderBookSymbolName(a.symbol)).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 
-		if market.SupportsDepth(a.symbol) {
+		if a.supportsOrderBook(a.symbol) {
 			ref := ui.ButtonBase().Key("ob-refresh").Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("刷新盘口")).Tooltip(lang.T("刷新盘口"))
 			ref.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 			ref.Children(func() {
@@ -380,20 +388,16 @@ func (a *application) orderBookHeader(t *ui.Theme, k palette) {
 }
 
 func (a *application) orderBookImbalance(t *ui.Theme, k palette, m bookMetrics) {
-	bidPct := int(math.Round(m.BidRatio * 100))
-	if m.TotalBidQty+m.TotalAskQty == 0 {
-		bidPct = 50
-	}
-	askPct := 100 - bidPct
+	bidShare, askShare := orderBookShares(m)
 	ratio := float32(m.BidRatio)
 	if m.TotalBidQty+m.TotalAskQty == 0 {
 		ratio = 0.5
 	}
 	ui.Column().Key("ob-imbalance").Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(6, 12, 7, 12), mygostyle.Gap(5), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center)).Children(func() {
-			ui.Text(lang.F("买盘 %d%%", bidPct)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.upInk), mygostyle.SingleLine(true))
+			ui.Text(lang.F("买盘 %s", bidShare)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.upInk), mygostyle.SingleLine(true))
 			ui.Box().Style(mygostyle.Grow(1))
-			ui.Text(lang.F("卖盘 %d%%", askPct)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.downInk), mygostyle.SingleLine(true))
+			ui.Text(lang.F("卖盘 %s", askShare)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.downInk), mygostyle.SingleLine(true))
 		})
 		ui.Box().Key("ob-imbalance-bar").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(6)).Draw(func(p *ui.Painter, r ui.Rect) {
 			if r.W <= 0 || r.H <= 0 {
@@ -402,14 +406,13 @@ func (a *application) orderBookImbalance(t *ui.Theme, k palette, m bookMetrics) 
 			rad := r.H / 2
 			p.Fill(r, k.field, rad)
 			p.Clip(r, rad, func() {
-				bidW := r.W * ratio
-				const gap = float32(1.5)
 				switch {
-				case ratio <= 0:
+				case m.TotalBidQty == 0 && m.TotalAskQty > 0:
 					p.Fill(r, k.down, 0)
-				case ratio >= 1:
+				case m.TotalAskQty == 0 && m.TotalBidQty > 0:
 					p.Fill(r, k.up, 0)
 				default:
+					bidW, gap := orderBookImbalanceWidths(r.W, ratio, p.Scale())
 					leftW := max(bidW-gap/2, 0)
 					rightX := min(r.X+bidW+gap/2, r.X+r.W)
 					if leftW > 0 {
@@ -493,12 +496,12 @@ func drawDepthCurve(p *ui.Painter, r ui.Rect, ob market.OrderBook, m bookMetrics
 	plotH := max(bottomY-topY, 8)
 
 	scaleY := m.MaxCumQty * 1.08
-	yOf := func(cum float64) float32 {
-		return bottomY - float32(min(max(cum/scaleY, 0), 1))*plotH
-	}
-
 	s := p.Scale()
 	px := 1 / s
+	yOf := func(cum float64) float32 {
+		return orderBookDepthY(cum, scaleY, bottomY, plotH, px)
+	}
+
 	snap := func(v float32) float32 { return (float32(math.Floor(float64(v*s))) + 0.5) / s }
 
 	// Baseline and subtle dashed mid-price divider.
@@ -538,7 +541,7 @@ func drawDepthCurve(p *ui.Painter, r ui.Rect, ob market.OrderBook, m bookMetrics
 			fill := color.Alpha(0.22)
 			for i, level := range levels {
 				fraction := float32(i) / float32(len(levels))
-				if distance := (level.Price - ref) * float64(edge-start); priceSpan > 0 && distance >= 0 {
+				if distance := (level.Price - ref) * float64(edge-start); len(levels) > 1 && priceSpan > 0 && distance >= 0 {
 					fraction = min(float32(math.Abs(level.Price-ref)/priceSpan), 1)
 				}
 				x := start + (edge-start)*fraction

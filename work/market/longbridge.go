@@ -1068,7 +1068,7 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		if err = wire.accept(envelope); err != nil {
 			return err
 		}
-		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" ||
+		if envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" || envelope.Type == "quote_snapshot" || envelope.Type == "quote" || envelope.Type == "depth" || envelope.Type == "trades" ||
 			(wire.reliable && hubSubscriptionAcknowledged(request, envelope)) {
 			// An accepted subscription is not a guarantee of fresh data, but
 			// market silence is not a transport failure. Recovery runs separately.
@@ -1084,7 +1084,7 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		// data frame establishes readiness, not a TCP connection or ping.
 		if !announced && (hubSubscriptionAcknowledged(request,envelope) ||
 			envelope.Type=="candlesticks_snapshot"||envelope.Type=="candlestick"||
-			envelope.Type=="quote_snapshot"||envelope.Type=="quote"){
+			envelope.Type=="quote_snapshot"||envelope.Type=="quote"||envelope.Type=="depth"||envelope.Type=="trades"){
 			announced=true
 			if len(ready)>0&&ready[0]!=nil{ready[0]()}
 		}

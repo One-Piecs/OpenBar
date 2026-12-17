@@ -267,14 +267,14 @@ func TestOrderBookUI(t *testing.T) {
 	}
 	click(t, tt, "关闭警报")
 
-	// 6. Switch to unsupported symbol "US:NVDA" -> graceful unsupported notice displays.
-	a.open("US:NVDA", "1h")
+	// 6. Switch to an index with no order book.
+	a.open("HKEX:HSI", "1h")
 	a.bars, a.loading, a.stream = fakeBars(200, 3_600_000), false, live
 	tt.Frame()
 	tt.Frame()
-	wantUnsupported := "当前品种不支持实时 L2 盘口（支持 Binance、Bybit 加密货币与永续合约）"
+	wantUnsupported := "当前品种不支持盘口深度"
 	if !tt.HasText(wantUnsupported) {
-		t.Fatalf("switching to US:NVDA missing unsupported notice %q in %v", wantUnsupported, tt.Texts())
+		t.Fatalf("switching to HKEX:HSI missing unsupported notice %q in %v", wantUnsupported, tt.Texts())
 	}
 
 	// 7. Error + retry recovery when switching back to BTCUSDT.
@@ -342,7 +342,7 @@ func TestOrderBookUI(t *testing.T) {
 	ttEn.Frame()
 	shot(t, ttEn, "orderbook-light-en")
 
-	aEn.open("US:NVDA", "1h")
+	aEn.open("HKEX:HSI", "1h")
 	aEn.bars, aEn.loading, aEn.stream = fakeBars(200, 3_600_000), false, live
 	noChinese("unsupported order book")
 }

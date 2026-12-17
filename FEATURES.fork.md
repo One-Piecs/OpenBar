@@ -47,6 +47,8 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
   2. **手工配置**：`settings.json` 中的 `HubURL` / `HubToken`。
   3. **内嵌 OAuth Longbridge Hub**：应用内集成 `github.com/One-Piecs/longbridge-hub/v2`（当前 `v2.3.7`），无需单独运行外部守护进程。
   4. **回落原源**：不可用或关闭总开关时自动回落现有数据源（Yahoo / 东方财富 / 腾讯）并定期探测恢复。
+- **股票盘口深度**：现有「工具 → 盘口深度」侧栏支持长桥 Hub 的美股、港股和沪深 A 股盘口。打开侧栏后读取 `GET /v1/depth`，再订阅 `/v1/stream` 的 `depth`；断线后重新获取快照。买卖档位按实际返回显示，每侧最多十档。单档盘口也绘制深度图，买卖量极不平衡时保留非零挂单占比。明确标注快照、推送及 Hub 已知的延迟权限。切换标的、关闭面板或停用 Hub 时停止原订阅。见 `work/orderbook_longbridge.go`、`work/market/longbridge_depth.go` 和 `work/orderbook_depth_curve.go`。
+- **逐笔成交**：股票侧栏的「逐笔成交」页先读取 `GET /v1/trades`，再订阅 `trades` 推送。保留最近最多 50 笔，展示成交时间、价格、成交量、每笔成交额及所显示的笔数。切换标的或图表标签时，侧栏保留当前页签并切换订阅，等待新数据时清除旧标的数据。见 `work/orderbook_trades.go`、`work/market/longbridge_trades.go`、`work/tabs.go`。
 - **「设置 › 数据源」面板扩展**：支持 Longbridge Hub 总开关（`HubOff`）、手工地址与 Token、内嵌开关（`HubEmbeddedOff`）与上游区域选择（Global / CN，`HubRegion`）、一键 OAuth 2.0 网页授权/退出登录、连通性测试及实时市场权限/行情包展示卡片。
 - **美股扩展时段与夜盘**：
   - 默认启用美股延长时段（`StocksETH: true`），RTH 盘前/盘后/夜盘参考价与详情优先走 Longbridge Hub（Yahoo 回落无夜盘），并在实时报价推送时同步更新详情区扩展时段价格。
@@ -149,6 +151,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | :--- | :--- | :--- |
 | `work/alerts.go` | Hub/行情与告警 | 自动包含当前活跃图表标的。即时刷新告警方向、频率，并在切换策略条件时保留自定义消息 |
 | `work/indicators/strat_ma_cross.pine` | 双均线交叉告警 | 保留金叉、死叉条件的顺序与收盘确认 |
+| `work/orderbook.go`、`work/market/depth.go`、`work/tabs.go` | 长桥股票盘口 | 复用侧栏和累计量计算，与当前图表及图表标签切换同步 |
 | `work/app.go` | Hub + 资讯 + 缠论 | Hub 配置同步、数据源路由优先、关闭清理、`news` 状态、实时扩展行情同步、图元联动 |
 | `work/bundle.go` | Hub | 配置同步隔离（`machineOwn` 排除 Hub 字段）、替换前取消 Hub 检测/OAuth |
 | `work/cell.go` | 缠论 | 图表单元状态（`chanShort`、`chanShowPlan`、`chanForecastPick`/`Gen`） |
@@ -188,7 +191,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 1. **下游 Fork 新增、调整或移除功能时**：
    - 优先将独立逻辑放进新增的 `work/*_...go` / `work/market/*_...go` 文件，减少对上游共有文件的侵入。
    - 在同一个变更中更新「二、本分支新增功能清单」的功能行为和关键文件。上游接入点发生变化时，同步维护第三节的合并冲突说明。
-   - 同时在 [CHANGELOG.fork.md](CHANGELOG.fork.md) 顶部 `## 未发布` 下追加面向最终用户的更新要点。
+   - 在 [CHANGELOG.fork.md](CHANGELOG.fork.md) 的 `## 未发布` 小节描述新功能交付时的行为。已发布功能的用户可见修复单独记录。
 2. **从 `upstream/main` 同步合并后**：
    - 先以本次合并的上游标签为基线核对文件差异；对「C 类可收敛补丁」确认上游是否已合并解决，避免重复补丁或回归。
    - 对「A 类永久配置」和「B 类核心挂接点」逐项核对冲突解决结果，确保长桥 Hub 路由、夜盘、资讯 Tab 与缠论功能完整保留。

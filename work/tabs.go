@@ -171,6 +171,7 @@ func (a *application) showCaptured(i int) {
 	a.active = min(max(a.active, 0), len(a.cells)-1)
 	a.maxed, a.splitHeld = -1, ""
 	a.cell = a.activeCell()
+	a.syncOrderBook()
 	a.keepTabFed(t)
 	a.save()
 }
