@@ -1,0 +1,59 @@
+# M5 — Hub cache-first bootstrap (design freeze before implementation)
+
+## Scope and baselines
+
+- OpenBar: `adf1fdb519cdb8a23aaa375a7a35538049d2325a`, the previously accepted market freeze. New isolated branch `feat/hub-cache-bootstrap`. Do not merge main, CHAN Advanced, or other feature branches. At review, CHAN Advanced 99fd92e is 56 commits ahead of this baseline and has its own acceptance gates. Do not replace a newer production build with this older feature baseline.
+- External Hub: tested persistence core `5f38dbd72a113c42918c6b821765cccb0d71bde9`, evidence-only head 17afb27. Production Hub remains unchanged. Do not modify the frozen persistence branch for M5; a separate integration branch may implement additive contracts.
+- Initial supported slice: external Hub, SOXL/SOXS and other eligible raw native US 1m/5m, explicit all/intraday. Existing other periods, markets, adjusted data, embedded hub, provider fallback and legacy transport behavior unchanged. No SQLite in OpenBar, no new dependency, no new data retention location.
+- Repository AGENTS.md requires pstack. The skill was not accessible in the active tool catalog or baseline tree; applied the investigation / feature principles manually. This is source review and design, not a compiled implementation or native acceptance.
+
+## Evidence and first wrong assumptions
+
+| Location | Existing behavior | M5 consequence |
+|---|---|---|
+| work/market/longbridge_chart_source.go: chartSeedWithCachePolicy | VendorOHLCV starts FreshChartSeed(1000), only uses ordinary 200-row Hub seed after failure; fallback promotion requires fresh success | Initial chart still pays upstream latency. Never reorder ordinary /v1/kline blindly: it can itself make a blocking wire call or return live ring. |
+| work/market/longbridge.go: hubKlinesDepth | freshSnapshot only sets fresh=1 for end==0; historical calls use /v1/kline/history with exchange-local seconds and client boundary filter | Historical fresh intent disappears on recursion. Default history cursor may have nonzero seconds; do not round it and silently alter inclusive/exclusive semantics. |
+| work/market/longbridge_recovery.go: FreshKlinesTo | first page fresh; subsequent pages hubKlines, comment assumes direct vendor | New Hub history can be disk/gap/manifest hit. That is not evidence of a new supplier observation. |
+| Hub gateway GetHistoryCandlesticks / server history route | history checks L2 before quota guard, can gap-fill, no explicit fresh history flag/attestation in current payload | Need explicit fresh-history contract before allowing cache-enabled Hub to clear historical recovery uncertainty. Existing latest fresh=1 must stay unchanged. |
+| work/market_feed.go | ChartSeedWithStatus; begins generation with vendorSeedPending; starts reconcileMarketBars and queues previewRecovery | Reuse existing generation / coalesced worker; no second chart loader loop. Initial alert baseline currently seeded even when pending; ensure no evaluated/tradable pending seed, review all consumers. |
+| work/market_reconcile.go | pending seed replaced completely by FreshChartSeed(200), discards unverified prefix, 30s retry budget | Reuse safe replacement in pilot; larger prefix retention requires explicit same-scope coverage evidence and separate gates. |
+| work/market/longbridge_history_scope.go | ChartEndpointScope binds endpoint/resolver identity | Preserve pin across probe, seed, paging, WS; endpoint pin alone is not upstream epoch/account attestation. |
+| work/market/candle_integrity.go | generation, exact uncertain times, sticky unknown, fresh closed rows clear only pre-cut pending | Reuse, never clear from ordinary cache or a fresh tail lacking exact pending identities. |
+| work/market_cache.go | instrument and ticker list cache, removes prices | Not a candle database; don't extend to OHLCV. |
+
+## Contract before UI (M5.1)
+
+Implement on a separate Hub integration branch based on the frozen core, with contract tests. Names below are proposals, not existing APIs.
+
+1. Add explicit versioned capability advertisement, scoped to endpoint and current transport/account/entitlement identity. Old/unsupported Hub is not considered cache-aware merely because an HTTP request succeeds. No global capability cache surviving endpoint retirement. No raw account ID/token exposed in telemetry.
+2. Add opt-in fresh history semantics (candidate: existing history route with fresh=1 plus explicit version/attestation). It must bypass dense reads, native manifest reads and cached gap prefix, use existing quota/limiter, retain raw row validation, no stale fallback. Separate fresh history singleflight key from ordinary history; check actual scope before wire, after wire and before response. A shared in-flight result must satisfy the caller's recovery cut, or be rejected. Response attests actual upstream observation only, not continuity or completeness. Older Hub may ignore an unknown query parameter: caller MUST validate the response attestation, including recursively fetched pages. Unknown attestation cannot clear pending/anchor for a cache-aware route. Legacy mode remains unchanged only for an explicitly supported old contract, not by guessing missing fields. Test stale proof, quota error, separate wire key, wrong/missing attestation, transport/account transition, cancel, inclusive anchor, and legacy compatibility.
+3. Add bounded local-only seed capability (candidate new opt-in request/endpoint with explicit cache-only policy). Never call latest, upstream Meta/profile refresh, subscribe, repair, or auto-fill on a cache-only probe. Use cached-only entitlement, closed eligible rows, proof/manifest age, namespace, epoch and dirty version. No invalid/stale proof served. A miss/unsupported result is explicit, with zero market wire calls. A hit may be a partial bounded historical window; return actual oldest/newest, row count, scope and evidence type, no claim of continuous time beyond proof. Avoid scanning unbounded histories; do not infer market closures or manufacture no-trade buckets. Native page selection/validation must preserve exact identity. Decide whether pilot starts from recent dense suffix only or a verified manifest after test evidence; do not generalize beyond supported cursor semantics. No new schema unless justified by data correctness. Validate identity/timestamp/order/OHLCV before sending; no raw quote data in diagnostic output.
+4. Keep ordinary latest/history response behavior and WS protocol compatible. Opt-in fields must not change old callers' default path. Do not enable embedded persistence by default.
+
+## Chart integration (M5.2)
+
+For eligible external Hub and explicitly supported capability only, attempt a single bounded local-only seed before FreshChartSeed. Target probe deadline <=150ms after endpoint already known (candidate acceptance gate, not measured latency). Miss, unsupported, cancellation or unhealthy scope follow existing Fresh-first path; no extra wire on probe. Do not treat ordinary /v1/kline as local-only.
+
+Use existing ChartSeedWithStatus, vendorSeedPending, ChartEndpointScope, source epoch and reconcileMarketBars. Publish cached rows as display-only, no fresh marker, no lastVendorAt update, no alerts/trades/replay decision or fresh analysis export. Check current feed, symbol/interval/session/adjust and endpoint generation before UI application. Start existing stream and queue one recovery request; avoid concurrent duplicate Fresh and seed work. Fresh 200-row verified replacement can initially discard cached prefix per existing policy; don't silently append unverified old rows. If later retaining prefix, require explicit same-scope proof coverage and compatible overlap with fresh rows; versioned atomic replacement and analytical re-evaluation. On scope change discard pending seed; late old responses cannot paint or clear uncertainty. Fallback-to-Hub promotion remains fresh-only to avoid source oscillation. Do not modify ordinary Feed or non-Hub chart logic.
+
+M5.3: switch/paging/recovery integration. Use explicit fresh-history contract for anchor recovery; every page must satisfy attestation and existing boundary overlap, exact pending closed row, watermark and recovery cut. Unknown gaps remain unknown until suitable replacement evidence. Ordinary pinned scrollback can use cached proven pages but cannot clear fresh recovery state. No mixed provider/session/adjust/native-vs-grouped data. Audit all CHAN/WAVE/Pine/alerts/backtest paths (including inactive/multi-period feeds, exports, replay) rather than assume one UI flag gates them. Suppress stale overlays / signals until gate permits, seed alert baseline without retrospectively firing. Preserve chart viewport, quote preview vs OHLCV separation, no visible source churn. Bilingual status via lang.T/F if needed; prefer existing pending status. No main merge or upstream upgrade in this batch.
+
+## Acceptance gates (M5.4)
+
+| Gate | Evidence |
+|---|---|
+| B0 compatibility | Feature disabled, old Hub, unsupported intervals, adjusted and non-US; same request sequence, bars, source and fallback as baseline |
+| B1 local-only | Explicit supported hit/miss: zero upstream market AND profile calls; dirty/unsafe/expired/scope mismatch returns miss; no guessed holes |
+| B2 fresh history | Cache preseeded, fresh query really uses vendor; missing attestation rejects; quota/error no stale fallback; concurrent ordinary/fresh don't join; older epoch result rejected |
+| B3 first paint | Offscreen testApp stub, hold fresh response: cache rows visible while pending; no official freshness claimed; no indicator alerts or analysis signal from pending; no stale plot after chart switch |
+| B4 replacement | Fresh response atomically replaces pending seed, exact validated rows; no duplicate bars; no old cached prefix retained without proof; no retro alerts |
+| B5 recovery | Anchor multi-page, exact pending, old cut, sparse/omitted rows, newer notices, scope retirement, malformed OHLCV, retry/backoff; no false completeness |
+| B6 source semantics | ETH/RTH, 1m/5m, rapid symbol/period changes, fallback promotion, history left-load, focus/restore, live price and candles; no provider mix or flicker |
+| B7 performance | Measure first request -> first painted history and -> verified seed, p50/p95 and sample counts (>=30 per comparable cold/warm scenario when feasible), wire call counts, UI frame delay. Compare same binary/config/anchor/session across modes; no extrapolation of 49x Hub historical read to desktop startup. Keep existing Hub 10/50ms SQLite, 20ms HTTP, 1ms push gates, no lowered CHAN gate. |
+| B8 native | macOS arm64 and Windows x64 real execution, isolated external Hub, no production routing/auth change; code CI/offscreen tests do not replace it |
+
+Use offline deterministic fixtures, literal wire JSON, negative controls and mutation tests; compile/vet/race and cross-platform gates per AGENTS.md. Batch CI, use Linux + Windows cross build where existing branch workflow supports it; native UI acceptance remains independent. No chart/Hub source code changed by this design commit.
+
+## Release boundary
+
+Existing evidence: 5m 4/4 clean restart hits with identical hashes, 0 history wire, mean 4.228ms on 5f38dbd; earlier 1m gap/crash/latest evidence belongs to those tested versions. Outstanding: prior invalid price WS failure not reproduced/root-caused, AuditDirtySeries=1, actual RTH live, actual reconnect historical revalidation, SOXS native invalid 5m, data storage authorization and native Windows. These remain blockers for broad production release. M5 development is permitted on isolated branches; no production promotion or automatic rollout. Do not repeat accepted history collection solely for development. Next implementation is M5.1 fresh-history contract and negative controls, BEFORE changing startup order.
