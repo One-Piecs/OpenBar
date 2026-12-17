@@ -125,7 +125,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					higher = chanListedHigherResult(listedPeer,symbol,session,higherInterval,asOf,old)
 					if higher.Status != "ready" {
 						ctx,cancel := context.WithTimeout(work,12*time.Second)
-						hb,err := listedFeed.Klines(ctx,symbol,higherInterval,asOf,1000)
+						hb,err := listedFeed.Klines(market.WithDemandReason(ctx,market.DemandChan),symbol,higherInterval,asOf,1000)
 						cancel()
 						if err != nil {
 							higher = chanHigher{Interval:higherInterval,Status:"error"}
@@ -137,7 +137,7 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					higher.Status = "insufficient"
 					higherIV, _ := intervalOf(higherInterval)
 					ctx, cancel := context.WithTimeout(work, 12*time.Second)
-					hb, err := feed.Klines(ctx, symbol, higherInterval, asOf, 1000)
+					hb, err := feed.Klines(market.WithDemandReason(ctx,market.DemandChan), symbol, higherInterval, asOf, 1000)
 					cancel()
 					if err != nil {
 						higher.Status = "error"

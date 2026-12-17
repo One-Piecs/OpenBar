@@ -23,7 +23,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		var source market.ChartSource
 		var verified bool
 		endpoint := &market.ChartEndpointScope{}
-		bars,source,verified,err=lb.ChartSeedWithStatus(endpoint.Context(ctx),sym,iv,func(reason string){f.marketDiagnostic.Store(&reason)})
+		bars,source,verified,err=lb.ChartSeedWithStatus(market.WithDemandReason(endpoint.Context(ctx),market.DemandChartSeed),sym,iv,func(reason string){f.marketDiagnostic.Store(&reason)})
 		if err==nil{
 			initialSource=f.beginMarketSourceAt(source,endpoint,lb.ChartVendorOHLCV(),!verified)
 			if source==market.ChartHub&&verified{f.marketDiagnostic.Store(nil)}
@@ -166,7 +166,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					a.publishCandlePreview(ctx,f,iv,p)
 					if market.MarketTraceEnabled(sym,iv){market.TraceMarket(market.MarketTraceRecord{Kind:"preview_received",Symbol:sym,Period:iv,Preview:&p})}
 				}},
-				Repair:func(){if ctx.Err()==nil{select{case f.recoverMarket<-struct{}{}:default:}}},
+				Repair:func(){if ctx.Err()==nil{f.noteDemandRecovery(market.DemandRepair)}},
 				Correction:func(rows []market.Bar){a.applyHubHistoryCorrections(ctx,f,sym,iv,rows)},
 				Integrity:func(n market.CandleIntegrityNotice){
 					epoch:=f.marketSource.Load()
@@ -209,10 +209,10 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				// The existing recovery loop checks both the vendor
 				// attestation and concurrent push watermark. Never merge
 				// a cached Hub ring as reconnect history.
-				select{case f.recoverMarket<-struct{}{}:default:}
+				f.noteDemandRecovery(market.DemandReconnect)
 				continue
 			}
-			got,err=lb.ChartKlinesAt(ctx,sym,iv,0,1000,sourceEpoch.source)
+			got,err=lb.ChartKlinesAt(market.WithDemandReason(ctx,market.DemandReconnect),sym,iv,0,1000,sourceEpoch.source)
 		}else{got,err=feed.Klines(ctx,sym,iv,0,1000)}
 		if err == nil && len(got) > 0 {
 			a.post(func() {

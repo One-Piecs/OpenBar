@@ -25,6 +25,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 	var lastWideEpoch *marketSourceEpoch
 	var lastWideAttempt time.Time
 	for {
+		reason:=market.DemandPeriodic
 		count := 200
 		lowPriority:=true
 		select {
@@ -59,9 +60,11 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			}
 			continue
 		case <-f.recoverMarket:
+			reason=market.DemandRecovery
 			count = 1000
 			lowPriority=false
 		case <-f.previewRecovery:
+			reason=market.DemandPreview
 			count = 5
 			lowPriority=false
 		}
@@ -74,6 +77,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 			(lastWideEpoch!=sourceEpoch||time.Since(lastWideAttempt)>=time.Minute){
 			lastWideEpoch,lastWideAttempt=sourceEpoch,time.Now()
 			count=200
+			reason=market.DemandPreviewEscalation
 		}
 		pendingSeed:=sourceEpoch.vendorSeedPending.Load()
 		if pendingSeed{
@@ -103,11 +107,11 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		var got []market.Bar
 		var err error
 		if pendingSeed {
-			got,err=requestFeed.FreshChartSeed(query,sym,iv,200)
+			got,err=requestFeed.FreshChartSeed(market.WithDemandReason(query,market.DemandPendingSeed),sym,iv,200)
 		}else if anchor>0 {
-			got,err=requestFeed.FreshKlinesTo(query,sym,iv,anchor)
+			got,err=requestFeed.FreshKlinesTo(market.WithDemandReason(query,market.DemandAnchor),sym,iv,anchor)
 		} else {
-			got,err=requestFeed.FreshKlines(query,sym,iv,count)
+			got,err=requestFeed.FreshKlines(market.WithDemandReason(query,reason),sym,iv,count)
 		}
 		cancel()
 		if err != nil || len(got) == 0 || ctx.Err() != nil {
@@ -173,7 +177,7 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 				if len(before)>0 && !marketRecoveryOverlaps(before,got) {
 					allConnected=false
 					if count<1000 && anchor==0 {
-						select { case f.recoverMarket<-struct{}{}:default: }
+						f.noteDemandRecovery(market.DemandDisjoint)
 					} else {
 						f.requireMarketAnchorAt(sourceEpoch,before[len(before)-1].T)
 						if a.cell==a.activeCell(){a.resetTradingChartContext()}
@@ -279,7 +283,7 @@ func (f *sharedFeed) requireMarketAnchorAt(epoch *marketSourceEpoch,anchor int64
 		old:=state.recoveryAnchor.Load()
 		if old!=0 && old<=anchor{return}
 		if state.recoveryAnchor.CompareAndSwap(old,anchor){
-			select {case f.recoverMarket<-struct{}{}:default:}
+			f.noteDemandRecovery(market.DemandAnchor)
 			return
 		}
 	}
