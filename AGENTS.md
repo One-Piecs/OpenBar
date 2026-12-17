@@ -35,11 +35,9 @@ cd work && go run ./cmd/pinecheck -markdown < issue.md
 # Sync third-party license bundle after touching work/go.mod
 go run tools/licenses.go
 
-# Release workflow (one-time setup installs mygo, go-winres, openbar-release)
-go run tools/release.go setup
-openbar-release changelog 0.12.14
-openbar-release cut 0.12.14 -mode local   # local parallel build + concurrent upload
-openbar-release cut 0.12.14 -mode tag     # tag push for GitHub Actions release
+# Fork release from release/fork (replace the base tag after each upstream merge)
+./tools/release.sh --base-ref v0.19.1 --dry-run
+./tools/release.sh --base-ref v0.19.1 --watch
 ```
 
 ## Non-Negotiable Repository Invariants
@@ -51,3 +49,5 @@ openbar-release cut 0.12.14 -mode tag     # tag push for GitHub Actions release
 5. **Licenses**: Any change to `work/go.mod` must run `go run tools/licenses.go` so `TestLicensesHaveEveryModule` stays green.
 6. **PR & Worktree Hygiene**: Keep one focused problem per PR. When solving multiple issues concurrently, use separate `git worktree` checkouts instead of stacking unrelated edits on `main`. Never commit scratch tests (`work/zz_*_test.go`) or `outputs/`.
 7. **Minimal Intrusion for Upstream Sync (Fork Policy)**: Keep future `upstream` merges low-conflict by isolating Fork features, UI forms, translations (`work/lang/en_<feature>.go`), and tests into dedicated new files. Only leave small 1–4 line early-return hooks or single-field struct embeds in upstream files — never wrap or re-indent existing upstream blocks, and audit `git diff --numstat` before finishing. See `docs/fork-minimal-intrusion.md`.
+8. **Fork Feature Inventory**: Every downstream feature addition, behavior change, or removal must update [FEATURES.fork.md](FEATURES.fork.md) in the same change, even when no release is planned. Record the behavior and key code locations. Update the merge-conflict notes if upstream integration points change. Refresh the baseline after merging upstream. Keep release notes in `CHANGELOG.fork.md`.
+9. **Fork Release Branch**: `release/fork` is the sole branch for formal Fork releases. Integrate approved feature changes, fixes, and upstream releases there before creating the Fork version tag and publishing. Use `tools/release.sh` or dispatch the Release workflow on `release/fork`. Use `--build-only` or CI artifacts for development builds. Keep `main` for upstream synchronization.

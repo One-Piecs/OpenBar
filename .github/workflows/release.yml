@@ -4,9 +4,6 @@ on:
   push:
     tags:
       - "v*.*.*.*"
-    branches:
-      - release/market-freeze-v015
-      - release/upstream-v017
   workflow_dispatch:
     inputs:
       base_ref:
@@ -33,26 +30,36 @@ on:
 permissions:
   contents: write
 
+env:
+  RELEASE_BRANCH: release/fork
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  validate:
-    if: github.ref_name == 'release/upstream-v017' && github.event_name == 'push'
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
   release:
     name: Build, sign, and release
-    needs: validate
-    if: ${{ always() && ((github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && !contains(github.event.head_commit.message, '[local-release]')) || (github.ref_name == 'release/market-freeze-v015' && contains(github.event.head_commit.message, '[freeze-release]'))) && github.ref_name != 'release/upstream-v017' && needs.validate.result == 'skipped' || (github.ref_name == 'release/upstream-v017' && github.event_name == 'push' && contains(github.event.head_commit.message, '[upstream-release]') && needs.validate.result == 'success')) }}
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[local-release]')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Verify Fork release branch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != "refs/heads/${RELEASE_BRANCH}" ]; then
+              echo "::error::Dispatch releases from ${RELEASE_BRANCH}."
+              exit 1
+            fi
+          elif ! git merge-base --is-ancestor HEAD "refs/remotes/origin/${RELEASE_BRANCH}"; then
+            echo "::error::Release tags must point to a commit on ${RELEASE_BRANCH}."
+            exit 1
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -73,9 +80,8 @@ jobs:
       - name: Resolve version and release notes
         id: meta
         env:
-          EVENT_NAME: ${{ (github.ref_name == 'release/market-freeze-v015' || github.ref_name == 'release/upstream-v017') && 'workflow_dispatch' || github.event_name }}
           REF_NAME: ${{ github.ref_name }}
-          BASE_REF: ${{ github.ref_name == 'release/upstream-v017' && 'release/upstream-v017' || inputs.base_ref || 'main' }}
+          BASE_REF: ${{ inputs.base_ref || 'main' }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_SKIP_TESTS: ${{ inputs.skip_tests }}
@@ -83,13 +89,10 @@ jobs:
           set -euo pipefail
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
 
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            BASE_REF="${BASE_REF:-main}"
-            if ! git rev-parse --verify "origin/${BASE_REF}" >/dev/null 2>&1; then
-              git fetch origin "${BASE_REF}"
-            fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            git fetch -- origin "$BASE_REF"
             BASE_VERSION="$(
-              git show "origin/${BASE_REF}:work/mygo.json" | python3 -c '
+              git show FETCH_HEAD:work/mygo.json | python3 -c '
           import json, sys
           v = str(json.load(sys.stdin).get("version", "")).strip()
           if not v:
@@ -97,11 +100,6 @@ jobs:
           print(v)
           '
             )"
-            # A previously published integration branch contains a timestamped
-            # version. Continue from its upstream three-component base.
-            if [ "$BASE_REF" = "release/upstream-v017" ]; then
-              BASE_VERSION="$(printf '%s' "$BASE_VERSION" | cut -d. -f1-3)"
-            fi
             TIMESTAMP="$(TZ=Asia/Shanghai date '+%Y%m%d%H%M')"
             VERSION="${INPUT_VERSION:-${BASE_VERSION}.${TIMESTAMP}}"
             TAG="v${VERSION}"
@@ -404,7 +402,7 @@ jobs:
           git add work/mygo.json CHANGELOG.fork.md
           git commit -m "Release ${TAG}"
           git tag -a "${TAG}" -m "OpenBar ${TAG}"
-          git push origin "HEAD:${GITHUB_REF_NAME}" "${TAG}"
+          git push --atomic origin "HEAD:refs/heads/${RELEASE_BRANCH}" "${TAG}"
 
       - name: Create and publish GitHub Release
         env:

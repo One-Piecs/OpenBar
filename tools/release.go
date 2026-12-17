@@ -46,6 +46,7 @@ const (
 	winresVersion    = "v0.3.3"
 	defaultKeyRel    = "Library/Application Support/mygo/update-keys/Candle/mygo-update.key"
 	defaultRepo      = "margbug01/OpenBar"
+	forkRepo         = "One-Piecs/OpenBar"
 	defaultPlatforms = "darwin/arm64,windows/amd64"
 )
 
@@ -677,6 +678,9 @@ func cmdUpload(args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Updates.GitHub == forkRepo {
+		return errors.New("Fork releases use tools/release.sh from release/fork")
+	}
 	ver := cfg.Version
 	tag := "v" + ver
 	repo := cfg.Updates.GitHub
@@ -797,6 +801,13 @@ func cmdCut(args []string) error {
 	if *mode != "local" && *mode != "tag" {
 		return fmt.Errorf("invalid -mode %q (want local or tag)", *mode)
 	}
+	cfg, err := loadMyGoConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.Updates.GitHub == forkRepo {
+		return errors.New("Fork releases use tools/release.sh from release/fork")
+	}
 
 	t0 := time.Now()
 	cl, err := os.ReadFile("CHANGELOG.md")
@@ -857,7 +868,6 @@ func cmdCut(args []string) error {
 	}
 
 	if *mode == "tag" {
-		cfg, _ := loadMyGoConfig()
 		fmt.Printf("pushed %s in %s; track GitHub Actions at https://github.com/%s/actions\n",
 			tag, time.Since(t0).Round(time.Millisecond), cfg.Updates.GitHub)
 		return nil

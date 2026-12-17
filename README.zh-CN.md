@@ -385,33 +385,16 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 
 ### 发版流程
 
-使用 [`tools/release.go`](tools/release.go) 自动完成版本同步、Windows `.syso` 与 `Candle.exe` 转接程序构建、双平台并行 `mygo build`、DMG/ZIP 打包和并发上传：
+Fork 正式版统一从 `release/fork` 打标签并发布。先将已验证的功能、修复和上游版本合入该分支，并更新 [`FEATURES.fork.md`](FEATURES.fork.md) 和 [`CHANGELOG.fork.md`](CHANGELOG.fork.md) 的未发布说明。如果修改了 `work/go.mod`，先运行 `go run tools/licenses.go` 同步许可证。
 
-1. **一次性预装工具**（装进 `GOBIN`，省去每次 `go run` 编译开销）：
+在仓库根目录预检并发布，使用本次合入的上游版本作为基线。
 
-   ```sh
-   go run tools/release.go setup
-   ```
+```sh
+./tools/release.sh --base-ref v0.19.1 --dry-run
+./tools/release.sh --base-ref v0.19.1 --watch
+```
 
-2. 若改动了 `work/go.mod`，先在根目录运行 `go run tools/licenses.go` 同步 `licenses/`。
-3. 生成或编辑 [`CHANGELOG.md`](CHANGELOG.md) 顶部的 `## <版本>` 说明：
-
-   ```sh
-   openbar-release changelog 0.19.1
-   ```
-
-4. 一键测试、改版本号、提交打 tag 并发布：
-
-   ```sh
-   # 本机全并行签名构建 + 并发上传（私钥不出本机）
-   openbar-release cut 0.19.1 -mode local
-
-   # 或仅推送 tag，由 GitHub Actions (.github/workflows/release.yml) 双端并行构建发布
-   # （需先在仓库 Secrets 配置 MYGO_UPDATER_PRIVATE_KEY）
-   openbar-release cut 0.19.1 -mode tag
-   ```
-
-分步调用同样支持：`openbar-release bump <版本>`、`openbar-release build`、`openbar-release upload -publish`。私钥默认读取 `$HOME/Library/Application Support/mygo/update-keys/Candle/mygo-update.key`（权限 600，绝不提交到仓库），也可通过 `MYGO_UPDATER_PRIVATE_KEY` 传入；公钥配置在 `work/mygo.json` 的 `updates.publicKey`。
+GitHub Actions 使用仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名构建。开发分支可用 `--build-only` 在本地生成测试包。
 
 ### 官网维护
 

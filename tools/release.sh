@@ -2,6 +2,7 @@
 set -euo pipefail
 
 REPO="One-Piecs/OpenBar"
+RELEASE_BRANCH="release/fork"
 DEFAULT_KEY_FILE="$HOME/Library/Application Support/mygo/update-keys/OpenBar-fork/mygo-update.key"
 
 BASE_REF="main"
@@ -24,6 +25,7 @@ Usage: tools/release.sh [options]
 Default mode triggers a GitHub Actions release build (.github/workflows/release.yml)
 without building binaries locally: computes <upstream-version>.<YYYYMMDDHHMM>,
 updates work/mygo.json and CHANGELOG.fork.md, commits, tags v<version>, and pushes.
+Releases must run from release/fork. Use --build-only on development branches.
 
 Local mode (--local or --build-only) builds and packages signed macOS (darwin/arm64)
 and Windows (windows/amd64) artifacts on this machine (produces .dmg on macOS or .zip
@@ -108,8 +110,8 @@ ROOT_DIR="$(git rev-parse --show-toplevel)"
 cd "$ROOT_DIR"
 
 BRANCH="$(git branch --show-current)"
-if [ "$DRY_RUN" = false ] && [ "$BUILD_ONLY" = false ] && [ -z "$BRANCH" ]; then
-  echo "Error: detached HEAD is not supported when tagging/pushing a release." >&2
+if [ "$BUILD_ONLY" = false ] && [ "$BRANCH" != "$RELEASE_BRANCH" ]; then
+  echo "Error: Fork releases require ${RELEASE_BRANCH} (current: ${BRANCH:-<detached>})." >&2
   exit 1
 fi
 
@@ -223,7 +225,9 @@ if not "\n".join(notes_lines).strip():
 PY
 
 if [ "$DRY_RUN" = true ]; then
-  if [ "$LOCAL" = true ]; then
+  if [ "$BUILD_ONLY" = true ]; then
+    echo "==> Dry run OK: ready to build local artifacts."
+  elif [ "$LOCAL" = true ]; then
     echo "==> Dry run OK (local mode): ready to build locally, update work/mygo.json + CHANGELOG.fork.md, tag ${TAG}, and upload."
   else
     echo "==> Dry run OK: ready to update work/mygo.json + CHANGELOG.fork.md, tag ${TAG}, and push to trigger GitHub Actions."
@@ -317,7 +321,7 @@ if [ "$LOCAL" = false ]; then
   git add work/mygo.json CHANGELOG.fork.md
   git commit -m "Release ${TAG}"
   git tag -a "${TAG}" -m "OpenBar ${TAG}"
-  git push origin "${BRANCH}" "${TAG}"
+  git push --atomic origin "${BRANCH}" "${TAG}"
 
   HEAD_SHA="$(git rev-parse HEAD)"
   echo "==> Pushed tag ${TAG}. GitHub Actions will test, build, sign, and publish the release:"
@@ -483,7 +487,7 @@ echo "==> Committing ${TAG} metadata and pushing branch + tag (local release)...
 git add work/mygo.json CHANGELOG.fork.md
 git commit -m "Release ${TAG} [local-release]"
 git tag -a "${TAG}" -m "OpenBar ${TAG}"
-git push origin "${BRANCH}" "${TAG}"
+git push --atomic origin "${BRANCH}" "${TAG}"
 
 echo "==> Creating draft GitHub Release ${TAG}..."
 gh release create "${TAG}" --repo "${REPO}" --draft --verify-tag --title "OpenBar ${TAG}" --notes-file "${NOTES_FILE}"

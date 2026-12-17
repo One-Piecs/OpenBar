@@ -1,52 +1,39 @@
 # Fork 新增功能与上游差异基线 (`FEATURES.fork.md`)
 
-本文件按功能域与代码落点维护当前 fork 仓库（`One-Piecs/OpenBar`）相对上游仓库（`margbug01/OpenBar`）的全部新增功能、改动的上游文件及后续合并冲突处理策略。
+本文件按功能域与代码落点维护当前 fork 仓库（`One-Piecs/OpenBar`）相对上游仓库（`margbug01/OpenBar`）的主要功能差异与合并维护要点。完整文件差异以 Git 对比为准。
 
 - 按**版本时间线**记录的发版说明见 [CHANGELOG.fork.md](CHANGELOG.fork.md)。
-- 以后每次新增/调整 Fork 功能，或合并上游分支后，均应同步更新本文件；单独使用 `FEATURES.fork.md` 文件名（而非改动上游 `README` / `CHANGELOG.md` 的大段篇幅）可避免与上游合并时产生文档冲突。
-
-## 2026-12-10 CHAN/WAVE 架构冻结补充
-
-当前发布线为 `release/upstream-v017`，上游共同祖先为 `892bbe062c1274bc5d735a041c7a58cdbb030ace`（v0.17.0）。本次冻结候选 `a2ff018` 已通过自动化及用户实机验收；内嵌 Hub 为 v2.3.6。下方原有元数据为 2026-12-06 的历史记录，不代表当前发布线。
-
-- 新增独立 `work/chanlun/`、`work/analysis/`、`work/confluence/`，保留 `work/wave/`、`work/pine/`、`work/market/` 原有算法源码。
-- CHAN 状态按需分配，统一结构及交易计划类型，统一 Replay 代际；图表绘制、配置、持久化、行情时钟与异步调度仍由应用层适配。
-- 以后合并上游时优先保持这些包的单向依赖和现有轻量接入点；通过 `TestEngineImportBoundaries`、现有行情/WAVE/Pine 门禁和重构基准验证。
-- 具体变更、性能实测、人工验收与局限见 [CHAN/WAVE 冻结验收](docs/chan-wave-refactor-acceptance.md)。
-
-## 2026-12-10 CHAN 功能冻结与发布前核验
-
-冻结源码 `500e6233f1c243da3ea2ce9d4a99c4ffdc687a68`，正式发布基线 `f007a136`（v0.17.0.202612102050），21个提交，74个文件，+3817/-120（包含测试、工具、翻译及文档）。本次冻结的上游共同祖先仍为 `892bbe0`；核验时上游 main 已前进至 `cb0160d`（13个新增提交），不纳入已验收版本。
-
-- CHAN 新增功能集中于 `work/chan*`、`work/chanlun/`；独立停靠由 `work/analysis_dock.go` 与既有 CHAN/WAVE 面板适配。工具菜单复用原有开关，未增加通用菜单框架。
-- 原有通用接入文件 app.go、view.go、layout.go、settings.go、analysis_replay.go、topbar.go 合计 +22/-10。market_chan.go +3/-3 是分析适配；`work/market/`、`work/wave/`、`work/pine/`、Go 依赖清单无变化。
-- 后续上游同步应单独评估 app.go、view.go、settings.go、lang/en.go 等重合文件以及 Bitget、新交易界面及指标拖拽对冻结行为的影响；不得把本次实机通过直接继承给未验收的上游合并。
-- 兼容与数据限制、Linux 微基准、实机确认范围、发布门禁见 [CHAN 功能冻结验收](docs/chan-signals-acceptance.md)。
+- 下游 Fork 新增、调整或移除功能时，在同一个变更中更新本文件，无需等到发版。合并上游后，同步核对功能差异并刷新基线。
 
 ## 当前基线元数据
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游仓库与参考分支 | `upstream/main`（`margbug01/OpenBar`） |
-| 共同祖先基线（Merge Base） | `2c8d67b`（`v0.13.0`） |
-| 当前 Fork 分支与版本 | `feat/chan-chart-overlay`，`v0.13.0.202612062050`（`ee9d9ae`） |
-| 差异规模（不含 `licenses/`、`go.sum`） | 共 `84` 个文件（`35` 个新增 + `49` 个修改，`+13,077 / -335`） |
-| 第三方许可证同步 | `licenses/` 下新增 `22` 个许可证文件、更新 `licenses/README.txt` |
-| 最后校准日期 | `2026-12-06` |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.19.1`（`f40e880`） |
+| 当前正式发布分支 | `release/fork` |
+| 已发布的对照基线 | [v0.19.1.202612171648](https://github.com/One-Piecs/OpenBar/releases/tag/v0.19.1.202612171648)（`bc18172`，从原发布分支 `feat/stock-detail` 构建） |
+| 合并提交 | `f4d20b4`，本地及 Fork 远端 `main` 当次快进到 `f40e880` |
+| 发布标签间差异（不含 `licenses/` 和 `work/go.sum`） | 405 个文件（315 个新增、90 个修改，+65,642 / -781） |
+| 内嵌 Longbridge Hub | `v2.3.7`，依赖与许可证清单均已核对 |
+| 最后校准日期 | 2026-12-17 |
+
+市场热力图、固定范围成交量分布、Binance 现货秒级 K 线及巴西市场来自上游 v0.19.1。Fork 负责这些功能与自有行情路由和图表行为的兼容。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.19.1)
+
+合并后验证通过 78 项定向测试、2484 项全量离线测试、8 组 Wave 黄金样本及 macOS / Windows `go vet`。正式构建通过 Linux 全量测试、双平台签名和更新清单校验。[发布流水线](https://github.com/One-Piecs/OpenBar/actions/runs/50013956453)
 
 ---
 
 ## 一、与上游快速对比命令
 
-在仓库根目录运行以下命令，可随时校验本文件与真实代码差异是否漂移：
+在仓库根目录按已发布标签重现基线统计。核对当前工作分支时，将 `fork_version` 换成 `HEAD`。
 
 ```sh
-git fetch upstream
-git merge-base upstream/main HEAD
-git diff --name-status upstream/main..HEAD -- ':!licenses/' ':!work/go.sum'
-git diff --stat upstream/main..HEAD -- ':!licenses/' ':!work/go.sum'
-# 仅列出修改了上游已有文件的集合（合并上游时的潜在冲突面）
-git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!work/go.sum'
+upstream_version=v0.19.1
+fork_version=v0.19.1.202612171648
+git merge-base "$upstream_version" "$fork_version"
+git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
+git diff --shortstat "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
+git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
 ```
 
 ---
@@ -58,7 +45,7 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 - **三级路由与优先级**：美股、A 股、港股的行情、K 线与实时流按严格优先级选择数据源，高优先级健康时自动停用低优先级（尤其是自动关闭内嵌 Hub 实例，避免同一长桥账号占用重复 WebSocket 长连接）：
   1. **本地服务**：环境变量 `OPENBAR_LONGBRIDGE_HUB_URL`（或默认 `http://127.0.0.1:44130`）+ `OPENBAR_LONGBRIDGE_HUB_TOKEN`（或 `~/.config/longbridge-hub/hub.local.env`）。
   2. **手工配置**：`settings.json` 中的 `HubURL` / `HubToken`。
-  3. **内嵌 OAuth Longbridge Hub**：应用内集成 `github.com/One-Piecs/longbridge-hub/v2`（当前 `v2.2.1`），无需单独运行外部守护进程。
+  3. **内嵌 OAuth Longbridge Hub**：应用内集成 `github.com/One-Piecs/longbridge-hub/v2`（当前 `v2.3.7`），无需单独运行外部守护进程。
   4. **回落原源**：不可用或关闭总开关时自动回落现有数据源（Yahoo / 东方财富 / 腾讯）并定期探测恢复。
 - **「设置 › 数据源」面板扩展**：支持 Longbridge Hub 总开关（`HubOff`）、手工地址与 Token、内嵌开关（`HubEmbeddedOff`）与上游区域选择（Global / CN，`HubRegion`）、一键 OAuth 2.0 网页授权/退出登录、连通性测试及实时市场权限/行情包展示卡片。
 - **美股扩展时段与夜盘**：
@@ -74,19 +61,21 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
   - `work/session_draw.go`、`work/session_draw_test.go`
 - **涉及的上游文件**：`work/alerts.go`、`work/app.go`、`work/bundle.go`、`work/charttypes.go`、`work/dayopen.go`、`work/draw.go`、`work/extended.go`、`work/main.go`、`work/market/binance.go`、`work/market/exchange.go`、`work/market/market.go`、`work/market/yahoo.go`、`work/replay_steps.go`、`work/settings.go`、`work/settings_view.go`、`work/view.go`、`work/wave/calendar.go`
 
-### 2. 个股详情「行情 | 资讯」与长桥资讯流
+### 2. 个股详情、财务分析与长桥资讯流
 
-- **详情主 Tab 与延迟加载**：当启用 Longbridge Hub 且标的受支持时，右侧商品详情显示下划线主 Tab「行情 | 资讯」；默认停留在「行情」零请求，切换至「资讯」后按需调用 Hub `/v1/news`。
+- **个股详情**：美股、港股和 A 股详情展示关键统计、EPS、股利、年度与季度财务报表、区间表现、季节性及分析师评级，并在数据可用时展示期权和社区信息。优先使用 Hub `/v1/stock-detail`，兼容旧 Hub 的 `/v1/static` 与 `/v1/calc-indexes`。
+- **资讯按需加载**：切换至「资讯」后调用 Hub `/v1/news`；行情页可展示缓存资讯摘要。报价变化时仅更新分析师目标价涨跌幅，保留财务页签的点击状态。
 - **缓存、刷新与降级提示**：支持 3 分钟本地缓存（`newsFreshTTL`）、手动刷新按钮（`refresh=1`），并在连接旧版 Hub 返回 `404` 时展示友好的升级提示（不中断其余 Hub 行情路由）。
-- **语言联动与链接本地化**：自动按当前界面语言（中文 / 英文）请求 `zh-CN` 或 `en` 资讯流，并在点击跳转外链前重写 `longbridge.cn` / `longbridge.com` / `longportapp.cn` / `longportapp.com` 的语言路径前缀，避免英文环境/中文环境错位打开。
+- **语言联动与链接本地化**：自动按界面语言请求资讯。打开外链时将长桥 `.cn` 域名归一为 `.com`，并匹配语言路径。
 - **快讯空标题回退与发布时间排序**：针对长桥快讯 `title` 为空、正文位于 `description` 的情况，按 `Title` -> 折叠空白后的 `Description` -> `URL` 顺序展示标题（悬停显示摘要 tooltip），并在加载时按 `PublishedAt` 稳定倒序排列（最新在前，缺失或非正时间戳置后）。
-- **详情区布局优化**：详情内容支持 `ui.Scroll` 滚动（放宽 `detailMaxH` 上限至 `4000`），将「昨收 / 成交量」摘要卡片置顶于缠论卡片上方。
-- **新增文件**：`work/news.go`、`work/news_test.go`
+- **详情区布局优化**：详情可滚动，顶部展示行情摘要。
+- **关键文件**：`work/news.go`、`work/stock_detail.go`、`work/stock_detail_test.go`
 - **涉及的上游文件**：`work/app.go`、`work/main.go`、`work/market/longbridge.go`、`work/watchlist.go`、`work/lang/en.go`
 
 ### 3. 缠论结构指标、走势预判与冻结交易方案
 
-- **「缠论结构」趋势指标（`chanIndicator`）**：
+- **「缠论结构」趋势指标（`chan_pine`）**：
+  - 与上游 Pine 指标 `chan` 并存。旧 Fork 配置会一次性迁移到 `chan_pine`。
   - 实现 K 线包含处理、顶底分型、新笔/老笔切换、线段、两级中枢（编号 + ZG/ZD，窄图自动降级仅显编号）及类三买卖候选。
   - 严格只基于已收盘 K 线计算（回放仅消费当前进度内数据），在砖形图等非原始时间轴图表下自动隐藏结构线避免错位。
 - **多维度走势预判引擎**：
@@ -94,44 +83,52 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
   - 针对 `BTCUSDT` / `ETHUSDT` 增加币安现货 1 分钟突破资金流验证（`work/market/spot_flow.go`）。
 - **冻结方案快照与持久化**：
   - 按已收盘 K 线生成并冻结预判快照（`chanForecastSnapshot`）及交易计划（`chanPlan`），后续仅由新收盘 K 线推进触发/止损/止盈与归档状态，每个方向保留最近 `20` 条历史记录；若历史 K 线修正或断档则明确标记失效。回放与实盘计划相互隔离并持久化。
-- **图上内联控制与右栏自动避让**：
+- **图表控制、价位标注与独立面板**：
   - 图表右上角提供「价位」标注开关、缠论「预判 | 计划」及「做多 | 做空」快捷切换。
-  - 右侧详情将缠论卡片收敛为「行情」页内的次级「预判 | 计划」切换，右侧图上价位卡片自动检测 VPVR 与模拟交易/回放持仓标牌边界，并在窄图时适当压缩 VPVR 或上下/向左错位避让。
+  - 缠论价位面板可独立停靠在右侧或底部，包含总览、结构、跟踪和研究。预判及计划价位锚定生成 K 线，状态标签与右侧价签对齐，空间不足时避让图表控件。与其他 Pine 指标重叠时并排错开，VPVR 按配置宽度绘制。
+  - 行情刷新保留图表按钮，缠论及波浪面板在按钮按住期间延后重建控件。
 - **新增文件**：
   - 核心实现（13 个）：`work/chan_assessment.go`、`work/chan_breakout.go`、`work/chan_calibration.go`、`work/chan_confluence.go`、`work/chan_detail_view.go`、`work/chan_draw.go`、`work/chan_forecast.go`、`work/chan_forecast_snapshot.go`、`work/chan_plan.go`、`work/chan_plan_draw.go`、`work/chan_plan_store.go`、`work/chan_regime.go`、`work/chan_structure.go`
   - 资金流辅模块（2 个）：`work/market/spot_flow.go`、`work/market/spot_flow_test.go`
   - 缠论专项测试（8 个）：`work/chan_assessment_test.go`、`work/chan_charttypes_test.go`、`work/chan_confluence_test.go`、`work/chan_forecast_snapshot_test.go`、`work/chan_forecast_test.go`、`work/chan_plan_test.go`、`work/chan_structure_test.go`、`work/chan_vpvr_layout_test.go`
 - **涉及的上游文件**：`work/app.go`、`work/cell.go`、`work/indicator.go`、`work/pane.go`、`work/view.go`、`work/vpvr.go`、`work/watchlist.go`、`work/replay_trade.go`、`work/lang/en.go`
 
-### 4. 触控板双指捏合缩放（主图 & 日内分时弹窗）
+### 4. 波浪工作台与 Longbridge 模拟盘
 
-- **主图表与价格轴**：在 `chartInput` 中接入 `ui.InputZoom` 事件（经 `validZoomScale` 校验缩放因子），支持双指捏合缩放 K 线间距及手动坐标模式下缩放价格轴（`work/view.go`）。
-- **日线日内分时弹窗**：在 `intradayWheel` 中接入 `ui.InputZoom`，按 `intradayPinchStep = 0.15` 累计对数缩放幅度，实现双指张开/捏合增减展示天数（`work/intraday.go`）。
+- **波浪工作台**：Wave / AutoFib 结构分析提供独立停靠面板，涵盖总览、结构、推演和跟踪，并展示历史覆盖与受限状态。主要入口为 `work/wave_dock.go` 和 `work/wave_workspace_view.go`。
+- **Longbridge 模拟盘**：通过交易所 API 接入美股、港股、A 股的手工交易及 Pine 做多策略。支持独立 OAuth 和 API Key 登录，模拟盘模式拦截 `us_` 美区账户凭据。行情 Hub 和交易账户分别配置。主要入口为 `work/longbridge_trading.go` 和 `work/trading/longbridge.go`。
 
-### 5. 跨平台体验与局部稳定性补丁（上游若已修复可收敛）
+### 5. 触控板双指捏合缩放（主图与日内分时弹窗）
 
+- **主图表与价格轴**：上游已支持随指针捏合缩放。Fork 兼容主图手动价格轴、副图及回放选点边界（`work/view.go`）。
+- **日线日内分时弹窗**：`intradayPinch` 累计捏合量，按步调整展示天数（`work/intraday.go`）。
+
+### 6. 跨平台体验与局部稳定性补丁（上游若已修复可收敛）
+
+- **双均线金叉、死叉告警**：添加双均线交叉策略后，可分别选择金叉、死叉作为告警条件，支持仅一次或每次触发。只在 K 线收盘确认后触发，保留原有条件顺序与自定义消息。见 `work/indicators/strat_ma_cross.pine`、`work/alerts_target_message.go` 和 `work/ema_cross_alert_test.go`。
 - **模拟交易满仓反向平仓挂单**：在 `paperAccount.place` 中当下单方向与持仓相反时直接使用持仓数量 `a.Pos.Qty`，避免 x86_64/Linux 下剩余可用资金浮点舍入为 0 导致限价/触发平仓单被拒（`work/paper.go`、`work/paper_test.go`）。
 - **窄屏工具栏与回放控制栏紧凑适配**：调小顶部对比按钮边距与窄屏回放控件字号/内边距，适配 Linux/英文界面下 960px 宽度的显示边界（`work/topbar.go`、`work/replay.go`、`work/replay_steps.go`、`work/replay_trade.go`）。
 - **应用生命周期与外链**：在 `main.go` 注册 `mygo.App.OnQuit(func() { a.close() })` 优雅关闭 Hub 资源，并注入 `mygo.Shell.OpenExternal`（`work/main.go`）。
 
-### 6. Fork 发布流水线、更新源与第三方许可证
+### 7. Fork 发布流水线、更新源与第三方许可证
 
 - **独立发布标识与更新通道**：`work/mygo.json` 切换到 `One-Piecs/OpenBar` 仓库、独立 Ed25519 更新公钥、`CHANGELOG.fork.md` 更新日志，以及四段版本号 `<upstream>.<YYYYMMDDHHMM>`；`work/update.go` 中的「关于 / Release 页面」指向 fork 仓库。
 - **自动化发布脚本与 CI**：
-  - 新增 `tools/release.sh`（默认写入四段版本号、校验 `CHANGELOG.fork.md`、打 `v*.*.*.*` tag 并推送触发 GitHub Actions；也支持 `--local` / `--build-only`）、`tools/build-local.sh`、`tools/ci-build-platforms.sh`（独立工作目录并行编译 MyGo 目标）。
-  - 改写 `.github/workflows/release.yml`：支持 `v*.*.*.*` tag 触发、单 runner 安装工具链并并行构建签名 macOS（`darwin/arm64`）与 Windows（`windows/amd64`）产物、校验更新清单及自动发布。
+  - Fork 正式版统一从 `release/fork` 打版本标签并发布。功能和修复先汇入该分支，`main` 用于同步上游。
+  - `tools/release.sh` 在发版预检和打标签前校验当前分支，生成四段版本号并同步推送分支和标签。开发分支可用 `--build-only` 生成本地产物。`tools/release.go` 的发布命令仅用于上游流程。
+  - `.github/workflows/release.yml` 校验手动发布分支和标签的提交归属，并构建签名 macOS（`darwin/arm64`）及 Windows（`windows/amd64`）产物、校验更新清单。
 - **第三方许可证收集**：`tools/licenses.go` 对缺失独立许可证文件的 `github.com/longbridge/*` 子模块复用 `openapi-go` 许可证，并同步 `licenses/` 打包资源。
 - **文档同步**：`README.md` 与 `README.zh-CN.md` 补充 Longbridge Hub、美股夜盘与缠论结构说明；`.github/PULL_REQUEST_TEMPLATE.md` 仅 1 处行尾空白差异。
 
-### 7. 双语国际化同步
+### 8. 双语国际化同步
 
-- **`work/lang/en.go`**：同步补充 Longbridge Hub 设置、市场行情包、资讯与错误信息、缠论指标/预判/方案/结构标签的完整英文翻译，保证 `go test ./lang` 与 `TestEnglishShowsNoChinese` 全绿。
+- 新增 Fork 词条优先放入 `work/lang/en_<feature>.go`，合并时复用上游已有词条。执行 `go test ./lang` 和 `TestEnglishShowsNoChinese` 验证。
 
 ---
 
 ## 三、修改的上游文件与合并冲突对照表
 
-以下列出相对 `upstream/main`（`2c8d67b`）所有被修改的 `49` 个上游文件，便于合并上游时快速决策：
+下表列出重点合并接入点。完整的上游文件差异可用第一节中的 `--diff-filter=M` 命令查询。
 
 ### A. 永久 Fork 独立配置（合并时一律保留本分支定义）
 
@@ -139,10 +136,10 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 | :--- | :--- | :--- |
 | `work/mygo.json` | `One-Piecs/OpenBar` 更新仓库、公钥、四段版本号、`../CHANGELOG.fork.md` | 保留 Fork 的 `updates` 与当前版本号结构；仅参考上游新增资产或配置项 |
 | `work/update.go` | GitHub 主页与 Release 页 URL 改为 `One-Piecs/OpenBar` | 保留 Fork URL；合并上游更新器逻辑改动 |
-| `.github/workflows/release.yml` | Fork 自动发布 workflow（`v*.*.*.*`、签名构建与清单校验） | 保留 Fork workflow；关注上游新增依赖/构建步骤 |
+| `.github/workflows/release.yml`、`tools/release.sh`、`tools/release.go` | Fork 发布分支校验、签名构建与清单校验 | 保留 `release/fork` 发布约束并同步上游构建依赖 |
 | `tools/licenses.go` | `github.com/longbridge/*` 许可证回退查找逻辑 | 保留补丁并确认每次改 `work/go.mod` 后重跑 `go run tools/licenses.go` |
-| `work/go.mod` / `work/go.sum` | 引入 `github.com/One-Piecs/longbridge-hub/v2 v2.2.1` 及长桥 SDK/依赖 | 合并上游新依赖后执行 `go mod tidy` 与 `go run tools/licenses.go` |
-| `licenses/README.txt` | 第三方许可证汇总清单（`25` 个模块） | 无需手改，由 `go run tools/licenses.go` 重新生成 |
+| `work/go.mod` / `work/go.sum` | 引入 `github.com/One-Piecs/longbridge-hub/v2 v2.3.7` 及长桥 SDK/依赖 | 合并上游新依赖后执行 `go mod tidy` 与 `go run tools/licenses.go` |
+| `licenses/README.txt` | 第三方许可证汇总清单 | 无需手改，由 `go run tools/licenses.go` 重新生成 |
 | `README.md` / `README.zh-CN.md` | 补充 Longbridge Hub 数据源、夜盘与缠论说明 | 吸收上游新特性文档段落，保留 Fork 功能段落 |
 | `.github/PULL_REQUEST_TEMPLATE.md` | 仅移除 `- ` 末尾 1 个空格 | 若合并冲突直接采用上游即可 |
 
@@ -150,7 +147,8 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 
 | 文件 | 归属功能域 | 改动摘要 |
 | :--- | :--- | :--- |
-| `work/alerts.go` | Hub/行情 | `quotedSymbols` 自动包含当前活跃图表标的 |
+| `work/alerts.go` | Hub/行情与告警 | 自动包含当前活跃图表标的。即时刷新告警方向、频率，并在切换策略条件时保留自定义消息 |
+| `work/indicators/strat_ma_cross.pine` | 双均线交叉告警 | 保留金叉、死叉条件的顺序与收盘确认 |
 | `work/app.go` | Hub + 资讯 + 缠论 | Hub 配置同步、数据源路由优先、关闭清理、`news` 状态、实时扩展行情同步、图元联动 |
 | `work/bundle.go` | Hub | 配置同步隔离（`machineOwn` 排除 Hub 字段）、替换前取消 Hub 检测/OAuth |
 | `work/cell.go` | 缠论 | 图表单元状态（`chanShort`、`chanShowPlan`、`chanForecastPick`/`Gen`） |
@@ -158,7 +156,7 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 | `work/dayopen.go` | Hub/基准 | `change` 增加 `q.Open > 0 && q.Last > 0` 有效判断 |
 | `work/draw.go` | Hub/夜盘 | 启用显式 `Session` 分段时调用 `drawSessionBands` |
 | `work/extended.go` | Hub/夜盘 | 新增 `SessionOvernight` 夜盘颜色/文案，扩展时段优先走 `feedOf` |
-| `work/indicator.go` | 缠论 | 注册 `chanIndicator`，`series` 挂载结构/预判/计划/校准缓存 |
+| `work/indicator.go` | 缠论 | 注册 Fork 指标 `chan_pine`，`series` 按需挂载结构、预判、计划及校准缓存 |
 | `work/lang/en.go` | 双语 | 全量新增功能的英文翻译词条 |
 | `work/main.go` | Hub + 资讯 | 注册 `OnQuit` 关闭资源，注入 `openExternal` |
 | `work/market/binance.go` | Hub/夜盘 | `Ticker` 增加可选 `Ext` / `ExtKnown` 实时扩展时段报价字段 |
@@ -168,31 +166,31 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
 | `work/pane.go` | 缠论 | 叠加层范围、数据新鲜度及预判/计划绘制入口 |
 | `work/settings.go` | Hub/夜盘 | `StocksETH` 默认 `true`；新增 `HubOff`/`URL`/`Token`/`EmbeddedOff`/`Region` |
 | `work/settings_view.go` | Hub | 「设置 › 数据源」Hub 配置项、OAuth 授权按钮与账户权限卡片 |
-| `work/view.go` | 缠论 + 捏合 + 基准 | 放宽 `detailMaxH`、现价涨跌幅口径、23/5 ETH 文案、缠论浮层开关、`InputZoom` 捏合缩放 |
-| `work/vpvr.go` | 缠论 | 绘制 VPVR 时调用 `chanVPVRWidth` 自动避让缠论价位卡片 |
-| `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域、行情/资讯 Tab 切换、统计摘要置顶及缠论详情卡片入口 |
+| `work/view.go` | 缠论 + 捏合 + 基准 | 接入缠论图表按钮、独立分析面板及捏合处理，合并时保留按钮点击回归 |
+| `work/vpvr.go` | 缠论 | 保留可见 K 线取样和柱宽上限，复用上游固定范围成交量分布的绘制逻辑 |
+| `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域及行情、资讯页签，接入独立个股详情内容 |
 | `work/wave/calendar.go` | Hub/夜盘 + 波浪 | 美股 23/5（`2026-12-06` 起 `20:00–21:00 ET` 休市、`21:00–04:00 ET` 夜盘）日历收盘与未来时段适配 |
 
 ### C. 可随上游修复收敛的局部补丁与配套测试
 
-- **局部体验与稳定性补丁（`6` 个文件，同步上游时先看上游是否已有等价修复）**：
+- **局部体验与稳定性补丁示例**：
   - `work/paper.go`（满仓反向平仓按 `Pos.Qty` 下单）
   - `work/replay.go` / `work/replay_steps.go` / `work/replay_trade.go`（窄屏间距 + 步进保留 `Session` + 持仓标牌尺寸信息用于避让）
   - `work/topbar.go`（对比按钮紧凑边距）
   - `work/intraday.go`（日内弹窗双指捏合缩放天数）
-- **配套修改的上游测试文件（`16` 个文件）**：
+- **配套回归测试示例**：
   - `work/agent_api_test.go`、`work/custom_test.go`、`work/extended_test.go`、`work/indicator_view_test.go`、`work/intraday_test.go`、`work/listed_app_test.go`、`work/market/yahoo_test.go`、`work/pane_test.go`、`work/paper_test.go`、`work/replay_steps_test.go`、`work/search_test.go`、`work/settings_test.go`、`work/toolbar_test.go`、`work/view_test.go`、`work/watchlist_test.go`、`work/yahoo_test.go`
 
 ---
 
 ## 四、后续维护与同步上游操作规范
 
-1. **在本分支新增/修改功能时**：
+1. **下游 Fork 新增、调整或移除功能时**：
    - 优先将独立逻辑放进新增的 `work/*_...go` / `work/market/*_...go` 文件，减少对上游共有文件的侵入。
-   - 在本文档「二、本分支新增功能清单」对应章节补充行为与文件清单；若触及新的上游已有文件，同步登记到「三、修改的上游文件与合并冲突对照表」。
+   - 在同一个变更中更新「二、本分支新增功能清单」的功能行为和关键文件。上游接入点发生变化时，同步维护第三节的合并冲突说明。
    - 同时在 [CHANGELOG.fork.md](CHANGELOG.fork.md) 顶部 `## 未发布` 下追加面向最终用户的更新要点。
 2. **从 `upstream/main` 同步合并后**：
-   - 先运行第一章中的对比命令核对所有变更文件；对「C 类可收敛补丁」确认上游是否已合并解决，避免重复补丁或回归。
+   - 先以本次合并的上游标签为基线核对文件差异；对「C 类可收敛补丁」确认上游是否已合并解决，避免重复补丁或回归。
    - 对「A 类永久配置」和「B 类核心挂接点」逐项核对冲突解决结果，确保长桥 Hub 路由、夜盘、资讯 Tab 与缠论功能完整保留。
    - 在 `work/` 执行全套离线验证后，刷新本文档顶部的基线元数据（Merge Base、版本号、文件计数与日期）：
      ```sh
@@ -203,3 +201,23 @@ git diff --name-status --diff-filter=M upstream/main..HEAD -- ':!licenses/' ':!w
      GOOS=windows GOARCH=amd64 go vet ./...
      ```
    - 若改动了 `work/go.mod`，务必在仓库根目录运行 `go run tools/licenses.go` 并确认 `TestLicensesHaveEveryModule` 通过。
+
+## 历史冻结记录
+
+### 2026-12-10 CHAN/WAVE 架构冻结补充
+
+该次冻结的发布线为 `release/upstream-v017`，上游共同祖先为 `892bbe062c1274bc5d735a041c7a58cdbb030ace`（v0.17.0）。本次冻结候选 `a2ff018` 已通过自动化及用户实机验收；内嵌 Hub 为 v2.3.6。
+
+- 新增独立 `work/chanlun/`、`work/analysis/`、`work/confluence/`，保留 `work/wave/`、`work/pine/`、`work/market/` 原有算法源码。
+- CHAN 状态按需分配，统一结构及交易计划类型，统一 Replay 代际；图表绘制、配置、持久化、行情时钟与异步调度仍由应用层适配。
+- 以后合并上游时优先保持这些包的单向依赖和现有轻量接入点；通过 `TestEngineImportBoundaries`、现有行情/WAVE/Pine 门禁和重构基准验证。
+- 具体变更、性能实测、人工验收与局限见 [CHAN/WAVE 冻结验收](docs/chan-wave-refactor-acceptance.md)。
+
+### 2026-12-10 CHAN 功能冻结与发布前核验
+
+冻结源码 `500e6233f1c243da3ea2ce9d4a99c4ffdc687a68`，正式发布基线 `f007a136`（v0.17.0.202612102050），21个提交，74个文件，+3817/-120（包含测试、工具、翻译及文档）。本次冻结的上游共同祖先仍为 `892bbe0`；核验时上游 main 已前进至 `cb0160d`（13个新增提交），不纳入已验收版本。
+
+- CHAN 新增功能集中于 `work/chan*`、`work/chanlun/`；独立停靠由 `work/analysis_dock.go` 与既有 CHAN/WAVE 面板适配。工具菜单复用原有开关，未增加通用菜单框架。
+- 原有通用接入文件 app.go、view.go、layout.go、settings.go、analysis_replay.go、topbar.go 合计 +22/-10。market_chan.go +3/-3 是分析适配；`work/market/`、`work/wave/`、`work/pine/`、Go 依赖清单无变化。
+- 后续上游同步应单独评估 app.go、view.go、settings.go、lang/en.go 等重合文件以及 Bitget、新交易界面及指标拖拽对冻结行为的影响；不得把本次实机通过直接继承给未验收的上游合并。
+- 兼容与数据限制、Linux 微基准、实机确认范围、发布门禁见 [CHAN 功能冻结验收](docs/chan-signals-acceptance.md)。
