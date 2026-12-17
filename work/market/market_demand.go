@@ -49,6 +49,7 @@ type demandHTTP struct {
 type demandHTTPCount struct{ attempts,rows,large atomic.Uint64 }
 type demandCounters struct {
  resumeSuppressed atomic.Uint64
+ resumeWindowEvents,resumeWindowPaired,resumeEvaluated,resumeCandidates atomic.Uint64
  intents,queued,coalesced [demandReasonLimit]atomic.Uint64
  http [demandReasonLimit][demandClassLimit]demandHTTPCount
 }
@@ -68,6 +69,19 @@ func NoteDemandRecovery(r DemandReason,queued bool){
  if demandOutput==""{return}
  r=demandReason(r)
  if queued{demandStats.queued[r].Add(1)}else{demandStats.coalesced[r].Add(1)}
+}
+// Window counters count callbacks delivered to the model, not native
+// background episodes. Evaluated/candidates count paired Hub feed admissions.
+func NoteDemandResumeWindow(paired bool){
+ if demandOutput==""{return}
+ demandStats.resumeWindowEvents.Add(1)
+ if paired{demandStats.resumeWindowPaired.Add(1)}
+}
+func NoteDemandResumeEvaluated(){
+ if demandOutput!=""{demandStats.resumeEvaluated.Add(1)}
+}
+func NoteDemandResumeCandidate(){
+ if demandOutput!=""{demandStats.resumeCandidates.Add(1)}
 }
 // Count only actual experimental skips; no inferred savings.
 func NoteDemandResumeSuppressed(){
@@ -120,6 +134,10 @@ func WriteDemandReport(){
  if err:=json.NewEncoder(f).Encode(struct{
   Schema string `json:"schema"`
   Reasons map[string]demandRow `json:"reasons"`
-  ResumeSuppressed uint64 `json:"resumeSuppressed,omitempty"`
- }{"openbar-producers/v1",demandStats.snapshot(),demandStats.resumeSuppressed.Load()});err!=nil{fmt.Fprintln(os.Stderr,"OpenBar demand report: write failed")}
+  ResumeSuppressed uint64 `json:"resumeSuppressed"`
+  ResumeWindowEvents uint64 `json:"resumeWindowEvents"`
+  ResumeWindowPaired uint64 `json:"resumeWindowPaired"`
+  ResumeEvaluated uint64 `json:"resumeEvaluated"`
+  ResumeCandidates uint64 `json:"resumeCandidates"`
+ }{"openbar-producers/v1",demandStats.snapshot(),demandStats.resumeSuppressed.Load(),demandStats.resumeWindowEvents.Load(),demandStats.resumeWindowPaired.Load(),demandStats.resumeEvaluated.Load(),demandStats.resumeCandidates.Load()});err!=nil{fmt.Fprintln(os.Stderr,"OpenBar demand report: write failed")}
 }

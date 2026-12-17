@@ -127,7 +127,7 @@ func main() {
 		})
 		win.OnClosed(a.shutdown)
 		a.start()
-		if os.Getenv("OPENBAR_HUB_RESUME_DEDUP") == "1" {
+		if mode:=os.Getenv("OPENBAR_HUB_RESUME_DEDUP"); mode=="observe"||mode=="1" {
 			var lifecycle marketResumeWindow
 			gain := func(bit uint8) {
 				event := lifecycle.gain(bit)
@@ -137,6 +137,8 @@ func main() {
 					if !win.IsVisible() || !win.IsFocused() || win.IsMinimized() || !lifecycle.current(event) {
 						event = marketResumeEvent{}
 					}
+					event.observeOnly=mode=="observe"
+					market.NoteDemandResumeWindow(event.episode!=0)
 					a.resumeMarketQuotesForWindow(event)
 				})
 			}

@@ -66,6 +66,10 @@ func TestMarketDemandEnabledReport(t *testing.T){
   if calls.Load()!=4{t.Fatal("unexpected request count",calls.Load())}
   NoteDemandRecovery(DemandResume,true)
   NoteDemandRecovery(DemandRepair,false)
+  NoteDemandResumeWindow(true)
+  NoteDemandResumeWindow(false)
+  NoteDemandResumeEvaluated()
+  NoteDemandResumeCandidate()
   WriteDemandReport()
   before,err:=os.ReadFile(demandOutput)
   if err!=nil{t.Fatal(err)}
@@ -84,6 +88,11 @@ func TestMarketDemandEnabledReport(t *testing.T){
  var report struct{
   Schema string `json:"schema"`
   Reasons map[string]demandRow `json:"reasons"`
+  ResumeWindowEvents uint64 `json:"resumeWindowEvents"`
+  ResumeWindowPaired uint64 `json:"resumeWindowPaired"`
+  ResumeEvaluated uint64 `json:"resumeEvaluated"`
+  ResumeCandidates uint64 `json:"resumeCandidates"`
+  ResumeSuppressed uint64 `json:"resumeSuppressed"`
  }
  if err=json.Unmarshal(b,&report);err!=nil{t.Fatal(err)}
  s:=report.Reasons
@@ -91,7 +100,8 @@ func TestMarketDemandEnabledReport(t *testing.T){
   s["chartSeed"].HTTP["freshLatest"]!=(demandHTTP{1,1000,1})||
   s["chartSeed"].HTTP["history"]!=(demandHTTP{1,1000,1})||
   s["unknown"].HTTP["normalLatest"]!=(demandHTTP{1,1000,1})||
-  s["resume"].RecoveryQueued!=1||s["repair"].RecoveryCoalesced!=1{t.Fatal(report)}
+  s["resume"].RecoveryQueued!=1||s["repair"].RecoveryCoalesced!=1||
+  report.ResumeWindowEvents!=2||report.ResumeWindowPaired!=1||report.ResumeEvaluated!=1||report.ResumeCandidates!=1||report.ResumeSuppressed!=0{t.Fatal(report)}
  for _,secret:=range []string{"PRIVATE_SYMBOL","PRIVATE_TOKEN","127.0.0.1","http://"}{
   if strings.Contains(string(b),secret){t.Fatal("report contains private payload")}
  }

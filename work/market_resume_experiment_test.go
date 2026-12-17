@@ -32,7 +32,7 @@ func TestMarketResumeWindowPairedEvents(t *testing.T) {
 // The positive case must suppress a later paired resume after application,
 // not before; independently required work is never acknowledged by the proof.
 func TestMarketResumeExperimentFullPage(t *testing.T) {
-	for _,name:=range []string{"paired","unapplied","short-page","new-integrity","new-push","hard-repair","new-episode","watch-replaced","source-replaced","pending-candle","ordinary-event"}{
+	for _,name:=range []string{"paired","observe","expired","unapplied","short-page","new-integrity","new-push","hard-repair","new-episode","watch-replaced","source-replaced","pending-candle","ordinary-event"}{
 		t.Run(name,func(t *testing.T){
 			a:=testApp()
 			a.set.HubOff=false
@@ -74,6 +74,8 @@ func TestMarketResumeExperimentFullPage(t *testing.T) {
 			window.loss(resumeFocus)
 			window.loss(resumeRestore)
 			first:=window.gain(resumeFocus)
+			if name=="expired"{first.at=first.at.Add(-marketResumeMaxAge-time.Second)}
+			if name=="observe"{first.observeOnly=true}
 			if !a.queueMarketResume(f,first){t.Fatal("first resume skipped")}
 			ctx,cancel:=context.WithCancel(t.Context())
 			done:=make(chan struct{})
@@ -92,6 +94,7 @@ func TestMarketResumeExperimentFullPage(t *testing.T) {
 			if name!="unapplied"&&!slices.Equal(a.bars,rows){t.Fatal("canonical OHLCV differs from vendor page")}
 			second:=window.gain(resumeRestore)
 			switch name{
+			case "observe":second.observeOnly=true
 			case "new-integrity":e.integrity.note(market.CandleIntegrityNotice{Times:[]int64{rows[0].T}})
 			case "new-push":e.watermark.mark(rows[0].T)
 			case "hard-repair":f.noteDemandRecovery(market.DemandRepair)
@@ -120,5 +123,30 @@ func TestMarketResumeExperimentFullPage(t *testing.T) {
 			}
 			if calls.Load()<2{t.Fatal("required second request disappeared")}
 		})
+	}
+}
+
+
+func TestMarketResumeDisabledDoesNotActivateProof(t *testing.T){
+	a:=testApp()
+	f:=newResumeGateSharedFeed()
+	e:=f.beginMarketSource(market.ChartHub)
+	if !a.queueMarketResume(f,marketResumeEvent{}){t.Fatal("legacy request suppressed")}
+	if e.resume.active.Load()||e.resume.version.Load()!=0||e.resume.intent.Load()!=nil{t.Fatal("disabled path activated proof")}
+	lb,stop:=startResumeGateWorker(t,f)
+	nextResumeGateCall(t,lb,"latest",1000,0)
+	stop()
+	if e.resume.version.Load()!=0||e.resume.intent.Load()!=nil{t.Fatal("disabled worker updated proof")}
+}
+func TestMarketResumeAgeRejectsOutOfOrderAndDelayedEvents(t *testing.T){
+	t0:=time.Now()
+	for _,tc:=range []struct{first,second,now time.Time;want bool}{
+		{t0,t0.Add(4*time.Second),t0.Add(4*time.Second),true},
+		{t0,t0.Add(4*time.Second),t0.Add(11*time.Second),false},
+		{t0,t0.Add(-time.Second),t0,false},
+		{t0,t0.Add(time.Second),t0,false},
+		{time.Time{},t0,t0,false},
+	}{
+		if marketResumeWithinAge(tc.first,tc.second,tc.now)!=tc.want{t.Fatal("unexpected age decision",tc)}
 	}
 }

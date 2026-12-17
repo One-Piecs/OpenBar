@@ -86,10 +86,13 @@ func (a *application) reconcileMarketBars(ctx context.Context, f *sharedFeed, lb
 		}
 		// Every intervening reconciliation invalidates a prior optional
 		// proof. Capture a ticket only for a full hard-recovery dispatch.
-		resumeVersion:=sourceEpoch.resume.version.Add(1)
+		var resumeVersion uint64
 		var resumeIntent *marketResumeTicket
-		if reason==market.DemandRecovery{
-			resumeIntent=sourceEpoch.resume.intent.Swap(nil)
+		if sourceEpoch.resume.active.Load(){
+			resumeVersion=sourceEpoch.resume.version.Add(1)
+			if reason==market.DemandRecovery{
+				resumeIntent=sourceEpoch.resume.intent.Swap(nil)
+			}
 		}
 		watermark := &sourceEpoch.watermark
 		rev := watermark.version()
