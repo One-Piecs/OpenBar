@@ -4,6 +4,9 @@
   "version": "0.19.1.202612180953",
   "out": "../outputs",
   "icon": "assets/icon-macos.png",
+  "macos": {
+    "signCommand": "sh sign-macos.sh %1"
+  },
   "resources": [
     "../LICENSE",
     "../licenses"

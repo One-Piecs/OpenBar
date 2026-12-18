@@ -73,3 +73,18 @@ done
 for target in darwin-arm64 windows-amd64; do
   cp -R "$stage/$target/outputs/$target" "$output/$target"
 done
+
+app="$output/darwin-arm64/OpenBar.app"
+binary="$app/Contents/MacOS/OpenBar"
+bundle_id="$(python3 - "$app/Contents/Info.plist" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    print(plistlib.load(f)["CFBundleIdentifier"])
+PY
+)"
+signature_id="$(rcodesign print-signature-info "$binary" | sed -n 's/^[[:space:]]*identifier: //p' | head -1)"
+if [ -z "$bundle_id" ] || [ "$signature_id" != "$bundle_id" ]; then
+  echo "macOS code signature identifier mismatch: bundle=$bundle_id signature=$signature_id" >&2
+  exit 1
+fi
+echo "Verified macOS signature identifier: $bundle_id"
