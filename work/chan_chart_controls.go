@@ -23,7 +23,7 @@ func (a *application) mountChanChartControls(k palette, cl *cell, size func() ui
 		a.on(cl, func() {
 			for i := range a.indicators {
 				ind := &a.indicators[i]
-				if ind.Kind != forkChanKind || ind.Hidden {
+				if ind.Kind != forkChanKind || !a.indShown(ind) {
 					continue
 				}
 				state = chanChartControlsState{id: ind.ID, gen: a.gen, present: true,
@@ -53,7 +53,7 @@ func (a *application) chanChartControls(k palette, cl *cell, state chanChartCont
 	onClick := func(fn func(*indicator)) func() {
 		return func() {
 			a.on(cl, func() {
-				if ind := a.indicatorByID(state.id); ind != nil && ind.Kind == forkChanKind && !ind.Hidden && a.gen == state.gen {
+				if ind := a.indicatorByID(state.id); ind != nil && ind.Kind == forkChanKind && a.indShown(ind) && a.gen == state.gen {
 					fn(ind)
 				}
 			})
@@ -181,7 +181,7 @@ func (a *application) chanHeaderObstacles() []ui.Rect {
 	}
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Kind != forkChanKind || ind.Hidden || !chanShowCallouts(ind.Params) {
+		if ind.Kind != forkChanKind || !a.indShown(ind) || !chanShowCallouts(ind.Params) {
 			continue
 		}
 		_, hasSide := a.activeChanForecastSide(a.seriesFor(ind).forecast)

@@ -36,8 +36,8 @@ cd work && go run ./cmd/pinecheck -markdown < issue.md
 go run tools/licenses.go
 
 # Fork release from release/fork (replace the base tag after each upstream merge)
-./tools/release.sh --base-ref v0.19.1 --dry-run
-./tools/release.sh --base-ref v0.19.1 --watch
+./tools/release.sh --base-ref v0.20.0 --dry-run
+./tools/release.sh --base-ref v0.20.0 --watch
 ```
 
 ## Non-Negotiable Repository Invariants

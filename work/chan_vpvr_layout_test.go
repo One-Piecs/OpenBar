@@ -420,6 +420,12 @@ if barstate.islast
 			if !shifted || nx0 < maxObsRight+chanObstacleGap-0.01 || nx1 <= nx0 {
 				t.Fatalf("expected Chan shifted right of Pine obstacles (maxRight=%.1f): nx0=%.1f nx1=%.1f shifted=%v", maxObsRight, nx0, nx1, shifted)
 			}
+			pineInd := findInd(a, "pine:astra_mock")
+			pineInd.HideOn = []string{a.currentInterval()}
+			defer func() { pineInd.HideOn = nil }()
+			if obstacles := a.pineOverlayObstacleRects(cv); len(obstacles) != 0 {
+				t.Fatalf("Pine drawings hidden on this interval still occupy chart space: %+v", obstacles)
+			}
 		})
 	}, 800, 600)
 	obsTester.Frame()

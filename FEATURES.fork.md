@@ -9,27 +9,23 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.19.1`（`f40e880`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.0`（`b68946d`） |
 | 当前正式发布分支 | `release/fork` |
-| 已发布的对照基线 | [v0.19.1.202612171648](https://github.com/One-Piecs/OpenBar/releases/tag/v0.19.1.202612171648)（`bc18172`，从原发布分支 `feat/stock-detail` 构建） |
-| 合并提交 | `f4d20b4`，本地及 Fork 远端 `main` 当次快进到 `f40e880` |
-| 发布标签间差异（不含 `licenses/` 和 `work/go.sum`） | 405 个文件（315 个新增、90 个修改，+65,642 / -781） |
-| 内嵌 Longbridge Hub | `v2.3.7`，依赖与许可证清单均已核对 |
-| 最后校准日期 | 2026-12-17 |
+| 上一版 Fork | [v0.19.1.202612181514](https://github.com/One-Piecs/OpenBar/releases/tag/v0.19.1.202612181514)（`f09a5e6`） |
+| 内嵌 Longbridge Hub | `v2.3.7` |
+| 最后校准日期 | 2026-12-18 |
 
-市场热力图、固定范围成交量分布、Binance 现货秒级 K 线及巴西市场来自上游 v0.19.1。Fork 负责这些功能与自有行情路由和图表行为的兼容。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.19.1)
-
-合并后验证通过 78 项定向测试、2484 项全量离线测试、8 组 Wave 黄金样本及 macOS / Windows `go vet`。正式构建通过 Linux 全量测试、双平台签名和更新清单校验。[发布流水线](https://github.com/One-Piecs/OpenBar/actions/runs/50013956453)
+指标设置三页、按周期设置可见范围、Bitstamp 行情接入和 CFD 交易日对齐来自上游 v0.20.0。Fork 的缠论主图标注、VPVR 占位和 Pine 图形避让遵循同一周期可见性设置。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.0)
 
 ---
 
 ## 一、与上游快速对比命令
 
-在仓库根目录按已发布标签重现基线统计。核对当前工作分支时，将 `fork_version` 换成 `HEAD`。
+在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.19.1
-fork_version=v0.19.1.202612171648
+upstream_version=v0.20.0
+fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
 git diff --shortstat "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
@@ -138,7 +134,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 
 | 文件 | 改动内容与作用 | 合并上游处理建议 |
 | :--- | :--- | :--- |
-| `work/mygo.json` | `One-Piecs/OpenBar` 更新仓库、公钥、四段版本号、`../CHANGELOG.fork.md` | 保留 Fork 的 `updates` 与当前版本号结构；仅参考上游新增资产或配置项 |
+| `work/mygo.json` | `One-Piecs/OpenBar` 更新仓库、公钥、四段版本号、`../CHANGELOG.fork.md` | 保留 Fork 的 `updates`、四段版本号和 macOS 的 `signCommand` |
 | `work/update.go` | GitHub 主页与 Release 页 URL 改为 `One-Piecs/OpenBar` | 保留 Fork URL；合并上游更新器逻辑改动 |
 | `.github/workflows/release.yml`、`tools/release.sh`、`tools/release.go` | Fork 发布分支校验、签名构建与清单校验 | 保留 `release/fork` 发布约束并同步上游构建依赖 |
 | `tools/licenses.go` | `github.com/longbridge/*` 许可证回退查找逻辑 | 保留补丁并确认每次改 `work/go.mod` 后重跑 `go run tools/licenses.go` |
@@ -168,7 +164,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/market/exchange.go` | Hub/夜盘 | `joinBar` 合柱时处理跨时段 `Session` |
 | `work/market/market.go` | Hub/夜盘 | `Bar` 结构体增加 `Session` 字段 |
 | `work/market/yahoo.go` | Hub/夜盘 | 导出 `SessionOvernight`、美股 23/5 时间辅助函数并在 `groupBars` 复用 `joinBar` |
-| `work/pane.go` | 缠论 | 叠加层范围、数据新鲜度及预判/计划绘制入口 |
+| `work/pane.go`、`work/chan_chart_controls.go`、`work/chan_plan_draw.go` | 主图与缠论 | 绘图使用 `chartSeriesFor` 保留 Fork 行情预览，使用 `indShown` 统一处理上游周期可见性与缠论标注、避让 |
 | `work/settings.go` | Hub/夜盘 | `StocksETH` 默认 `true`；新增 `HubOff`/`URL`/`Token`/`EmbeddedOff`/`Region` |
 | `work/settings_view.go` | Hub | 「设置 › 数据源」Hub 配置项、OAuth 授权按钮与账户权限卡片 |
 | `work/view.go` | 缠论 + 捏合 + 基准 | 接入缠论图表按钮、独立分析面板及捏合处理，合并时保留按钮点击回归 |

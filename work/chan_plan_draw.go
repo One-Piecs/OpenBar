@@ -173,7 +173,7 @@ func (a *application) chanCalloutsActive(to int) bool {
 	}
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Hidden || ind.Kind != forkChanKind || !chanShowCallouts(ind.Params) {
+		if !a.indShown(ind) || ind.Kind != forkChanKind || !chanShowCallouts(ind.Params) {
 			continue
 		}
 		s := a.seriesFor(ind)
@@ -190,7 +190,7 @@ func (a *application) vpvrRightRegions(plot ui.Rect) []ui.Rect {
 	var regions []ui.Rect
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if !ind.Hidden && ind.Kind == "vpvr" {
+		if a.indShown(ind) && ind.Kind == "vpvr" {
 			_, _, widthPct, _ := vpvrParams(ind)
 			width := max(0, plot.W*float32(widthPct/100))
 			if width > 0 {
@@ -476,7 +476,7 @@ func (a *application) pineOverlayObstacleRects(cv canvas) []ui.Rect {
 	var rects []ui.Rect
 	for i := range a.indicators {
 		ind := &a.indicators[i]
-		if ind.Hidden || ind.Kind == forkChanKind {
+		if !a.indShown(ind) || ind.Kind == forkChanKind {
 			continue
 		}
 		k, ok := kindOf(ind.Kind)
