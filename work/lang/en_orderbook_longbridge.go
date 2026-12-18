@@ -9,6 +9,7 @@ func init() {
 	en["长桥盘口推送"] = "Longbridge order book stream"
 	en["买卖盘"] = "Bid / ask"
 	en["逐笔成交"] = "Time & sales"
+	en["拖动调整买卖盘与逐笔成交的高度"] = "Drag to resize the book and time & sales"
 	en["长桥逐笔成交重连中…"] = "Reconnecting to Longbridge trades…"
 	en["长桥逐笔成交 · 延迟行情"] = "Longbridge trades · Delayed"
 	en["长桥逐笔成交推送"] = "Longbridge trade stream"

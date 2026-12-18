@@ -23,7 +23,7 @@ func TestOrderBookSingleLevelDepthCurve(t *testing.T) {
 				Asks: []market.DepthLevel{{Price: 43.37, Qty: 2, Total: 2}},
 			}
 			a.ob.Loading = false
-			a.ob.longbridge.pushed = true
+			a.ob.longbridge.depth.pushed = true
 			tt := newTester(a, dark)
 			shot(t, tt, "orderbook-single-level-"+theme)
 

@@ -85,6 +85,7 @@ type settings struct {
 	LineTool     string  `json:",omitempty"`
 	ProjTool     string  `json:",omitempty"`
 	OrderBook    bool    `json:",omitempty"`
+	OrderBookSplit float32 `json:",omitempty"`
 	ChanPricePane bool   `json:",omitempty"` // docked Chan outlook and plans
 	ChanPriceW float64 `json:",omitempty"` // preferred width in DIPs; zero uses the original width
 	WavePane bool `json:",omitempty"` // independent Elliott Wave dock

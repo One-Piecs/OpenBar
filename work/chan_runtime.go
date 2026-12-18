@@ -45,12 +45,22 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 	if k.key == forkChanKind {
 		s.ensureChanState()
 		s.evidence = chanEvidence(bars, a.symbol, a.interval)
+		if !a.replay.active {
+			s.replayPlan = nil
+		}
 	}
 	if k.key == forkChanKind && len(bars) >= 3 {
 		scope,source,basis:=a.chanMarketIdentity()
 		showVWAP := chanShowBreakoutVWAP(ind.Params)
 		planKey := a.chanPlanInputKey(bars,ind.Params[0]!=0,showVWAP)
-		if !a.chanDataFresh(){
+		fresh := a.chanDataFresh()
+		if a.replay.active && fresh {
+			a.syncChanReplayPlans(ind, s, bars)
+			if s.planKey != planKey {
+				s.clearReplayPlanDetails()
+			}
+		}
+		if !fresh {
 			s.planReady=false
 			s.planKey=""
 			s.higher,s.higherAsOf,s.higherInput=chanHigher{},0,nil
@@ -69,7 +79,9 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			planPath := a.chanPlansPath()
 			store := &a.planStore
 			s.planBusy = true
-			s.planReady = false
+			if !replaying {
+				s.planReady = false
+			}
 			snapshot := slices.Clone(bars)
 			symbol, interval := a.symbol, a.interval
 			mkt := analysisMarketOf(symbol)
@@ -100,18 +112,20 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 			})
 			a.spawn(func() {
 				var plans [2]chanPlan
-				resumed := false
-				if canResume {
-					plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
-				}
-				if !resumed && !replaying {
-					if saved, ok := store.get(planPath, symbol, interval, old, rth,scope); ok &&
-						(scope=="" || chanCheckpointMatches(snapshot,saved.InputFirst,saved.Last.T,saved.InputCount,saved.InputHash)) {
-						plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
+				if !replaying {
+					resumed := false
+					if canResume {
+						plans, resumed = resumeChanPlans(snapshot, old, previous, previousLast, previousBars)
 					}
-				}
-				if !resumed {
-					plans = rebuildChanPlans(snapshot, old)
+					if !resumed {
+						if saved, ok := store.get(planPath, symbol, interval, old, rth,scope); ok &&
+							(scope=="" || chanCheckpointMatches(snapshot,saved.InputFirst,saved.Last.T,saved.InputCount,saved.InputHash)) {
+							plans, resumed = resumeChanPlans(snapshot, old, saved.plans(), saved.Last.toMarketBar(), saved.tailBars())
+						}
+					}
+					if !resumed {
+						plans = rebuildChanPlans(snapshot, old)
+					}
 				}
 				calibrationBars:=previousBars
 				if !canResume{previousCalibration=chanlun.CalibrationCache{};calibrationBars=nil}
@@ -197,9 +211,15 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					// Persist only the accepted input, not a stale worker's result.
 					if !replaying {
 						_ = store.put(planPath,symbol,interval,old,rth,plans,snapshot,scope)
+						s.planScope = scope
+						s.plans = plans
+						s.planLast = snapshot[len(snapshot)-1]
+						s.planBars = snapshot
+						s.planGen = generation
+						s.planOld = old
+						s.planReplay = false
+						s.planReady = true
 					}
-					s.planScope=scope
-					s.plans = plans
 					s.calibration = calibration
 					s.calibrationCache=calibrationCache
 					s.higher = higher
@@ -209,14 +229,8 @@ func (a *application) syncChanSeries(ind *indicator, k *indKind, s *series, bars
 					s.breakoutVWAP = vwap
 					s.flow = flow
 					s.flowReady = flowReady
-					s.planLast = snapshot[len(snapshot)-1]
-					s.planBars = snapshot
-					s.planGen = generation
-					s.planOld = old
-					s.planReplay = replaying
 					s.planKey = planKey
 					s.planBusy = false
-					s.planReady = true
 					a.repaintAnalysisResult(cell)
 					})
 				})

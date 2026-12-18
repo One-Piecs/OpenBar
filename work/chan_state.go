@@ -63,6 +63,7 @@ type chanSeriesState struct {
 	planGen                  int
 	planOld                  bool
 	planReplay               bool
+	replayPlan               *chanReplayPlanState
 	calibration              chanCalibration
 	calibrationCache chanlun.CalibrationCache
 }

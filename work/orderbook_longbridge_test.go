@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/egoist/mygo/ui"
 
 	"candle/market"
 )
@@ -148,32 +149,55 @@ func TestLongbridgeOrderBookPanel(t *testing.T) {
 	if !tt.HasText("长桥盘口快照") || !tt.HasText("302.00") {
 		t.Fatalf("missing additional levels in %v", tt.Texts())
 	}
+	awaitText("10.805")
+	if !tt.HasText("216.10") || !tt.HasText("最近 1 笔") || !tt.HasText("HKD") || !tt.HasText("299.00") {
+		t.Fatalf("depth and trade snapshots should appear together: %v", tt.Texts())
+	}
+
+	divider := func() ui.Rect {
+		t.Helper()
+		r, ok := tt.Find("拖动调整买卖盘与逐笔成交的高度")
+		depth, depthOK := tt.Find("买卖盘")
+		trades, tradesOK := tt.Find("逐笔成交")
+		if !ok || !depthOK || !tradesOK || depth.Y+depth.H > r.Y || r.Y+r.H > trades.Y {
+			t.Fatalf("expected depth, divider and trades in order: depth=%+v divider=%+v trades=%+v", depth, r, trades)
+		}
+		return r
+	}
 	a.openSynced("HKEX:00700", "5m")
+	tt.Frame()
+	before := divider()
+	point := testPoint(before.X+before.W/2, before.Y+before.H/2)
+	tt.Press(point, 0)
 	close(publish)
 	awaitText("长桥盘口推送")
 	if tt.HasText("299.00") || tt.HasText("302.00") || !tt.HasText("300.00") {
 		t.Fatalf("one-level push did not replace the snapshot: %v", tt.Texts())
 	}
+	close(publishTrades)
+	awaitText("最近 3 笔")
+	if !tt.HasText("108.10") || !tt.HasText("长桥逐笔成交推送") || !tt.HasText("300.00") {
+		t.Fatalf("expected both feed updates during drag: %v", tt.Texts())
+	}
+	point.Y += 76
+	tt.MoveTo(point)
+	tt.Frame()
+	tt.Release(point)
+	tt.Frame()
+	after := divider()
+	if after.Y < before.Y+70 || a.current().OrderBookSplit <= defaultBookSplit {
+		t.Fatalf("divider did not move with the drag: y %.1f -> %.1f, ratio %.3f", before.Y, after.Y, a.current().OrderBookSplit)
+	}
+	shot(t, tt, "stock-orderbook-split")
+
 	close(disconnect)
 	awaitText("长桥盘口重连中…")
-	if !tt.HasText("300.00") {
-		t.Fatal("disconnect should retain the last book with a reconnect status")
+	if !tt.HasText("300.00") || !tt.HasText("长桥逐笔成交推送") {
+		t.Fatal("depth reconnect should retain the last book and leave trades streaming")
 	}
 	awaitText("310.00")
 	if !tt.HasText("长桥盘口快照") || tt.HasText("300.00") {
 		t.Fatalf("reconnect should replace the old book with a new snapshot: %v", tt.Texts())
-	}
-
-	startBookWorker()
-	click(t, tt, "逐笔成交")
-	awaitText("10.805")
-	if !tt.HasText("216.10") || !tt.HasText("最近 1 笔") || !tt.HasText("HKD") || tt.HasText("310.00") {
-		t.Fatalf("trade snapshot missing price, turnover or count: %v", tt.Texts())
-	}
-	close(publishTrades)
-	awaitText("最近 3 笔")
-	if !tt.HasText("108.10") || !tt.HasText("长桥逐笔成交推送") {
-		t.Fatalf("trade push missing amount or stream status: %v", tt.Texts())
 	}
 
 	switchTab := func(i int) {
@@ -185,26 +209,49 @@ func TestLongbridgeOrderBookPanel(t *testing.T) {
 		}
 	}
 	switchTab(1)
-	if tt.HasText("10.805") {
-		t.Fatal("old trades remained visible while switching stock tabs")
+	if tt.HasText("10.805") || tt.HasText("310.00") {
+		t.Fatal("old stock data remained visible while switching stock tabs")
 	}
 	awaitText("999.5")
+	awaitText("暂无盘口数据")
 	if !tt.HasText("长桥逐笔成交 · 延迟行情") {
-		t.Fatalf("new stock should keep the trades page and use its delay status: %v", tt.Texts())
+		t.Fatalf("trades should display delay status: %v", tt.Texts())
+	}
+	if !tt.HasText("长桥盘口 · 延迟行情") || tt.HasText("310.00") {
+		t.Fatalf("new symbol should show a delayed empty book: %v", tt.Texts())
+	}
+	if r := divider(); r.Y != after.Y {
+		t.Fatalf("switching stock tabs should keep the split: %.1f -> %.1f", after.Y, r.Y)
 	}
 	switchTab(0)
 	awaitText("10.805")
-	startBookWorker()
-	click(t, tt, "买卖盘")
 	awaitText("310.00")
 
-	switchTab(1)
-	if tt.HasText("310.00") {
-		t.Fatal("old depth remained visible while switching stock tabs")
+	tt.Resize(1320, 420)
+	tt.Frame()
+	compact := divider()
+	row := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing row %q in %v", label, tt.Texts())
+		}
+		return r
 	}
-	awaitText("暂无盘口数据")
-	if !tt.HasText("长桥盘口 · 延迟行情") || tt.HasText("310.00") {
-		t.Fatalf("new symbol should show a delayed empty book: %v", tt.Texts())
+	depthPrice := a.commaPrice(a.symbol, 310)
+	depthRow := row(depthPrice)
+	tradeRow := row("10.805")
+	tt.Scroll(testPoint(compact.X+40, compact.Y-50), 0, 280)
+	depthScrolled := row(depthPrice)
+	tradeUnmoved := row("10.805")
+	if depthScrolled.Y >= depthRow.Y || tradeUnmoved.Y != tradeRow.Y {
+		t.Fatalf("upper scroll: depth y %.1f -> %.1f, trade y %.1f -> %.1f", depthRow.Y, depthScrolled.Y, tradeRow.Y, tradeUnmoved.Y)
+	}
+	tt.Scroll(testPoint(compact.X+40, compact.Y+52), 0, 280)
+	tradeScrolled := row("10.805")
+	depthUnmoved := row(depthPrice)
+	if tradeScrolled.Y >= tradeRow.Y || depthUnmoved.Y != depthScrolled.Y {
+		t.Fatalf("lower scroll: trade y %.1f -> %.1f, depth y %.1f -> %.1f", tradeRow.Y, tradeScrolled.Y, depthScrolled.Y, depthUnmoved.Y)
 	}
 
 	a.set.HubOff = true

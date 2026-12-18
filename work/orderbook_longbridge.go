@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	mygostyle "github.com/egoist/mygo/style"
@@ -11,16 +12,24 @@ import (
 	"candle/market"
 )
 
+type longbridgeBookStatus struct {
+	revision        int
+	pushed, delayed bool
+}
+
 type longbridgeOrderBookState struct {
-	revision   int
-	pushed     bool
-	delayed    bool
-	showTrades bool
-	trades     []market.LongbridgeTrade
+	depth, trades longbridgeBookStatus
+	tradesLoading bool
+	tradesErr     string
+	tradeRows     []market.LongbridgeTrade
 }
 
 func (a *application) supportsOrderBook(sym string) bool {
-	return market.SupportsDepth(sym) || !a.set.HubOff && market.SupportsLongbridgeDepth(sym)
+	return market.SupportsDepth(sym) || a.longbridgeOrderBook(sym)
+}
+
+func (a *application) longbridgeOrderBook(sym string) bool {
+	return !a.set.HubOff && market.SupportsLongbridgeDepth(sym)
 }
 
 func (a *application) orderBookUnavailableText() string {
@@ -37,23 +46,25 @@ func (a *application) refreshLongbridgeOrderBook() {
 }
 
 func (a *application) startLongbridgeOrderBook(sym string) bool {
-	if !market.SupportsLongbridgeDepth(sym) || a.set.HubOff {
+	if !a.longbridgeOrderBook(sym) {
 		return false
 	}
 	gen := a.ob.Gen
 	// The side panel keeps following the stock when its chart reloads.
 	ctx, stop := context.WithCancel(context.Background())
 	a.ob.stop = stop
-	showTrades := a.ob.longbridge.showTrades
-	a.ob.longbridge = longbridgeOrderBookState{showTrades: showTrades}
+	a.ob.longbridge = longbridgeOrderBookState{tradesLoading: true}
 	feed := market.NewLongbridgeWithResolver(nil, a.hubResolver)
 	a.spawn(func() {
-		a.watchLongbridgeOrderBook(ctx, gen, sym, feed, showTrades)
+		var trades sync.WaitGroup
+		trades.Go(func() { a.watchLongbridgeOrderBook(ctx, gen, sym, feed, true) })
+		a.watchLongbridgeOrderBook(ctx, gen, sym, feed, false)
+		trades.Wait()
 	})
 	return true
 }
 
-func (a *application) watchLongbridgeOrderBook(ctx context.Context, gen int, sym string, feed market.Longbridge, showTrades bool) {
+func (a *application) watchLongbridgeOrderBook(ctx context.Context, gen int, sym string, feed market.Longbridge, trades bool) {
 	const retryMin = 2 * time.Second
 	retry := retryMin
 	post := func(apply func()) {
@@ -74,16 +85,21 @@ func (a *application) watchLongbridgeOrderBook(ctx context.Context, gen int, sym
 		}
 		post(func() {
 			apply()
-			a.ob.Loading, a.ob.Err = false, ""
-			a.ob.longbridge.revision++
-			a.ob.longbridge.pushed = pushed
-			a.ob.longbridge.delayed = delayed
+			status := &a.ob.longbridge.depth
+			if trades {
+				status = &a.ob.longbridge.trades
+				a.ob.longbridge.tradesLoading, a.ob.longbridge.tradesErr = false, ""
+			} else {
+				a.ob.Loading, a.ob.Err = false, ""
+			}
+			status.revision++
+			status.pushed, status.delayed = pushed, delayed
 		})
 	}
 	watch := func() error {
-		if showTrades {
+		if trades {
 			return feed.WatchTrades(ctx, sym, func(update market.LongbridgeTradesUpdate) {
-				accept(update.Pushed, update.Delayed, func() { a.ob.longbridge.trades = update.Trades })
+				accept(update.Pushed, update.Delayed, func() { a.ob.longbridge.tradeRows = update.Trades })
 			})
 		}
 		return feed.WatchDepth(ctx, sym, func(update market.LongbridgeDepthUpdate) {
@@ -93,8 +109,12 @@ func (a *application) watchLongbridgeOrderBook(ctx context.Context, gen int, sym
 	for ctx.Err() == nil {
 		err := watch()
 		post(func() {
-			a.ob.Loading = false
-			a.ob.Err = shorten(errText(err), 120)
+			message := shorten(errText(err), 120)
+			if trades {
+				a.ob.longbridge.tradesLoading, a.ob.longbridge.tradesErr = false, message
+			} else {
+				a.ob.Loading, a.ob.Err = false, message
+			}
 		})
 		select {
 		case <-ctx.Done():
@@ -105,28 +125,41 @@ func (a *application) watchLongbridgeOrderBook(ctx context.Context, gen int, sym
 	}
 }
 
-func (a *application) orderBookLongbridgeStatus(t *ui.Theme, k palette) {
-	if a.ob.Loading || a.set.HubOff || !market.SupportsLongbridgeDepth(a.symbol) {
+func (a *application) orderBookDepthStatus(t *ui.Theme, k palette) {
+	if a.ob.Loading {
 		return
 	}
 	status := lang.T("长桥盘口快照")
 	switch {
-	case a.ob.Err != "" && a.ob.longbridge.showTrades:
-		status = lang.T("长桥逐笔成交重连中…")
 	case a.ob.Err != "":
 		status = lang.T("长桥盘口重连中…")
-	case a.ob.longbridge.delayed && a.ob.longbridge.showTrades:
-		status = lang.T("长桥逐笔成交 · 延迟行情")
-	case a.ob.longbridge.delayed:
+	case a.ob.longbridge.depth.delayed:
 		status = lang.T("长桥盘口 · 延迟行情")
-	case a.ob.longbridge.pushed && a.ob.longbridge.showTrades:
-		status = lang.T("长桥逐笔成交推送")
-	case a.ob.longbridge.pushed:
+	case a.ob.longbridge.depth.pushed:
 		status = lang.T("长桥盘口推送")
-	case a.ob.longbridge.showTrades:
-		status = lang.T("长桥逐笔成交快照")
 	}
-	ui.Row().Key("ob-longbridge-status").Style(
+	orderBookStreamStatus(t, k, "ob-depth-status", status)
+}
+
+func (a *application) orderBookTradesStatus(t *ui.Theme, k palette) {
+	book := &a.ob.longbridge
+	if book.tradesLoading {
+		return
+	}
+	status := lang.T("长桥逐笔成交快照")
+	switch {
+	case book.tradesErr != "":
+		status = lang.T("长桥逐笔成交重连中…")
+	case book.trades.delayed:
+		status = lang.T("长桥逐笔成交 · 延迟行情")
+	case book.trades.pushed:
+		status = lang.T("长桥逐笔成交推送")
+	}
+	orderBookStreamStatus(t, k, "ob-trades-status", status)
+}
+
+func orderBookStreamStatus(t *ui.Theme, k palette, key, status string) {
+	ui.Row().Key(key).Style(
 		mygostyle.Width(mygostyle.Fill), mygostyle.Height(22), mygostyle.NoShrink(true),
 		mygostyle.Align(mygostyle.Center), mygostyle.Padding(0, 10),
 		mygostyle.BorderColor(k.line), mygostyle.BorderWidth(0, 0, 1, 0),

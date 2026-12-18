@@ -231,33 +231,20 @@ func (a *application) orderBookPanel(t *ui.Theme, k palette) {
 	if a.ob.Symbol != a.symbol {
 		a.syncOrderBook()
 	}
-	type panelState struct {
-		sym, err             string
+	type depthState struct {
+		err                  string
 		at                   int64
-		loading, showTrades  bool
+		loading              bool
 		generation, revision int
 	}
-	state := modelValue(a, func() panelState {
-		return panelState{a.symbol, a.ob.Err, a.ob.Book.UpdatedAt, a.ob.Loading, a.ob.longbridge.showTrades, a.ob.Gen, a.ob.longbridge.revision}
+	depth := modelValue(a, func() depthState {
+		return depthState{a.ob.Err, a.ob.Book.UpdatedAt, a.ob.Loading, a.ob.Gen, a.ob.longbridge.depth.revision}
 	})
-	ui.DynamicOn(state.Get, func(panelState) {
-		panel(ui.Column().Key("orderbook-panel"), k).Style(mygostyle.Width(orderBookWidth), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true)).
-			Label(lang.T("盘口深度")).Children(func() {
-			a.orderBookHeader(t, k)
-
-			if !a.supportsOrderBook(a.symbol) {
-				ui.Column().Key("ob-unsupported").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(24, 18), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
-					ui.Icon(orderBookIcon).Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.TextColor(t.TextMuted.Alpha(0.55)))
-					ui.Text(a.orderBookUnavailableText()).
-						Style(mygostyle.FontSize(12.5), mygostyle.TextColor(t.TextMuted), mygostyle.TextAlign(mygostyle.Center))
-				})
-				return
+	a.orderBookPanes(t, k, func(stock bool) {
+		ui.DynamicOn(depth.Get, func(depthState) {
+			if stock {
+				a.orderBookDepthStatus(t, k)
 			}
-
-			if a.orderBookLongbridgeTrades(t, k) {
-				return
-			}
-			a.orderBookLongbridgeStatus(t, k)
 			hasBook := len(a.ob.Book.Bids) > 0 || len(a.ob.Book.Asks) > 0
 			if !hasBook && a.ob.Err != "" {
 				ui.Column().Key("ob-error").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(24, 18), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
@@ -317,8 +304,13 @@ func (a *application) orderBookPanel(t *ui.Theme, k palette) {
 				ladderMaxCum = max(ladderMaxCum, bids[len(bids)-1].Total)
 			}
 
-			// Scrollable Asks Ladder -> Spread Strip -> Bids Ladder (fits without scrolling at 820px height).
-			ui.ScrollView().Key("ob-ladder").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
+			var ladder ui.Element
+			if stock {
+				ladder = ui.Column().Key("ob-ladder").Style(mygostyle.Width(mygostyle.Fill))
+			} else {
+				ladder = ui.ScrollView().Key("ob-ladder").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
+			}
+			ladder.Children(func() {
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 					// Asks: highest-to-lowest so best ask sits closest to the spread.
 					for i := len(asks) - 1; i >= 0; i-- {
