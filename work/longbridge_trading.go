@@ -219,7 +219,7 @@ func (a *application) tradeLongbridgeConfigForm(t *ui.Theme, k palette) {
 	s := &a.trading
 	o := &s.lbOAuth
 	tradeField(t, "市场", func() {
-		tradeSegments(t, k, "trade-market", []tradeOption{{string(trading.Stock), marketName(trading.Stock)}}, string(trading.Stock), true, func(string) {})
+		tradeSegments(t, k, "trade-market", []tradeOption{{string(trading.Stock), marketName(trading.Config{Exchange: trading.Longbridge, Market: trading.Stock})}}, string(trading.Stock), true, func(string) {})
 		ui.Text(lang.T("环境")).Style(mygostyle.FontSize(12.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 12), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 		tradeSegments(t, k, "trade-env", []tradeOption{{"demo", lang.T("模拟盘")}}, "demo", true, func(string) {})
 	})

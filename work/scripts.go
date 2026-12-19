@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"candle/market"
 	"candle/pine"
 	"candle/wave"
 )
@@ -172,22 +173,50 @@ func loadLoc(name string) *time.Location {
 func (a *application) pineEnv() (pine.Env, string) {
 	iv, _ := intervalOf(a.interval)
 	session := waveMarketSessionTag(a, a.symbol)
-	env, _ := a.indEnvFor(a.symbol, a.interval, false)
+	closed := false
 	if n := len(a.bars); n > 0 {
 		nowMs := time.Now().UnixMilli() + a.clock
-		if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(env.Calendar, env.Session, a.interval, time.UnixMilli(a.bars[n-1].T)); ok {
-			env.LastClosed = nowMs >= closeAt.UnixMilli()
+		if closeAt, _, ok := wave.ResolveBarCloseTimeForSession(wave.CalendarForSymbol(a.symbol), session, a.interval, time.UnixMilli(a.bars[n-1].T)); ok {
+			closed = nowMs >= closeAt.UnixMilli()
 		} else if iv.ms > 0 {
-			env.LastClosed = nowMs >= a.bars[n-1].T+iv.ms
+			closed = nowMs >= a.bars[n-1].T+iv.ms
 		}
 	}
+	env, key := a.indEnvFor(a.symbol, a.interval, closed)
 	wcfg := a.pineWaveConfig()
 	env.WaveConfig = wcfg
-	cfgHash := ""
 	if wcfg != nil {
-		cfgHash = wcfg.Hash()
+		key += " " + wcfg.Hash()
 	}
-	return env, fmt.Sprint(a.symbol, iv.ms, session, env.Tick, env.LastClosed, cfgHash, uint32(env.ChartBG), uint32(env.ChartFG))
+	if a.replay.active {
+		end := a.replayEndAt()
+		env.Security = a.replaySecurity(end)
+		key += fmt.Sprint(" replay ", end)
+	}
+	return env, key
+}
+
+// indEnvFor is what a script knows of sym's chart, and a key that changes
+// with it: the exchange's clock and its trading days, as on TradingView,
+// which starts a pair's day at midnight UTC, and the chart's colors.
+func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, string) {
+	iv, _ := intervalOf(ivKey)
+	bg := a.set.Chart.Background.or(a.pal.bg)
+	fg := onColor(bg)
+	session := waveMarketSessionTag(a, sym)
+	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Session: session, Loc: time.UTC,
+		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
+		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
+	if in, ok := market.InstrumentOf(sym); ok {
+		env.DayOf, env.Loc = in.SessionStart, newYork
+		switch {
+		case in.Loc != nil:
+			env.Loc = in.Loc
+		case in.Future:
+			env.Loc = chicago
+		}
+	}
+	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG), a.secRev)
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.

@@ -10,9 +10,9 @@ import (
 func TestPaperReportShowsCurrentPositionAndOwnMarketPnL(t *testing.T) {
 	a := testApp()
 	acct := newPaperAccount(10000, 1)
-	acct.Pos = paperPosition{Side: 1, Qty: 25, Entry: 100, Time: 123}
+	acct.Positions = []paperPosition{{ID: 1, Side: 1, Qty: 25, Entry: 100, Time: 123}}
 	acct.Symbol, acct.Last, acct.ReportOpen = "ETHUSDT", 110, true
-	acct.Pos.SL, acct.Pos.TP = 90, 120
+	acct.Positions[0].SL, acct.Positions[0].TP = 90, 120
 	a.set.Paper.Acct = acct
 	tt := newTester(a, true)
 	if !tt.HasText("当前持仓") {
@@ -38,7 +38,7 @@ func TestPaperReportShowsEachTradesMarket(t *testing.T) {
 		entry, exit float64
 	}{{"ETHUSDT", 3000.25, 3100.5}, {"DOGEUSDT", 0.12345, 0.13}} {
 		acct.Symbol = tr.sym
-		if !acct.market(1, 1, tr.entry, 1) || !acct.close(tr.exit, 2, exitManual) {
+		if !acct.market(1, 1, tr.entry, 1) || !acct.closeAll(0, tr.exit, 2, exitManual) {
 			t.Fatalf("no %s trade", tr.sym)
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -36,10 +37,11 @@ func quarters(bars []market.Bar) []market.Bar {
 	return out
 }
 
-// klineServer answers Binance's klines of 15 minutes from bars, as Binance
-// does: up to limit of them opening at or before endTime.
+// klineServer answers Binance's klines of iv, 15 minutes unless set, from
+// bars, as Binance does: up to limit of them opening at or before endTime.
 type klineServer struct {
 	bars  []market.Bar
+	iv    string
 	mu    sync.Mutex
 	asked []string
 }
@@ -52,7 +54,7 @@ func (s *klineServer) RoundTrip(r *http.Request) (*http.Response, error) {
 	end, _ := strconv.ParseInt(q.Get("endTime"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	rows := [][]any{}
-	if q.Get("interval") == "15m" {
+	if q.Get("interval") == cmp.Or(s.iv, "15m") {
 		var got []market.Bar
 		for _, b := range s.bars {
 			if b.T <= end {
@@ -127,7 +129,7 @@ func TestReplayStepsSmallerBars(t *testing.T) {
 	}
 
 	click(t, tt, "买入")
-	if p := r.sim.Pos; p.Side != 1 || p.Entry != q[1].C || p.Time != q[1].T {
+	if p := r.sim.only(); p.Side != 1 || p.Entry != q[1].C || p.Time != q[1].T {
 		t.Fatalf("bought inside the hour: %+v, want %v at %d", p, q[1].C, q[1].T)
 	}
 	if a.replayStep(-1) || r.subCut != slices.IndexFunc(r.sub, func(b market.Bar) bool { return b.T == q[1].T }) {

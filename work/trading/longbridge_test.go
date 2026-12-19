@@ -151,10 +151,10 @@ func TestLongbridgeConfigPersistence(t *testing.T) {
 			AuthMode: "oauth", OAuthClientID: "oauth-cid-1",
 		},
 	}
-	if err := SaveConfigs(path, in); err != nil {
+	if err := SaveConfigs(path, in, nil); err != nil {
 		t.Fatal(err)
 	}
-	out, err := LoadConfigs(path)
+	out, err := LoadConfigs(path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

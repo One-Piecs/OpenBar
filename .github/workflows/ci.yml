@@ -34,8 +34,11 @@ jobs:
         working-directory: work
         run: go vet ./...
 
-      - name: Unit & UI Tests (offline, macOS & Windows)
-        if: runner.os != 'Linux'
+      - name: Pango and fonts for the UI tests (Linux)
+        if: runner.os == 'Linux'
+        run: sh .github/scripts/linux-ui-deps.sh
+
+      - name: Unit & UI Tests (offline)
         working-directory: work
         run: go test -count=1 ./...
 
@@ -142,10 +145,11 @@ jobs:
       - name: Market boundary benchmark tool tests
         run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
 
-      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+      - name: Build darwin/arm64, windows/amd64, linux/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=linux GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
           go build -o /dev/null tools/release.go
           go build -o /dev/null tools/licenses.go

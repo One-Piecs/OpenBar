@@ -14,7 +14,8 @@ import (
 // volume); India's NSE shares and indices from Yahoo as they trade, and the
 // BSE's Sensex 15 minutes late; the S&P 500, the Nasdaq Composite and the
 // Dow from Yahoo as they trade, the FTSE 100, Brazil's B3 shares and its
-// Ibovespa 15 minutes late, the US dollar index 30.
+// Ibovespa 15 minutes late, the US dollar index 30; Europe's exchanges'
+// shares and UCITS ETFs 15 (europe.go).
 //
 // OpenBar names them by exchange, as TradingView does: SSE:600795 (国电电力),
 // SSE:000001 (上证指数), SZSE:000001 (平安银行), HKEX:00700, HKEX:HSI,
@@ -237,7 +238,7 @@ func listedOf(id string) (Instrument, bool) {
 	case ex == "BMFBOVESPA" && b3Code(code):
 		return b3Stock(code), true
 	}
-	return Instrument{}, false
+	return euOf(id)
 }
 
 func digits(s string, n int) bool {
@@ -261,7 +262,8 @@ type session struct{ open, close time.Duration }
 // sessions are the parts of in's trading day: A shares break for lunch from
 // 11:30 to 13:00, Hong Kong's from 12:00, Tokyo's from 11:30 to 12:30 and
 // closes at 15:30; India's trades from 9:15 to 15:30 straight; a currency
-// pair trades the whole day.
+// pair trades the whole day; Europe's exchanges straight from their open to
+// their close.
 func (in Instrument) sessions() []session {
 	switch {
 	case IsCnFuture(in.ID):
@@ -270,6 +272,8 @@ func (in Instrument) sessions() []session {
 		return []session{{in.Opens, in.Opens + in.Spot}}
 	case in.FX:
 		return []session{{0, 24 * time.Hour}}
+	case in.Closes > 0:
+		return []session{{in.Opens, in.Closes}}
 	case in.Loc == shanghai:
 		return []session{{hm(9, 30), hm(11, 30)}, {hm(13, 0), hm(15, 0)}}
 	case in.Loc == hongKong:

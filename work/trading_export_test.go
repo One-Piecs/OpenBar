@@ -36,7 +36,7 @@ func TestExcelSheetsFollowLanguage(t *testing.T) {
 	if kind, side := paper[2].Rows[1][1], paper[2].Rows[1][2]; kind != "Limit" || side != "Buy" {
 		t.Fatalf("order = %v %v, want Limit Buy", kind, side)
 	}
-	long := paperTradeSheets(&paperAccount{Pos: paperPosition{Side: 1}}, "BTCUSDT", true, paperStats{})
+	long := paperTradeSheets(&paperAccount{Positions: []paperPosition{{Side: 1}}}, "BTCUSDT", true, paperStats{})
 	if long[3].Rows[1][0] != "Long" {
 		t.Fatalf("long side not translated: %+v", long[3].Rows)
 	}
@@ -91,8 +91,11 @@ func TestPaperTradeSheets(t *testing.T) {
 		Initial: 10000, Cash: 10020,
 		Trades: []paperTrade{{ID: 1, Side: 1, Qty: 0.1, Entry: 100, Exit: 120, Fee: 0.04, PnL: 1.96, ReturnPct: 20, EntryTime: 1700000000000, ExitTime: 1700003600000, Why: exitTarget}},
 		Orders: []paperOrder{{ID: 2, Kind: orderLimit, Side: 1, Qty: 0.1, Price: 110, Placed: 1700007200000}},
-		Pos:    paperPosition{Side: 1, Qty: 0.1, Entry: 100, Fee: 0.04, Time: 1700000000000},
-		Curve:  []float64{10000, 10010, 10020},
+		Positions: []paperPosition{
+			{ID: 3, Side: 1, Qty: 0.1, Entry: 100, Fee: 0.04, Time: 1700000000000},
+			{ID: 4, Side: -1, Qty: 0.2, Entry: 110, Fee: 0.08, Time: 1700003600000, SL: 120, TP: 90},
+		},
+		Curve: []float64{10000, 10010, 10020},
 	}
 	st := sim.stats(120)
 	sheets := paperTradeSheets(sim, "BTCUSDT", false, st) // a replay's: its trades are in the chart's market
@@ -105,7 +108,7 @@ func TestPaperTradeSheets(t *testing.T) {
 	if got := fmt.Sprint(sheets[2].Rows[1]); sheets[2].Name != "当前挂单" || got != fmt.Sprint([]any{2, "限价", "买", 0.1, 110.0, xlsxTime(1700007200000)}) {
 		t.Fatalf("order row = %v", got)
 	}
-	if sheets[3].Name != "当前持仓" || len(sheets[3].Rows) != 2 {
+	if got := fmt.Sprint(sheets[3].Rows[2]); sheets[3].Name != "当前持仓" || len(sheets[3].Rows) != 3 || got != fmt.Sprint([]any{"空", 0.2, 110.0, 0.08, xlsxTime(1700003600000), 120.0, 90.0}) {
 		t.Fatalf("position sheet wrong: %+v", sheets[3])
 	}
 	if sheets[4].Name != "权益曲线" || len(sheets[4].Rows) != 4 {

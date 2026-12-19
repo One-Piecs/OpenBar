@@ -159,16 +159,15 @@ func paperTradeSheets(sim *paperAccount, symbol string, live bool, st paperStats
 	}
 	orders := xlsxSheet{Name: lang.T("当前挂单"), Rows: orderRows}
 
-	side := lang.T("空仓")
-	if sim.Pos.Side > 0 {
-		side = lang.T("多")
-	} else if sim.Pos.Side < 0 {
-		side = lang.T("空")
-	}
 	pos := xlsxSheet{Name: lang.T("当前持仓"), Rows: [][]any{
 		{lang.T("方向"), lang.T("数量"), lang.T("开仓价"), lang.T("手续费"), lang.T("开仓时间"), lang.T("止损"), lang.T("止盈")},
-		{side, sim.Pos.Qty, sim.Pos.Entry, sim.Pos.Fee, xlsxTime(sim.Pos.Time), sim.Pos.SL, sim.Pos.TP},
 	}}
+	for _, p := range sim.Positions {
+		pos.Rows = append(pos.Rows, []any{positionSideText(p.Side), p.Qty, p.Entry, p.Fee, xlsxTime(p.Time), p.SL, p.TP})
+	}
+	if len(sim.Positions) == 0 {
+		pos.Rows = append(pos.Rows, []any{lang.T("空仓"), 0.0, 0.0, 0.0, xlsxTime(0), 0.0, 0.0})
+	}
 
 	curve := xlsxSheet{Name: lang.T("权益曲线"), Rows: [][]any{{lang.T("序号"), lang.T("权益")}}}
 	for i, v := range sim.Curve {

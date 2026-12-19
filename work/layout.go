@@ -456,6 +456,7 @@ func (a *application) setLayout(id string) {
 	if a.active >= n {
 		a.setActive(0)
 	}
+	a.syncReplays()
 	a.save()
 }
 

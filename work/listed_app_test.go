@@ -59,7 +59,7 @@ func TestListedMarkets(t *testing.T) {
 		{"CME:NQ", "futures", "CME · 晚 10 分钟", "手", " 纳指 E-mini"},
 		{"US:AAPL", "us", "美股", "股", " 苹果"},
 	} {
-		if s, v, u, af := sectionOf(c.sym), venue(c.sym), a.volumeUnit(c.sym), a.after(c.sym); s != c.section || v != c.venue || u != c.unit || af != c.after {
+		if s, v, u, af := sectionOf(c.sym), a.venue(c.sym), a.volumeUnit(c.sym), a.after(c.sym); s != c.section || v != c.venue || u != c.unit || af != c.after {
 			t.Errorf("%s: section %q, venue %q, unit %q, after %q", c.sym, s, v, u, af)
 		}
 	}
@@ -108,7 +108,7 @@ func TestListedOnTheChart(t *testing.T) {
 	}
 	b := yahooApp("CBOE:VIX", "1h", 3_600_000)
 	tt = newTester(b, true)
-	for _, want := range []string{" 恐慌指数", "  ·  1小时  ·  Cboe · 晚 15 分钟", "晚 15 分"} {
+	for _, want := range []string{" 恐慌指数", "  ·  1小时  ·  Cboe · 晚 15 分钟", "延迟 15 分钟"} {
 		if !tt.HasText(want) {
 			t.Fatalf("no %q", want)
 		}
@@ -151,8 +151,8 @@ func TestSearchFindsListed(t *testing.T) {
 		{"欧元", nil, []string{"FX:EURUSD", "FX:EURJPY", "FX:EURGBP", "FX:EURCHF", "FX:EURAUD"}},
 		{"oymy", nil, []string{"FX:EURUSD"}},
 		{"rmb", nil, []string{"FX:USDCNH", "FX:USDCNY"}},
-		{"spx", nil, []string{"TVC:SPX"}},
-		{"s&p", nil, []string{"TVC:SPX"}},
+		{"spx", nil, []string{"TVC:SPX", "LSE:CSPX"}},                          // and the UCITS fund holding it in its code
+		{"s&p", nil, []string{"TVC:SPX", "XETR:SXR8", "LSE:CSPX", "LSE:VUAA"}}, // the index, then the S&P 500 UCITS ETFs
 		{"sp500", nil, []string{"TVC:SPX"}},
 		{"nasdaq", nil, []string{"TVC:IXIC"}},
 		{"dow", nil, []string{"TVC:DJI"}},
@@ -162,7 +162,7 @@ func TestSearchFindsListed(t *testing.T) {
 		{"dxy", nil, []string{"TVC:DXY"}},
 		{"美元指数", nil, []string{"TVC:DXY"}},
 		{"ukx", nil, []string{"TVC:UKX"}},
-		{"ftse", nil, []string{"TVC:UKX"}},
+		{"ftse", nil, []string{"TVC:UKX", "XETR:VWCE", "LSE:VWRL", "MIL:VWCE"}}, // the index, then the FTSE All-World UCITS ETFs
 		{"ibov", nil, []string{"BMFBOVESPA:IBOV"}},
 	} {
 		if got := ids(c.q, c.found); !slices.Equal(got, c.want) {

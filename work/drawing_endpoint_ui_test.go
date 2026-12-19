@@ -53,7 +53,7 @@ func pathEndpointApp(t *testing.T, dark bool) (*application, *ui.Tester) {
 	m := a.mapper()
 	a.set.Drawings = map[string][]drawing{a.symbol: {{
 		ID: 1, Kind: "path", Width: 2, Color: hx("#F23645"),
-		Pts: []point{m.snap(200, 300, false), m.snap(400, 200, false), m.snap(620, 320, false)},
+		Pts: []point{m.snap(200, 300, magnet{}), m.snap(400, 200, magnet{}), m.snap(620, 320, magnet{})},
 	}}}
 	a.sel, a.nextID = 1, 1
 	a.publishUI()

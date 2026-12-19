@@ -230,13 +230,13 @@ func TestImportFromTheClipboard(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "双均线交叉 2.pine")); err != nil {
 		t.Fatal(err)
 	}
-	clip = "indicator(\"x\")\nplot(request.security(\"AAPL\", \"D\", close))"
+	clip = "indicator(\"x\")\nplot(request.security(1, \"D\", close))"
 	a.importClipboard()
 	if a.ed == nil || a.ed.key != "" || !strings.Contains(a.ed.st.Buffer.String(), "request.security") {
 		t.Fatal("the editor did not open on the script that does not run")
 	}
 	a.ed.check()
-	if !strings.Contains(a.ed.err, "第 2 行") || !strings.Contains(a.ed.err, "别的品种") {
+	if !strings.Contains(a.ed.err, "第 2 行") || !strings.Contains(a.ed.err, "品种要是文字") {
 		t.Fatalf("editor's error %q", a.ed.err)
 	}
 }

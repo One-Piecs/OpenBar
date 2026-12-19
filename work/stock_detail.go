@@ -281,7 +281,7 @@ func (a *application) watchStockDetail(t *ui.Theme, _ palette) {
 		}
 		langCode := a.stockDetailLang()
 		entry := a.stockDetail.entries[stockDetailCacheKey(sym, langCode)]
-		nst := a.news[sym+"|"+a.newsLang()]
+		nst := a.hubNews[sym+"|"+a.newsLang()]
 		return stockDetailRenderKey{
 			sym:        sym,
 			available:  true,
@@ -403,7 +403,7 @@ func (a *application) renderStockDetailBody(sym string, entry stockDetailEntry, 
 
 	// 3. Highlighted news card (passively uses cached News or Hub Topics; clicking More opens News tab on demand).
 	var newsTitle, newsMeta, newsOpenURL string
-	nst := a.news[sym+"|"+a.newsLang()]
+	nst := a.hubNews[sym+"|"+a.newsLang()]
 	if len(nst.items) > 0 {
 		first := nst.items[0]
 		newsTitle = newsDisplayTitle(first)

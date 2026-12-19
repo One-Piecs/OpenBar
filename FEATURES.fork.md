@@ -9,13 +9,13 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.0`（`b68946d`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.1`（`5e7b52c`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.19.1.202612181514](https://github.com/One-Piecs/OpenBar/releases/tag/v0.19.1.202612181514)（`f09a5e6`） |
+| 上一版 Fork | [v0.20.0.202612181842](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.0.202612181842)（`6e03b1c`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
-| 最后校准日期 | 2026-12-18 |
+| 最后校准日期 | 2026-12-20 |
 
-指标设置三页、按周期设置可见范围、Bitstamp 行情接入和 CFD 交易日对齐来自上游 v0.20.0。Fork 的缠论主图标注、VPVR 占位和 Pine 图形避让遵循同一周期可见性设置。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.0)
+回放跨周期保留持仓与多仓位拖拽止盈止损、欧洲交易所、Twelve Data 与 Exness、自选 K 线本地缓存、自选「盘前/后」列、工具菜单品种新闻/财经日历/分享图表、系统钥匙串密钥存储与 Pine 兼容升级来自上游 v0.20.1。Fork 将长桥个股详情资讯独立到 `work/longbridge_news.go` 与上游品种新闻弹窗并存，缠论主图价位避让适配多仓位模拟标牌，Longbridge Hub `ChartFeed` 保留独立 seed/对账路径并支持回放跨周期续接。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.1)
 
 ---
 
@@ -24,7 +24,7 @@
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.0
+upstream_version=v0.20.1
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
@@ -68,7 +68,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **语言联动与链接本地化**：自动按界面语言请求资讯。打开外链时将长桥 `.cn` 域名归一为 `.com`，并匹配语言路径。
 - **快讯空标题回退与发布时间排序**：针对长桥快讯 `title` 为空、正文位于 `description` 的情况，按 `Title` -> 折叠空白后的 `Description` -> `URL` 顺序展示标题（悬停显示摘要 tooltip），并在加载时按 `PublishedAt` 稳定倒序排列（最新在前，缺失或非正时间戳置后）。
 - **详情区布局优化**：详情可滚动，顶部展示行情摘要。
-- **关键文件**：`work/news.go`、`work/stock_detail.go`、`work/stock_detail_test.go`
+- **关键文件**：`work/longbridge_news.go`、`work/longbridge_news_test.go`、`work/stock_detail.go`、`work/stock_detail_test.go`
 - **涉及的上游文件**：`work/app.go`、`work/main.go`、`work/market/longbridge.go`、`work/watchlist.go`、`work/lang/en.go`
 
 ### 3. 缠论结构指标、走势预判与冻结交易方案
@@ -176,7 +176,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 
 - **局部体验与稳定性补丁示例**：
   - `work/paper.go`（满仓反向平仓按 `Pos.Qty` 下单）
-  - `work/replay.go` / `work/replay_steps.go` / `work/replay_trade.go`（窄屏间距 + 步进保留 `Session` + 持仓标牌尺寸信息用于避让）
+  - `work/replay.go` / `work/replay_steps.go` / `work/replay_trade.go` / `work/paper_chart.go`（窄屏间距 + 步进保留 `Session` + 缠论价位避让多仓位模拟标牌 `paperOverlayRegions`）
   - `work/topbar.go`（对比按钮紧凑边距）
   - `work/intraday.go`（日内弹窗双指捏合缩放天数）
 - **配套回归测试示例**：

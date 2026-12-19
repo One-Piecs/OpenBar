@@ -201,11 +201,88 @@ func (a *application) vpvrRightRegions(plot ui.Rect) []ui.Rect {
 	return regions
 }
 
+func (a *application) paperOverlayRegions(cv canvas) []ui.Rect {
+	sim, _ := a.paperShown()
+	if sim == nil || len(a.bars) == 0 || len(sim.Positions) == 0 {
+		return nil
+	}
+	cur := a.bars[len(a.bars)-1].C
+	tagSize := max(float32(a.set.Chart.TextSize), 11.5)
+	const (
+		tagH     = float32(22)
+		tagPad   = float32(7)
+		tagRight = float32(32)
+	)
+	type tagSpan struct {
+		y, at float32
+		w     float32
+	}
+	var tags []tagSpan
+	addStopTag := func(pos paperPosition, at float64, prefix string) {
+		gain := pos.gain(at)
+		s0 := span(prefix+" "+a.commaPrice(a.symbol, at), tagSize, cv.k.text, 600)
+		s1 := span(formatSignedUSD(gain)+" ("+pctText(pos.movePct(at), 1)+")", tagSize, cv.k.text, 600)
+		s2 := span("×", tagSize+1, cv.k.text, 600)
+		w0, _ := paintTextSize(cv.p, 0, s0)
+		w1, _ := paintTextSize(cv.p, 0, s1)
+		w2, _ := paintTextSize(cv.p, 0, s2)
+		tags = append(tags, tagSpan{y: cv.mid(cv.y(at)), w: w0 + w1 + w2 + 6*tagPad})
+	}
+	for _, pos := range sim.Positions {
+		gain := pos.gain(cur)
+		s0 := span(positionSideText(pos.Side)+" "+a.commaPrice(a.symbol, pos.Entry), tagSize, cv.k.text, 600)
+		s1 := span(formatSignedUSD(gain)+" ("+pctText(pos.movePct(cur), 1)+")", tagSize, cv.k.text, 600)
+		w := float32(0)
+		for _, sp := range []ui.Span{s0, s1} {
+			tw, _ := paintTextSize(cv.p, 0, sp)
+			w += tw + 2*tagPad
+		}
+		if pos.TP == 0 {
+			tw, _ := paintTextSize(cv.p, 0, span("TP", tagSize, cv.k.text, 700))
+			w += tw + 2*tagPad
+		}
+		if pos.SL == 0 {
+			tw, _ := paintTextSize(cv.p, 0, span("SL", tagSize, cv.k.text, 700))
+			w += tw + 2*tagPad
+		}
+		tw, _ := paintTextSize(cv.p, 0, span("×", tagSize+1, cv.k.text, 600))
+		w += tw + 2*tagPad
+		tags = append(tags, tagSpan{y: cv.mid(cv.y(pos.Entry)), w: w})
+		if pos.TP > 0 {
+			addStopTag(pos, pos.TP, lang.T("止盈"))
+		}
+		if pos.SL > 0 {
+			addStopTag(pos, pos.SL, lang.T("止损"))
+		}
+	}
+	slices.SortStableFunc(tags, func(a, b tagSpan) int {
+		return cmp.Compare(a.y, b.y)
+	})
+	bottom := cv.r.Y - tagH
+	for i := range tags {
+		tags[i].at = max(tags[i].y-tagH/2, bottom+tagH+2, cv.r.Y+4)
+		bottom = tags[i].at
+	}
+	if over := bottom + tagH - (cv.r.Y + cv.r.H - 4); over > 0 && len(tags) > 0 {
+		lift := min(over, tags[0].at-(cv.r.Y+4))
+		for i := range tags {
+			tags[i].at -= lift
+		}
+	}
+	var out []ui.Rect
+	for _, tg := range tags {
+		if tg.y < cv.r.Y-tagH || tg.y > cv.r.Y+cv.r.H+tagH {
+			continue
+		}
+		x := max(cv.r.X+8, cv.r.X+cv.r.W-tg.w-tagRight)
+		out = append(out, ui.Rect{X: x, Y: tg.at, W: tg.w, H: tagH})
+	}
+	return out
+}
+
 func (a *application) chartRightOverlayRegions(cv canvas) []ui.Rect {
 	regions := a.vpvrRightRegions(cv.r)
-	if pill, ok := a.paperPill(cv.p, cv.r, cv.y, cv.k, float32(a.set.Chart.TextSize), cv.mid); ok {
-		regions = append(regions, pill.outer)
-	}
+	regions = append(regions, a.paperOverlayRegions(cv)...)
 	return regions
 }
 

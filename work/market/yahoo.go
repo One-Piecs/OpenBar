@@ -125,6 +125,12 @@ type Instrument struct {
 	// for the day lines and the 4-hour bars; nil, New York's at 9:30.
 	Loc   *time.Location
 	Opens time.Duration
+	// Closes is when its day closes there, for a market trading straight
+	// through (Europe's); 0, its sessions told by its clock.
+	Closes time.Duration
+	// Currency is what its prices are in, where the name does not say:
+	// "EUR", "GBX" (London's pence); "", not shown.
+	Currency string
 	// Night is when a future in China closes at night, from 21:00 the
 	// evening before its day, past midnight counted on (25:00 for 1:00); 0,
 	// a day session only.
@@ -165,15 +171,15 @@ func future(code, name, pinyin string, tick float64) Instrument {
 }
 
 // IsYahoo is whether OpenBar's name for a market is one of Yahoo's: a CME
-// future, a US stock, a Korean, a Japanese or an Indian one, the VIX, the
-// Nikkei 225 or a currency pair.
+// future, a US stock, a Korean, a Japanese, an Indian or a European one,
+// the VIX, the Nikkei 225 or a currency pair.
 func IsYahoo(id string) bool {
 	for _, p := range []string{"CME:", "US:", "KRX:", "TSE:", "NSE:", "BSE:", "CBOE:", "TVC:", "FX:", "BMFBOVESPA:"} {
 		if strings.HasPrefix(id, p) {
 			return true
 		}
 	}
-	return false
+	return IsEurope(id)
 }
 
 // InstrumentOf is the market OpenBar names id.
@@ -329,6 +335,17 @@ func USSession(t int64) Session {
 		return SessionPost
 	}
 	return SessionRegular
+}
+
+// ExtSession is the extended session whose move a US stock shows at now: the
+// pre-market's from its start at 4:00 New York time on a weekday till the
+// close, else the last after-hours'.
+func ExtSession(now time.Time) Session {
+	n := now.In(newYork)
+	if wd := n.Weekday(); wd != time.Saturday && wd != time.Sunday && n.Hour() >= 4 && n.Hour() < 16 {
+		return SessionPre
+	}
+	return SessionPost
 }
 
 // IsUSStock is whether id is a stock or an ETF listed in New York.
@@ -977,7 +994,8 @@ func (y Yahoo) Search(ctx context.Context, query string) ([]Instrument, error) {
 	return got, err
 }
 
-// search finds US stocks and ETFs by symbol or name.
+// search finds US stocks and ETFs, and Europe's shares and UCITS ETFs, by
+// symbol or name.
 func (y Yahoo) search(ctx context.Context, query string) ([]Instrument, error) {
 	q := url.Values{"q": {query}, "quotesCount": {"12"}, "newsCount": {"0"}, "listsCount": {"0"}}
 	base := y.base()
@@ -1006,10 +1024,21 @@ func parseSearch(body []byte) ([]Instrument, error) {
 	}
 	var out []Instrument
 	for _, q := range r.Quotes {
-		if (q.Type != "EQUITY" && q.Type != "ETF") || !usExchanges[q.Exchange] || q.Symbol == "" || strings.ContainsAny(q.Symbol, ".=^") {
+		if q.Type != "EQUITY" && q.Type != "ETF" || q.Symbol == "" {
 			continue
 		}
-		out = append(out, Instrument{ID: "US:" + q.Symbol, Code: q.Symbol, Ticker: q.Symbol, Tick: 0.01, Name: strings.TrimSpace(cmp.Or(q.Long, q.Short))})
+		name := strings.TrimSpace(cmp.Or(q.Long, q.Short))
+		if in, ok := euOfTicker(q.Symbol); ok { // a European share or UCITS ETF: SAP.DE is XETR:SAP
+			if in.Name == "" {
+				in.Name = name
+			}
+			out = append(out, in)
+			continue
+		}
+		if !usExchanges[q.Exchange] || strings.ContainsAny(q.Symbol, ".=^") {
+			continue
+		}
+		out = append(out, Instrument{ID: "US:" + q.Symbol, Code: q.Symbol, Ticker: q.Symbol, Tick: 0.01, Name: name})
 	}
 	return out, nil
 }

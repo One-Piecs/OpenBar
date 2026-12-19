@@ -62,6 +62,17 @@ func sideText(side int) string {
 
 func kindText(k orderKind) string { return lang.T(paperKinds[1+int(k)]) }
 
+// positionSideText is 多 for a long, 空 for a short, 空仓 for none.
+func positionSideText(side int) string {
+	switch {
+	case side > 0:
+		return lang.T("多")
+	case side < 0:
+		return lang.T("空")
+	}
+	return lang.T("空仓")
+}
+
 // orderText names an order waiting: 限价 买, 触发单 卖.
 func orderText(k orderKind, side int) string { return kindText(k) + " " + sideText(side) }
 
@@ -163,7 +174,7 @@ func (a *application) paperOrder(side int) {
 func (a *application) paperClose() {
 	defer a.publishUI()
 	acct := &a.set.Paper.Acct
-	if acct.close(a.paperMark(), time.Now().UnixMilli(), exitManual) {
+	if acct.closeAll(0, a.paperMark(), time.Now().UnixMilli(), exitManual) {
 		a.save()
 	}
 }
@@ -177,29 +188,33 @@ func (a *application) paperReverse() {
 }
 
 // setStops sets the position's stop-loss and take-profit as typed, empty
-// for none: each on its side of the price now.
+// for none: each on its side of the price now. The live account nets, so it
+// holds one position at most.
 func (a *application) setStops() bool {
 	defer a.publishUI()
 	acct, f := &a.set.Paper.Acct, &a.paper
+	if len(acct.Positions) == 0 {
+		return false
+	}
 	price := a.paperMark()
-	side := float64(acct.Pos.Side)
+	p := &acct.Positions[0]
 	var sl, tp float64
 	for _, s := range []struct {
 		text string
 		to   *float64
-		sign float64 // the side of the price it is on, for a long
-	}{{f.sl, &sl, -1}, {f.tp, &tp, 1}} {
+		loss bool
+	}{{f.sl, &sl, true}, {f.tp, &tp, false}} {
 		if strings.TrimSpace(s.text) == "" {
 			continue
 		}
 		v, ok := parsePrice(s.text)
-		if !ok || (v-price)*side*s.sign <= 0 {
+		if !ok || !stopFits(p.Side, s.loss, v, price) {
 			f.err = lang.T("止损要在亏损一侧，止盈要在盈利一侧")
 			return false
 		}
 		*s.to = v
 	}
-	acct.Pos.SL, acct.Pos.TP, f.err = sl, tp, ""
+	p.SL, p.TP, f.err = sl, tp, ""
 	a.save()
 	return true
 }
@@ -230,7 +245,7 @@ func (a *application) resetPaper() {
 func (a *application) paperBar(t *ui.Theme, k palette) {
 	tradeCellRegion(a, func() paperBarState {
 		acct, f := &a.set.Paper.Acct, &a.paper
-		return paperBarState{a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking, a.paperHere(), acct.Pos, acct.Leverage, a.orderSize(), f.kind, len(acct.Orders), f.err, acct.Symbol}
+		return paperBarState{a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking, a.paperHere(), acct.holding(), acct.Leverage, a.orderSize(), f.kind, len(acct.Orders), f.err, acct.Symbol}
 	}, func() {
 		if a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking {
 			owner := a.cell
@@ -247,7 +262,9 @@ func (a *application) buildPaperBar(t *ui.Theme, k palette, compact bool) {
 		ui.Column().Key("paper-bar").Style(mygostyle.Padding(0, 6), mygostyle.Radius(8), mygostyle.Background(k.field), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: mygostyle.RGBA(0, 0, 0, 0.25)})).Label(lang.T("模拟交易")).Children(func() {
 			ui.Row().Style(mygostyle.Height(40), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
 				grip()
-				tradeRegion(a, func() paperPillState { return paperPillState{acct.Cash, a.paperMark(), acct.Pos, acct.ReportOpen} }, func() { a.paperAccountPill(t, k, compact) })
+				tradeRegion(a, func() paperPillState {
+					return paperPillState{acct.Cash, a.paperMark(), acct.holding(), acct.ReportOpen}
+				}, func() { a.paperAccountPill(t, k, compact) })
 				replayDivider(k, compact)
 				a.paperMenuButton(t, k, "paper-lev", leverageText(acct.Leverage), lang.T("杠杆与初始资金"), &f.lev, func() {
 					f.capital = strconv.FormatFloat(acct.Initial, 'f', -1, 64)
@@ -260,7 +277,7 @@ func (a *application) buildPaperBar(t *ui.Theme, k palette, compact bool) {
 				} else {
 					a.paperOrderControls(t, k, compact)
 				}
-				if acct.Pos.Side != 0 {
+				if len(acct.Positions) > 0 {
 					replayDivider(k, compact)
 					a.paperPositionControls(t, k, compact)
 				}
@@ -278,13 +295,13 @@ func (a *application) buildPaperBar(t *ui.Theme, k palette, compact bool) {
 
 type paperPillState struct {
 	cash, price float64
-	pos         paperPosition
+	pos         string
 	open        bool
 }
 
 type paperBarState struct {
 	visible, here  bool
-	position       paperPosition
+	position       string
 	leverage, size float64
 	kind, orders   int
 	err, symbol    string
@@ -297,10 +314,8 @@ func (a *application) paperAccountPill(t *ui.Theme, k palette, compact bool) {
 	st := acct.stats(a.paperMark())
 	text, col := lang.F("权益 %s", formatWholeUSD(st.Equity)), t.Text
 	switch {
-	case acct.Pos.Side > 0:
-		text, col = lang.F("多 %s", formatCompactSignedUSD(st.Unrealized)), k.move(st.Unrealized)
-	case acct.Pos.Side < 0:
-		text, col = lang.F("空 %s", formatCompactSignedUSD(st.Unrealized)), k.move(st.Unrealized)
+	case len(acct.Positions) > 0:
+		text, col = holdingText(acct, st.Unrealized, false), k.move(st.Unrealized)
 	case compact:
 		text = formatWholeUSD(st.Equity)
 	}
@@ -485,16 +500,17 @@ func (a *application) paperPositionControls(t *ui.Theme, k palette, compact bool
 		a.replayTextButton(t, k, "paper-reverse", "反手", "平掉持仓，再反向开同样多", replayIcon, compact, a.paperReverse)
 	}
 	stops := lang.T("止盈止损")
-	if acct.Pos.SL > 0 || acct.Pos.TP > 0 {
+	pos := acct.Positions[0]
+	if pos.SL > 0 || pos.TP > 0 {
 		stops += " ✓"
 	}
 	a.paperMenuButton(t, k, "paper-stops", stops, lang.T("给持仓设止损和止盈"), &f.stops, func() {
 		f.sl, f.tp = "", ""
-		if acct.Pos.SL > 0 {
-			f.sl = strconv.FormatFloat(acct.Pos.SL, 'f', -1, 64)
+		if p := acct.Positions; len(p) > 0 && p[0].SL > 0 {
+			f.sl = strconv.FormatFloat(p[0].SL, 'f', -1, 64)
 		}
-		if acct.Pos.TP > 0 {
-			f.tp = strconv.FormatFloat(acct.Pos.TP, 'f', -1, 64)
+		if p := acct.Positions; len(p) > 0 && p[0].TP > 0 {
+			f.tp = strconv.FormatFloat(p[0].TP, 'f', -1, 64)
 		}
 	}, func() {
 		ui.Column().Style(mygostyle.Width(220), mygostyle.Padding(10), mygostyle.Gap(8)).Children(func() {

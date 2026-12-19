@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -306,7 +307,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		param = ""
 	}
 	// MinWidth keeps a row without its name and values under the pointer, for its buttons.
-	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.Height(22), mygostyle.MinWidth(30), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
+	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Height(22), mygostyle.MinWidth(30), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
 		Label(strings.TrimSpace(kind.short + " " + param))
 	if drag {
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
@@ -338,13 +339,29 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 				a.strategyLegendPill(t, k, id, kind, s.vm.Strategy)
 			}
 		}
-		failed := s != nil && s.vm != nil && s.vm.Err != nil
+		// Why the script stopped on the chart's data and inputs as they are
+		// now, or "": a tick or an input can stop it or start it again.
+		stopped := ui.NewMemo(func() (why string) {
+			if kind.script == nil || ind.Hidden || kind.broken != "" {
+				return
+			}
+			owner.dataRevision.Get()
+			a.on(owner, func() {
+				if s := a.seriesFor(ind); s.vm != nil && s.vm.Err != nil {
+					why = lang.F("运行出错：%s", s.vm.Err.Error())
+				}
+			})
+			return
+		})
 		switch {
 		case kind.broken != "":
 			fixedText(span(shorten(kind.broken, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0))
-		case failed:
-			why := lang.F("运行出错：%s", s.vm.Err.Error())
-			fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).Tooltip(why)
+		case kind.script != nil && !ind.Hidden:
+			ui.Dynamic(func() {
+				if why := stopped.Get(); why != "" {
+					fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).Tooltip(why)
+				}
+			})
 		case kind.live != nil && !ind.Hidden:
 			cl := a.cell
 			ui.Text(func() (hint string) { cl.dataRevision.Get(); a.on(cl, func() { hint, _ = a.liveHint(kind) }); return }).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Margin(0, 4, 0, 0))
@@ -386,10 +403,10 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 				a.on(owner, func() { a.deleteIndicator(id) })
 			})
 		})
-		if ind.Hidden || kind.broken != "" || failed || ind.NoStatusValues {
+		if ind.Hidden || kind.broken != "" || ind.NoStatusValues {
 			return
 		}
-		a.legendReadout(func(i int) []ui.Span {
+		read := func(i int) []ui.Span {
 			s := a.seriesFor(ind)
 			if kind.key == "vpvr" {
 				var spans []ui.Span
@@ -462,7 +479,10 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 				spans = append(spans, ll.legend(a, k)...)
 			}
 			return spans
-		}).Style(mygostyle.Margin(0, 4))
+		}
+		ui.Show(func() bool { return stopped.Get() == "" }, func() {
+			a.on(owner, func() { a.legendReadout(read).Style(mygostyle.Margin(0, 4)) })
+		})
 	})
 	if drag {
 		row.OnDragging(dragging.Set)
@@ -882,6 +902,7 @@ func (a *application) indPane(t *ui.Theme, k palette, hits []*indKind, searching
 		note(lang.T("点指标前面的 ☆ 收藏，常用的就都在这里。"))
 		return
 	}
+	mine := a.indPage == indPageMine && !searching
 	mixed := searching || a.indPage == indPageFav // the categories mixed: a column says which
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 12), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 		head := func(s string, w float32) ui.Element {
@@ -892,8 +913,12 @@ func (a *application) indPane(t *ui.Theme, k palette, hits []*indKind, searching
 			return e
 		}
 		ui.Box().Style(mygostyle.Width(indStarW), mygostyle.NoShrink(true))
-		head("名称", indNameW)
-		head("说明", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+		if mine {
+			head("脚本名称", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+		} else {
+			head("名称", indNameW)
+			head("说明", 0).Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+		}
 		if mixed {
 			head("分类", indCatW)
 		}
@@ -908,21 +933,40 @@ func (a *application) indPane(t *ui.Theme, k palette, hits []*indKind, searching
 					cat = kind.category
 					ui.Text(lang.T(cat)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(14, 12, 6, 12), mygostyle.SingleLine(true))
 				}
-				a.kindRow(t, k, kind, i == a.indIdx, mixed)
+				a.kindRow(t, k, kind, i == a.indIdx, mixed, mine)
 			}
 		})
 	})
 }
 
-func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, mixed bool) {
+// kindListName returns the name and description shown for kind in the
+// indicators dialog: built-ins show shorttitle and title, while user scripts
+// follow TradingView's library/chart split — the .pine file stem as the name
+// and the script's indicator() title as the description. 我的脚本 stacks them
+// on two lines so a long file name has the whole column; the mixed pages
+// (收藏, 搜索结果) keep the two columns.
+func kindListName(kind *indKind) (name, desc string) {
+	if kind.custom != "" {
+		file := strings.TrimSuffix(filepath.Base(kind.custom), filepath.Ext(kind.custom))
+		return cmp.Or(file, kind.short), kind.name
+	}
+	return kind.short, lang.T(kind.name)
+}
+
+func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, mixed, mine bool) {
 	count := 0
 	for _, ind := range a.indicators {
 		if ind.Kind == kind.key {
 			count++
 		}
 	}
+	listName, desc := kindListName(kind)
 	hint, ok := a.liveHint(kind) // ok false greys it out: the market cannot have it
-	row := ui.Row().Key("kind-"+kind.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 12), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center), mygostyle.Radius(8), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("添加 %s", kind.short))
+	rowH := float32(40)
+	if mine {
+		rowH = 52
+	}
+	row := ui.Row().Key("kind-"+kind.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(rowH), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 12), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center), mygostyle.Radius(8), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("添加 %s", listName))
 	if !ok {
 		row.Style(mygostyle.Cursor(mygostyle.CursorDefault)).Tooltip(hint)
 	}
@@ -942,9 +986,9 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 	row.Children(func() {
 		fav := slices.Contains(a.set.FavKinds, kind.key)
 		ui.Show(func() bool { return fav || hovered.Get() }, func() {
-			label, icon, ink := lang.F("收藏 %s", kind.short), starIcon, t.TextMuted
+			label, icon, ink := lang.F("收藏 %s", listName), starIcon, t.TextMuted
 			if fav {
-				label, icon, ink = lang.F("取消收藏 %s", kind.short), starFillIcon, k.amber
+				label, icon, ink = lang.F("取消收藏 %s", listName), starFillIcon, k.amber
 			}
 			st := ui.ButtonBase().Key("fav-"+kind.key).Style(mygostyle.Width(indStarW), mygostyle.Height(indStarW), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(label).Tooltip(label)
 			if !fav {
@@ -958,17 +1002,40 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 		}, func() {
 			ui.Box().Style(mygostyle.Width(indStarW), mygostyle.NoShrink(true))
 		})
-		name := ui.Text(kind.short).Style(mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.Width(indNameW), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
-		desc := lang.T(kind.name)
-		descInk := t.TextMuted
-		switch {
-		case kind.broken != "":
-			desc, descInk = kind.broken, k.down
-		case !ok:
-			name.Style(mygostyle.TextColor(t.TextMuted.Alpha(0.6)))
-			desc, descInk = desc+" · "+hint, t.TextMuted.Alpha(0.6)
+		if mine {
+			// 我的脚本: the file name on top, the script's indicator() title
+			// or its error beneath, across the full column width.
+			ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(1)).Children(func() {
+				name := ui.Text(listName).Style(mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.SingleLine(true)).Tooltip(listName)
+				sub, subInk := desc, t.TextMuted
+				switch {
+				case kind.broken != "":
+					sub, subInk = kind.broken, k.down
+				case !ok:
+					name.Style(mygostyle.TextColor(t.TextMuted.Alpha(0.6)))
+					if sub == "" {
+						sub = hint
+					} else {
+						sub = sub + " · " + hint
+					}
+					subInk = t.TextMuted.Alpha(0.6)
+				}
+				if sub != "" && sub != listName {
+					ui.Text(sub).Style(mygostyle.FontSize(12), mygostyle.TextColor(subInk), mygostyle.SingleLine(true)).Tooltip(sub)
+				}
+			})
+		} else {
+			name := ui.Text(listName).Style(mygostyle.FontSize(14), mygostyle.FontWeight(500), mygostyle.Width(indNameW), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
+			descInk := t.TextMuted
+			switch {
+			case kind.broken != "":
+				desc, descInk = kind.broken, k.down
+			case !ok:
+				name.Style(mygostyle.TextColor(t.TextMuted.Alpha(0.6)))
+				desc, descInk = desc+" · "+hint, t.TextMuted.Alpha(0.6)
+			}
+			ui.Text(desc).Style(mygostyle.FontSize(14), mygostyle.TextColor(descInk), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 		}
-		ui.Text(desc).Style(mygostyle.FontSize(14), mygostyle.TextColor(descInk), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 		if mixed {
 			ui.Text(lang.T(cmp.Or(map[string]string{"自定义": indPageMine}[kind.category], kind.category))).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted), mygostyle.Width(indCatW), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 		}
@@ -977,7 +1044,7 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 			if count > 0 {
 				fixedText(span(lang.F("已添加 %d", count), 12, k.accent, 0))
 				// Takes the one added last off the chart, the list left open.
-				legendButton(t, k, "kind-del-"+kind.key, lang.F("删除 %s", kind.short), clearIcon).OnClick(func() {
+				legendButton(t, k, "kind-del-"+kind.key, lang.F("删除 %s", listName), clearIcon).OnClick(func() {
 					var id int64
 					for _, ind := range a.indicators {
 						if ind.Kind == kind.key {
@@ -988,7 +1055,7 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 				})
 			}
 			if kind.custom != "" {
-				legendButton(t, k, "edit-"+kind.key, lang.F("编辑 %s", kind.short), editIcon).OnClick(func() {
+				legendButton(t, k, "edit-"+kind.key, lang.F("编辑 %s", listName), editIcon).OnClick(func() {
 					a.openEditor(kind.key, "")
 				})
 			}
@@ -1708,7 +1775,7 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 		} else {
 			ind.Params[j] = value
 		}
-		a.cell.repaintData()
+		a.refreshIndicator()
 	}
 	switch pd.kind {
 	case paramBool:
@@ -1746,6 +1813,7 @@ func (a *application) customButtons(t *ui.Theme, k palette) {
 		ui.Button(lang.T("从剪贴板导入")).OnClick(func() {
 			a.importClipboard()
 		})
+		ui.Button(lang.T("从 URL / Gist 导入…")).OnClick(a.openScriptImport)
 		ui.Button(lang.T("打开文件夹")).OnClick(func() {
 			if dir := a.indicatorsDir(); dir != "" {
 				os.MkdirAll(dir, 0o755)

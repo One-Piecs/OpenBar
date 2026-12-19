@@ -74,6 +74,33 @@ func ExchangeOf(id string) (Exchange, bool) {
 	return Exchanges[0], true
 }
 
+// FromTradingView is OpenBar's name for a market as TradingView writes it,
+// for a script's request.security: "BINANCE:ETHUSDT" is "ETHUSDT",
+// "NASDAQ:AAPL" "US:AAPL", "OANDA:XAUUSD" "Oanda:XAUUSD", "bybit:ETHUSDT"
+// "BYBIT:ETHUSDT". A name OpenBar uses already, as "TVC:DXY", is itself.
+func FromTradingView(sym string) string {
+	sym = strings.TrimSpace(sym)
+	pre, code, ok := strings.Cut(sym, ":")
+	if !ok || code == "" {
+		return sym
+	}
+	switch up := strings.ToUpper(pre); up {
+	case "BINANCE":
+		return code
+	case "NASDAQ", "NYSE", "AMEX", "NYSEARCA", "ARCA", "BATS":
+		return "US:" + code
+	case "OANDA":
+		return OandaName(code)
+	default:
+		for _, ex := range Exchanges[1:] {
+			if ex.Prefix == up+":" {
+				return ex.Prefix + code
+			}
+		}
+	}
+	return sym
+}
+
 // Feed is the feed of a crypto market: its exchange's spot pairs' or
 // perpetuals'.
 func (ex Exchange) Feed(c *http.Client, id string) Crypto {

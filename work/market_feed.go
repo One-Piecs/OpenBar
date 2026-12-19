@@ -18,6 +18,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	var bars []market.Bar
 	var err error
 	var initialSource *marketSourceEpoch
+	previewed := false
 	if lb, ok := feed.(market.ChartFeed); ok {
 		lb = lb.WithChartVendorOHLCV(lb.UseVendorOHLCV(sym, providerInterval))
 		feed = lb // chart-local copy; Watch/other Feed consumers are unchanged.
@@ -32,7 +33,24 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			}
 		}
 	} else {
-		bars, err = feed.Klines(ctx, sym, providerInterval, 0, firstPageBars)
+		bars, err = initialKlines(ctx, feed, sym, providerInterval, firstPageBars, func(cached []market.Bar) {
+			previewed = true
+			a.postStream(sym, nil, func() {
+				if ctx.Err() != nil || a.feeds[f.key] != f {
+					return
+				}
+				f.preview = true
+				page := &feedPage{bars: cached}
+				a.each(f, func() {
+					a.feedPage = page
+					if a.replay.restoring() { // its cut waits for the live bars: the cached go past it
+						return
+					}
+					a.bars, a.loading, a.atStart = page.bars, false, len(cached) < firstPageBars
+					a.historyChanged()
+				})
+			})
+		})
 	}
 	if ctx.Err() != nil {
 		return
@@ -41,8 +59,16 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != initialSource {
 			return
 		}
+		if previewed && err != nil {
+			a.each(f, func() { a.stream = reconnecting })
+			return
+		}
 		if err != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
+		}
+		if previewed {
+			a.refreshPreview(f, bars, sym, iv)
+			return
 		}
 		page := &feedPage{bars: slices.Clone(bars)}
 		a.each(f, func() {
@@ -62,6 +88,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			} else {
 				a.atStart = len(bars) < fullPageBars && !initialSource.vendorOHLCV
 			}
+			a.resumeReplay()
 			a.historyChanged()
 			if a.cell == a.activeCell() {
 				a.strategySignalHook()
@@ -84,8 +111,30 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			a.seedIndicatorAlerts(sym, iv, bars)
 		}
 	})
-	if err != nil {
+	if err != nil && !previewed {
 		return
+	}
+	if _, isChartFeed := feed.(market.ChartFeed); !isChartFeed {
+		for wait := time.Second; previewed && (err != nil || len(bars) == 0); wait = min(wait*2, 30*time.Second) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			bars, err = initialKlines(ctx, feed, sym, providerInterval, firstPageBars, nil)
+			if ctx.Err() != nil {
+				return
+			}
+			if err == nil && len(bars) > 0 {
+				got := bars
+				a.postStream(sym, nil, func() {
+					if ctx.Err() != nil || a.feeds[f.key] != f {
+						return
+					}
+					a.refreshPreview(f, got, sym, iv)
+				})
+			}
+		}
 	}
 	if lb, ok := feed.(market.ChartFeed); ok {
 		go a.reconcileMarketBars(ctx, f, lb, sym, iv)

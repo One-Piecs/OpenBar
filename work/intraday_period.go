@@ -37,6 +37,10 @@ func intradayFeedOf(f market.Feed, iv string) market.Feed {
 // intradayFeed is a feed asked for minutes under 分时.
 type intradayFeed struct{ market.Feed }
 
+func (f intradayFeed) InitialKlines(ctx context.Context, sym, iv string, limit int, preview func([]market.Bar)) ([]market.Bar, error) {
+	return initialKlines(ctx, f.Feed, sym, intradayOf(iv), limit, preview)
+}
+
 func (f intradayFeed) Klines(ctx context.Context, sym, iv string, end int64, limit int) ([]market.Bar, error) {
 	return f.Feed.Klines(ctx, sym, intradayOf(iv), end, limit)
 }

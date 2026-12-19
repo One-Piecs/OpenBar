@@ -45,6 +45,7 @@ var settingsPages = []struct {
 	{"图表", chartIcon, (*application).chartPage, true},
 	{"坐标", scaleIcon, (*application).scalesPage, true},
 	{"数据源", dataIcon, (*application).dataPage, false},
+	{"缓存管理", dataIcon, (*application).klineCachePage, false},
 	{"本地接口", apiIcon, (*application).apiPage, false},
 	{"同步", syncIcon, (*application).syncPage, false},
 	{"交易", tradeIcon, (*application).tradePage, false},
@@ -83,6 +84,7 @@ func hubSourceLabel(src market.LongbridgeSource) string {
 }
 
 func (a *application) openSettings() {
+	a.refreshKlineCache()
 	defer a.publishUI()
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.oandaBefore = a.set.Oanda
@@ -92,8 +94,10 @@ func (a *application) openSettings() {
 	a.hubTestGen++
 	a.hubAuthChanged = false
 	a.hubOAuthErr = ""
+	a.twelveBefore, a.twelveCheck = a.set.TwelveData, twelveCheck{}
 	a.beforeAPI, a.beforeAPIPort = a.set.LocalAPI, a.set.LocalAPIPort
 	a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
+	a.klineCacheInput = strconv.Itoa(normalizedKlineCacheMB(a.set.KlineCacheMB))
 	c := a.set.OrderConfirm
 	a.confirmAll, a.confirmBuy, a.confirmSell = !c.SkipAll, !c.SkipBuy, !c.SkipSell
 	a.confirmClose, a.confirmStop, a.confirmCancel = !c.SkipClose, !c.SkipStop, !c.SkipCancel
@@ -124,6 +128,12 @@ func (a *application) closeSettings(keep bool) {
 		a.set.HubURL = strings.TrimSpace(a.set.HubURL)
 		a.set.HubToken = strings.TrimSpace(a.set.HubToken)
 		a.syncHubConfig()
+		if limit, ok := validateKlineCacheInput(a.klineCacheInput); ok {
+			a.set.KlineCacheMB = limit
+			a.klines.setLimitMB(a.set.KlineCacheMB)
+		} else {
+			a.notify(lang.T("缓存上限无效，已保留原值"), "")
+		}
 		if port, ok := validatePortInput(a.apiPortInput); ok {
 			if port == defaultLocalAPIPort && a.beforeAPIPort == 0 {
 				a.set.LocalAPIPort = 0
@@ -147,6 +157,9 @@ func (a *application) closeSettings(keep bool) {
 			a.applyOanda()
 		}
 		a.syncLocalAPI()
+		if a.set.TwelveData != a.twelveBefore {
+			a.applyTwelve()
+		}
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
 			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
 			for _, cl := range a.allCells() { // their charts, failed for the account, load again
@@ -157,7 +170,7 @@ func (a *application) closeSettings(keep bool) {
 		}
 		if a.currentHubConfig() != a.beforeHub || a.hubAuthChanged {
 			clear(a.ext)
-			clear(a.news)
+			clear(a.hubNews)
 			if a.waveData != nil {
 				a.waveData.invalidateAll()
 			}
@@ -180,7 +193,7 @@ func (a *application) closeSettings(keep bool) {
 		a.syncHubConfig()
 		if a.hubAuthChanged {
 			clear(a.ext)
-			clear(a.news)
+			clear(a.hubNews)
 			for _, cl := range a.cells {
 				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
@@ -188,6 +201,7 @@ func (a *application) closeSettings(keep bool) {
 			}
 			a.watchQuotes()
 		}
+		a.set.TwelveData = a.twelveBefore
 		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage = a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore
@@ -845,8 +859,18 @@ func dayStarts(st *style) []option {
 	return []option{{"", "图表时区 0 点"}, {"utc", utc}}
 }
 
+func validateKlineCacheInput(input string) (int, bool) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return defaultKlineCacheMB, true
+	}
+	limit, err := strconv.Atoi(input)
+	return limit, err == nil && limit >= 1 && limit <= maxKlineCacheMB
+}
+
 // dataPage is the 快期 account China's futures come with, from
-// Shinnytech's market data (天勤).
+// Shinnytech's market data (天勤), the user's Twelve Data key and OANDA's
+// account.
 func (a *application) dataPage(t *ui.Theme, k palette) {
 	if !a.set.HubOff && !a.hubAutoQueried {
 		a.hubAutoQueried = true
@@ -916,6 +940,7 @@ func (a *application) dataPage(t *ui.Theme, k palette) {
 		ui.Text(lang.T("账号和密码原样存在这台电脑的 OpenBar 设置文件里，只用来登录天勤行情。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		ui.Link(lang.T("没有账号？到信易科技免费注册"), "https://www.shinnytech.com/register-intro/")
 	})
+	a.twelveSection(t, k)
 	a.oandaSettings(t, k)
 }
 

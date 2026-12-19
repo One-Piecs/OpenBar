@@ -809,7 +809,7 @@ func (a *application) autoRunBars(cl *cell) []market.Bar {
 // the bound chart lives on a hidden tab or is displaying a historical replay.
 func (a *application) runBarTimes(run *autoTradeRuntime) (closed, prev int64, ok bool) {
 	cl := a.autoRunCell(run)
-	if cl == nil || cl.loading || cl.stream != live {
+	if cl == nil || cl.loading || cl.stream != live || cl.share != nil && cl.share.preview {
 		return 0, 0, false
 	}
 	bars := a.autoRunBars(cl)

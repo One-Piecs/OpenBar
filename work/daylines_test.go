@@ -173,7 +173,9 @@ func TestDayLineSettings(t *testing.T) {
 	click(t, tt, "1 像素")
 	click(t, tt, "3 像素")
 	click(t, tt, "坐标")
-	tt.Scroll(testPoint(700, 500), 0, 600)
+	// The drop-down sits at the page's foot: with Linux's taller fonts it is
+	// below the fold, so scroll to it as a user would.
+	tt.Wheel(testPoint(660, 500), 0, 600, false, 0)
 	tt.Frame()
 	click(t, tt, "图表时区 0 点")
 	click(t, tt, "UTC 0 点（图表时间 08:00，币安日线开盘）")
