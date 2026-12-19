@@ -240,21 +240,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          packages=(
-            libpangocairo-1.0-0 libcairo2 libfontconfig1 libpangoft2-1.0-0 libharfbuzz0b \
-            fonts-dejavu-core fonts-noto-cjk zip
-          )
-          missing=()
-          for package in "${packages[@]}"; do
-            if [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" != "install ok installed" ]; then
-              missing+=("$package")
-            fi
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends "${missing[@]}"
-          else
-            echo "Linux test and packaging dependencies are already installed"
+          sh .github/scripts/linux-ui-deps.sh
+          if ! command -v zip >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends zip
           fi
 
       - name: P0 Wave Correctness Gate (non-skippable)
