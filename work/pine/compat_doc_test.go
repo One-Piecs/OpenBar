@@ -175,7 +175,8 @@ func TestCompatibilityDoc(t *testing.T) {
 		return
 	}
 	want, err := os.ReadFile(compatDoc)
-	if err != nil || string(want) != got {
+	// Git on Windows checks the file out with CRLF line endings.
+	if err != nil || strings.ReplaceAll(string(want), "\r\n", "\n") != got {
 		t.Fatalf("%s does not match the compiler: run go test ./pine -run TestCompatibilityDoc -update-compat (%v)", compatDoc, err)
 	}
 }
