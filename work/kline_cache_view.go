@@ -99,13 +99,6 @@ func (a *application) clearKlineCache(id klineCacheIdentity) {
 
 func (a *application) klineCachePage(t *ui.Theme, k palette) {
 	section(t, "本地K线缓存")
-	sqliteValue := ui.NewSignal(a.set.KlineCacheSQLite)
-	row("SQLite 持久缓存", func() {
-		ui.Checkbox(sqliteValue, lang.T("SQLite 持久缓存")).OnChange(func() {
-			a.set.KlineCacheSQLite = sqliteValue.Peek()
-			a.publishUI()
-		}).Key("kline-cache-sqlite")
-	})
 	sectionNote(t, "按交易所、标的、周期和数据配置分别限制每个 data.json，不是整个缓存目录的总上限。")
 	cacheInput := ui.NewSignal(a.klineCacheInput)
 	row("单文件上限", func() {
@@ -179,10 +172,10 @@ func (a *application) klineCachePage(t *ui.Theme, k palette) {
 				}
 			})
 		}
-		if v.confirmAll {
+		if len(v.rows) > 1 && v.confirmAll {
 			ui.Button(lang.T("确认清理全部缓存")).Key("kline-cache-clear-all-confirm").OnClick(func() { a.clearAllKlineCache() })
 			ui.Button(lang.T("取消清理")).Key("kline-cache-clear-all-cancel").OnClick(func() { a.klineView.confirmAll = false; a.klineView.revision++; a.publishUI() })
-		} else {
+		} else if len(v.rows) > 1 {
 			ui.Button(lang.T("清理全部缓存")).Key("kline-cache-clear-all").OnClick(func() { a.klineView.confirmAll = true; a.klineView.revision++; a.publishUI() })
 		}
 	})
