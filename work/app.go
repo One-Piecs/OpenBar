@@ -1316,7 +1316,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.nse.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.nse.list, a.psx.list, a.moex.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1816,6 +1816,10 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 		return a.bq
 	case market.IsExness(sym):
 		return a.exnessFeed()
+	case market.IsPSX(sym):
+		return a.dps
+	case market.IsMOEX(sym):
+		return a.iss
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
