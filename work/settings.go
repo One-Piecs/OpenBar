@@ -38,11 +38,11 @@ type settings struct {
 	// Magnet snaps drawings' points to prices, weak or, with StrongMagnet,
 	// strong; SnapIndicators to the overlays' values too. Both are kept
 	// with the magnet off, for when it comes back on.
-	Magnet         bool
-	StrongMagnet   bool `json:",omitempty"`
-	SnapIndicators bool `json:",omitempty"`
-	AutoUpdate     bool // check for a new version now and then
-	KlineCacheMB   int  // per data.json, in MiB
+	Magnet           bool
+	StrongMagnet     bool `json:",omitempty"`
+	SnapIndicators   bool `json:",omitempty"`
+	AutoUpdate       bool // check for a new version now and then
+	KlineCacheMB     int  // per data.json, in MiB
 	KlineCacheSQLite bool `json:",omitempty"` // use the SQLite market-data store
 	// FuturesRTH shows futures' intraday bars in the regular trading hours
 	// only (RTH), not the whole electronic session (ETH).
@@ -95,6 +95,7 @@ type settings struct {
 	HideDrawings    bool    `json:",omitempty"`
 	TextTool        string  `json:",omitempty"`
 	BrushTool       string  `json:",omitempty"`
+	ShapeTool       string  `json:",omitempty"`
 	FibTool         string  `json:",omitempty"`
 	LineTool        string  `json:",omitempty"`
 	ProjTool        string  `json:",omitempty"`
@@ -314,28 +315,28 @@ type savedSettings struct {
 
 func defaultSettings() settings {
 	return settings{
-		Charts:       []chartSettings{{Symbol: "BTCUSDT", Interval: "1h"}},
-		Sync:         syncSettings{Crosshair: true},
-		Watch:        []string{"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "SUIUSDT", "ADAUSDT"},
-		Chart:        defaultStyle(),
-		Magnet:       true,
-		AutoUpdate:   true,
-		StocksETH:    true,
-		KlineCacheMB: defaultKlineCacheMB,
+		Charts:           []chartSettings{{Symbol: "BTCUSDT", Interval: "1h"}},
+		Sync:             syncSettings{Crosshair: true},
+		Watch:            []string{"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "SUIUSDT", "ADAUSDT"},
+		Chart:            defaultStyle(),
+		Magnet:           true,
+		AutoUpdate:       true,
+		StocksETH:        true,
+		KlineCacheMB:     defaultKlineCacheMB,
 		KlineCacheSQLite: true,
-		FavTools:     []string{"trend", "hline", "rect", "fib", "long", "short"},
-		FavBar:       true,
-		FavX:         1,
-		FavY:         0.01,
-		DrawBarX:     0.5,
-		FavIntervals: slices.Clone(defaultFavIntervals),
-		Paper:        paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
-		RealBarX:     0.5,
-		RealBarY:     1,
-		PaperBarX:    0.5,
-		PaperBarY:    1,
-		ReplayBarX:   0.5,
-		ReplayBarY:   1,
+		FavTools:         []string{"trend", "hline", "rect", "fib", "long", "short"},
+		FavBar:           true,
+		FavX:             1,
+		FavY:             0.01,
+		DrawBarX:         0.5,
+		FavIntervals:     slices.Clone(defaultFavIntervals),
+		Paper:            paperSettings{Acct: newPaperAccount(paperDefaultCapital, 1)},
+		RealBarX:         0.5,
+		RealBarY:         1,
+		PaperBarX:        0.5,
+		PaperBarY:        1,
+		ReplayBarX:       0.5,
+		ReplayBarY:       1,
 		AutoTrade: autoTradeSettings{
 			SizeMode: "percent", SizePct: 0.5,
 			SignalMessage: defaultSignalMessage,

@@ -333,7 +333,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool, onP
 					ui.Text(lang.T("自动：价格跨度达 10 倍以上（如合股/杠杆 ETF）时自动切换对数百分比波浪计算")).Style(mygostyle.FontSize(10), mygostyle.TextColor(t.TextMuted))
 				})
 			} else if ok && res.ScaleUsed != wave.ScaleLog && res.PriceSpanRatio >= wave.AutoLogPriceRatio {
-				ui.Textf(lang.T("历史价格跨度达 %.0f 倍，线性尺度易失真，建议切至对数尺度"), res.PriceSpanRatio).Style(mygostyle.FontSize(10), mygostyle.TextColor(k.downInk))
+				ui.Textf(lang.T("历史价格跨度达 %.0f 倍，线性尺度易失真，建议切至对数尺度"), res.PriceSpanRatio).Style(mygostyle.FontSize(10), mygostyle.TextColor(k.down))
 				if res.PriceSpanRatio >= 1000 {
 					ui.Text(lang.F("历史价格跨度异常大，请核对复权口径（%s）；对数尺度不能修复数据问题。", waveAdjustmentTag(a, a.symbol))).Style(mygostyle.FontSize(10), mygostyle.TextColor(t.TextMuted))
 				}
@@ -426,14 +426,14 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool, onP
 								}
 							})
 							if lvl.Active != nil {
-								col := k.upInk
+								col := k.up
 								if lvl.Active.Invalidation.Breach == "above" {
-									col = k.downInk
+									col = k.down
 								}
 								if lvl.Status == "invalidated" || lvl.Status == "conflict" {
 									col = t.TextMuted
 									ui.Text(a.priceText(a.symbol, lvl.Active.Invalidation.Price)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
-									analysisBadge(waveStatusLabel(lvl.Status, false), k.downInk, k.downInk.Alpha(0.14))
+									analysisBadge(waveStatusLabel(lvl.Status, false), k.down, k.down.Alpha(0.14))
 								} else {
 									ui.Text(a.priceText(a.symbol, lvl.Active.Invalidation.Price)).Style(mygostyle.FontSize(11), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 								}
@@ -460,11 +460,11 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool, onP
 						sFG, sBG := t.TextMuted, k.bg
 						switch row.Status {
 						case "active":
-							sFG, sBG = k.upInk, k.up.Alpha(0.14)
+							sFG, sBG = k.up, k.up.Alpha(0.14)
 						case "provisional":
 							sFG, sBG = k.amber, k.amber.Alpha(0.16)
 						case "invalidated", "conflict":
-							sFG, sBG = k.downInk, k.down.Alpha(0.14)
+							sFG, sBG = k.down, k.down.Alpha(0.14)
 						}
 						analysisBadge(waveStatusLabel(row.Status, row.Skipped), sFG, sBG)
 					})
@@ -606,7 +606,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool, onP
 							}
 							ui.Text(trigger).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 							if i == 2 && sc.Visible && impact != "" {
-								ui.Text(impact).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.downInk))
+								ui.Text(impact).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.down))
 							}
 						})
 					}

@@ -118,6 +118,7 @@ type application struct {
 	ivq         ivQuick                  // the box a digit typed opens, to switch the bar size
 	ivNew       ivNew                    // the bar size being made at the foot of the menu of them
 	naming      naming                   // a list's or a section's name being typed
+	openTickers func() ([]byte, error)   // a file of markets to add to the watchlist, nil for none
 	reveal      string                   // the market the watchlist scrolls to, stepped to by the keys
 	// The symbol search over the charts: open, shown last frame, and whether
 	// it is adding a comparison overlay instead of switching the main symbol.
@@ -233,10 +234,10 @@ type application struct {
 	clip    *drawing // what Ctrl+C copied, and on which market
 	clipSym string
 	// The column's text tools under 文字: their menu.
-	textMenu           bool
-	lineMenu, projMenu bool
-	brushMenu, fibMenu bool // and those under 画笔 and 斐波那契回撤
-	magnetMenu         bool // the magnet's: weak, strong, to indicators
+	textMenu                      bool
+	lineMenu, projMenu            bool
+	brushMenu, fibMenu, shapeMenu bool // and those under 画笔, 斐波那契回撤 and 矩形
+	magnetMenu                    bool // the magnet's: weak, strong, to indicators
 	// The object tree: open.
 	treeOpen bool
 

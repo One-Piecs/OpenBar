@@ -817,6 +817,9 @@ func init() {
 			if v.k == kStr {
 				return v, nil
 			}
+			if e := c.enums[v.obj]; e != nil { // its field's title
+				return cx{k: kStr, s: func(m *Machine) string { return e.title(v.f(m)) }}, nil
+			}
 			if !given(a[1]) || a[1].k != kStr {
 				return cx{k: kStr, s: func(m *Machine) string { return numText(v.f(m)) }}, nil
 			}
@@ -831,6 +834,22 @@ func init() {
 		}},
 		"str.format_time": {params: []string{"time", "format", "timezone"}, compile: compileFormatTime},
 
+		"str.split": {params: []string{"string", "separator"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if !given(a[0]) || !given(a[1]) || a[0].k != kStr || a[1].k != kStr {
+				return cx{}, errAt(x.t, "str.split 要两段文字")
+			}
+			c.s.arrays = true
+			out := numX(func(m *Machine) float64 {
+				parts := strings.Split(a[0].s(m), a[1].s(m))
+				ids := make([]float64, len(parts))
+				for i, p := range parts {
+					ids[i] = m.intern(p)
+				}
+				return m.newArray(ids, false)
+			})
+			out.ref = ref{arr: true, elem: "string"}
+			return out, nil
+		}},
 		"str.length": {params: []string{"string"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if !given(a[0]) || a[0].k != kStr {
 				return cx{}, errAt(x.t, "str.length 要一段文字")
@@ -977,7 +996,7 @@ func init() {
 		}}
 	}
 	for name, kind := range map[string]string{"input.int": "int", "input.float": "float", "input.bool": "bool",
-		"input.source": "source", "input.string": "string", "input.color": "color", "input": "", "input.price": "float",
+		"input.source": "source", "input.string": "string", "input.enum": "enum", "input.color": "color", "input": "", "input.price": "float",
 		"input.timeframe": "timeframe", "input.session": "fixed", "input.symbol": "fixed", "input.text_area": "fixed", "input.time": "fixedNum"} {
 		builtinFuncs[name] = inputFn(kind)
 	}

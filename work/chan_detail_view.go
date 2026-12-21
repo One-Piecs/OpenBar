@@ -132,9 +132,9 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 		case "trend":
 			switch judgment.Regime.Direction {
 			case "long":
-				regimeFG, regimeBG = k.upInk, k.up.Alpha(0.14)
+				regimeFG, regimeBG = k.up, k.up.Alpha(0.14)
 			case "short":
-				regimeFG, regimeBG = k.downInk, k.down.Alpha(0.14)
+				regimeFG, regimeBG = k.down, k.down.Alpha(0.14)
 			}
 		case "volatile":
 			regimeFG, regimeBG = k.amber, k.amber.Alpha(0.16)
@@ -154,9 +154,9 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 	if fresh && judgment.Status == "ready" {
 		switch judgment.Direction {
 		case "long":
-			titleColor = k.upInk
+			titleColor = k.up
 		case "short":
-			titleColor = k.downInk
+			titleColor = k.down
 		}
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -165,9 +165,9 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 			hFG, hBG := t.TextMuted, k.bg
 			switch judgment.Timeframe.HigherDirection {
 			case "long":
-				hFG, hBG = k.upInk, k.up.Alpha(0.14)
+				hFG, hBG = k.up, k.up.Alpha(0.14)
 			case "short":
-				hFG, hBG = k.downInk, k.down.Alpha(0.14)
+				hFG, hBG = k.down, k.down.Alpha(0.14)
 			}
 			chanBadge(higherTitle, hFG, hBG)
 		}
@@ -187,7 +187,7 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 				chanBadge(lang.T("行情待核对 · 跟踪暂停"), k.amber, k.amber.Alpha(0.16))
 			}
 			if snapshot.FirstTarget && !snapshot.terminal() {
-				chanBadge(lang.T("第一止盈已到"), k.upInk, k.up.Alpha(0.14))
+				chanBadge(lang.T("第一止盈已到"), k.up, k.up.Alpha(0.14))
 			}
 		})
 		created := time.UnixMilli(snapshot.Created).In(a.set.Chart.loc()).Format("01-02 15:04:05")
@@ -213,7 +213,7 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 		}
 	}
 	if series.forecastSaveErr != "" {
-		ui.Text(lang.T("方案存储不可用，请检查本地快照文件")).Style(s.FontSize(10.5), s.TextColor(k.downInk))
+		ui.Text(lang.T("方案存储不可用，请检查本地快照文件")).Style(s.FontSize(10.5), s.TextColor(k.down))
 	}
 	if fresh && series.forecastSnapshotKey != "" {
 		draft := judgment
@@ -266,10 +266,10 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 			})
 
 			sideName := lang.T("做多方案")
-			entryColor, entryBorder := k.upInk, k.up.Alpha(0.4)
+			entryColor, entryBorder := k.up, k.up.Alpha(0.4)
 			if activeSide.Side == "short" {
 				sideName = lang.T("做空方案")
-				entryColor, entryBorder = k.downInk, k.down.Alpha(0.4)
+				entryColor, entryBorder = k.down, k.down.Alpha(0.4)
 			}
 			kindText := chanForecastKindText(activeSide)
 			if activeSide.Side != forecast.Direction {
@@ -279,9 +279,9 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 
 			ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(8), s.GapY(8), s.Width(s.Fill)).Children(func() {
 				chanMetricTile(t, k, lang.T("入场区间"), fmt.Sprintf("%s – %s", a.priceText(a.symbol, activeSide.ZoneLow), a.priceText(a.symbol, activeSide.ZoneHigh)), entryColor, entryBorder)
-				chanMetricTile(t, k, lang.T("止损价"), a.priceText(a.symbol, activeSide.InvalidationPrice), k.downInk, k.down.Alpha(0.35))
-				chanMetricTile(t, k, chanForecastTargetLabel(0, activeSide.Targets[0].Estimated), a.priceText(a.symbol, activeSide.Targets[0].Price), k.upInk, k.line)
-				chanMetricTile(t, k, chanForecastTargetLabel(1, activeSide.Targets[1].Estimated), a.priceText(a.symbol, activeSide.Targets[1].Price), k.upInk, k.line)
+				chanMetricTile(t, k, lang.T("止损价"), a.priceText(a.symbol, activeSide.InvalidationPrice), k.down, k.down.Alpha(0.35))
+				chanMetricTile(t, k, chanForecastTargetLabel(0, activeSide.Targets[0].Estimated), a.priceText(a.symbol, activeSide.Targets[0].Price), k.up, k.line)
+				chanMetricTile(t, k, chanForecastTargetLabel(1, activeSide.Targets[1].Estimated), a.priceText(a.symbol, activeSide.Targets[1].Price), k.up, k.line)
 			})
 
 			ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(6), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line)).Children(func() {
@@ -304,7 +304,7 @@ func (a *application) watchChanForecastCard(t *ui.Theme, k palette, forecast cha
 			resVal = a.priceText(a.symbol, forecast.Resistance.Price)
 		}
 		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(8), s.Width(s.Fill)).Children(func() {
-			chanMetricTile(t, k, supLabel, supVal, k.upInk, k.up.Alpha(0.35))
+			chanMetricTile(t, k, supLabel, supVal, k.up, k.up.Alpha(0.35))
 			chanMetricTile(t, k, resLabel, resVal, k.amber, k.amber.Alpha(0.35))
 		})
 	}
@@ -362,9 +362,9 @@ func (a *application) watchChanPlanCard(t *ui.Theme, k palette, series *series, 
 				case "triggered":
 					fg, bg = k.accent, k.accent.Alpha(0.16)
 				case "invalidated":
-					fg, bg = k.downInk, k.down.Alpha(0.14)
+					fg, bg = k.down, k.down.Alpha(0.14)
 				case "target":
-					fg, bg = k.upInk, k.up.Alpha(0.14)
+					fg, bg = k.up, k.up.Alpha(0.14)
 				}
 				chanBadge(lang.T(statusKey), fg, bg)
 			}
@@ -415,15 +415,15 @@ func (a *application) watchChanPlanCard(t *ui.Theme, k palette, series *series, 
 	}
 	plan := series.plans[side]
 	watchChanPlanDecision(t, k, series)
-	entryColor, entryBorder := k.upInk, k.up.Alpha(0.4)
+	entryColor, entryBorder := k.up, k.up.Alpha(0.4)
 	if a.chanShort {
-		entryColor, entryBorder = k.downInk, k.down.Alpha(0.4)
+		entryColor, entryBorder = k.down, k.down.Alpha(0.4)
 	}
 	ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(8), s.GapY(8), s.Width(s.Fill)).Children(func() {
 		chanMetricTile(t, k, lang.T("入场区间"), fmt.Sprintf("%s – %s", a.priceText(a.symbol, plan.EntryLow), a.priceText(a.symbol, plan.EntryHigh)), entryColor, entryBorder)
-		chanMetricTile(t, k, lang.T("止损价"), a.priceText(a.symbol, plan.Stop), k.downInk, k.down.Alpha(0.35))
-		chanMetricTile(t, k, lang.T("第一止盈"), a.priceText(a.symbol, plan.Target1), k.upInk, k.line)
-		chanMetricTile(t, k, lang.T("第二止盈"), a.priceText(a.symbol, plan.Target2), k.upInk, k.line)
+		chanMetricTile(t, k, lang.T("止损价"), a.priceText(a.symbol, plan.Stop), k.down, k.down.Alpha(0.35))
+		chanMetricTile(t, k, lang.T("第一止盈"), a.priceText(a.symbol, plan.Target1), k.up, k.line)
+		chanMetricTile(t, k, lang.T("第二止盈"), a.priceText(a.symbol, plan.Target2), k.up, k.line)
 	})
 }
 
@@ -443,9 +443,9 @@ func (a *application) watchChanConfluenceCard(t *ui.Theme, k palette, series *se
 				if evidence.MACDReady {
 					dirText, dirCol := lang.T("中性"), k.text
 					if evidence.MACDDirection > 0 {
-						dirText, dirCol = lang.T("偏多"), k.upInk
+						dirText, dirCol = lang.T("偏多"), k.up
 					} else if evidence.MACDDirection < 0 {
-						dirText, dirCol = lang.T("偏空"), k.downInk
+						dirText, dirCol = lang.T("偏空"), k.down
 					}
 					momentum := lang.T("动能平稳")
 					if evidence.MACDMomentum > 0 {
@@ -466,7 +466,7 @@ func (a *application) watchChanConfluenceCard(t *ui.Theme, k palette, series *se
 				if evidence.VolumeReady {
 					volCol := k.text
 					if evidence.VolumeRatio >= 1.2 {
-						volCol = k.upInk
+						volCol = k.up
 					}
 					ui.Textf("%.2f×", evidence.VolumeRatio).Style(s.FontSize(12.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(volCol), s.SingleLine(true))
 				} else {
@@ -487,9 +487,9 @@ func (a *application) watchChanConfluenceCard(t *ui.Theme, k palette, series *se
 				if ready {
 					dirText, dirCol := lang.T("中性"), k.text
 					if h.Direction > 0 {
-						dirText, dirCol = lang.T("偏多"), k.upInk
+						dirText, dirCol = lang.T("偏多"), k.up
 					} else if h.Direction < 0 {
-						dirText, dirCol = lang.T("偏空"), k.downInk
+						dirText, dirCol = lang.T("偏空"), k.down
 					}
 					ui.Textf("%s · %s", h.Interval, dirText).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(dirCol), s.SingleLine(true))
 					ui.Text(lang.F("收盘样本 %d", h.Bars)).Style(s.FontSize(10), s.TextColor(t.TextMuted))
@@ -506,9 +506,9 @@ func (a *application) watchChanConfluenceCard(t *ui.Theme, k palette, series *se
 					buy := series.flow.Buy / series.flow.Total * 100
 					sell := 100 - buy
 					ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
-						ui.Text(lang.F("主动买 %.1f%%", buy)).Style(s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.upInk), s.SingleLine(true))
+						ui.Text(lang.F("主动买 %.1f%%", buy)).Style(s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.up), s.SingleLine(true))
 						ui.Box().Style(s.Grow(1))
-						ui.Text(lang.F("主动卖 %.1f%%", sell)).Style(s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.downInk), s.SingleLine(true))
+						ui.Text(lang.F("主动卖 %.1f%%", sell)).Style(s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.down), s.SingleLine(true))
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Height(4), s.Radius(2), s.Overflow(s.Clip), s.Gap(1)).Children(func() {
 						if buy > 0 {
@@ -552,9 +552,9 @@ func (a *application) watchChanBiasCard(t *ui.Theme, k palette, bias chanBias) {
 		}
 		shortPct := 100 - bias.Long
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Text(lang.F("多方 %d%%", bias.Long)).Style(s.FontSize(15), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(k.upInk), s.SingleLine(true))
+			ui.Text(lang.F("多方 %d%%", bias.Long)).Style(s.FontSize(15), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(k.up), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
-			ui.Text(lang.F("空方 %d%%", shortPct)).Style(s.FontSize(15), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(k.downInk), s.SingleLine(true))
+			ui.Text(lang.F("空方 %d%%", shortPct)).Style(s.FontSize(15), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(k.down), s.SingleLine(true))
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Height(7), s.Radius(3.5), s.Overflow(s.Clip), s.Gap(2)).Children(func() {
 			if bias.Long > 0 {
@@ -569,9 +569,9 @@ func (a *application) watchChanBiasCard(t *ui.Theme, k palette, bias chanBias) {
 				score := bias.Factors[j]
 				col := t.TextMuted
 				if score > 0 {
-					col = k.upInk
+					col = k.up
 				} else if score < 0 {
-					col = k.downInk
+					col = k.down
 				}
 				ui.Row().Style(s.MinWidth(0), s.Padding(6, 8), s.Radius(6), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Align(s.Center)).Children(func() {
 					ui.Text(lang.T(name)).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true))
@@ -631,9 +631,9 @@ func (a *application) watchChanCalibrationCard(t *ui.Theme, k palette, samples c
 				}
 			})
 			ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.GapX(6), s.Width(s.Fill)).Children(func() {
-				chanMetricTile(t, k, lang.T("上涨"), fmt.Sprintf("%.1f%%", upPct), k.upInk, k.line)
+				chanMetricTile(t, k, lang.T("上涨"), fmt.Sprintf("%.1f%%", upPct), k.up, k.line)
 				chanMetricTile(t, k, lang.T("横盘"), fmt.Sprintf("%.1f%%", flatPct), t.TextMuted, k.line)
-				chanMetricTile(t, k, lang.T("下跌"), fmt.Sprintf("%.1f%%", downPct), k.downInk, k.line)
+				chanMetricTile(t, k, lang.T("下跌"), fmt.Sprintf("%.1f%%", downPct), k.down, k.line)
 			})
 		}
 		if samples.Samples > 0 {

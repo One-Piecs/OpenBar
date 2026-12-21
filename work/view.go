@@ -139,9 +139,7 @@ func (a *application) render() {
 	ui.Watch(func() float32 { return float32(styleSignal.Get().Zoom) }, func(_, _ float32) { c.SetZoom(float32(a.uiZoom())) })
 	makePalette := func(dark bool) palette {
 		st := styleSignal.Get()
-		k := paletteFor(dark)
-		k.up, k.down = st.Up.or(k.up), st.Down.or(k.down)
-		return k.withInk(&st, st.Background.or(k.bg))
+		return chartPalette(dark, &st)
 	}
 	ui.Watch(func() [2]palette { return [2]palette{makePalette(false), makePalette(true)} }, func(k, _ [2]palette) {
 		l, d := ui.LightTheme(), ui.DarkTheme()

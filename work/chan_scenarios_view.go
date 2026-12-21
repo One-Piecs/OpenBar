@@ -36,12 +36,12 @@ func (a *application) watchChanScenarios(t *ui.Theme, k palette, s *series, onPr
 			col := t.TextMuted
 			switch v.Side {
 			case "long":
-				title, condition, col = "上破分支", "收盘向上离开，回试上沿不重返区间", k.upInk
+				title, condition, col = "上破分支", "收盘向上离开，回试上沿不重返区间", k.up
 				if v.Outside {
 					condition = "已在区间上方；等待回试上沿守住"
 				}
 			case "short":
-				title, condition, col = "下破分支", "收盘向下离开，反抽下沿不重返区间", k.downInk
+				title, condition, col = "下破分支", "收盘向下离开，反抽下沿不重返区间", k.down
 				if v.Outside {
 					condition = "已在区间下方；等待反抽下沿受阻"
 				}

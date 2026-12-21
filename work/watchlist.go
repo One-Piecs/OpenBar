@@ -862,6 +862,7 @@ func (a *application) deckMenu(m *ui.Menu) {
 	m.Item(lang.T("复制当前为自定义列表")).Tooltip(lang.T("分区可以改名、增删，品种可以拖到任意分区")).OnClick(func() {
 		a.copyDeck()
 	})
+	m.Item(lang.T("从文件导入品种…")).Tooltip(lang.T("加到当前列表。代码用换行、逗号或空格隔开，TradingView 导出的列表也行")).OnClick(a.importWatchFile)
 	if d := a.deck(); d != nil {
 		name := d.Name
 		m.Separator()

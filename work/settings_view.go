@@ -390,7 +390,7 @@ func (a *application) hubMetaCard(t *ui.Theme, k palette, meta *market.Longbridg
 				for _, m := range levels {
 					fg, bg := t.TextMuted, k.field
 					if m.Realtime {
-						fg, bg = k.upInk, k.up.Alpha(0.14)
+						fg, bg = k.up, k.up.Alpha(0.14)
 					} else if m.Supported {
 						fg, bg = k.amber, k.amber.Alpha(0.16)
 					}
@@ -416,7 +416,7 @@ func (a *application) hubMetaCard(t *ui.Theme, k palette, meta *market.Longbridg
 			ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(2), s.Radius(4), s.Background(k.field)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 					if mkt := market.LongbridgePackageMarket(pkg.Key); mkt != "" {
-						analysisBadge(hubMarketLabel(mkt), k.upInk, k.up.Alpha(0.14))
+						analysisBadge(hubMarketLabel(mkt), k.up, k.up.Alpha(0.14))
 					}
 
 					ui.Text(pkg.Name).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(k.text))
@@ -493,10 +493,8 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 					pg := settingsPages[i]
 					ui.ScrollView().Key("settings-"+pg.label).Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 						ui.Column().Style(s.Width(s.Fill), s.Padding(0, 28, 24, 16)).Children(func() {
-							k := paletteFor(t.Dark)
 							st := a.set.Chart
-							k.up, k.down = st.Up.or(k.up), st.Down.or(k.down)
-							pg.build(a, t, k.withInk(&st, st.Background.or(k.bg)))
+							pg.build(a, t, chartPalette(t.Dark, &st))
 						})
 					})
 				})
@@ -710,9 +708,9 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 				auto := *st
 				auto.Ink = ""
 				colors := def
-				colors.up, colors.down = barColors()
+				colors.bodyUp, colors.bodyDown = barColors()
 				colors = colors.withInk(&auto, st.Background.or(colors.bg))
-				return colors.upInk, colors.downInk
+				return colors.up, colors.down
 			})
 		})
 	})
@@ -1000,7 +998,7 @@ func (a *application) hubStatusControls(t *ui.Theme, k palette) {
 				a.logoutHubOAuth()
 				a.publishUI()
 			})
-			ui.Text(lang.T("已保存 OAuth 授权")).Style(s.FontSize(12), s.TextColor(k.upInk))
+			ui.Text(lang.T("已保存 OAuth 授权")).Style(s.FontSize(12), s.TextColor(k.up))
 		default:
 			ui.Button(lang.T("登录 Longbridge OAuth")).Key("hub-oauth-login").OnClick(func() {
 				a.startHubOAuth()
@@ -1011,7 +1009,7 @@ func (a *application) hubStatusControls(t *ui.Theme, k palette) {
 	})
 
 	if a.hubOAuthErr != "" {
-		ui.Text(lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).Style(s.FontSize(12), s.TextColor(k.downInk), s.MaxWidth(440))
+		ui.Text(lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).Style(s.FontSize(12), s.TextColor(k.down), s.MaxWidth(440))
 	}
 	meta, source, testErr := a.hubMeta, a.hubSource, a.hubTestErr
 	if !a.hubTesting && a.currentHubConfig() != a.hubTestedFor {
@@ -1026,7 +1024,7 @@ func (a *application) hubStatusControls(t *ui.Theme, k palette) {
 		case a.hubTesting:
 			ui.Text(lang.T("正在查询…")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		case testErr != "":
-			ui.Text(lang.F("查询失败：%s", shorten(testErr, 60))).Style(s.FontSize(12), s.TextColor(k.downInk), s.MaxWidth(210))
+			ui.Text(lang.F("查询失败：%s", shorten(testErr, 60))).Style(s.FontSize(12), s.TextColor(k.down), s.MaxWidth(210))
 		case meta != nil && !meta.Ready:
 			ui.Text(lang.F("未就绪：%s", shorten(cmp.Or(meta.Reason, meta.Status, "unavailable"), 50))).Style(s.FontSize(12), s.TextColor(k.amber), s.MaxWidth(210))
 		case meta != nil:
@@ -1040,7 +1038,7 @@ func (a *application) hubStatusControls(t *ui.Theme, k palette) {
 			case meta.AuthMode != "":
 				status = lang.F("已连接（%s）", meta.AuthMode)
 			}
-			ui.Text(status).Style(s.FontSize(12), s.TextColor(k.upInk))
+			ui.Text(status).Style(s.FontSize(12), s.TextColor(k.up))
 		}
 	})
 	if meta != nil {

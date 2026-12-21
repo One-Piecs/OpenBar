@@ -679,9 +679,9 @@ func (a *application) watchWaveSnapshotCard(t *ui.Theme, k palette, s *series) {
 			fg, bg := k.accent, k.accent.Alpha(0.14)
 			switch snap.Status {
 			case "target_hit":
-				fg, bg = k.upInk, k.up.Alpha(0.14)
+				fg, bg = k.up, k.up.Alpha(0.14)
 			case "invalidated", "revised":
-				fg, bg = k.downInk, k.down.Alpha(0.14)
+				fg, bg = k.down, k.down.Alpha(0.14)
 			}
 			analysisBadge(waveSnapshotStatusLabel(snap.Status), fg, bg)
 		})
@@ -704,7 +704,7 @@ func (a *application) watchWaveSnapshotCard(t *ui.Theme, k palette, s *series) {
 			ui.Textf("%s: %s", lang.T("结束原因"), waveSnapshotEndReasonText(snap.EndReason)).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))
 		}
 		if s.wave.snapshotErr != "" {
-			ui.Text(lang.T("快照存储不可用")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.downInk))
+			ui.Text(lang.T("快照存储不可用")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.down))
 		}
 	})
 }

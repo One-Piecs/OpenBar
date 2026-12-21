@@ -87,9 +87,9 @@ func (a *application) watchChanStructureHistory(t *ui.Theme, k palette, s *serie
 		signals := chanHistorySignals(s.structure, s.divergenceSignals, len(bars))
 		ui.Textf("%s · %d", lang.T("历史信号"), len(signals)).Style(mygostyle.FontSize(11.5), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))
 		for _, v := range signals[:min(limit, len(signals))] {
-			col := k.upInk
+			col := k.up
 			if v.Top {
-				col = k.downInk
+				col = k.down
 			}
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(2)).Children(func() {
 				ui.Text(lang.T(v.Label)+" · "+a.priceText(a.symbol, v.Price)).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(col))
@@ -141,9 +141,9 @@ func watchChanPlanDecision(t *ui.Theme, k palette, s *series) {
 	if d.State == "conflict" {
 		colour = k.amber
 	} else if d.Direction == "long" {
-		colour = k.upInk
+		colour = k.up
 	} else if d.Direction == "short" {
-		colour = k.downInk
+		colour = k.down
 	}
 	ui.Text(lang.T(label)+" · "+lang.T(dir)).Style(mygostyle.FontSize(11.5), mygostyle.FontWeight(600), mygostyle.TextColor(colour))
 	if d.State == "tracking" {

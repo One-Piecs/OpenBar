@@ -19,7 +19,7 @@ func (a *application) watchChanDirection(t *ui.Theme, k palette, s *series, onPr
 		return
 	}
 	if s.directionErr != "" {
-		ui.Text(lang.T("方向统计保存失败")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.downInk))
+		ui.Text(lang.T("方向统计保存失败")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(k.down))
 	}
 	if len(s.directionBooks) == 0 {
 		ui.Text(lang.T("尚无可核实的方向观察")).Style(mygostyle.FontSize(10.5), mygostyle.TextColor(t.TextMuted))

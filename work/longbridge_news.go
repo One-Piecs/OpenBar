@@ -163,7 +163,7 @@ func (a *application) showNewsDetail(t *ui.Theme, k palette) {
 			return
 		case st.err != "" && len(st.items) == 0:
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(10, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.Start)).Children(func() {
-				ui.Text(st.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.downInk), mygostyle.Width(mygostyle.Fill))
+				ui.Text(st.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down), mygostyle.Width(mygostyle.Fill))
 				ui.Button(lang.T("重试")).Key("watch-news-retry").OnClick(func() {
 					a.askNews(a.symbol, true)
 					a.publishUI()
@@ -176,7 +176,7 @@ func (a *application) showNewsDetail(t *ui.Theme, k palette) {
 		}
 
 		if st.err != "" {
-			ui.Text(st.err).Style(mygostyle.FontSize(11), mygostyle.TextColor(k.downInk), mygostyle.Padding(4, 14))
+			ui.Text(st.err).Style(mygostyle.FontSize(11), mygostyle.TextColor(k.down), mygostyle.Padding(4, 14))
 		}
 
 		limit := min(len(st.items), maxWatchNews)

@@ -58,15 +58,15 @@ func (a *application) findVisibleChanSeries() (*series, bool) {
 func waveConfluenceBadgeStyle(verdict string, t *ui.Theme, k palette) (label string, note string, fg, bg mygostyle.Color) {
 	switch verdict {
 	case verdictStrongBull:
-		return lang.T("强烈多头共振"), lang.T("多头结构一致，波浪与缠论中枢方向协同"), k.upInk, k.up.Alpha(0.18)
+		return lang.T("强烈多头共振"), lang.T("多头结构一致，波浪与缠论中枢方向协同"), k.up, k.up.Alpha(0.18)
 	case verdictModerateBull:
-		return lang.T("温和多头共振"), lang.T("多头占优，等待次级别进一步确认"), k.upInk, k.up.Alpha(0.12)
+		return lang.T("温和多头共振"), lang.T("多头占优，等待次级别进一步确认"), k.up, k.up.Alpha(0.12)
 	case verdictConflict:
 		return lang.T("结构冲突"), lang.T("波浪与缠论结构反向或防守已被跌破"), k.amber, k.amber.Alpha(0.16)
 	case verdictModerateBear:
-		return lang.T("温和空头共振"), lang.T("空头占优，反弹受制于结构防守"), k.downInk, k.down.Alpha(0.12)
+		return lang.T("温和空头共振"), lang.T("空头占优，反弹受制于结构防守"), k.down, k.down.Alpha(0.12)
 	case verdictStrongBear:
-		return lang.T("强烈空头共振"), lang.T("空头结构一致，波浪与缠论中枢下行协同"), k.downInk, k.down.Alpha(0.18)
+		return lang.T("强烈空头共振"), lang.T("空头结构一致，波浪与缠论中枢下行协同"), k.down, k.down.Alpha(0.18)
 	default:
 		return lang.T("中性观望"), lang.T("方向分化或动能不足，建议观望"), t.TextMuted, k.hover
 	}
@@ -175,9 +175,9 @@ func (a *application) watchWaveConfluenceResult(t *ui.Theme, k palette, cw chanW
 
 		scoreCol := k.text
 		if cw.Score >= 20 {
-			scoreCol = k.upInk
+			scoreCol = k.up
 		} else if cw.Score <= -20 {
-			scoreCol = k.downInk
+			scoreCol = k.down
 		}
 		waveLabel := waveDirWord(cw.WaveDirection)
 		if cw.WaveLabel != "" {
@@ -185,15 +185,15 @@ func (a *application) watchWaveConfluenceResult(t *ui.Theme, k palette, cw chanW
 		}
 		wCol := t.TextMuted
 		if cw.WaveDirection > 0 {
-			wCol = k.upInk
+			wCol = k.up
 		} else if cw.WaveDirection < 0 {
-			wCol = k.downInk
+			wCol = k.down
 		}
 		cCol := t.TextMuted
 		if cw.ChanDirection > 0 {
-			cCol = k.upInk
+			cCol = k.up
 		} else if cw.ChanDirection < 0 {
-			cCol = k.downInk
+			cCol = k.down
 		}
 		chanVal := waveDirWord(cw.ChanDirection)
 		if cw.ChanLongBias > 0 {

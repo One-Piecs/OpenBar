@@ -55,8 +55,6 @@ func TestErrors(t *testing.T) {
 		{"indicator(\"x\")\nplot(ta.nosuch(close))", "2:OpenBar 不认识函数 ta.nosuch"},
 		{"indicator(\"x\")\nx = request.security(1, \"D\", close)", "2:request.security 的品种要是文字"},
 		{"library(\"x\")\nplot(close)", "1:库"},
-		{"indicator(\"x\")\nvar a = array.new<string>()", "2:文字的数组"},
-		{"indicator(\"x\")\nvar a = matrix.new<float>()", "2:matrix"},
 		{"indicator(\"x\")\na = array.new_float()\na := 1", "3:数组"},
 		{"indicator(\"x\")\n    plot(close)", "2:缩进"},
 		{"indicator(\"x\")\ns = \"abc", "2:引号"},

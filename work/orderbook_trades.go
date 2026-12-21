@@ -65,9 +65,9 @@ func (a *application) orderBookTradeRows(t *ui.Theme, k palette) {
 		ink := t.Text
 		switch trade.Direction {
 		case "Up":
-			ink = k.upInk
+			ink = k.up
 		case "Down":
-			ink = k.downInk
+			ink = k.down
 		}
 		qty := strconv.FormatInt(trade.Volume, 10)
 		if trade.Volume >= 1000 {

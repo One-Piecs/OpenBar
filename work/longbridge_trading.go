@@ -261,7 +261,7 @@ func (a *application) tradeLongbridgeConfigForm(t *ui.Theme, k palette) {
 		case o.LoggingIn:
 			statusText, statusCol = lang.T("等待浏览器完成授权…"), k.amber
 		case authed:
-			statusText, statusCol = lang.T("已授权"), k.upInk
+			statusText, statusCol = lang.T("已授权"), k.up
 		}
 		tradeField(t, "授权状态", func() {
 			ui.Text(statusText).Style(mygostyle.FontSize(12.5), mygostyle.FontWeight(600), mygostyle.TextColor(statusCol), mygostyle.SingleLine(true))
