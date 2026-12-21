@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- 增加 SQLite K 线持久缓存。普通 Feed、Longbridge ChartFeed 和真实 fallback provider 按来源与行情口径隔离存储，支持 verified/pending 状态、覆盖校验、旧 JSON 指纹迁移、缓存诊断与清理。
+- 缓存故障继续回退原有网络和 JSON 路径。forming bar 不写入 verified 历史。
+- 使用 pure-Go `modernc.org/sqlite v1.34.5`，补充离线存储回归、竞态、vet 和三平台构建验证。
+
 ## 0.20.1.202612200244 (基于上游 v0.20.1)
 
 - 同步上游 v0.20.1：回放切换周期保留持仓并支持多仓位拖拽止盈止损、同品种联动回放；新增欧洲交易所、Twelve Data 与 Exness 数据源及实盘交易；自选 K 线本地缓存与「盘前/后」列；「工具」菜单新增品种新闻、财经日历和分享图表；交易所 API 密钥与快期密码改存系统钥匙串，以及多项 Pine 兼容与 Linux 打包改进。
