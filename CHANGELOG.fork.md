@@ -2,6 +2,11 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- 同步上游 v0.20.2，包含 PSX 与 MOEX 市场、跨市场模拟盘持仓、Pine 历史缓存复用、绘图样式记忆及相关回归修复。
+- 修复指标设置中线条粗细已改变主图但选中状态不刷新的问题，点击后样式控件会立即显示当前选择。
+
 ## 0.20.1.202612200244.202612210914 (基于上游 v0.20.1.202612200244)
 
 - 增加 SQLite K 线持久缓存。普通 Feed、Longbridge ChartFeed 和真实 fallback provider 按来源与行情口径隔离存储，支持 verified/pending 状态、覆盖校验、旧 JSON 指纹迁移、缓存诊断与清理。
