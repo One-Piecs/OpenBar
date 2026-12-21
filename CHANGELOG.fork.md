@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.20.2.202612211436 (基于上游 v0.20.2)
 
 - 修复上游新增 PSX/MOEX 搜索列表未接入 Fork 搜索路径的问题。
 
