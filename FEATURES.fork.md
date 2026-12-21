@@ -116,6 +116,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 
 - **独立发布标识与更新通道**：`work/mygo.json` 切换到 `One-Piecs/OpenBar` 仓库、独立 Ed25519 更新公钥、`CHANGELOG.fork.md` 更新日志，以及四段版本号 `<upstream>.<YYYYMMDDHHMM>`；`work/update.go` 中的「关于 / Release 页面」指向 fork 仓库。
 - **自动化发布脚本与 CI**：
+  - GitHub Release 标题与对应 tag 完全一致。
   - Fork 正式版统一从 `release/fork` 打版本标签并发布。功能和修复先汇入该分支，`main` 用于同步上游。
   - `tools/release.sh` 在发版预检和打标签前校验当前分支，生成四段版本号并同步推送分支和标签。开发分支可用 `--build-only` 生成本地产物。`tools/release.go` 的发布命令仅用于上游流程。
   - `.github/workflows/release.yml` 校验手动发布分支和标签的提交归属，并构建签名 macOS（`darwin/arm64`）及 Windows（`windows/amd64`）产物、校验更新清单。

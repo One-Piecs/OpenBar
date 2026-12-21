@@ -490,7 +490,7 @@ git tag -a "${TAG}" -m "OpenBar ${TAG}"
 git push --atomic origin "${BRANCH}" "${TAG}"
 
 echo "==> Creating draft GitHub Release ${TAG}..."
-gh release create "${TAG}" --repo "${REPO}" --draft --verify-tag --title "OpenBar ${TAG}" --notes-file "${NOTES_FILE}"
+gh release create "${TAG}" --repo "${REPO}" --draft --verify-tag --title "${TAG}" --notes-file "${NOTES_FILE}"
 
 echo "==> Uploading release binaries and installers..."
 gh release upload "${TAG}" --repo "${REPO}" --clobber "${ASSET_FILES[@]}"
@@ -500,7 +500,7 @@ gh release upload "${TAG}" --repo "${REPO}" --clobber "${MANIFEST_FILES[@]}"
 
 if [ "$PUBLISH" = true ]; then
   echo "==> Publishing GitHub Release ${TAG} as Latest..."
-  gh release edit "${TAG}" --repo "${REPO}" --draft=false --latest
+  gh release edit "${TAG}" --repo "${REPO}" --draft=false --latest --title "${TAG}"
 fi
 
 URL="$(gh release view "${TAG}" --repo "${REPO}" --json url --jq .url)"
