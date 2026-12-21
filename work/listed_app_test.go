@@ -303,6 +303,7 @@ func TestSearchAsksEastmoneyForCodes(t *testing.T) {
 // has neither.
 func TestAdjustButtons(t *testing.T) {
 	a := testApp()
+	a.set.HubOff = true
 	a.open("SSE:600795", "1d")
 	a.loading, a.bars = false, fakeBars(300, 86_400_000)
 	tt := newTester(a, true)
