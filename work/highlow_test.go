@@ -56,6 +56,34 @@ func TestHighLowMarksStayOnTheChart(t *testing.T) {
 	}
 }
 
+// A legend resize moves collision-sensitive high/low labels in the dynamic
+// layer without repainting the retained chart base.
+func TestHighLowMarkLegendResizeDoesNotRepaintBase(t *testing.T) {
+	testChartCanvas = true
+	defer func() { testChartCanvas = false }()
+	a := withIndicators("ma")
+	tt := newTester(a, false)
+	n := len(a.bars)
+	from, _ := a.view.span(a.plotW, n)
+	hi := from + 1
+	a.bars[hi].H *= 1.1
+	a.cell.repaintData()
+	tt.Frame()
+	tt.Frame()
+	state := a.renderState()
+	before := tt.Image()
+	paints := state.paints
+	a.legendBox.H += 20
+	a.cell.chartEl.Repaint()
+	tt.Frame()
+	if state.paints != paints {
+		t.Fatalf("legend resize repainted the retained base: %d -> %d", paints, state.paints)
+	}
+	if pixelDiffCount(before, tt.Image(), ui.Rect{X: 0, Y: 0, W: a.plotW, H: a.plotH}) == 0 {
+		t.Fatal("high/low label did not update after legend resize")
+	}
+}
+
 // A high under the legend has its label below the legend, not on it; the
 // legend's ^ folds the rows of the indicators over the candles away, and
 // opens them again.
