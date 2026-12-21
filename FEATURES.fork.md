@@ -108,7 +108,6 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 ### 6. 跨平台体验与局部稳定性补丁（上游若已修复可收敛）
 
 - **双均线金叉、死叉告警**：添加双均线交叉策略后，可分别选择金叉、死叉作为告警条件，支持仅一次或每次触发。只在 K 线收盘确认后触发，保留原有条件顺序与自定义消息。见 `work/indicators/strat_ma_cross.pine`、`work/alerts_target_message.go` 和 `work/ema_cross_alert_test.go`。
-- **模拟交易满仓反向平仓挂单**：在 `paperAccount.place` 中当下单方向与持仓相反时直接使用持仓数量 `a.Pos.Qty`，避免 x86_64/Linux 下剩余可用资金浮点舍入为 0 导致限价/触发平仓单被拒（`work/paper.go`、`work/paper_test.go`）。
 - **窄屏工具栏与回放控制栏紧凑适配**：调小顶部对比按钮边距与窄屏回放控件字号/内边距，适配 Linux/英文界面下 960px 宽度的显示边界（`work/topbar.go`、`work/replay.go`、`work/replay_steps.go`、`work/replay_trade.go`）。
 - **应用生命周期与外链**：在 `main.go` 注册 `mygo.App.OnQuit(func() { a.close() })` 优雅关闭 Hub 资源，并注入 `mygo.Shell.OpenExternal`（`work/main.go`）。
 

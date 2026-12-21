@@ -156,6 +156,8 @@ type application struct {
 	zhAsking       string                         // the query being asked
 	us             stockDir                       // the US stocks and ETFs, from Nasdaq's list
 	nse            stockDir                       // India's NSE shares, from the NSE's list
+	psx            stockDir                       // Pakistan's shares and funds, from the PSX's list
+	moex           stockDir                       // the Moscow Exchange's TQBR shares, from ISS's list
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
 	oandaList    []market.Instrument
@@ -438,6 +440,10 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 			fetch: func(ctx context.Context) ([]byte, error) { return market.USList(ctx, bin.HTTP) }},
 		nse: stockDir{file: "nse-symbols.csv", parse: market.ParseNSEList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.NSEList(ctx, bin.HTTP) }},
+		psx: stockDir{file: "psx-symbols.json", parse: market.ParsePSXList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.PSXList(ctx, bin.HTTP) }},
+		moex: stockDir{file: "moex-symbols.json", parse: market.ParseMOEXList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.MOEXList(ctx, bin.HTTP) }},
 		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
 		spawn:          func(f func()) { go f() },
 		infos:          map[string]market.Symbol{},
@@ -1364,9 +1370,12 @@ type stockDir struct {
 
 // loadStocks reads the lists of stocks, Nasdaq's and the NSE's.
 func (a *application) loadStocks() {
-	a.loadDir(&a.us)
-	a.loadDir(&a.nse)
+	for _, d := range a.stockDirs() {
+		a.loadDir(d)
+	}
 }
+
+func (a *application) stockDirs() []*stockDir { return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex} }
 
 // loadDir reads d's list from the cache folder or, a week old or missing,
 // from the exchange, keeping the old one if the exchange does not answer.
@@ -2284,7 +2293,7 @@ func (a *application) after(sym string) string {
 		return suffix(quote)
 	}
 	in := popularByID[sym]
-	for _, d := range []*stockDir{&a.us, &a.nse} {
+	for _, d := range a.stockDirs() {
 		if i, ok := d.byID[sym]; ok {
 			in = d.list[i]
 		}

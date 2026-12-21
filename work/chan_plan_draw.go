@@ -202,7 +202,7 @@ func (a *application) vpvrRightRegions(plot ui.Rect) []ui.Rect {
 }
 
 func (a *application) paperOverlayRegions(cv canvas) []ui.Rect {
-	sim, _ := a.paperShown()
+	sim, _, _ := a.paperShown()
 	if sim == nil || len(a.bars) == 0 || len(sim.Positions) == 0 {
 		return nil
 	}
