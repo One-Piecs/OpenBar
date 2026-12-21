@@ -2,6 +2,10 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- 修复上游合并后调整方式测试未显式关闭 Longbridge 导致的 Fork 路由断言问题。
+
 ## 0.20.2.202612211426 (基于上游 v0.20.2)
 
 - 同步上游 v0.20.2，包含 PSX 与 MOEX 市场、跨市场模拟盘持仓、Pine 历史缓存复用、绘图样式记忆及相关回归修复。
