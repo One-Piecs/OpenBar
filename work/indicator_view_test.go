@@ -624,6 +624,38 @@ func TestIndicatorSettingsTabs(t *testing.T) {
 	}
 }
 
+func TestIndicatorLineWidthSelectionUpdatesStyleUI(t *testing.T) {
+	a := withIndicators("ma")
+	tt := newTester(a, true)
+	defer tt.Close()
+	hoverRow(t, tt, "MA 5")
+	click(t, tt, "指标设置")
+	click(t, tt, "样式")
+	click(t, tt, "线宽 3")
+	three, ok := tt.Find("线宽 3")
+	if !ok {
+		t.Fatal("line width 3 button disappeared after selection")
+	}
+	four, ok := tt.Find("线宽 4")
+	if !ok {
+		t.Fatal("line width 4 button disappeared after selection")
+	}
+	before := tt.Image()
+	region := ui.Rect{
+		X: min(three.X, four.X) - 2,
+		Y: min(three.Y, four.Y) - 2,
+		W: max(three.X+three.W, four.X+four.W) - min(three.X, four.X) + 4,
+		H: max(three.Y+three.H, four.Y+four.H) - min(three.Y, four.Y) + 4,
+	}
+	click(t, tt, "线宽 4")
+	if a.indicators[0].Widths[0] != 4 {
+		t.Fatalf("line width 4 changed model to %v", a.indicators[0].Widths[0])
+	}
+	if pixelDiffCount(before, tt.Image(), region) == 0 {
+		t.Fatal("line width selection changed the chart model without changing the style controls")
+	}
+}
+
 // RSI's 超买 / 超卖 levels are set in the dialog; the legend stays "RSI 14".
 func TestRSILevelSettings(t *testing.T) {
 	a := withIndicators("rsi")

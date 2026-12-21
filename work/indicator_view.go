@@ -1654,24 +1654,27 @@ var strokedStyles = []int{pine.StyleLine, pine.StyleLineBr, pine.StyleStep, pine
 // widthButtons are buttons for line widths 1 to 4, each drawing its width;
 // set takes the one clicked.
 func widthButtons(t *ui.Theme, k palette, key string, cur float64, set func(float64)) {
-	for _, w := range []float64{1, 2, 3, 4} {
-		b := ui.ButtonBase().Key(fmt.Sprintf("%s-%g", key, w)).Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
-			Label(lang.F("线宽 %g", w)).Tooltip(lang.F("线宽 %g", w))
-		switch {
-		case cur == w:
-			b.Style(mygostyle.Background(k.chosen))
-		default:
-			b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
-		}
-		b.Children(func() {
-			ui.Box().Style(mygostyle.Width(14), mygostyle.Height(float32(w)), mygostyle.Background(t.Text))
-		})
-		b.OnClick(func() {
-			if cur != w {
-				set(w)
+	selected := ui.NewSignal(cur)
+	ui.DynamicOn(selected.Get, func(cur float64) {
+		for _, w := range []float64{1, 2, 3, 4} {
+			b := ui.ButtonBase().Key(fmt.Sprintf("%s-%g", key, w)).Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
+				Label(lang.F("线宽 %g", w)).Tooltip(lang.F("线宽 %g", w))
+			if cur == w {
+				b.Style(mygostyle.Background(k.chosen))
+			} else {
+				b.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 			}
-		})
-	}
+			b.Children(func() {
+				ui.Box().Style(mygostyle.Width(14), mygostyle.Height(float32(w)), mygostyle.Background(t.Text))
+			})
+			b.OnClick(func() {
+				if selected.Peek() != w {
+					selected.Set(w)
+					set(w)
+				}
+			})
+		}
+	})
 }
 
 var editIcon = svg("<path d='M10.5 3 13 5.5 6 12.5H3.5V10z'/><path d='M9 4.5 11.5 7'/>")
