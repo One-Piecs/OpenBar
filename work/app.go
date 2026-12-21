@@ -142,6 +142,8 @@ type application struct {
 	stopWatch      context.CancelFunc
 	icons          icons // the coins' icons
 	klines         klineCache
+	sqliteKlines   *sqliteKlineStore
+	sqliteKlineErr error
 	stopKlineCache context.CancelFunc
 	klineView      klineCacheView
 	usFound        map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
@@ -544,6 +546,11 @@ func (a *application) close() {
 	waitSnapshotWrites(a.waveSnapshotsPath())
 	if a.embeddedHub != nil {
 		_ = a.embeddedHub.Close()
+	}
+	if a.sqliteKlines != nil {
+		if err := a.sqliteKlines.close(); err != nil {
+			a.sqliteKlineErr = err
+		}
 	}
 }
 
@@ -1108,7 +1115,7 @@ func (a *application) loadOlder() {
 		sourceEpoch = f.marketSource.Load()
 	}
 	a.spawn(func() {
-		got, err := marketHistoryPage(ctx, feed, sym, iv, end, fullPageBars, sourceEpoch)
+		got, err := marketHistoryPage(ctx, feed, sym, iv, end, fullPageBars, sourceEpoch, a.sqliteStore())
 		a.postStream(sym, c, func() {
 			if gen != c.gen || (f != nil && (f.marketSource.Load() != sourceEpoch || c.marketSource != sourceEpoch)) {
 				return
@@ -1837,7 +1844,7 @@ func (a *application) barFeed(sym string) market.Feed {
 		a.klines.setLimitMB(a.set.KlineCacheMB)
 		source, kind, profile := a.klineProfile(sym)
 		key := klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}
-		f = &cachedBarFeed{Feed: f, cache: &a.klines, root: filepath.Join(a.icons.dir, "klines"), identity: key, ticket: a.klines.ticket(key.group())}
+		f = &cachedBarFeed{Feed: f, cache: &a.klines, store: a.sqliteStore(), root: filepath.Join(a.icons.dir, "klines"), identity: key, ticket: a.klines.ticket(key.group())}
 	}
 	return intradayFeedOf(f, a.interval)
 }

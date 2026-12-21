@@ -31,11 +31,24 @@ func (a *application) preferredMarketFeed(sym string, original market.Feed, char
 
 // marketHistoryPage pins pagination to the applied provider generation.
 // For ordinary feeds and unseeded primary charts, keep the original path.
-func marketHistoryPage(ctx context.Context, feed market.Feed, symbol, interval string, end int64, limit int, epoch *marketSourceEpoch) ([]market.Bar, error) {
+func marketHistoryPage(ctx context.Context, feed market.Feed, symbol, interval string, end int64, limit int, epoch *marketSourceEpoch, store *sqliteKlineStore) ([]market.Bar, error) {
 	interval = intradayOf(interval)
 	if chart, ok := feed.(market.ChartFeed); ok && epoch != nil {
 		chart = chart.WithChartVendorOHLCV(epoch.vendorOHLCV)
-		return chart.ChartKlinesAt(epoch.endpoint.Context(ctx), symbol, interval, end, limit, epoch.source)
+		if store != nil {
+			if id, valid := chartSQLiteIdentity(feed, symbol, interval, epoch.source); valid {
+				if got, err := store.readBefore(ctx, id, end+1, limit, true); err == nil && len(got) >= limit {
+					return got, nil
+				}
+			}
+		}
+		got, err := chart.ChartKlinesAt(epoch.endpoint.Context(ctx), symbol, interval, end, limit, epoch.source)
+		if err == nil && store != nil && len(got) > 0 {
+			if id, valid := chartSQLiteIdentity(feed, symbol, interval, epoch.source); valid {
+				_ = store.upsert(ctx, id, got, cacheVerified, got[0].T, end)
+			}
+		}
+		return got, err
 	}
 	return feed.Klines(ctx, symbol, interval, end, limit)
 }

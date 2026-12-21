@@ -43,6 +43,7 @@ type settings struct {
 	SnapIndicators bool `json:",omitempty"`
 	AutoUpdate     bool // check for a new version now and then
 	KlineCacheMB   int  // per data.json, in MiB
+	KlineCacheSQLite bool `json:",omitempty"` // use the SQLite market-data store
 	// FuturesRTH shows futures' intraday bars in the regular trading hours
 	// only (RTH), not the whole electronic session (ETH).
 	FuturesRTH bool `json:",omitempty"`
@@ -321,6 +322,7 @@ func defaultSettings() settings {
 		AutoUpdate:   true,
 		StocksETH:    true,
 		KlineCacheMB: defaultKlineCacheMB,
+		KlineCacheSQLite: true,
 		FavTools:     []string{"trend", "hline", "rect", "fib", "long", "short"},
 		FavBar:       true,
 		FavX:         1,

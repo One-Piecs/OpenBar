@@ -77,9 +77,18 @@ type klineMemory struct {
 type cachedBarFeed struct {
 	market.Feed
 	cache    *klineCache
+	store    *sqliteKlineStore
 	root     string
 	identity klineCacheKey
 	ticket   klineCacheTicket
+}
+
+func sqliteIdentity(key klineCacheKey) sqliteSeriesIdentity {
+	return sqliteSeriesIdentity{
+		Provider: key.Source, Market: key.Market, Symbol: key.Symbol,
+		Interval: key.Interval, Adjustment: key.Profile, Session: key.Profile,
+		Schema: "bar-v1",
+	}
 }
 
 func (a *application) klineProfile(sym string) (source, kind, profile string) {
@@ -330,6 +339,13 @@ func (f *cachedBarFeed) InitialKlines(ctx context.Context, symbol, interval stri
 			preview(bars)
 		}
 	}
+	if preview != nil && limit > 0 && f.store != nil && ctx.Err() == nil {
+		key := f.identity
+		key.Symbol, key.Interval = symbol, interval
+		if bars, err := f.store.readLatest(ctx, sqliteIdentity(key), limit, false); err == nil && len(bars) > 0 {
+			preview(bars)
+		}
+	}
 	return f.klines(ctx, symbol, interval, 0, limit, false)
 }
 
@@ -352,6 +368,14 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	key := f.identity
 	key.Symbol, key.Interval = symbol, interval
 	file := key.path(f.root)
+	if f.store != nil {
+		id := sqliteIdentity(key)
+		if end > 0 {
+			if cached, err := f.store.readBefore(ctx, id, end+1, limit, true); err == nil && len(cached) >= limit {
+				return cached, nil
+			}
+		}
+	}
 	lock := f.cache.lock(file)
 	lock.Lock()
 	defer lock.Unlock()
@@ -367,6 +391,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 			return nil, err
 		}
 		f.save(file, key, got, end, limit)
+		f.saveSQLite(ctx, key, got, end, limit)
 		return got, nil
 	}
 	if ok {
@@ -384,6 +409,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 				}
 				if len(got) == limit && validCacheBars(got) && got[0].T <= cached[len(cached)-1].T && got[len(got)-1].T >= cached[len(cached)-1].T {
 					f.save(file, key, got, 0, limit)
+					f.saveSQLite(ctx, key, got, 0, limit)
 					merged := mergeKlines(snapshot.Bars, got)
 					return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
 				}
@@ -404,6 +430,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 			last := cached[len(cached)-1].T
 			if len(probe) == 3 && (probe[1].T == last || probe[2].T == last) && validCacheBars(probe) && !revisedKlines(snapshot.Bars, probe) {
 				f.save(file, key, probe, 0, 3)
+				f.saveSQLite(ctx, key, probe, 0, 3)
 				merged := mergeKlines(snapshot.Bars, probe)
 				return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
 			}
@@ -414,7 +441,19 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 		return nil, err
 	}
 	f.save(file, key, got, 0, limit)
+	f.saveSQLite(ctx, key, got, 0, limit)
 	return got, nil
+}
+
+func (f *cachedBarFeed) saveSQLite(ctx context.Context, key klineCacheKey, bars []market.Bar, end int64, limit int) {
+	if f.store == nil || len(bars) == 0 {
+		return
+	}
+	to := bars[len(bars)-1].T
+	if end > 0 {
+		to = end
+	}
+	_ = f.store.upsert(ctx, sqliteIdentity(key), bars, cacheVerified, bars[0].T, to)
 }
 
 func cachedPage(snapshot klineSnapshot, end int64, limit int) []market.Bar {

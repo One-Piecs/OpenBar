@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,11 +12,38 @@ import (
 )
 
 type klineCacheView struct {
-	rows     []klineCacheRow
-	loading  bool
-	err      string
-	confirm  *klineCacheIdentity
-	revision int
+	rows       []klineCacheRow
+	loading    bool
+	err        string
+	confirm    *klineCacheIdentity
+	revision   int
+	sqlite     sqliteCacheStats
+	confirmAll bool
+}
+
+func (a *application) clearAllKlineCache() {
+	if a.klineView.loading {
+		return
+	}
+	a.klineView.loading = true
+	a.klineView.confirmAll = false
+	a.klineView.revision++
+	a.spawn(func() {
+		err := a.klines.clearAll()
+		if err == nil && a.sqliteKlines != nil {
+			err = a.sqliteKlines.deleteAll(context.Background())
+		}
+		a.post(func() {
+			a.klineView.loading = false
+			if err != nil {
+				a.klineView.err = err.Error()
+			} else {
+				a.notify(lang.T("缓存已清理，立即生效"), "")
+				a.klineView.err = ""
+			}
+			a.refreshKlineCache()
+		})
+	})
 }
 
 func (a *application) refreshKlineCache() {
@@ -28,8 +56,13 @@ func (a *application) refreshKlineCache() {
 	a.klineView.revision++
 	a.spawn(func() {
 		rows, err := a.klines.scan()
+		stats := sqliteCacheStats{}
+		if a.sqliteKlines != nil {
+			stats, _ = a.sqliteKlines.stats(context.Background())
+		}
 		a.post(func() {
 			a.klineView.rows, a.klineView.loading, a.klineView.err = rows, false, ""
+			a.klineView.sqlite = stats
 			if err != nil {
 				a.klineView.err = err.Error()
 			}
@@ -48,6 +81,9 @@ func (a *application) clearKlineCache(id klineCacheIdentity) {
 	a.publishUI()
 	a.spawn(func() {
 		err := a.klines.clear(id)
+		if err == nil && a.sqliteKlines != nil {
+			err = a.sqliteKlines.deleteGroup(context.Background(), id.Symbol, id.Source, id.Market)
+		}
 		a.post(func() {
 			a.klineView.loading = false
 			if err != nil {
@@ -63,6 +99,13 @@ func (a *application) clearKlineCache(id klineCacheIdentity) {
 
 func (a *application) klineCachePage(t *ui.Theme, k palette) {
 	section(t, "本地K线缓存")
+	sqliteValue := ui.NewSignal(a.set.KlineCacheSQLite)
+	row("SQLite 持久缓存", func() {
+		ui.Checkbox(sqliteValue, lang.T("SQLite 持久缓存")).OnChange(func() {
+			a.set.KlineCacheSQLite = sqliteValue.Peek()
+			a.publishUI()
+		}).Key("kline-cache-sqlite")
+	})
 	sectionNote(t, "按交易所、标的、周期和数据配置分别限制每个 data.json，不是整个缓存目录的总上限。")
 	cacheInput := ui.NewSignal(a.klineCacheInput)
 	row("单文件上限", func() {
@@ -92,6 +135,12 @@ func (a *application) klineCachePage(t *ui.Theme, k palette) {
 		if v.err != "" {
 			ui.Text(lang.T("缓存读取或清理失败，请重试")).Style(s.FontSize(13), s.TextColor(k.down))
 			ui.Text(v.err).Style(s.FontSize(11), s.TextColor(t.TextMuted))
+		}
+		if a.sqliteKlines != nil {
+			ui.Text(fmt.Sprintf("SQLite database · %d series · %d candles · %d verified · %d pending · %s", v.sqlite.Series, v.sqlite.Candles, v.sqlite.VerifiedCandles, v.sqlite.PendingCandles, klineBytes(v.sqlite.Bytes))).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+			if v.sqlite.LastError != "" {
+				ui.Text(v.sqlite.LastError).Style(s.FontSize(11), s.TextColor(k.down))
+			}
 		}
 		var total int64
 		for _, r := range v.rows {
@@ -129,6 +178,12 @@ func (a *application) klineCachePage(t *ui.Theme, k palette) {
 					ui.Button(lang.T("清理缓存")).Label(lang.F("清理 %s 缓存", id.Symbol)).OnClick(func() { a.klineView.confirm = &id; a.klineView.revision++; a.publishUI() })
 				}
 			})
+		}
+		if v.confirmAll {
+			ui.Button(lang.T("确认清理全部缓存")).Key("kline-cache-clear-all-confirm").OnClick(func() { a.clearAllKlineCache() })
+			ui.Button(lang.T("取消清理")).Key("kline-cache-clear-all-cancel").OnClick(func() { a.klineView.confirmAll = false; a.klineView.revision++; a.publishUI() })
+		} else {
+			ui.Button(lang.T("清理全部缓存")).Key("kline-cache-clear-all").OnClick(func() { a.klineView.confirmAll = true; a.klineView.revision++; a.publishUI() })
 		}
 	})
 }

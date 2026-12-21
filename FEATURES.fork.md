@@ -17,6 +17,8 @@
 
 回放跨周期保留持仓与多仓位拖拽止盈止损、欧洲交易所、Twelve Data 与 Exness、自选 K 线本地缓存、自选「盘前/后」列、工具菜单品种新闻/财经日历/分享图表、系统钥匙串密钥存储与 Pine 兼容升级来自上游 v0.20.1。Fork 将长桥个股详情资讯独立到 `work/longbridge_news.go` 与上游品种新闻弹窗并存，缠论主图价位避让适配多仓位模拟标牌，Longbridge Hub `ChartFeed` 保留独立 seed/对账路径并支持回放跨周期续接。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.1)
 
+本次 Fork 增加 SQLite K 线持久缓存。`work/kline_sqlite.go` 提供 WAL 数据库、来源与口径隔离、verified/pending 状态、覆盖校验、旧 JSON 指纹迁移、统计和清理。普通 Feed、Longbridge ChartFeed seed、source epoch 历史分页及实际 Yahoo fallback provider 共用该持久层。forming bar 仍只在内存中更新，SQLite 关闭或故障时继续使用原有网络和 JSON 路径。缓存管理页显示 SQLite 诊断并提供全部清理确认。关键接入位于 `work/kline_cache.go`、`work/market_feed.go`、`work/market_route.go`、`work/kline_cache_view.go`。
+
 ---
 
 ## 一、与上游快速对比命令

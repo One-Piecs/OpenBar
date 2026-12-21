@@ -313,6 +313,26 @@ func (c *klineCache) clear(id klineCacheIdentity) error {
 	return c.removeLocked(id)
 }
 
+func (c *klineCache) clearAll() error {
+	c.disk.Lock()
+	defer c.disk.Unlock()
+	if c.policy.entries == nil {
+		return errors.New("cache not initialized")
+	}
+	ids := make([]klineCacheIdentity, 0, len(c.policy.entries))
+	for id := range c.policy.entries {
+		ids = append(ids, id)
+		c.policy.groups[id]++
+	}
+	var problems []error
+	for _, id := range ids {
+		if err := c.removeLocked(id); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, err)
+		}
+	}
+	return errors.Join(problems...)
+}
+
 // Inventory reads run outside the lifecycle lock. Only metadata transitions and
 // deletion take it; cleanup rechecks the current membership immediately before deleting.
 func (c *klineCache) scan() ([]klineCacheRow, error) {
@@ -494,6 +514,17 @@ func (c *klineCache) maintain(ctx context.Context, ticks <-chan time.Time) {
 	}
 }
 func (a *application) startKlineCache() {
+	if a.set.KlineCacheSQLite && a.file != "" {
+		store, err := openSQLiteKlineStore(marketDataPath(a.file))
+		if err != nil {
+			a.sqliteKlineErr = err
+		} else {
+			a.sqliteKlines = store
+			if err := store.migrateLegacyJSON(context.Background(), filepath.Join(a.icons.dir, "klines")); err != nil {
+				a.sqliteKlineErr = err
+			}
+		}
+	}
 	a.syncKlinePolicy()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stopKlineCache = cancel

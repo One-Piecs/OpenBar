@@ -41,6 +41,25 @@ type Backup struct {
 	qfq *sinaQfqCache
 }
 
+// Provider identifies the concrete public endpoint used by Yahoo's fallback.
+// It lets callers keep cache series separate when Yahoo delegates a request.
+func (b Backup) Provider(symbol string) string {
+	m, ok := backupMarketOf(symbol)
+	if !ok {
+		return ""
+	}
+	switch m.kind {
+	case backupUS, backupFuture, backupFX:
+		return "Sina"
+	case backupNaverStock, backupNaverIndex:
+		return "Naver"
+	case backupCboe:
+		return "Cboe"
+	default:
+		return ""
+	}
+}
+
 var (
 	_ Feed        = Backup{}
 	_ yahooBackup = Backup{}
