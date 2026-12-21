@@ -55,6 +55,43 @@ func tradeRegion[K comparable](a *application, key func() K, build func()) {
 	ui.DynamicOn(modelValue(a, key).Get, func(K) { build() })
 }
 
+// reportItem is a row of a trade report: its head, or one of its trades.
+type reportItem[T any] struct {
+	head bool
+	tr   T
+}
+
+// tradeReport is a trade report's body, which scrolls as a whole: head,
+// then a row for each trade. Only the rows that show are made, so a report
+// of 20,000 trades costs as much as one of 50 (#162). It is one list rather
+// than a list in a ScrollView, which stops scrolling about 25,000 DIPs down;
+// and it stays as head and trades change, so the place scrolled to stays.
+func tradeReport[T any](trades func() []T, id func(T) int, head func(), row func(T)) {
+	items := func() []reportItem[T] {
+		ts := trades()
+		out := make([]reportItem[T], 1, len(ts)+1)
+		out[0].head = true
+		for _, tr := range ts {
+			out = append(out, reportItem[T]{tr: tr})
+		}
+		return out
+	}
+	key := func(it reportItem[T]) int {
+		if it.head {
+			return 0 // trades count from 1
+		}
+		return id(it.tr)
+	}
+	ui.List(items, key, func(it reportItem[T], _ ui.ListRow) {
+		if it.head {
+			head()
+			return
+		}
+		row(it.tr)
+	}).EstimatedRowHeight(32).RowStyle(mygostyle.Radius(0)).
+		Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.Padding(0, 0, 10, 0))
+}
+
 // Each chart's floating controls follow their own cell across focus changes.
 func tradeCellRegion[K comparable](a *application, key func() K, build func()) {
 	owner := a.cell

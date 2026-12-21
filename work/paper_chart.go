@@ -50,28 +50,28 @@ type paperGrab struct {
 	price float64
 }
 
-// paperShown is the paper account whose trades the chart shows, and the
-// newest time it shows: the replay's, the one it follows' for a chart
-// following another's (its bars end at that time), or live the account
-// trading the chart's market.
-func (a *application) paperShown() (*paperAccount, int64) {
+// paperShown is the paper account whose trades the chart shows, the market
+// they are in for it, and the newest time it shows: the replay's, the one it
+// follows' for a chart following another's (its bars end at that time), or
+// live the account's in the chart's market.
+func (a *application) paperShown() (*paperAccount, string, int64) {
 	switch r := &a.replay; {
 	case r.lead != nil:
-		return &r.lead.replay.sim, math.MaxInt64
+		return &r.lead.replay.sim, "", math.MaxInt64
 	case r.active:
-		return &r.sim, a.replayAt()
+		return &r.sim, "", a.replayAt()
 	}
-	if acct := &a.set.Paper.Acct; a.set.Paper.On && acct.Symbol == a.symbol {
-		return acct, math.MaxInt64
+	if a.set.Paper.On {
+		return &a.set.Paper.Acct, a.symbol, math.MaxInt64
 	}
-	return nil, 0
+	return nil, "", 0
 }
 
 // paperDesk is the account the chart's tags act on, with the price and time
 // they act at: the replay's at its newest bar, or live the one trading the
 // chart's market at the price heard. live is whether it is kept on disk.
 func (a *application) paperDesk() (acct *paperAccount, price float64, at int64, live bool) {
-	switch acct, _ = a.paperShown(); {
+	switch acct, _, _ = a.paperShown(); {
 	case acct == nil:
 		return nil, 0, 0, false
 	case a.replay.active:
@@ -196,7 +196,7 @@ func (t chartTag) width(p *ui.Painter) (w float32) {
 // It keeps where the tags' pieces are, for paperInput.
 func (a *application) drawPaper(p *ui.Painter, plot ui.Rect, bars []market.Bar, v view, from, to int, y func(float64) float32, k palette, size, px float32, mid func(float32) float32) {
 	a.paperHits = a.paperHits[:0]
-	sim, maxT := a.paperShown()
+	sim, sym, maxT := a.paperShown()
 	n := len(bars)
 	if sim == nil || n == 0 || len(a.bars) == 0 {
 		return
@@ -217,13 +217,16 @@ func (a *application) drawPaper(p *ui.Painter, plot ui.Rect, bars []market.Bar, 
 		label(p, plot.X+14, yy, tag, alignStart)
 	}
 	for _, o := range sim.Orders {
+		if o.Symbol != sym {
+			continue
+		}
 		col := k.up
 		if o.Side < 0 {
 			col = k.down
 		}
 		level(o.Price, col, orderText(o.Kind, o.Side))
 	}
-	if liq, _ := sim.liquidation(); liq > 0 {
+	if liq, _ := sim.liquidation(sym); liq > 0 {
 		level(liq, k.amber, lang.T("强平"))
 	}
 	entryMark := func(side int, t int64) {
@@ -284,7 +287,7 @@ func (a *application) drawPaper(p *ui.Painter, plot ui.Rect, bars []market.Bar, 
 		}
 		tags = append(tags, t)
 	}
-	for _, pos := range sim.Positions {
+	for _, pos := range sim.in(sym) {
 		col := k.up
 		if pos.Side < 0 {
 			col = k.down

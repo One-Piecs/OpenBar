@@ -144,7 +144,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.1) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.2) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -176,11 +176,11 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.1` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.2` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.20.1-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.1-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.1-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.1-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.20.2-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.2-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.2-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.2-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Canvas › Language**). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### Build from Source

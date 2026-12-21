@@ -722,7 +722,7 @@ func (a *application) canCacheChart(r ui.Rect, hy float32, over bool) bool {
 		return false
 	}
 	// Paper orders and fills paint above the grips in the plot.
-	if account, _ := a.paperShown(); account != nil && (a.creating != nil || len(a.set.Drawings[a.symbol]) > 0) {
+	if account, _, _ := a.paperShown(); account != nil && (a.creating != nil || len(a.set.Drawings[a.symbol]) > 0) {
 		return false
 	}
 	for i := range a.indicators {

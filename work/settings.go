@@ -132,8 +132,8 @@ type settings struct {
 	StayDrawing  bool `json:",omitzero"`
 	LockDrawings bool `json:",omitzero"`
 
-	// DrawDefaults are how the tools draw, by kind, as kept with 存为默认 in
-	// a drawing's settings: its look, not its points.
+	// DrawDefaults are how the tools draw, by kind: the look a drawing of
+	// the kind was last given, not its points.
 	DrawDefaults map[string]drawing `json:",omitempty"`
 
 	DrawBarX, DrawBarY float64

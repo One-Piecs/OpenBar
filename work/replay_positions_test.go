@@ -20,20 +20,20 @@ import (
 func TestPaperPositionsEachTheirOwn(t *testing.T) {
 	acct := newPaperAccount(10000, 10)
 	for _, side := range []int{1, 1, -1} {
-		if !acct.open(side, 0.25, 100, 1) {
+		if !acct.open("", side, 0.25, 100, 1) {
 			t.Fatalf("no position on side %d", side)
 		}
 	}
-	if len(acct.Positions) != 3 || acct.side() != 0 || acct.Positions[0].ID == acct.Positions[1].ID {
+	if len(acct.Positions) != 3 || acct.side("") != 0 || acct.Positions[0].ID == acct.Positions[1].ID {
 		t.Fatalf("positions %+v", acct.Positions)
 	}
-	liq, falling := acct.liquidation()
+	liq, falling := acct.liquidation("")
 	held := 0.0
 	for _, p := range acct.Positions {
 		held += p.Qty
 	}
-	if !falling || !almostEq(acct.equity(liq), paperMaintenance*held*liq, 1e-6) {
-		t.Fatalf("liquidation %.4f falling %v leaves equity %.4f", liq, falling, acct.equity(liq))
+	if !falling || !almostEq(acct.equity("", liq), paperMaintenance*held*liq, 1e-6) {
+		t.Fatalf("liquidation %.4f falling %v leaves equity %.4f", liq, falling, acct.equity("", liq))
 	}
 	long1, long2, short := acct.Positions[0].ID, acct.Positions[1].ID, acct.Positions[2].ID
 	if acct.setStop(long1, false, 99, 100) || acct.setStop(short, true, 98, 100) {
@@ -42,7 +42,7 @@ func TestPaperPositionsEachTheirOwn(t *testing.T) {
 	if !acct.setStop(long1, false, 104, 100) || !acct.setStop(short, true, 103, 100) || !acct.setStop(long2, true, 90, 100) {
 		t.Fatalf("stops not set: %+v", acct.Positions)
 	}
-	acct.onBar(market.Bar{T: 2, O: 100, H: 105, L: 99.5, C: 101})
+	acct.onBar("", market.Bar{T: 2, O: 100, H: 105, L: 99.5, C: 101})
 	if len(acct.Trades) != 2 || len(acct.Positions) != 1 || acct.Positions[0].ID != long2 {
 		t.Fatalf("after the bar: trades %+v open %+v", acct.Trades, acct.Positions)
 	}
@@ -55,12 +55,13 @@ func TestPaperPositionsEachTheirOwn(t *testing.T) {
 	}
 }
 
-// A settings file from before there were many positions keeps its one.
+// A settings file from before there were many positions, all in one
+// market, keeps its one, in that market at its last price.
 func TestPaperLegacyPositionLoads(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.json")
 	set := defaultSettings()
 	set.Paper.Acct = newPaperAccount(10000, 2)
-	set.Paper.Acct.Seq, set.Paper.Acct.Symbol = 4, "BTCUSDT"
+	set.Paper.Acct.Seq, set.Paper.Acct.LegacySymbol, set.Paper.Acct.LegacyLast = 4, "BTCUSDT", 101
 	if err := saveSettings(file, set); err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +81,9 @@ func TestPaperLegacyPositionLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	acct := loadSettings(file).Paper.Acct
-	want := paperPosition{ID: 5, Side: 1, Qty: 2, Entry: 100, Time: 7, SL: 90}
-	if len(acct.Positions) != 1 || acct.Positions[0] != want || acct.LegacyPos != (paperPosition{}) {
-		t.Fatalf("loaded %+v", acct.Positions)
+	want := paperPosition{ID: 5, Symbol: "BTCUSDT", Side: 1, Qty: 2, Entry: 100, Time: 7, SL: 90}
+	if len(acct.Positions) != 1 || acct.Positions[0] != want || acct.LegacyPos != (paperPosition{}) || acct.Marks["BTCUSDT"] != 101 || acct.LegacySymbol != "" {
+		t.Fatalf("loaded %+v marks %v", acct.Positions, acct.Marks)
 	}
 }
 
@@ -138,7 +139,7 @@ func TestReplayManyPositionsDragStops(t *testing.T) {
 	if long1.Side != 1 || long2.Side != 1 || short.Side != -1 || long1.Time != a.bars[cut].T || long2.Time != a.bars[cut+1].T {
 		t.Fatalf("positions %+v", r.sim.Positions)
 	}
-	if want := lang.F("%d笔持仓 %s", 3, formatCompactSignedUSD(r.sim.unrealized(100))); !tt.HasText(want) {
+	if want := lang.F("%d笔持仓 %s", 3, formatCompactSignedUSD(r.sim.unrealized("", 100))); !tt.HasText(want) {
 		t.Fatalf("no %q in %v", want, tt.Texts())
 	}
 	tt.MoveTo(testPoint(1319, 819))

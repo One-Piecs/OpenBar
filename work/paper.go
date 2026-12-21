@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -12,10 +13,11 @@ import (
 // and its record. Prices come to it as bars, in the replay each bar it steps
 // to and live each price heard, a bar of one price.
 //
-// The replay opens a position of its own on each 买入 or 卖出, longs and
-// shorts side by side, each with its own stops; the live bar nets, as
-// TradingView's paper account does: an order against what is open closes
-// it, one the same way adds to it, so it holds one position at most.
+// Each 买入 or 卖出, and each order filling, opens a position of its own,
+// longs and shorts side by side, each with its own stops. The replay trades
+// the chart's market, its positions' Symbol empty; the live account trades
+// any, each position and order in its own, valued at the last price heard
+// there (Marks).
 
 const (
 	paperDefaultCapital = 10000.0
@@ -56,6 +58,7 @@ const (
 // stop-loss and take-profit prices, 0 for none.
 type paperPosition struct {
 	ID     int     `json:",omitempty"`
+	Symbol string  `json:",omitempty"` // the live account's market, "" the replay's
 	Side   int     `json:",omitempty"`
 	Qty    float64 `json:",omitempty"`
 	Entry  float64 `json:",omitempty"`
@@ -81,6 +84,7 @@ func (p paperPosition) movePct(price float64) float64 {
 // paperOrder is an order waiting for its price.
 type paperOrder struct {
 	ID     int
+	Symbol string `json:",omitempty"`
 	Kind   orderKind
 	Side   int
 	Qty    float64
@@ -129,12 +133,15 @@ type paperAccount struct {
 	PeakEquity float64
 	MaxDDPct   float64 `json:",omitempty"`
 	Curve      []float64
-	Last       float64 `json:",omitempty"` // the last price it heard
-	Seq        int     `json:",omitempty"` // the last order's or position's ID
-	// Symbol is the market a live account trades, while it has a position
-	// or an order there; the replay's leaves it empty.
-	Symbol     string `json:",omitempty"`
-	ReportOpen bool   `json:"-"`
+	// Marks are the last prices heard, by market, "" the replay's.
+	Marks map[string]float64 `json:",omitempty"`
+	Seq   int                `json:",omitempty"` // the last order's or position's ID
+	// LegacySymbol and LegacyLast are the one market of a file from before
+	// the account traded many, and its last price; fix gives them to its
+	// positions, its orders and its Marks.
+	LegacySymbol string  `json:"Symbol,omitzero"`
+	LegacyLast   float64 `json:"Last,omitzero"`
+	ReportOpen   bool    `json:"-"`
 }
 
 func newPaperAccount(initial, leverage float64) paperAccount {
@@ -167,6 +174,18 @@ func (a *paperAccount) fix() {
 		a.Positions = append(a.Positions, p)
 	}
 	a.LegacyPos = paperPosition{}
+	if sym := a.LegacySymbol; sym != "" {
+		for i := range a.Positions {
+			a.Positions[i].Symbol = cmp.Or(a.Positions[i].Symbol, sym)
+		}
+		for i := range a.Orders {
+			a.Orders[i].Symbol = cmp.Or(a.Orders[i].Symbol, sym)
+		}
+		if validPrice(a.LegacyLast) {
+			a.Marks = map[string]float64{sym: a.LegacyLast}
+		}
+	}
+	a.LegacySymbol, a.LegacyLast = "", 0
 }
 
 func validPrice(p float64) bool { return p > 0 && !math.IsInf(p, 0) }
@@ -184,10 +203,37 @@ func (a *paperAccount) position(id int) *paperPosition {
 	return nil
 }
 
-// side is the side every open position is on, 0 with none or both.
-func (a *paperAccount) side() int {
-	side := 0
+// markets are the markets the live account has a position or an order in.
+func (a *paperAccount) markets() []string {
+	var out []string
 	for _, p := range a.Positions {
+		out = append(out, p.Symbol)
+	}
+	for _, o := range a.Orders {
+		out = append(out, o.Symbol)
+	}
+	slices.Sort(out)
+	return slices.DeleteFunc(slices.Compact(out), func(s string) bool { return s == "" })
+}
+
+// holds is whether the account has a position or an order in sym.
+func (a *paperAccount) holds(sym string) bool { return slices.Contains(a.markets(), sym) }
+
+// in are the positions open in sym.
+func (a *paperAccount) in(sym string) []paperPosition {
+	var out []paperPosition
+	for _, p := range a.Positions {
+		if p.Symbol == sym {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// side is the side every position open in sym is on, 0 with none or both.
+func (a *paperAccount) side(sym string) int {
+	side := 0
+	for _, p := range a.in(sym) {
 		if side != 0 && p.Side != side {
 			return 0
 		}
@@ -196,9 +242,9 @@ func (a *paperAccount) side() int {
 	return side
 }
 
-// qtyOn is how much the account holds on side.
-func (a *paperAccount) qtyOn(side int) (qty float64) {
-	for _, p := range a.Positions {
+// qtyOn is how much the account holds in sym on side.
+func (a *paperAccount) qtyOn(sym string, side int) (qty float64) {
+	for _, p := range a.in(sym) {
 		if p.Side == side {
 			qty += p.Qty
 		}
@@ -206,41 +252,58 @@ func (a *paperAccount) qtyOn(side int) (qty float64) {
 	return qty
 }
 
-// unrealized is the open positions' gain at price, their fees aside.
-func (a *paperAccount) unrealized(price float64) (sum float64) {
-	if !validPrice(price) {
-		return 0
+// markOf is the price p is worth with sym at price: price for a position
+// in sym, the last heard in its market for another, its entry while none
+// has been heard there.
+func (a *paperAccount) markOf(p paperPosition, sym string, price float64) float64 {
+	if p.Symbol == sym && validPrice(price) {
+		return price
 	}
+	if m := a.Marks[p.Symbol]; validPrice(m) {
+		return m
+	}
+	return p.Entry
+}
+
+// unrealized is the open positions' gain with sym at price, their fees
+// aside.
+func (a *paperAccount) unrealized(sym string, price float64) (sum float64) {
 	for _, p := range a.Positions {
-		sum += p.gain(price)
+		sum += p.gain(a.markOf(p, sym, price))
 	}
 	return sum
 }
 
-func (a *paperAccount) equity(price float64) float64 { return a.Cash + a.unrealized(price) }
-
-// buyingPower is how much more, in money's worth at price, the account can
-// open with its leverage: its equity times the leverage, less what the open
-// positions are worth, longs and shorts alike.
-func (a *paperAccount) buyingPower(price float64) float64 {
-	if !validPrice(price) {
-		return 0
-	}
-	held := 0.0
-	for _, p := range a.Positions {
-		held += p.Qty * price
-	}
-	return max(a.equity(price)*a.Leverage-held, 0)
+func (a *paperAccount) equity(sym string, price float64) float64 {
+	return a.Cash + a.unrealized(sym, price)
 }
 
-// liquidation is the price at which the account's equity falls to the
-// maintenance margin of what it holds, and whether the price gets there
-// falling; 0 with nothing open, or never (a long without leverage). The
-// equity is linear in the price, Cash - Σ side·qty·entry + price·Σ side·qty,
-// and the margin price·m·Σ qty: they meet at one price.
-func (a *paperAccount) liquidation() (at float64, falling bool) {
-	var net, gross, basis float64
+// buyingPower is how much more, in money's worth, the account can open
+// with its leverage with sym at price: its equity times the leverage, less
+// what the open positions are worth, longs and shorts alike.
+func (a *paperAccount) buyingPower(sym string, price float64) float64 {
+	held := 0.0
 	for _, p := range a.Positions {
+		held += p.Qty * a.markOf(p, sym, price)
+	}
+	return max(a.equity(sym, price)*a.Leverage-held, 0)
+}
+
+// liquidation is the price of sym at which the account's equity falls to
+// the maintenance margin of what it holds, the other markets at their last
+// prices, and whether sym's price gets there falling; 0 with nothing open
+// in sym, or never (a long without leverage). The equity is linear in the
+// price P, Cash + others' gain - Σ side·qty·entry + P·Σ side·qty, and the
+// margin m·(others' worth + P·Σ qty): they meet at one price.
+func (a *paperAccount) liquidation(sym string) (at float64, falling bool) {
+	var net, gross, basis float64
+	cash, worth := a.Cash, 0.0
+	for _, p := range a.Positions {
+		if p.Symbol != sym {
+			m := a.markOf(p, sym, 0)
+			cash, worth = cash+p.gain(m), worth+p.Qty*m
+			continue
+		}
 		s := float64(p.Side)
 		net, gross, basis = net+s*p.Qty, gross+p.Qty, basis+s*p.Qty*p.Entry
 	}
@@ -248,31 +311,25 @@ func (a *paperAccount) liquidation() (at float64, falling bool) {
 	if gross <= 0 || slope == 0 {
 		return 0, false
 	}
-	if at = (basis - a.Cash) / slope; at <= 0 {
+	if at = (basis - cash + paperMaintenance*worth) / slope; at <= 0 {
 		return 0, false
 	}
 	return at, slope > 0
 }
 
-// add opens a position of qty on side at price, the fee paid.
-func (a *paperAccount) add(side int, qty, price float64, t int64) {
+// add opens a position of qty in sym on side at price, the fee paid.
+func (a *paperAccount) add(sym string, side int, qty, price float64, t int64) {
 	fee := qty * price * paperFeeRate
 	a.Cash -= fee
 	a.Seq++
-	a.Positions = append(a.Positions, paperPosition{ID: a.Seq, Side: side, Qty: qty, Entry: price, Fee: fee, Time: t})
+	a.Positions = append(a.Positions, paperPosition{ID: a.Seq, Symbol: sym, Side: side, Qty: qty, Entry: price, Fee: fee, Time: t})
 }
 
-// open opens a position of its own on side for size of the buying power at
-// price, beside those open: the replay's 买入 and 卖出. False when there is
-// no buying power left for it.
-func (a *paperAccount) open(side int, size, price float64, t int64) bool {
-	qty := a.sizeAt(size, price)
-	if side != 1 && side != -1 || !validPrice(price) || qty*price < 1e-6 {
-		return false
-	}
-	a.add(side, qty, price, t)
-	a.mark(price)
-	return true
+// open opens a position of its own in sym on side for size of the buying
+// power at price, beside those open: 买入 and 卖出. False when there is no
+// buying power left for it.
+func (a *paperAccount) open(sym string, side int, size, price float64, t int64) bool {
+	return a.fill(sym, side, a.sizeAt(sym, size, price), price, t)
 }
 
 // close closes position id at price, for why, and records the trade.
@@ -285,19 +342,21 @@ func (a *paperAccount) close(id int, price float64, t int64, why paperExit) bool
 	fee := p.Qty * price * paperFeeRate
 	a.Cash += gross - fee
 	a.Trades = append(a.Trades, paperTrade{
-		ID: len(a.Trades) + 1, Symbol: a.Symbol, Side: p.Side, Qty: p.Qty, Entry: p.Entry, Exit: price,
+		ID: len(a.Trades) + 1, Symbol: p.Symbol, Side: p.Side, Qty: p.Qty, Entry: p.Entry, Exit: price,
 		Fee: p.Fee + fee, PnL: gross - p.Fee - fee, ReturnPct: p.movePct(price),
 		EntryTime: p.Time, ExitTime: t, Why: why,
 	})
+	sym := p.Symbol
 	a.Positions = slices.DeleteFunc(a.Positions, func(q paperPosition) bool { return q.ID == id })
 	a.Curve = append(a.Curve, a.Cash)
-	a.mark(price)
+	a.mark(sym, price)
 	return true
 }
 
-// closeAll closes the positions on side at price, every one for side 0.
-func (a *paperAccount) closeAll(side int, price float64, t int64, why paperExit) (closed bool) {
-	for _, p := range slices.Clone(a.Positions) {
+// closeAll closes the positions in sym on side at price, every one there
+// for side 0.
+func (a *paperAccount) closeAll(sym string, side int, price float64, t int64, why paperExit) (closed bool) {
+	for _, p := range a.in(sym) {
 		if side == 0 || p.Side == side {
 			closed = a.close(p.ID, price, t, why) || closed
 		}
@@ -305,74 +364,51 @@ func (a *paperAccount) closeAll(side int, price float64, t int64, why paperExit)
 	return closed
 }
 
-// fill is an order of side filling at price, netting: against what is open
-// it closes it, as TradingView's do without a size to flip; otherwise it
-// opens or adds qty, no more than the buying power takes. False for none.
-func (a *paperAccount) fill(side int, qty, price float64, t int64) bool {
+// fill opens a position of qty in sym on side at price, no more than the
+// buying power takes: an order filling. False for none.
+func (a *paperAccount) fill(sym string, side int, qty, price float64, t int64) bool {
 	if side != 1 && side != -1 || !validPrice(price) {
 		return false
 	}
-	if a.qtyOn(-side) > 0 {
-		return a.closeAll(-side, price, t, exitManual)
-	}
-	qty = min(qty, a.buyingPower(price)/(price*(1+paperFeeRate)))
+	qty = min(qty, a.buyingPower(sym, price)/(price*(1+paperFeeRate)))
 	if qty*price < 1e-6 {
 		return false
 	}
-	if i := slices.IndexFunc(a.Positions, func(p paperPosition) bool { return p.Side == side }); i >= 0 {
-		p := &a.Positions[i]
-		fee := qty * price * paperFeeRate
-		a.Cash -= fee
-		total := p.Qty + qty
-		p.Entry = (p.Entry*p.Qty + price*qty) / total
-		p.Qty, p.Fee = total, p.Fee+fee
-	} else {
-		a.add(side, qty, price, t)
-	}
-	a.mark(price)
+	a.add(sym, side, qty, price, t)
+	a.mark(sym, price)
 	return true
 }
 
-// sizeAt is the quantity size, a part of the buying power, buys at price.
-func (a *paperAccount) sizeAt(size, price float64) float64 {
+// sizeAt is the quantity size, a part of the buying power, buys in sym at
+// price.
+func (a *paperAccount) sizeAt(sym string, size, price float64) float64 {
 	if !validPrice(price) {
 		return 0
 	}
-	return size * a.buyingPower(price) / (price * (1 + paperFeeRate))
+	return size * a.buyingPower(sym, price) / (price * (1 + paperFeeRate))
 }
 
-// market fills an order of side for size of the buying power at price now.
-func (a *paperAccount) market(side int, size, price float64, t int64) bool {
-	return a.fill(side, a.sizeAt(size, price), price, t)
-}
-
-// reverse closes what is open and opens the other way, as much as the
-// buying power then takes, up to the same quantity.
-func (a *paperAccount) reverse(price float64, t int64) bool {
-	side := a.side()
-	qty := a.qtyOn(side)
-	if side == 0 || !a.closeAll(side, price, t, exitManual) {
+// reverse closes what is open in sym, all on one side, and opens the other
+// way, as much as the buying power then takes, up to the same quantity.
+func (a *paperAccount) reverse(sym string, price float64, t int64) bool {
+	side := a.side(sym)
+	qty := a.qtyOn(sym, side)
+	if side == 0 || !a.closeAll(sym, side, price, t, exitManual) {
 		return false
 	}
-	a.fill(-side, qty, price, t)
+	a.fill(sym, -side, qty, price, t)
 	return true
 }
 
-// place has an order of kind wait for price, sized at mark now; against
-// what is open it is sized to close it, as fill closes it whole.
-func (a *paperAccount) place(kind orderKind, side int, size, price, mark float64, t int64) bool {
-	if side != 1 && side != -1 || !validPrice(price) {
-		return false
-	}
-	qty := a.sizeAt(size, mark)
-	if held := a.qtyOn(-side); held > 0 {
-		qty = held
-	}
-	if qty <= 0 {
+// place has an order of kind in sym wait for price, sized at mark now.
+func (a *paperAccount) place(sym string, kind orderKind, side int, size, price, mark float64, t int64) bool {
+	a.mark(sym, mark)
+	qty := a.sizeAt(sym, size, mark)
+	if side != 1 && side != -1 || !validPrice(price) || qty <= 0 {
 		return false
 	}
 	a.Seq++
-	a.Orders = append(a.Orders, paperOrder{ID: a.Seq, Kind: kind, Side: side, Qty: qty, Price: price, Placed: t})
+	a.Orders = append(a.Orders, paperOrder{ID: a.Seq, Symbol: sym, Kind: kind, Side: side, Qty: qty, Price: price, Placed: t})
 	return true
 }
 
@@ -407,25 +443,29 @@ func (a *paperAccount) setStop(id int, loss bool, at, now float64) bool {
 	return true
 }
 
-// mark keeps the peak equity and the deepest drawdown from it at price.
-func (a *paperAccount) mark(price float64) {
+// mark is price heard in sym: it keeps it, and the peak equity and the
+// deepest drawdown from it.
+func (a *paperAccount) mark(sym string, price float64) {
 	if !validPrice(price) {
 		return
 	}
-	a.Last = price
-	eq := a.equity(price)
+	if a.Marks == nil {
+		a.Marks = map[string]float64{}
+	}
+	a.Marks[sym] = price
+	eq := a.equity(sym, price)
 	a.PeakEquity = max(a.PeakEquity, eq)
 	if a.PeakEquity > 0 {
 		a.MaxDDPct = max(a.MaxDDPct, (a.PeakEquity-eq)/a.PeakEquity*100)
 	}
 }
 
-// onBar is the market moving through b: each position's stop-loss, the
-// liquidation of what is left, each position's take-profit, then the orders
-// waiting, each at its price or, where b opened past it, at b's open.
-// Within a bar the worse comes first: what closes a position at a loss
+// onBar is sym's market moving through b: each of its positions' stop-loss,
+// the liquidation of the account, each of its positions' take-profit, then
+// its orders waiting, each at its price or, where b opened past it, at b's
+// open. Within a bar the worse comes first: what closes a position at a loss
 // before what takes its profit. It reports whether anything filled.
-func (a *paperAccount) onBar(b market.Bar) (filled bool) {
+func (a *paperAccount) onBar(sym string, b market.Bar) (filled bool) {
 	if !validPrice(b.C) {
 		return false
 	}
@@ -439,8 +479,8 @@ func (a *paperAccount) onBar(b market.Bar) (filled bool) {
 		}
 		return up
 	}
-	liq, falling := a.liquidation()
-	for _, p := range slices.Clone(a.Positions) {
+	liq, falling := a.liquidation(sym)
+	for _, p := range a.in(sym) {
 		// A stop past the liquidation price, on the way there, is never
 		// reached: the liquidation comes first.
 		past := liq > 0 && falling == (p.Side > 0) && (p.SL-liq)*float64(p.Side) < 0
@@ -448,21 +488,26 @@ func (a *paperAccount) onBar(b market.Bar) (filled bool) {
 			filled = a.close(p.ID, at, b.T, exitStop) || filled
 		}
 	}
-	if liq, falling := a.liquidation(); liq > 0 {
+	if liq, falling := a.liquidation(sym); liq > 0 {
 		reach := up
 		if falling {
 			reach = down
 		}
 		if at, hit := reach(liq); hit {
-			filled = a.closeAll(0, at, b.T, exitLiquidated) || filled
+			for _, p := range slices.Clone(a.Positions) {
+				filled = a.close(p.ID, a.markOf(p, sym, at), b.T, exitLiquidated) || filled
+			}
 		}
 	}
-	for _, p := range slices.Clone(a.Positions) {
+	for _, p := range a.in(sym) {
 		if at, hit := against(-p.Side)(p.TP); p.TP > 0 && hit {
 			filled = a.close(p.ID, at, b.T, exitTarget) || filled
 		}
 	}
 	for _, o := range slices.Clone(a.Orders) {
+		if o.Symbol != sym {
+			continue
+		}
 		reach := down
 		if o.Side > 0 == (o.Kind == orderStop) {
 			reach = up
@@ -472,11 +517,11 @@ func (a *paperAccount) onBar(b market.Bar) (filled bool) {
 			continue
 		}
 		a.cancel(o.ID)
-		if a.fill(o.Side, o.Qty, at, b.T) {
+		if a.fill(sym, o.Side, o.Qty, at, b.T) {
 			filled = true
 		}
 	}
-	a.mark(b.C)
+	a.mark(sym, b.C)
 	return filled
 }
 
@@ -495,7 +540,7 @@ func (a *paperAccount) lockedAt() (at int64) {
 	return at
 }
 
-// paperStats is the account's performance at a price.
+// paperStats is the account's performance.
 type paperStats struct {
 	Initial      float64
 	Equity       float64
@@ -513,8 +558,9 @@ type paperStats struct {
 	EquityCurve  []float64
 }
 
-func (a *paperAccount) stats(price float64) paperStats {
-	unr := a.unrealized(price)
+// stats is the account's performance with sym at price.
+func (a *paperAccount) stats(sym string, price float64) paperStats {
+	unr := a.unrealized(sym, price)
 	equity := a.Cash + unr
 	st := paperStats{Initial: a.Initial, Equity: equity, Cash: a.Cash, RealizedPnL: a.Cash - a.Initial, Unrealized: unr,
 		NetPnL: equity - a.Initial, TotalTrades: len(a.Trades), MaxDrawdown: a.MaxDDPct}
@@ -546,7 +592,7 @@ func (a *paperAccount) stats(price float64) paperStats {
 		st.MaxDrawdown = max(st.MaxDrawdown, (peak-equity)/peak*100)
 	}
 	st.EquityCurve = slices.Clone(a.Curve)
-	if len(a.Positions) > 0 && validPrice(price) {
+	if len(a.Positions) > 0 {
 		st.EquityCurve = append(st.EquityCurve, equity)
 	}
 	return st

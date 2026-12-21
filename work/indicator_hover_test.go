@@ -9,7 +9,7 @@ import (
 func TestIndicatorHoverEndsAfterLastButton(t *testing.T) {
 	a := withIndicators("ma", "macd")
 	for i := range a.indicators {
-		a.indicators[i].NoStatusInputs = true
+		a.indicators[i].LegendInputs = "hide"
 		a.indicators[i].NoStatusValues = true
 	}
 	tt := newTester(a, true)

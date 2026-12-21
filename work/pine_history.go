@@ -1,15 +1,19 @@
 package main
 
+import (
+	"context"
+
+	"candle/market"
+)
+
 const maxPineHistoryPages = 20
 
 func (c *cell) resetPineHistory() {
 	c.pineHistoryFrom, c.pineHistoryPages, c.pineHistoryStopped = 0, 0, false
 }
 
-// recoverPineHistory asks for the page before the first bar for an
-// indicator whose array ran past its end on the newest bar, up to
-// maxPineHistoryPages pages; not in a replay, whose cut counts from the first
-// bar, nor on Renko.
+// recoverPineHistory first uses covered local history, then requests older bars
+// from the feed when the cache cannot supply them.
 func (a *application) recoverPineHistory() {
 	if a.replay.active || a.set.Chart.Type == "renko" || a.loading || a.older || len(a.bars) == 0 || a.ctx.Err() != nil || a.pineHistoryStopped {
 		return
@@ -18,32 +22,45 @@ func (a *application) recoverPineHistory() {
 	if a.pineHistoryFrom == before {
 		return
 	}
-	if a.pineHistoryPages >= maxPineHistoryPages {
-		a.pineHistoryStopped = true
-		return
-	}
 	a.pineHistoryFrom, a.older = before, true
 	c, ctx, gen, sym, iv, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.barFeed(a.symbol)
+	allowNetwork := a.pineHistoryPages < maxPineHistoryPages
 	a.spawn(func() {
-		got, err := feed.Klines(ctx, sym, iv, before-1, fullPageBars)
+		var got []market.Bar
+		if cached, ok := feed.(interface {
+			CachedHistoryBefore(context.Context, string, string, int64) []market.Bar
+		}); ok {
+			got = cached.CachedHistoryBefore(ctx, sym, iv, before)
+		}
+		network := len(got) == 0 && allowNetwork && ctx.Err() == nil
+		var err error
+		if network {
+			got, err = feed.Klines(ctx, sym, iv, before-1, fullPageBars)
+		}
 		a.postStream(sym, c, func() {
 			if gen != c.gen {
 				return
 			}
 			a.on(c, func() {
 				a.older = false
-				a.pineHistoryPages++
+				if network {
+					a.pineHistoryPages++
+				}
 				if ctx.Err() != nil || a.replay.active || a.set.Chart.Type == "renko" || len(a.bars) == 0 || a.bars[0].T != before {
 					return
 				}
-				if err != nil || len(got) < fullPageBars {
+				if network && (err != nil || len(got) < fullPageBars) {
 					a.pineHistoryStopped = true
 				}
 				if err != nil {
 					return
 				}
+				if len(got) == 0 {
+					a.pineHistoryStopped = true
+					return
+				}
 				a.olderCame(got, nil)
-				if a.bars[0].T == before { // nothing before the first bar came
+				if a.bars[0].T == before {
 					a.pineHistoryStopped = true
 					return
 				}

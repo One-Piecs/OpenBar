@@ -400,8 +400,8 @@ Fork 正式版统一从 `release/fork` 打标签并发布。先将已验证的�
 在仓库根目录预检并发布，使用本次合入的上游版本作为基线。
 
 ```sh
-./tools/release.sh --base-ref v0.20.1 --dry-run
-./tools/release.sh --base-ref v0.20.1 --watch
+./tools/release.sh --base-ref v0.20.2 --dry-run
+./tools/release.sh --base-ref v0.20.2 --watch
 ```
 
 GitHub Actions 使用仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名构建。开发分支可用 `--build-only` 在本地生成测试包。

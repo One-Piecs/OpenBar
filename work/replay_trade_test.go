@@ -3,6 +3,7 @@ package main
 import (
 	"image/color"
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -151,7 +152,7 @@ func TestReplayPaperTradingUI(t *testing.T) {
 		}
 	}
 	// Verify native Equity Curve painted colored curve/fill pixels inside the modal canvas.
-	st := a.replay.sim.stats(a.bars[len(a.bars)-1].C)
+	st := a.replay.sim.stats("", a.bars[len(a.bars)-1].C)
 	curveCol := k.up
 	if st.NetPnL < 0 {
 		curveCol = k.down
@@ -240,4 +241,45 @@ func TestReplayPaperTradingUI(t *testing.T) {
 	shot(t, ttEn, "replay-trade-report-light-en")
 	click(t, ttEn, "Reset account")
 	noChinese("replay report empty")
+}
+
+// A report of thousands of trades makes only the rows that show, and
+// scrolling down shows the rest, to the last (#162).
+func TestPaperReportListsManyTrades(t *testing.T) {
+	a := testApp()
+	a.set.DrawTools = false
+	tt := newTester(a, true)
+	click(t, tt, "回放")
+	tt.ClickAt(testPoint(barX(a, len(a.bars)-80), chartTop(a)+200))
+	tt.Frame()
+	const n = 5000
+	for i := range n {
+		a.replay.sim.Trades = append(a.replay.sim.Trades, paperTrade{ID: i + 1, Side: 1, Qty: 1, Entry: 100, Exit: 101, PnL: 1, ReturnPct: 1})
+	}
+	a.replay.sim.ReportOpen = true
+	a.publishUI()
+	tt.Frame()
+	sides := func() int {
+		c := 0
+		for _, s := range tt.Texts() {
+			if s == "多" {
+				c++
+			}
+		}
+		return c
+	}
+	if got := sides(); got == 0 || got > 100 {
+		t.Fatalf("%d trade rows made of %d", got, n)
+	}
+	panel, _ := tt.Find("回放交易统计")
+	for range 40 {
+		tt.Wheel(testPoint(panel.X+panel.W/2, panel.Y+panel.H/2), 0, 6000, false, 0)
+		tt.Frame()
+	}
+	if !tt.HasText(strconv.Itoa(n)) || !tt.HasText(strconv.Itoa(n-1)) {
+		t.Fatalf("scrolled to the end, trades %d and %d not shown", n-1, n)
+	}
+	if got := sides(); got > 100 {
+		t.Fatalf("%d trade rows made after scrolling", got)
+	}
 }

@@ -122,13 +122,12 @@ func TestPathEndpointControls(t *testing.T) {
 					t.Fatal("cancel kept endpoint preview")
 				}
 				fresh := a.newDrawing("path", 2, 3)
-				if fresh.StartHead.on(false) || !fresh.EndHead.on(true) {
-					t.Fatal("endpoint edits changed defaults without saving them")
+				if fresh.StartHead.on(false) != a.selected().StartHead.on(false) || fresh.EndHead.on(true) != a.selected().EndHead.on(true) {
+					t.Fatal("toolbar endpoint edits were not remembered after cancel")
 				}
 				click(t, tt, lang.T("画线设置"))
 				choosePathEndpoint(t, tt, "起点", true)
 				choosePathEndpoint(t, tt, "终点", false)
-				click(t, tt, lang.T("存为默认"))
 				click(t, tt, lang.T("确认"))
 				if !a.selected().StartHead.on(false) || a.selected().EndHead.on(true) {
 					t.Fatal("confirm lost endpoint selection")
@@ -143,13 +142,13 @@ func TestPathEndpointControls(t *testing.T) {
 					t.Fatal("toolbar retained endpoint state from before dialog confirmation")
 				}
 				fresh = a.newDrawing("path", 3, 3)
-				if !fresh.StartHead.on(false) || fresh.EndHead.on(true) {
-					t.Fatal("toolbar overwrote explicitly saved defaults")
+				if fresh.StartHead.on(false) != a.selected().StartHead.on(false) || fresh.EndHead.on(true) != a.selected().EndHead.on(true) {
+					t.Fatal("latest toolbar endpoints were not remembered")
 				}
 				click(t, tt, lang.T("画线设置"))
 				click(t, tt, lang.T("恢复默认"))
-				if !a.selected().StartHead.on(false) || a.selected().EndHead.on(true) {
-					t.Fatal("reset did not restore saved endpoints")
+				if a.selected().StartHead.on(false) || !a.selected().EndHead.on(true) {
+					t.Fatal("reset did not restore the latest toolbar endpoints")
 				}
 				click(t, tt, lang.T("确认"))
 			})

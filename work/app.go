@@ -73,6 +73,8 @@ type application struct {
 	bq               market.Biquote                // biquote.io: forex, metals and CFDs, and coins
 	tq               *market.TqSdk                 // China's futures, with a 快期 account
 	twelve           market.TwelveData             // the pairs and the late markets, with the user's key in use
+	dps              market.PSX                    // Pakistan's shares and indices, from the PSX's Data Portal
+	iss              market.MOEX                   // Russia's shares and indices, from the Moscow Exchange's ISS
 	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
 	hubResolver      *market.LongbridgeResolver    // local > manual > embedded priority router
 	post             func(func())                  // runs fn on the main thread
@@ -427,7 +429,8 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		oanda:  market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:     market.Biquote{HTTP: bin.HTTP},
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
-		tq:     tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
+		dps:    market.PSX{HTTP: bin.HTTP}, iss: market.MOEX{HTTP: bin.HTTP},
+		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		waveData: newWaveDataManager(),
 		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, hubNews: map[string]hubNewsState{}, newsNow: time.Now,
 		zhFound: map[string][]market.Instrument{}, zhNames: map[string]string{},
@@ -1915,7 +1918,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness") {
+	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness", "psx", "moex") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}

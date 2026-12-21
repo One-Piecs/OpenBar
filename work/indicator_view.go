@@ -302,9 +302,10 @@ func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *ind
 func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *indKind, i int, drag bool, dragging *ui.Signal[bool]) {
 	owner := a.cell
 	id := ind.ID
-	param := ind.paramText()
-	if ind.NoStatusInputs {
-		param = ""
+	showInputs := ind.LegendInputs == "show" || ind.LegendInputs == "" && a.set.Chart.IndInputs
+	param := ""
+	if showInputs {
+		param = ind.paramText()
 	}
 	// MinWidth keeps a row without its name and values under the pointer, for its buttons.
 	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Height(22), mygostyle.MinWidth(30), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
@@ -327,7 +328,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			title := []ui.Span{{Text: kind.short, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}}
 			// A script's inputs can run past the chart, taking the buttons after them
 			// along (#128): cut short, as TradingView's legend does.
-			if short := shorten(param, legendInputs); st.IndInputs && short != "" {
+			if short := shorten(param, legendInputs); showInputs && short != "" {
 				title = append(title, span(" "+short, 12, t.TextMuted, 0))
 			}
 			fixedText(title...).Style(mygostyle.Margin(0, 4, 0, 0)).IgnoreInput(drag)
@@ -403,7 +404,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 				a.on(owner, func() { a.deleteIndicator(id) })
 			})
 		})
-		if ind.Hidden || kind.broken != "" || ind.NoStatusValues {
+		if !a.set.Chart.IndLegendValues || ind.Hidden || kind.broken != "" || ind.NoStatusValues {
 			return
 		}
 		read := func(i int) []ui.Span {
@@ -1427,14 +1428,14 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 			a.refreshIndicator()
 		}).Key("ind-" + id + "-status-values")
 	})
-	if len(kind.params) > 0 {
+	if len(kind.params) > 0 || kind.source || kind.offset {
 		section(t, "输入值")
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Align(mygostyle.Center)).Children(func() {
-			inputs := ui.NewSignal(!ind.NoStatusInputs)
-			ui.Checkbox(inputs, lang.T("状态行中的输入")).OnChange(func() {
-				ind.NoStatusInputs = !inputs.Peek()
+		inputModes := []option{{"", "跟随全局"}, {"show", "始终显示"}, {"hide", "始终隐藏"}}
+		row("状态行中的输入", func() {
+			a.dropdown("状态行中的输入", inputModes, ind.LegendInputs, func(mode string) {
+				ind.LegendInputs = mode
 				a.refreshIndicator()
-			}).Key("ind-" + id + "-status-inputs")
+			}).Style(mygostyle.Width(170), mygostyle.MinWidth(170))
 		})
 	}
 	if (!kind.pane || sc != nil && sc.ForceOverlay) && kind.key != "vpvr" {

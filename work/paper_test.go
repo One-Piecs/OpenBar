@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -142,7 +143,7 @@ func TestPaperOrders(t *testing.T) {
 		{"stop sell", orderStop, -1, 98, market.Bar{O: 99, H: 99.5, L: 97, C: 97.5}, 98},
 	} {
 		acct := newPaperAccount(10000, 1)
-		if !acct.place(c.kind, c.side, 0.5, c.at, 100, 1) {
+		if !acct.place("", c.kind, c.side, 0.5, c.at, 100, 1) {
 			t.Fatalf("%s: not placed", c.name)
 		}
 		if acct.onBar(market.Bar{T: 2, O: 100, H: 100.5, L: 99.5, C: 100}); acct.only().Side != 0 {
@@ -156,12 +157,12 @@ func TestPaperOrders(t *testing.T) {
 
 	acct := newPaperAccount(10000, 1)
 	acct.market(1, 0.5, 100, 1)
-	acct.place(orderLimit, -1, 0.5, 105, 100, 2)
+	acct.place("", orderLimit, -1, 0.5, 105, 100, 2)
 	acct.onBar(market.Bar{T: 3, O: 104, H: 106, L: 103, C: 105})
 	if acct.only().Side != 0 || len(acct.Trades) != 1 || acct.Trades[0].Exit != 105 {
 		t.Fatalf("a sell limit against a long: %+v %+v", acct.only(), acct.Trades)
 	}
-	acct.place(orderLimit, 1, 0.5, 90, 100, 4)
+	acct.place("", orderLimit, 1, 0.5, 90, 100, 4)
 	acct.cancel(acct.Orders[0].ID)
 	if acct.busy() {
 		t.Fatal("cancelled order still waits")
@@ -182,7 +183,7 @@ func TestPaperCloseOrderAtFullSize(t *testing.T) {
 		if kind == orderStop {
 			at, bar = 95, market.Bar{T: 3, O: 96, H: 97, L: 94, C: 95}
 		}
-		if !acct.place(kind, -1, 1, at, 100, 2) || acct.Orders[0].Qty != acct.only().Qty {
+		if !acct.place("", kind, -1, 1, at, 100, 2) || acct.Orders[0].Qty != acct.only().Qty {
 			t.Fatalf("kind %d: closing order %+v against %+v", kind, acct.Orders, acct.only())
 		}
 		if !acct.onBar(bar) || acct.only().Side != 0 || len(acct.Trades) != 1 || acct.Trades[0].Exit != at {
@@ -200,7 +201,7 @@ func TestPaperReverseAndLock(t *testing.T) {
 	if !acct.reverse(101, 20) || acct.only().Side != -1 || !almostEq(acct.only().Qty, qty, 1e-9) || len(acct.Trades) != 1 {
 		t.Fatalf("reversed: %+v", acct.only())
 	}
-	acct.place(orderStop, 1, 0.25, 110, 101, 30)
+	acct.place("", orderStop, 1, 0.25, 110, 101, 30)
 	if acct.lockedAt() != 30 {
 		t.Fatalf("locked at %d", acct.lockedAt())
 	}
@@ -250,7 +251,7 @@ func TestPaperKept(t *testing.T) {
 	acct.market(-1, 1, 210, 2)
 	acct.market(1, 0.25, 205, 3)
 	acct.Positions[0].SL, acct.Positions[0].TP = 190, 230
-	acct.place(orderLimit, 1, 0.1, 195, 205, 4)
+	acct.place("", orderLimit, 1, 0.1, 195, 205, 4)
 	set.Paper.On, set.Paper.Size = true, 0.25
 	file := filepath.Join(t.TempDir(), "settings.json")
 	if err := saveSettings(file, set); err != nil {
@@ -449,6 +450,78 @@ func TestPaperTradingEnglish(t *testing.T) {
 	noChinese("report")
 }
 
+// The live account holds many positions, in many markets (#163): each 买入
+// opens one of its own; on another market's chart 买入 opens there, the
+// first market's positions kept, its prices followed and its stops filled
+// as they come; 平仓 closes the chart's market's alone, and the report
+// lists every market's.
+func TestPaperManyPositionsAndMarkets(t *testing.T) {
+	a := layoutApp("2h", [2]string{"ETHUSDT", "1h"})
+	a.set.DrawTools, a.set.Paper.On, a.set.Paper.Size = false, true, 0.25
+	tt := newTester(a, true)
+	acct := &a.set.Paper.Acct
+	click(t, tt, "买入")
+	click(t, tt, "买入")
+	btc := acct.in("BTCUSDT")
+	if len(btc) != 2 || btc[0].ID == btc[1].ID {
+		t.Fatalf("two 买入: %+v", acct.Positions)
+	}
+	if tt.HasText("止盈止损") {
+		t.Fatal("the bar's stops menu with two positions: each sets its own on the chart")
+	}
+	btcPrice := a.bars[len(a.bars)-1].C
+
+	r := a.cells[1].bounds
+	tt.Press(testPoint(r.X+100, r.Y+200), 0)
+	tt.Release(testPoint(r.X+100, r.Y+200))
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "买入")
+	if eth := acct.in("ETHUSDT"); len(eth) != 1 || len(acct.in("BTCUSDT")) != 2 {
+		t.Fatalf("买入 on ETH: %+v", acct.Positions)
+	}
+	if q := a.quotedSymbols(); !slices.Contains(q, "BTCUSDT") || !slices.Contains(q, "ETHUSDT") {
+		t.Fatalf("prices followed %v", q)
+	}
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	for i, want := range []string{"BTCUSDT", "ETHUSDT"} {
+		a.on(a.cells[i], func() {
+			if len(a.paperHits) == 0 {
+				t.Fatalf("the %s chart has no tags", want)
+			}
+			for _, h := range a.paperHits {
+				if p := acct.position(h.id); p == nil || p.Symbol != want {
+					t.Fatalf("the %s chart has a tag of %+v", want, p)
+				}
+			}
+		})
+	}
+
+	if !acct.setStop(btc[0].ID, false, btcPrice*1.02, btcPrice) {
+		t.Fatal("no take-profit")
+	}
+	a.onPrice("BTCUSDT", btcPrice*1.03)
+	if len(acct.Trades) != 1 || acct.Trades[0].Symbol != "BTCUSDT" || acct.Trades[0].Why != exitTarget || len(acct.in("BTCUSDT")) != 1 {
+		t.Fatalf("BTC's take-profit off its chart: %+v", acct.Trades)
+	}
+
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "平仓")
+	if len(acct.in("ETHUSDT")) != 0 || len(acct.in("BTCUSDT")) != 1 {
+		t.Fatalf("平仓 on ETH: %+v", acct.Positions)
+	}
+
+	acct.ReportOpen = true
+	a.publishUI()
+	tt.Frame()
+	if !tt.HasText(lang.F("%s · %s · 持仓数量 %s", "BTC/USDT", lang.T("多"), strconv.FormatFloat(acct.in("BTCUSDT")[0].Qty, 'f', -1, 64))) {
+		t.Fatalf("report without the BTC position: %v", tt.Texts())
+	}
+	shot(t, tt, "paper-many-markets-report")
+}
+
 // A closing order against a 1x full position needs no buying power even when
 // floating-point rounding or an adverse mark makes buyingPower(mark) zero.
 func TestPaperClosingOrderWithZeroBuyingPower(t *testing.T) {
@@ -459,7 +532,7 @@ func TestPaperClosingOrderWithZeroBuyingPower(t *testing.T) {
 	if bp := acct.buyingPower(99); bp != 0 {
 		t.Fatalf("buyingPower(99) = %v, want 0", bp)
 	}
-	if !acct.place(orderLimit, -1, 1, 105, 99, 2) {
+	if !acct.place("", orderLimit, -1, 1, 105, 99, 2) {
 		t.Fatal("closing limit sell rejected with zero buying power")
 	}
 	if !acct.onBar(market.Bar{T: 3, O: 100, H: 106, L: 99, C: 105}) {

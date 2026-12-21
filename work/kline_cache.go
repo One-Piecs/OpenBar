@@ -118,6 +118,10 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 		source, kind, profile = "Biquote", "forex", "default"
 	case market.IsExness(sym):
 		source, kind, profile = "Exness", "cfd", "default"
+	case market.IsPSX(sym):
+		source, kind, profile = "PSX", "psx", "default"
+	case market.IsMOEX(sym):
+		source, kind, profile = "MOEX", "moex", "default"
 	default:
 		ex, _ := market.ExchangeOf(sym)
 		source, kind, profile = ex.Name, "spot", "default"
@@ -315,6 +319,32 @@ func mergeKlineCoverage(spans []klineCoverage, next klineCoverage) []klineCovera
 
 func (f *cachedBarFeed) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]market.Bar, error) {
 	return f.klines(ctx, symbol, interval, end, limit, true)
+}
+
+// CachedHistoryBefore is the cached bars before before in the span the
+// cache covers across before, none when it covers none: a Pine script's
+// history, where the page before the chart's first bar is not all cached.
+func (f *cachedBarFeed) CachedHistoryBefore(ctx context.Context, symbol, interval string, before int64) []market.Bar {
+	if f.root == "" || before <= 0 || ctx.Err() != nil {
+		return nil
+	}
+	key := f.identity
+	key.Symbol, key.Interval = symbol, interval
+	lock := f.cache.lock(key.path(f.root))
+	lock.Lock()
+	defer lock.Unlock()
+	snapshot, ok := f.read(key)
+	if !ok {
+		return nil
+	}
+	for _, span := range snapshot.Coverage {
+		if span.From <= before && before <= span.To {
+			start := sort.Search(len(snapshot.Bars), func(i int) bool { return snapshot.Bars[i].T >= span.From })
+			stop := sort.Search(len(snapshot.Bars), func(i int) bool { return snapshot.Bars[i].T >= before })
+			return slices.Clone(snapshot.Bars[start:stop])
+		}
+	}
+	return nil
 }
 
 func (f *cachedBarFeed) InitialKlines(ctx context.Context, symbol, interval string, limit int, preview func([]market.Bar)) ([]market.Bar, error) {

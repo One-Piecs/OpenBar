@@ -780,6 +780,7 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 			ui.Checkbox(inputsValue, lang.T("指标输入")).OnChange(func() { st.IndInputs = inputsValue.Peek() }).Key("check-指标输入")
 		})
 	}
+	a.checkRow(&st.IndLegendValues, "指标数值", nil)
 
 	section(t, "边距")
 	margin := func(name string, v *float64, hi float64, unit string) {

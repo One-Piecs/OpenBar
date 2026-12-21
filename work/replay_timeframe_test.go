@@ -95,8 +95,8 @@ func TestReplayKeepsAcrossTimeframes(t *testing.T) {
 	if !r.active || len(a.bars) != h-(len(hours)-300)+1 || a.bars[len(a.bars)-1] != hours[h] {
 		t.Fatalf("on 1h: replay %v, the newest shown %+v, want %+v", r.active, a.bars[len(a.bars)-1], hours[h])
 	}
-	if r.sim.only() != pos || r.sim.Cash != cash || r.sim.Last != hours[h].C || !tt.HasText("回放中") {
-		t.Fatalf("the paper account on 1h: %+v cash %v marked %v", r.sim.only(), r.sim.Cash, r.sim.Last)
+	if r.sim.only() != pos || r.sim.Cash != cash || r.sim.Marks[""] != hours[h].C || !tt.HasText("回放中") {
+		t.Fatalf("the paper account on 1h: %+v cash %v marked %v", r.sim.only(), r.sim.Cash, r.sim.Marks[""])
 	}
 
 	// 1 hour to 4 hours, an hour into the next 4: that one forms from it.
@@ -108,8 +108,8 @@ func TestReplayKeepsAcrossTimeframes(t *testing.T) {
 	if !r.active || r.step != "1h" || !r.subbed() || len(a.bars) != k+3 || a.bars[k+2] != next || a.replayAt() != next.T {
 		t.Fatalf("on 4h: step %q, %d bars, forming %+v want %+v", r.step, len(a.bars), a.bars[len(a.bars)-1], next)
 	}
-	if r.sim.only() != pos || r.sim.Last != next.C {
-		t.Fatalf("the paper account on 4h: %+v marked %v", r.sim.only(), r.sim.Last)
+	if r.sim.only() != pos || r.sim.Marks[""] != next.C {
+		t.Fatalf("the paper account on 4h: %+v marked %v", r.sim.only(), r.sim.Marks[""])
 	}
 	click(t, tt, "步进")
 	if b := a.bars[k+2]; len(a.bars) != k+3 || b.O != next.O || b.C != hours[h+2].C || b.H != max(next.H, hours[h+2].H) {

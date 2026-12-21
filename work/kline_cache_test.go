@@ -165,6 +165,39 @@ func TestKlineCachePathsSeparateIntervalsAndProfiles(t *testing.T) {
 	}
 }
 
+func TestKlineCacheReadsCoveredPineHistory(t *testing.T) {
+	root := t.TempDir()
+	a := testApp()
+	a.interval = "1m"
+	a.icons.dir = root
+	feed, ok := a.barFeed("BTCUSDT").(*cachedBarFeed)
+	if !ok {
+		t.Fatal("bar feed does not expose the local cache")
+	}
+	bars := fakeBars(10, 60_000)
+	key := feed.identity
+	key.Symbol, key.Interval = "BTCUSDT", "1m"
+	file := key.path(filepath.Join(root, "klines"))
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := klineSnapshot{Version: klineCacheVersion, Key: key, Bars: bars, Coverage: []klineCoverage{{From: bars[0].T, To: bars[len(bars)-1].T}}}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := feed.CachedHistoryBefore(context.Background(), key.Symbol, key.Interval, bars[8].T)
+	if !reflect.DeepEqual(got, bars[:8]) {
+		t.Fatalf("covered history = %v, want %v", got, bars[:8])
+	}
+	if got := feed.CachedHistoryBefore(context.Background(), key.Symbol, key.Interval, bars[0].T); len(got) != 0 {
+		t.Fatalf("history at cache start = %v, want none before the first cached bar", got)
+	}
+}
+
 func TestKlineCacheFeedRendersOfflineBars(t *testing.T) {
 	dir := t.TempDir()
 	bars := fakeBars(1000, 3_600_000)

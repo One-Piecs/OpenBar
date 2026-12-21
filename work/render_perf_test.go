@@ -165,11 +165,10 @@ func TestChartCanvasPaperTrades(t *testing.T) {
 		last := a.bars[len(a.bars)-1].C
 		acct := &a.set.Paper.Acct
 		*acct = newPaperAccount(1e7, 1)
-		acct.Symbol = a.symbol
-		acct.market(1, 0.5, last, a.bars[len(a.bars)-40].T)
+		acct.open(a.symbol, 1, 0.5, last, a.bars[len(a.bars)-40].T)
 		pos := &acct.Positions[0]
 		pos.SL, pos.TP = last*0.995, last*1.005
-		acct.place(orderLimit, 1, 0.1, last*0.997, last, a.bars[len(a.bars)-20].T)
+		acct.place(a.symbol, orderLimit, 1, 0.1, last*0.997, last, a.bars[len(a.bars)-20].T)
 		a.set.Paper.On = true
 
 		tt := newTester(a, false)

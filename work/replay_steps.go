@@ -122,7 +122,7 @@ func (a *application) leaveSubSteps() {
 	}
 	b := r.bucket(r.subCut)
 	for i := r.subCut + 1; i < len(r.sub) && r.bucket(i) == b; i++ {
-		r.sim.onBar(r.sub[i])
+		r.sim.onBar("", r.sub[i])
 	}
 	r.sub, r.subCut, r.cut = nil, 0, b
 	a.bars = slices.Clone(r.full[:b+1])

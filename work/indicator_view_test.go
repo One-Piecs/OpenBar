@@ -27,6 +27,67 @@ func withIndicators(keys ...string) *application {
 	return a
 }
 
+func TestLegendInputVisibilityOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode   string
+		global, want bool
+	}{
+		{name: "global on", global: true, want: true},
+		{name: "global off", global: false},
+		{name: "force show", mode: "show", want: true},
+		{name: "force hide", mode: "hide", global: true, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := withIndicators("ma")
+			a.set.Chart.IndInputs = tc.global
+			a.indicators[0].LegendInputs = tc.mode
+			tt := newTester(a, true)
+			if got := tt.HasText("MA 5"); got != tc.want {
+				t.Fatalf("input visible = %v, want %v; texts=%v", got, tc.want, tt.Texts())
+			}
+		})
+	}
+}
+
+func TestLegendInputVisibilityModePersists(t *testing.T) {
+	a := withIndicators("ma")
+	a.set.Chart.IndInputs = false
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	if tt.HasText("MA 5") {
+		t.Fatal("chart setting should hide inputs before the override")
+	}
+	hoverRow(t, tt, "MA")
+	click(t, tt, "指标设置")
+	click(t, tt, "样式")
+	click(t, tt, "状态行中的输入")
+	click(t, tt, "始终显示")
+	if !tt.HasText("MA 5") {
+		t.Fatal("show override did not bypass the chart setting")
+	}
+	click(t, tt, "确认")
+	b := testAppFrom(loadSettings(a.file))
+	if tt = newTester(b, true); !tt.HasText("MA 5") {
+		t.Fatal("show override was not saved")
+	}
+}
+
+func TestGlobalLegendValuesDoNotHidePriceScaleLabels(t *testing.T) {
+	a := withIndicators("ma")
+	a.set.Chart.IndLegendValues = false
+	tt := newTester(a, true)
+	ind := &a.indicators[0]
+	kind := kindOfMust(t, ind.Kind)
+	s := a.seriesFor(ind)
+	value := a.valueText(kind, s.at(0, len(a.bars)-1))
+	if tt.HasText(value) {
+		t.Fatal("global status line setting left the indicator value visible")
+	}
+	if len(a.newestTags(ind, kind, s, true)) == 0 {
+		t.Fatal("global status line setting hid the price scale label")
+	}
+}
+
 // chartTop and chartBottom are where the chart starts and ends in a test
 // window, as the last frame laid it out: under the title bar, over the
 // bottom bar.
@@ -1212,6 +1273,7 @@ func TestLegendLongInputsKeepButtons(t *testing.T) {
 	shot(t, tt, "legend-settings")
 	click(t, tt, "指标输入")
 	click(t, tt, "确认")
+	label = "SMC"
 	named := gear().X
 	if a.set.Chart.IndInputs || named >= full-50 {
 		t.Fatalf("without 指标输入 指标设置 is at x %v, %v with them", named, full)
@@ -1223,5 +1285,14 @@ func TestLegendLongInputsKeepButtons(t *testing.T) {
 	shot(t, tt, "legend-no-title")
 	if a.set.Chart.IndTitles || x >= named {
 		t.Fatalf("without 指标名称 指标设置 is at x %v, %v with it", x, named)
+	}
+}
+
+// An indicator whose inputs a file from before the three choices hid keeps
+// them hidden, whatever the chart's 指标输入 says.
+func TestLegacyHiddenInputsStayHidden(t *testing.T) {
+	s := parseSettings([]byte(`{"Charts":[{"Symbol":"BTCUSDT","Interval":"1h","Indicators":[{"ID":1,"Kind":"ma","Params":[5],"NoStatusInputs":true}]}]}`))
+	if got := s.Charts[0].Indicators[0].LegendInputs; got != "hide" {
+		t.Fatalf("LegendInputs %q, want hide", got)
 	}
 }

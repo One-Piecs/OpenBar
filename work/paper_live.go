@@ -98,15 +98,29 @@ func parsePrice(s string) (float64, bool) {
 // watchlist's quotes: for its alerts, and the paper account trading it.
 func (a *application) onPrice(sym string, price float64) {
 	a.checkAlerts(sym, price)
-	acct := &a.set.Paper.Acct
-	if acct.Symbol != sym || !acct.busy() {
+	if !a.set.Paper.Acct.holds(sym) {
 		return
 	}
 	defer a.publishUI()
-	if acct.onBar(market.Bar{T: time.Now().UnixMilli(), O: price, H: price, L: price, C: price}) {
+	a.changePaper(func(acct *paperAccount) bool {
+		if !acct.onBar(sym, market.Bar{T: time.Now().UnixMilli(), O: price, H: price, L: price, C: price}) {
+			return false
+		}
 		base, _ := a.names(sym)
 		a.notify(lang.F("模拟交易：%s 有成交", base), "")
+		return true
+	})
+}
+
+// changePaper changes the live account with fn, saving it if fn says it
+// changed, and follows the prices of the markets it holds now.
+func (a *application) changePaper(fn func(acct *paperAccount) bool) {
+	before := a.quotedSymbols()
+	if fn(&a.set.Paper.Acct) {
 		a.save()
+	}
+	if !slices.Equal(before, a.quotedSymbols()) {
+		a.watchQuotes()
 	}
 }
 
@@ -125,79 +139,75 @@ func (a *application) livePrice() (float64, bool) {
 	return bars[len(bars)-1].C, true
 }
 
-// paperHere is whether the live account may trade the chart's market: it
-// has nothing open in another.
-func (a *application) paperHere() bool {
-	acct := &a.set.Paper.Acct
-	return !acct.busy() || acct.Symbol == a.symbol
-}
-
-// paperMark is the price the live account's position is worth: the chart's
-// when it shows its market, the last heard otherwise.
+// paperMark is the chart's market's price for the live account: the chart's,
+// the last heard there while the chart has none.
 func (a *application) paperMark() float64 {
-	acct := &a.set.Paper.Acct
-	if p, ok := a.livePrice(); ok && acct.Symbol == a.symbol {
+	if p, ok := a.livePrice(); ok {
 		return p
 	}
-	return acct.Last
+	return a.set.Paper.Acct.Marks[a.symbol]
 }
 
-// paperOrder places the bar's order of side: at the price now, or waiting
-// for the one typed.
+// paperOrder places the bar's order of side in the chart's market: at the
+// price now, a position of its own, or waiting for the one typed.
 func (a *application) paperOrder(side int) {
 	defer a.publishUI()
-	acct, f := &a.set.Paper.Acct, &a.paper
+	f := &a.paper
 	price, ok := a.livePrice()
-	if !ok || !a.paperHere() {
+	if !ok {
 		return
 	}
-	now := time.Now().UnixMilli()
-	var done bool
-	if f.kind == 0 {
-		done = acct.market(side, a.orderSize(), price, now)
-	} else {
-		at, ok := parsePrice(f.price)
-		if !ok {
+	at := 0.0
+	if f.kind != 0 {
+		if at, ok = parsePrice(f.price); !ok {
 			f.err = lang.T("先填好挂单价格")
 			return
 		}
-		done = acct.place(orderKind(f.kind-1), side, a.orderSize(), at, price, now)
 	}
-	if !done {
+	now := time.Now().UnixMilli()
+	a.changePaper(func(acct *paperAccount) bool {
+		if f.kind == 0 {
+			ok = acct.open(a.symbol, side, a.orderSize(), price, now)
+		} else {
+			ok = acct.place(a.symbol, orderKind(f.kind-1), side, a.orderSize(), at, price, now)
+		}
+		return ok
+	})
+	f.err = ""
+	if !ok {
 		f.err = lang.T("可用资金不够")
-		return
 	}
-	f.err, acct.Symbol = "", a.symbol
-	a.save()
 }
 
+// paperClose closes the positions in the chart's market.
 func (a *application) paperClose() {
 	defer a.publishUI()
-	acct := &a.set.Paper.Acct
-	if acct.closeAll(0, a.paperMark(), time.Now().UnixMilli(), exitManual) {
-		a.save()
-	}
+	a.changePaper(func(acct *paperAccount) bool {
+		return acct.closeAll(a.symbol, 0, a.paperMark(), time.Now().UnixMilli(), exitManual)
+	})
 }
 
+// paperReverse turns the positions in the chart's market, all on one side,
+// the other way.
 func (a *application) paperReverse() {
 	defer a.publishUI()
-	acct := &a.set.Paper.Acct
-	if a.paperHere() && acct.reverse(a.paperMark(), time.Now().UnixMilli()) {
-		a.save()
-	}
+	a.changePaper(func(acct *paperAccount) bool {
+		return acct.reverse(a.symbol, a.paperMark(), time.Now().UnixMilli())
+	})
 }
 
-// setStops sets the position's stop-loss and take-profit as typed, empty
-// for none: each on its side of the price now. The live account nets, so it
-// holds one position at most.
+// setStops sets the stop-loss and take-profit of the one position in the
+// chart's market as typed, empty for none: each on its side of the price
+// now. With more, each is set on its tag on the chart.
 func (a *application) setStops() bool {
 	defer a.publishUI()
 	acct, f := &a.set.Paper.Acct, &a.paper
-	if len(acct.Positions) == 0 {
+	held := acct.in(a.symbol)
+	if len(held) != 1 {
 		return false
 	}
 	price := a.paperMark()
-	p := &acct.Positions[0]
+	p := acct.position(held[0].ID)
 	var sl, tp float64
 	for _, s := range []struct {
 		text string
@@ -245,7 +255,7 @@ func (a *application) resetPaper() {
 func (a *application) paperBar(t *ui.Theme, k palette) {
 	tradeCellRegion(a, func() paperBarState {
 		acct, f := &a.set.Paper.Acct, &a.paper
-		return paperBarState{a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking, a.paperHere(), acct.holding(), acct.Leverage, a.orderSize(), f.kind, len(acct.Orders), f.err, acct.Symbol}
+		return paperBarState{a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking, acct.holding(), acct.Leverage, a.orderSize(), f.kind, len(acct.Orders), f.err, a.symbol}
 	}, func() {
 		if a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking {
 			owner := a.cell
@@ -263,21 +273,15 @@ func (a *application) buildPaperBar(t *ui.Theme, k palette, compact bool) {
 			ui.Row().Style(mygostyle.Height(40), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {
 				grip()
 				tradeRegion(a, func() paperPillState {
-					return paperPillState{acct.Cash, a.paperMark(), acct.holding(), acct.ReportOpen}
+					return paperPillState{acct.Cash, a.paperMark(), fmt.Sprint(acct.Marks), acct.holding(), acct.ReportOpen}
 				}, func() { a.paperAccountPill(t, k, compact) })
 				replayDivider(k, compact)
 				a.paperMenuButton(t, k, "paper-lev", leverageText(acct.Leverage), lang.T("杠杆与初始资金"), &f.lev, func() {
 					f.capital = strconv.FormatFloat(acct.Initial, 'f', -1, 64)
 				}, func() { a.paperSettingsMenu(t, k) })
 				replayDivider(k, compact)
-				if !a.paperHere() {
-					base, _ := a.names(acct.Symbol)
-					ui.Text(lang.F("持仓在 %s", base)).Style(mygostyle.FontSize(12.5), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Margin(0, 6))
-					a.replayTextButton(t, k, "paper-goto", "切过去", "切到持仓的品种", replayIcon, compact, func() { a.choose(acct.Symbol) })
-				} else {
-					a.paperOrderControls(t, k, compact)
-				}
-				if len(acct.Positions) > 0 {
+				a.paperOrderControls(t, k, compact)
+				if len(acct.in(a.symbol)) > 0 {
 					replayDivider(k, compact)
 					a.paperPositionControls(t, k, compact)
 				}
@@ -295,12 +299,12 @@ func (a *application) buildPaperBar(t *ui.Theme, k palette, compact bool) {
 
 type paperPillState struct {
 	cash, price float64
-	pos         string
+	marks, pos  string
 	open        bool
 }
 
 type paperBarState struct {
-	visible, here  bool
+	visible        bool
 	position       string
 	leverage, size float64
 	kind, orders   int
@@ -311,7 +315,7 @@ type paperBarState struct {
 // opening the report.
 func (a *application) paperAccountPill(t *ui.Theme, k palette, compact bool) {
 	acct := &a.set.Paper.Acct
-	st := acct.stats(a.paperMark())
+	st := acct.stats(a.symbol, a.paperMark())
 	text, col := lang.F("权益 %s", formatWholeUSD(st.Equity)), t.Text
 	switch {
 	case len(acct.Positions) > 0:
@@ -481,36 +485,45 @@ func (a *application) paperOrdersMenu(t *ui.Theme, k palette) {
 	ui.Column().Style(mygostyle.Width(240), mygostyle.Padding(4), mygostyle.Gap(2)).Children(func() {
 		for _, o := range acct.Orders {
 			ui.Row().Key(fmt.Sprintf("paper-order-%d", o.ID)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 4, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-				ui.Text(orderText(o.Kind, o.Side)+"  "+a.commaPrice(acct.Symbol, o.Price)).Style(mygostyle.FontSize(12.5), mygostyle.FontFeatures("tnum"), mygostyle.Grow(1), mygostyle.SingleLine(true))
+				text := orderText(o.Kind, o.Side) + "  " + a.commaPrice(o.Symbol, o.Price)
+				if o.Symbol != a.symbol {
+					base, _ := a.names(o.Symbol)
+					text = base + " " + text
+				}
+				ui.Text(text).Style(mygostyle.FontSize(12.5), mygostyle.FontFeatures("tnum"), mygostyle.Grow(1), mygostyle.SingleLine(true))
 				a.replayIconButton(t, k, fmt.Sprintf("paper-cancel-%d", o.ID), "撤单", "撤单", clearIcon, false, true).OnClick(func() {
-					acct.cancel(o.ID)
+					a.changePaper(func(acct *paperAccount) bool { acct.cancel(o.ID); return true })
 					a.publishUI()
-					a.save()
 				})
 			})
 		}
 	})
 }
 
-// paperPositionControls close the position, reverse it, and set its stops.
+// paperPositionControls close the positions in the chart's market, turn
+// them the other way when all are on one side, and set the stops of one.
 func (a *application) paperPositionControls(t *ui.Theme, k palette, compact bool) {
 	acct, f := &a.set.Paper.Acct, &a.paper
-	a.replayTextButton(t, k, "paper-close", "平仓", "按现价平掉持仓", clearIcon, compact, a.paperClose)
-	if a.paperHere() {
+	held := acct.in(a.symbol)
+	a.replayTextButton(t, k, "paper-close", "平仓", "按现价平掉这个品种的持仓", clearIcon, compact, a.paperClose)
+	if acct.side(a.symbol) != 0 {
 		a.replayTextButton(t, k, "paper-reverse", "反手", "平掉持仓，再反向开同样多", replayIcon, compact, a.paperReverse)
 	}
+	if len(held) != 1 { // each position's stops are on its tag on the chart
+		return
+	}
+	pos := held[0]
 	stops := lang.T("止盈止损")
-	pos := acct.Positions[0]
 	if pos.SL > 0 || pos.TP > 0 {
 		stops += " ✓"
 	}
 	a.paperMenuButton(t, k, "paper-stops", stops, lang.T("给持仓设止损和止盈"), &f.stops, func() {
 		f.sl, f.tp = "", ""
-		if p := acct.Positions; len(p) > 0 && p[0].SL > 0 {
-			f.sl = strconv.FormatFloat(p[0].SL, 'f', -1, 64)
+		if pos.SL > 0 {
+			f.sl = strconv.FormatFloat(pos.SL, 'f', -1, 64)
 		}
-		if p := acct.Positions; len(p) > 0 && p[0].TP > 0 {
-			f.tp = strconv.FormatFloat(p[0].TP, 'f', -1, 64)
+		if pos.TP > 0 {
+			f.tp = strconv.FormatFloat(pos.TP, 'f', -1, 64)
 		}
 	}, func() {
 		ui.Column().Style(mygostyle.Width(220), mygostyle.Padding(10), mygostyle.Gap(8)).Children(func() {

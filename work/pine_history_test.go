@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -240,6 +241,49 @@ func TestPineHistoryFetchesOnlyUntilScriptRecovers(t *testing.T) {
 	}
 }
 
+func TestPineHistoryUsesCoveredLocalCacheBeforeNetwork(t *testing.T) {
+	a, ind := pineHistoryApp(t, pineHistoryScript)
+	bars := pineHistoryBars()
+	a.atStart = true
+	a.icons.dir = t.TempDir()
+	rt := &klineCacheTransport{bars: bars}
+	a.bin.HTTP = &http.Client{Transport: rt}
+	feed, ok := a.barFeed(a.symbol).(*cachedBarFeed)
+	if !ok {
+		t.Fatal("bar feed does not expose the local cache")
+	}
+	key := feed.identity
+	key.Symbol, key.Interval = a.symbol, a.interval
+	cached := slices.Clone(bars[2000:3001])
+	file := key.path(filepath.Join(a.icons.dir, "klines"))
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := klineSnapshot{Version: klineCacheVersion, Key: key, Bars: cached, Coverage: []klineCoverage{{From: cached[0].T, To: cached[len(cached)-1].T}}}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var jobs []func()
+	a.spawn = func(fn func()) { jobs = append(jobs, fn) }
+	tt := pineHistoryTester(a)
+	defer tt.Close()
+	requirePineHistoryError(t, a.seriesFor(ind))
+	if len(jobs) != 1 {
+		t.Fatalf("history jobs = %d, want one", len(jobs))
+	}
+	jobs[0]()
+	for range 4 {
+		tt.Frame()
+	}
+	if len(a.bars) != 2000 || a.seriesFor(ind).vm.Err != nil || len(rt.calls()) != 0 {
+		t.Fatalf("cache recovery bars=%d err=%v network requests=%v", len(a.bars), a.seriesFor(ind).vm.Err, rt.calls())
+	}
+}
+
 func TestPineHistoryNetworkBudget(t *testing.T) {
 	a, ind := pineHistoryApp(t, pineHistoryInvalidScript)
 	bars := make([]market.Bar, (maxPineHistoryPages+2)*fullPageBars)
@@ -262,7 +306,12 @@ func TestPineHistoryNetworkBudget(t *testing.T) {
 		tt.Frame()
 		requirePineHistoryError(t, a.seriesFor(ind))
 	}
-	if len(jobs) != maxPineHistoryPages || len(rt.asks) != maxPineHistoryPages || a.older || !a.pineHistoryStopped {
+	if len(jobs) != maxPineHistoryPages+1 || len(rt.asks) != maxPineHistoryPages {
+		t.Fatalf("cache lookup jobs=%d network requests=%d", len(jobs), len(rt.asks))
+	}
+	jobs[maxPineHistoryPages]()
+	tt.Frame()
+	if len(rt.asks) != maxPineHistoryPages || a.older || !a.pineHistoryStopped || a.pineHistoryPages != maxPineHistoryPages {
 		t.Fatal("exhausted budget fetched more history")
 	}
 }

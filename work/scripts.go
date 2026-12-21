@@ -97,6 +97,9 @@ func scriptKind(key string, s *pine.Script, category, alias string) indKind {
 	}
 	for _, in := range s.Inputs {
 		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline}
+		if !math.IsNaN(in.Def) { // a default past the bounds stays the default
+			pd.lo, pd.hi = min(pd.lo, in.Def), max(pd.hi, in.Def)
+		}
 		if !math.IsNaN(in.Min) {
 			pd.lo = in.Min
 		}

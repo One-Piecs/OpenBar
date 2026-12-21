@@ -262,6 +262,18 @@ func pure(params []string, required int, f func(a []cx) func(m *Machine) float64
 	}}
 }
 
+// colorFn is pure for a function whose number is a packed color.
+func colorFn(params []string, required int, f func(a []cx) func(m *Machine) float64) *bfn {
+	b := pure(params, required, f)
+	compile := b.compile
+	b.compile = func(c *compiler, a []cx, x *callX) (cx, error) {
+		v, err := compile(c, a, x)
+		v.lit = "color"
+		return v, err
+	}
+	return b
+}
+
 func math1(fn func(float64) float64) *bfn {
 	return pure([]string{"number"}, 1, func(a []cx) func(m *Machine) float64 {
 		return func(m *Machine) float64 { return fn(a[0].f(m)) }
@@ -834,7 +846,7 @@ func init() {
 		"str.upper": strFn(strings.ToUpper),
 		"str.lower": strFn(strings.ToLower),
 
-		"color.new": pure([]string{"color", "transp"}, 1, func(a []cx) func(m *Machine) float64 {
+		"color.new": colorFn([]string{"color", "transp"}, 1, func(a []cx) func(m *Machine) float64 {
 			tr := or(a[1], 0)
 			return func(m *Machine) float64 {
 				r, g, b, _, ok := Unpack(a[0].f(m))
@@ -845,7 +857,7 @@ func init() {
 				return Pack(r, g, b, alphaOf(t))
 			}
 		}),
-		"color.rgb": pure([]string{"red", "green", "blue", "transp"}, 3, func(a []cx) func(m *Machine) float64 {
+		"color.rgb": colorFn([]string{"red", "green", "blue", "transp"}, 3, func(a []cx) func(m *Machine) float64 {
 			tr := or(a[3], 0)
 			return func(m *Machine) float64 {
 				r, g, b, t := a[0].f(m), a[1].f(m), a[2].f(m), tr.f(m)
@@ -856,7 +868,7 @@ func init() {
 			}
 		}),
 		"color.r": channelFn(0), "color.g": channelFn(1), "color.b": channelFn(2), "color.t": channelFn(3),
-		"color.from_gradient": pure([]string{"value", "bottom_value", "top_value", "bottom_color", "top_color"}, 5, func(a []cx) func(m *Machine) float64 {
+		"color.from_gradient": colorFn([]string{"value", "bottom_value", "top_value", "bottom_color", "top_color"}, 5, func(a []cx) func(m *Machine) float64 {
 			return func(m *Machine) float64 {
 				v, lo, hi := a[0].f(m), a[1].f(m), a[2].f(m)
 				r1, g1, b1, a1, ok1 := Unpack(a[3].f(m))

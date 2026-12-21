@@ -148,7 +148,7 @@ func (a *application) cutAt(i int) {
 	r.cut = min(max(i, 0), len(r.full)-2)
 	r.active, r.picking, r.playing = true, false, false
 	a.bars = slices.Clone(r.full[:r.cut+1])
-	r.sim.mark(a.bars[len(a.bars)-1].C)
+	r.sim.mark("", a.bars[len(a.bars)-1].C)
 	a.view.offset, a.scale = a.home(), prices{}
 	for _, pv := range a.paneViews {
 		pv.scale = prices{}
@@ -323,7 +323,7 @@ func (a *application) restoreReplay() {
 		}
 		a.showSub()
 	}
-	r.sim.mark(a.bars[len(a.bars)-1].C)
+	r.sim.mark("", a.bars[len(a.bars)-1].C)
 	a.view.offset, a.scale = a.home(), prices{}
 	for _, pv := range a.paneViews {
 		pv.scale = prices{}
@@ -441,7 +441,7 @@ func (a *application) replayStep(by int) bool {
 			return false
 		}
 		for _, b := range r.sub[min(r.subCut+1, i+1) : i+1] {
-			r.sim.onBar(b)
+			r.sim.onBar("", b)
 		}
 		r.subCut = i
 		a.showSub()
@@ -453,7 +453,7 @@ func (a *application) replayStep(by int) bool {
 	}
 	if cut > r.cut {
 		for _, b := range r.full[r.cut+1 : cut+1] {
-			r.sim.onBar(b)
+			r.sim.onBar("", b)
 		}
 		a.bars = append(a.bars, r.full[r.cut+1:cut+1]...)
 	} else {
