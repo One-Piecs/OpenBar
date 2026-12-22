@@ -821,7 +821,7 @@ func drawTable(p *ui.Painter, r ui.Rect, t pine.Table, ind *indicator) {
 		if !c.Set {
 			return 0, 0
 		}
-		texts[i] = scriptText(p, c.Text, c.TextColor, c.TextSize)
+		texts[i] = scriptText(p, maSystemTableText(ind.Kind, c.Text), c.TextColor, c.TextSize)
 		w, h := texts[i].w+2*tablePadX, texts[i].h+2*tablePadY
 		if c.Width > 0 {
 			w = float32(c.Width) / 100 * r.W

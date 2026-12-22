@@ -25,6 +25,7 @@ var shipped embed.FS
 // in, and more words the search finds them by, in the order they list.
 var shippedScripts = []struct{ file, category, alias string }{
 	{"wma", "均线", "均线 加权 Weighted"},
+	{"ma_system", "均线", "均线系统 策略 回测 EMA MA System"},
 	{"hma", "均线", "均线 赫尔 Hull"},
 	{"vwma", "均线", "均线 成交量加权"},
 	{"vwap", "成交量", "均价 Volume Weighted Average Price"},
@@ -48,6 +49,7 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"mfi", "成交量", "资金流量 Money Flow Index"},
 	{"cmf", "成交量", "资金流 Chaikin Money Flow"},
 	{"strat_ma_cross", "策略", "策略 回测 双均线 交叉 EMA Strategy Backtest"},
+	{"strat_ma_system", "策略", "均线系统 策略 回测 MA System Backtest"},
 	{"strat_supertrend", "策略", "策略 回测 超级趋势 SuperTrend Strategy Backtest"},
 	{"strat_trend", "策略", "策略 回测 趋势 跟踪 Trend Following EMA ATR Strategy Backtest"},
 	{"smc", "形态", "Smart Money Concepts 聪明钱 市场结构 BOS CHoCH FVG 订单块 Order Block LuxAlgo"},

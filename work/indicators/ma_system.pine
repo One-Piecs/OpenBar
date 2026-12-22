@@ -1,0 +1,313 @@
+//@version=6
+strategy("均线交易系统 V1.0 · OpenBar", shorttitle="MA System", overlay=true, pyramiding=0, initial_capital=10000, currency=currency.USD, margin_long=100, margin_short=100, commission_type=strategy.commission.percent, commission_value=0.02, slippage=1, calc_on_every_tick=false, calc_on_order_fills=false, process_orders_on_close=false)
+// 适用于标准股票/ETF K线研究。收盘发单、下一可用K线开盘撮合。
+// 初始止损按实际成交价锚定；随后ATR跟踪仅收盘更新，下根生效。
+// 尾盘强平也是下一可用K线开盘，不承诺在时段末之前成交。
+// ===== 均线信号核心 =====
+g1 = "01 均线预设"
+preset = input.string("日内模式", "均线组合", options=["激进模式", "日内模式", "经典模式", "稳健模式", "波段模式", "自定义"], group=g1)
+maType = input.string("EMA", "均线类型", options=["EMA", "SMA"], group=g1)
+customFast = input.int(8, "自定义快线", minval=1, group=g1)
+customMid = input.int(21, "自定义慢线", minval=2, group=g1)
+customTrend = input.int(55, "自定义趋势线", minval=3, group=g1)
+useTrend = input.bool(true, "第三条均线趋势过滤", group=g1)
+useSlope = input.bool(false, "慢线方向过滤", group=g1)
+slopeBars = input.int(3, "慢线斜率回看", minval=1, group=g1)
+fastLen = preset == "自定义" ? customFast : preset == "激进模式" ? 5 : preset == "经典模式" ? 12 : preset == "稳健模式" or preset == "波段模式" ? 20 : 8
+midLen = preset == "自定义" ? customMid : preset == "激进模式" ? 13 : preset == "经典模式" ? 26 : preset == "稳健模式" ? 50 : preset == "波段模式" ? 60 : 21
+trendLen = preset == "自定义" ? customTrend : preset == "激进模式" ? 34 : preset == "经典模式" ? 60 : preset == "稳健模式" ? 100 : preset == "波段模式" ? 120 : 55
+
+g2 = "02 入场与过滤"
+mode = input.string("趋势启动+回踩", "入场模式", options=["趋势启动+回踩", "仅趋势启动", "仅回踩", "仅金叉死叉"], group=g2)
+direction = input.string("仅做多", "交易方向", options=["仅做多", "仅做空", "双向"], group=g2)
+pullWindow = input.int(5, "回踩确认有效K线数", minval=1, group=g2)
+requireCandle = input.bool(true, "回踩确认要求同向实体", group=g2)
+atrLen = input.int(14, "ATR周期", minval=1, group=g2)
+minSpread = input.float(0.0, "快慢线最小间距/ATR（0关闭）", minval=0, step=0.05, group=g2)
+maxStretch = input.float(1.5, "回踩确认距快线最大ATR（0关闭）", minval=0, step=0.1, group=g2)
+useHTF = input.bool(false, "启用已收盘高周期确认", group=g2)
+htf = input.timeframe("5", "高周期（须大于图表周期）", group=g2)
+useSession = input.bool(false, "限制美东入场时段", group=g2)
+entrySession = input.session("0930-1550", "允许入场时段", group=g2)
+useFlat = input.bool(false, "美东时段末强平/禁新仓（仅策略执行平仓）", group=g2)
+flatSession = input.session("1555-1600", "强平时段", group=g2)
+
+g3 = "03 图表显示"
+showTrendLine = input.bool(true, "显示第三条趋势线", group=g3)
+showBg = input.bool(false, "趋势背景", group=g3)
+showMarks = input.bool(true, "信号标记", group=g3)
+showPanel = input.bool(true, "状态面板", group=g3)
+
+if fastLen >= midLen or midLen >= trendLen
+    runtime.error("均线周期必须满足：快线 < 慢线 < 趋势线")
+
+// 输入派生周期；分别计算 EMA/SMA，避免用字符串历史或 enum。
+emaF = ta.ema(close, fastLen)
+emaM = ta.ema(close, midLen)
+emaT = ta.ema(close, trendLen)
+smaF = ta.sma(close, fastLen)
+smaM = ta.sma(close, midLen)
+smaT = ta.sma(close, trendLen)
+maF = maType == "EMA" ? emaF : smaF
+maM = maType == "EMA" ? emaM : smaM
+maT = maType == "EMA" ? emaT : smaT
+atr = ta.atr(atrLen)
+
+// 始终只获取上一根已完成高周期K线的均线值；不使用当前高周期未完成数据。
+// 关闭HTF时不依赖其数值；把请求周期置为当前周期，避免多余的低周期请求。
+htfValid = timeframe.in_seconds(htf) > timeframe.in_seconds(timeframe.period)
+effectiveHTF = useHTF and htfValid ? htf : timeframe.period
+[hEmaF, hEmaM, hSmaF, hSmaM] = request.security(syminfo.tickerid, effectiveHTF, [ta.ema(close, fastLen)[1], ta.ema(close, midLen)[1], ta.sma(close, fastLen)[1], ta.sma(close, midLen)[1]], lookahead=barmerge.lookahead_on)
+hF = maType == "EMA" ? hEmaF : hSmaF
+hM = maType == "EMA" ? hEmaM : hSmaM
+htfLong = not useHTF or (htfValid and not na(hF) and not na(hM) and hF > hM)
+htfShort = not useHTF or (htfValid and not na(hF) and not na(hM) and hF < hM)
+
+inEntrySession = not useSession or (timeframe.isintraday and not na(time(timeframe.period, entrySession, "America/New_York")))
+flatNow = useFlat and timeframe.isintraday and not na(time(timeframe.period, flatSession, "America/New_York"))
+entryWindow = inEntrySession and not flatNow
+// 预热长度对每个预设保持完全确定；对照时统一回测起点及前置历史。
+warmBars = math.max(120, math.max(useTrend ? trendLen : midLen, math.max(atrLen, midLen + slopeBars))) * 3
+ready = bar_index >= warmBars and not na(maF) and not na(maM) and not na(atr) and atr > 0
+spreadOK = minSpread == 0 or math.abs(maF - maM) >= minSpread * atr
+longTrend = ready and maF > maM and (not useTrend or maM > maT) and (not useSlope or maM > maM[slopeBars]) and spreadOK and htfLong
+shortTrend = ready and maF < maM and (not useTrend or maM < maT) and (not useSlope or maM < maM[slopeBars]) and spreadOK and htfShort
+crossUp = ta.crossover(maF, maM)
+crossDown = ta.crossunder(maF, maM)
+longStart = longTrend and not longTrend[1]
+shortStart = shortTrend and not shortTrend[1]
+allowL = direction != "仅做空"
+allowS = direction != "仅做多"
+
+// 回踩状态：先触及快线、收盘未破慢线；之后N根内收盘重回快线并确认。
+// 失去趋势、破慢线或超时取消。每次触及只消费一次，不在同一根上完成触及与确认。
+var int longTouchBar = na
+var int shortTouchBar = na
+bool longPull = false
+bool shortPull = false
+if barstate.isconfirmed
+    if not longTrend or not entryWindow or close < maM or (not na(longTouchBar) and bar_index - longTouchBar > pullWindow)
+        longTouchBar := na
+    if not shortTrend or not entryWindow or close > maM or (not na(shortTouchBar) and bar_index - shortTouchBar > pullWindow)
+        shortTouchBar := na
+    newTouchL = longTrend and entryWindow and close >= maM and low <= maF and (low[1] > maF[1] or not longTrend[1] or not entryWindow[1])
+    newTouchS = shortTrend and entryWindow and close <= maM and high >= maF and (high[1] < maF[1] or not shortTrend[1] or not entryWindow[1])
+    if na(longTouchBar) and newTouchL
+        longTouchBar := bar_index
+    if na(shortTouchBar) and newTouchS
+        shortTouchBar := bar_index
+    longPull := longTrend and entryWindow and not na(longTouchBar) and bar_index > longTouchBar and close > maF and (not requireCandle or close > open) and (maxStretch == 0 or close - maF <= atr * maxStretch)
+    shortPull := shortTrend and entryWindow and not na(shortTouchBar) and bar_index > shortTouchBar and close < maF and (not requireCandle or close < open) and (maxStretch == 0 or maF - close <= atr * maxStretch)
+    if longPull
+        longTouchBar := na
+    if shortPull
+        shortTouchBar := na
+
+startEnabled = mode == "趋势启动+回踩" or mode == "仅趋势启动"
+pullEnabled = mode == "趋势启动+回踩" or mode == "仅回踩"
+confirmedEntry = barstate.isconfirmed and entryWindow
+startL = confirmedEntry and allowL and ((startEnabled and longStart) or (mode == "仅金叉死叉" and crossUp and longTrend))
+startS = confirmedEntry and allowS and ((startEnabled and shortStart) or (mode == "仅金叉死叉" and crossDown and shortTrend))
+pullL = confirmedEntry and allowL and pullEnabled and longPull and not startL
+pullS = confirmedEntry and allowS and pullEnabled and shortPull and not startS
+wantL = startL or pullL
+wantS = startS or pullS
+
+// 主图只画价格量纲的序列，不把资金、百分比、ATR或状态码塞进价格轴。
+plot(maF, "快线", color=#FFB74D, linewidth=2, display=display.pane)
+plot(maM, "慢线", color=#42A5F5, linewidth=2, display=display.pane)
+plot(showTrendLine ? maT : na, "趋势线", color=#AB83F5, linewidth=2, display=display.pane)
+bgcolor(showBg ? longTrend ? color.new(#00BFA5, 90) : shortTrend ? color.new(#EF5350, 90) : na : na)
+
+// ===== 均线信号核心结束 =====
+
+alertcondition(startL, title="多头趋势启动", message="MA SYSTEM: LONG START {{ticker}} {{interval}} {{close}}")
+alertcondition(pullL, title="多头回踩确认", message="MA SYSTEM: LONG PULLBACK {{ticker}} {{interval}} {{close}}")
+alertcondition(startS, title="空头趋势启动", message="MA SYSTEM: SHORT START {{ticker}} {{interval}} {{close}}")
+alertcondition(pullS, title="空头回踩确认", message="MA SYSTEM: SHORT PULLBACK {{ticker}} {{interval}} {{close}}")
+alertcondition(barstate.isconfirmed and longTrend[1] and not longTrend, title="多头趋势失效", message="MA SYSTEM: LONG TREND LOST {{ticker}} {{interval}}")
+alertcondition(barstate.isconfirmed and shortTrend[1] and not shortTrend, title="空头趋势失效", message="MA SYSTEM: SHORT TREND LOST {{ticker}} {{interval}}")
+alertcondition(barstate.isconfirmed and crossUp and ready, title="快慢线金叉", message="MA SYSTEM: BULL CROSS {{ticker}} {{interval}}")
+alertcondition(barstate.isconfirmed and crossDown and ready, title="快慢线死叉", message="MA SYSTEM: BEAR CROSS {{ticker}} {{interval}}")
+
+panelPosition = input.string("右下", "状态面板位置", options=["右下", "右中", "左下", "左中", "右上", "左上"], group=g3)
+panelAnchor = panelPosition == "右中" ? position.middle_right : panelPosition == "左下" ? position.bottom_left : panelPosition == "左中" ? position.middle_left : panelPosition == "右上" ? position.top_right : panelPosition == "左上" ? position.top_left : position.bottom_right
+
+g4 = "04 仓位与风控"
+sizeMode = input.string("固定风险金额", "仓位模式", options=["固定风险金额", "固定股数"], group=g4)
+riskCash = input.float(25.0, "单笔理论风险（USD）", minval=1.0, step=5.0, group=g4)
+fixedQty = input.int(100, "固定股数", minval=1, group=g4)
+maxNotional = input.float(5000.0, "最大预计持仓金额（USD）", minval=1, step=100, group=g4)
+initialATR = input.float(1.5, "初始止损ATR倍数", minval=0.1, step=0.1, group=g4)
+useTrail = input.bool(true, "启用ATR跟踪保护", group=g4)
+trailStartR = input.float(2.0, "跟踪启动R倍数", minval=0.1, step=0.1, group=g4)
+trailATR = input.float(2.5, "跟踪ATR倍数", minval=0.1, step=0.1, group=g4)
+useTP = input.bool(false, "启用固定止盈", group=g4)
+targetR = input.float(3.0, "固定止盈R倍数", minval=0.1, step=0.1, group=g4)
+exitMode = input.string("快慢线反转", "均线退出逻辑", options=["快慢线反转", "收盘破慢线", "仅保护单"], group=g4)
+cooldownBars = input.int(3, "平仓后跳过K线根数", minval=0, group=g4)
+showStop = input.bool(true, "显示已提交保护价格", group=g4)
+
+// 订单数量以信号收盘价估算；考虑现金上限但不能保证跳空成交不超预算。
+// 风险金额不含佣金、滑点和跳空，故不等同于实际最大可能亏损。
+riskTicks = int(math.max(1, math.ceil(atr * initialATR / syminfo.mintick)))
+riskDistance = riskTicks * syminfo.mintick
+targetTicks = int(math.max(1, math.round(riskTicks * targetR)))
+qtyRisk = math.floor(riskCash / riskDistance)
+qtyCap = math.floor(math.min(maxNotional, math.max(strategy.equity, 0) * 0.98) / close)
+qty = math.min(sizeMode == "固定股数" ? fixedQty : qtyRisk, qtyCap)
+sizeOK = not na(qty) and qty >= 1 and riskDistance < close and syminfo.mintick > 0
+
+var int lastExitBar = na
+var int seenClosed = 0
+var int initialTicks = na
+var int tpTicks = na
+var float activeStop = na
+var float extremeClose = na
+var bool trailActive = false
+bool sendL = false
+bool sendS = false
+bool sendExit = false
+
+if barstate.isconfirmed
+    justClosed = strategy.closedtrades > seenClosed
+    if justClosed
+        lastExitBar := bar_index
+        initialTicks := na
+        tpTicks := na
+        activeStop := na
+        extremeClose := na
+        trailActive := false
+    seenClosed := strategy.closedtrades
+    cooled = na(lastExitBar) or bar_index - lastExitBar > cooldownBars
+
+    if strategy.position_size > 0 and not na(initialTicks)
+        entry = strategy.position_avg_price
+        initDist = initialTicks * syminfo.mintick
+        baseStop = math.max(syminfo.mintick, entry - initDist)
+        activeStop := na(activeStop) ? baseStop : math.max(activeStop, baseStop)
+        extremeClose := na(extremeClose) ? math.max(entry, close) : math.max(extremeClose, close)
+        if useTrail and extremeClose - entry >= trailStartR * initDist
+            trailActive := true
+        bool trailCloseExit = false
+        if trailActive and not na(atr)
+            candidate = math.floor((extremeClose - trailATR * atr) / syminfo.mintick) * syminfo.mintick
+            // 只收紧；若新保护价在收盘时已被穿越，下一根开盘市价退出，绝不回填本根。
+            if candidate < close
+                activeStop := math.max(activeStop, candidate)
+            else
+                trailCloseExit := true
+        tp = useTP ? entry + tpTicks * syminfo.mintick : na
+        strategy.exit("L-RISK", from_entry="Long", stop=activeStop, limit=tp, comment_loss="ATR保护", comment_profit="固定目标")
+        maExit = exitMode == "快慢线反转" ? maF <= maM : exitMode == "收盘破慢线" ? close < maM : false
+        if flatNow or maExit or trailCloseExit
+            strategy.close("Long", comment=flatNow ? "时段末平仓" : trailCloseExit ? "收盘跟踪退出" : "均线退出")
+            sendExit := true
+
+    else if strategy.position_size < 0 and not na(initialTicks)
+        entry = strategy.position_avg_price
+        initDist = initialTicks * syminfo.mintick
+        baseStop = entry + initDist
+        activeStop := na(activeStop) ? baseStop : math.min(activeStop, baseStop)
+        extremeClose := na(extremeClose) ? math.min(entry, close) : math.min(extremeClose, close)
+        if useTrail and entry - extremeClose >= trailStartR * initDist
+            trailActive := true
+        bool trailCloseExit = false
+        if trailActive and not na(atr)
+            candidate = math.ceil((extremeClose + trailATR * atr) / syminfo.mintick) * syminfo.mintick
+            if candidate > close
+                activeStop := math.min(activeStop, candidate)
+            else
+                trailCloseExit := true
+        tp = useTP ? math.max(syminfo.mintick, entry - tpTicks * syminfo.mintick) : na
+        strategy.exit("S-RISK", from_entry="Short", stop=activeStop, limit=tp, comment_loss="ATR保护", comment_profit="固定目标")
+        maExit = exitMode == "快慢线反转" ? maF >= maM : exitMode == "收盘破慢线" ? close > maM : false
+        if flatNow or maExit or trailCloseExit
+            strategy.close("Short", comment=flatNow ? "时段末平仓" : trailCloseExit ? "收盘跟踪退出" : "均线退出")
+            sendExit := true
+
+    else if strategy.position_size == 0 and not justClosed and cooled and sizeOK
+        if wantL
+            initialTicks := riskTicks
+            tpTicks := targetTicks
+            activeStop := na
+            extremeClose := na
+            trailActive := false
+            strategy.entry("Long", strategy.long, qty=qty, comment=pullL ? "回踩多" : "趋势多")
+            strategy.exit("L-RISK", from_entry="Long", loss=initialTicks, profit=useTP ? tpTicks : na, comment_loss="初始ATR保护", comment_profit="固定目标")
+            sendL := true
+        else if wantS
+            initialTicks := riskTicks
+            tpTicks := targetTicks
+            activeStop := na
+            extremeClose := na
+            trailActive := false
+            strategy.entry("Short", strategy.short, qty=qty, comment=pullS ? "回踩空" : "趋势空")
+            strategy.exit("S-RISK", from_entry="Short", loss=initialTicks, profit=useTP ? tpTicks : na, comment_loss="初始ATR保护", comment_profit="固定目标")
+            sendS := true
+
+// L/S/P 为指标候选；策略原生成交标记显示模拟成交。
+plotshape(showMarks and startL, title="多头趋势启动", style=shape.labelup, location=location.belowbar, color=#00C853, text="L", textcolor=color.white, size=size.normal, display=display.pane)
+plotshape(showMarks and pullL, title="多头回踩", style=shape.labelup, location=location.belowbar, color=#00897B, text="P+", textcolor=color.white, size=size.tiny, display=display.pane)
+plotshape(showMarks and startS, title="空头趋势启动", style=shape.labeldown, location=location.abovebar, color=#FF5252, text="S", textcolor=color.white, size=size.normal, display=display.pane)
+plotshape(showMarks and pullS, title="空头回踩", style=shape.labeldown, location=location.abovebar, color=#C62828, text="P-", textcolor=color.white, size=size.tiny, display=display.pane)
+plotshape(showMarks and sendExit, title="提交均线/时段退出", style=shape.xcross, location=location.abovebar, color=#FFB74D, size=size.tiny, display=display.pane)
+plot(showStop and strategy.position_size != 0 ? activeStop : na, "保护价（收盘提交/次根生效）", color=#EF5350, linewidth=1, style=plot.style_linebr, display=display.pane)
+
+// 收盘权益回撤（含未平仓浮盈亏）；以账户运行峰值为基准，非逐笔/盘中最大回撤。
+var float equityPeak = na
+var float maxDD = 0.0
+var float maxDDCash = 0.0
+float dd = 0.0
+if barstate.isconfirmed
+    equityPeak := na(equityPeak) ? math.max(strategy.initial_capital, strategy.equity) : math.max(equityPeak, strategy.equity)
+    dd := equityPeak > 0 ? (equityPeak - strategy.equity) / equityPeak * 100 : 0
+    maxDD := math.max(maxDD, dd)
+    maxDDCash := math.max(maxDDCash, equityPeak - strategy.equity)
+winRate = strategy.closedtrades > 0 ? strategy.wintrades * 100.0 / strategy.closedtrades : na
+grossLoss = math.abs(strategy.grossloss)
+pf = grossLoss > 0 ? strategy.grossprofit / grossLoss : na
+netReturn = strategy.initial_capital > 0 ? strategy.netprofit / strategy.initial_capital * 100 : na
+plot(strategy.equity, "权益", display=display.data_window)
+plot(dd, "当前收盘回撤 %", display=display.data_window)
+plot(maxDD, "最大收盘回撤 %", display=display.data_window)
+
+panelView = input.string("行情状态", "状态面板内容", options=["行情状态", "回测统计"], group=g3)
+var table stats = table.new(panelAnchor, 2, 11, bgcolor=#161B26, border_width=1)
+if barstate.islast and showPanel and panelView == "行情状态"
+    table.cell(stats, 0, 0, "均线系统", text_color=color.white, bgcolor=#26344B)
+    table.cell(stats, 1, 0, preset, text_color=color.white, bgcolor=#26344B)
+    table.cell(stats, 0, 1, "均线周期", text_color=#B0BEC5)
+    table.cell(stats, 1, 1, maType + " " + str.tostring(fastLen) + "/" + str.tostring(midLen) + "/" + str.tostring(trendLen), text_color=color.white)
+    table.cell(stats, 0, 2, "趋势", text_color=#B0BEC5)
+    table.cell(stats, 1, 2, not ready ? "预热中" : longTrend ? "多头" : shortTrend ? "空头" : "无明确趋势", text_color=longTrend ? #00E676 : shortTrend ? #FF5252 : #FFB74D)
+    table.cell(stats, 0, 3, "回踩", text_color=#B0BEC5)
+    table.cell(stats, 1, 3, pullL ? "多头确认" : pullS ? "空头确认" : not na(longTouchBar) ? "待多头确认" : not na(shortTouchBar) ? "待空头确认" : "等待", text_color=color.white)
+    table.cell(stats, 0, 4, "高周期", text_color=#B0BEC5)
+    table.cell(stats, 1, 4, not useHTF ? "关闭" : not htfValid ? "周期无效" : htfLong ? "多头" : htfShort ? "空头" : "未就绪/中性", text_color=color.white)
+    table.cell(stats, 0, 5, "入场时段", text_color=#B0BEC5)
+    table.cell(stats, 1, 5, entryWindow ? "允许候选" : "禁止候选", text_color=color.white)
+
+if barstate.islast and showPanel and panelView == "回测统计"
+    table.cell(stats, 0, 0, "均线回测", text_color=color.white, bgcolor=#26344B)
+    table.cell(stats, 1, 0, preset, text_color=color.white, bgcolor=#26344B)
+    table.cell(stats, 0, 1, "均线组合", text_color=#B0BEC5)
+    table.cell(stats, 1, 1, maType + " " + str.tostring(fastLen) + "/" + str.tostring(midLen) + "/" + str.tostring(trendLen), text_color=color.white)
+    table.cell(stats, 0, 2, "已实现净收益", text_color=#B0BEC5)
+    table.cell(stats, 1, 2, str.tostring(strategy.netprofit, "#.##") + " / " + str.tostring(netReturn, "#.##") + "%", text_color=strategy.netprofit >= 0 ? #00E676 : #FF5252)
+    table.cell(stats, 0, 3, "当前权益", text_color=#B0BEC5)
+    table.cell(stats, 1, 3, str.tostring(strategy.equity, "#.##"), text_color=color.white)
+    table.cell(stats, 0, 4, "最大收盘回撤", text_color=#B0BEC5)
+    table.cell(stats, 1, 4, str.tostring(maxDD, "#.##") + "%", text_color=#FFB74D)
+    table.cell(stats, 0, 5, "最大收盘回撤额", text_color=#B0BEC5)
+    table.cell(stats, 1, 5, str.tostring(maxDDCash, "#.##"), text_color=#FFB74D)
+    table.cell(stats, 0, 6, "已平仓次数", text_color=#B0BEC5)
+    table.cell(stats, 1, 6, str.tostring(strategy.closedtrades), text_color=color.white)
+    table.cell(stats, 0, 7, "胜率", text_color=#B0BEC5)
+    table.cell(stats, 1, 7, na(winRate) ? "--" : str.tostring(winRate, "#.##") + "%", text_color=color.white)
+    table.cell(stats, 0, 8, "盈利因子 PF", text_color=#B0BEC5)
+    table.cell(stats, 1, 8, grossLoss > 0 ? str.tostring(pf, "#.##") : strategy.grossprofit > 0 ? "无亏损样本" : "--", text_color=color.white)
+    table.cell(stats, 0, 9, "保护状态", text_color=#B0BEC5)
+    table.cell(stats, 1, 9, strategy.position_size == 0 ? "空仓/待成交" : trailActive ? "ATR跟踪" : "初始保护", text_color=color.white)
+    table.cell(stats, 0, 10, "信号状态", text_color=#B0BEC5)
+    table.cell(stats, 1, 10, not ready ? "预热" : useHTF and not htfValid ? "高周期无效" : not entryWindow ? "时段禁入" : longTrend ? "多头" : shortTrend ? "空头" : "中性", text_color=color.white)

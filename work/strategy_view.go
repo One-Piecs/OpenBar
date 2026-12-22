@@ -183,6 +183,9 @@ func (a *application) strategyChoices() []strategyChoice {
 	}
 	kinds = append(kinds, customList()...)
 	for _, k := range kinds {
+		if k.key == "strat_ma_system" {
+			continue
+		}
 		if !strategyKindUsable(k) || onChart[k.key] {
 			continue
 		}

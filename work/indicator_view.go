@@ -631,6 +631,9 @@ func searchKinds(query string) []*indKind {
 	}
 	all = append(all, customList()...)
 	for _, k := range all {
+		if k.key == "strat_ma_system" {
+			continue
+		}
 		if q == "" || strings.Contains(strings.ToLower(k.key+" "+k.short+" "+k.name+" "+k.alias+" "+k.category+" "+lang.T(k.name)), q) {
 			out = append(out, k)
 		}

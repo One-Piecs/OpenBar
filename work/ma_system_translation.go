@@ -1,0 +1,10 @@
+package main
+
+import "candle/lang"
+
+func maSystemTableText(kind, text string) string {
+	if kind == "ma_system" || kind == "strat_ma_system" {
+		return lang.T(text)
+	}
+	return text
+}

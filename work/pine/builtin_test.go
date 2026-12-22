@@ -52,7 +52,7 @@ func TestShippedIndicatorsRun(t *testing.T) {
 			v := m.Plots[j][len(bars)-1]
 			if !math.IsNaN(v) {
 				shown++
-			} else if !oneSide && !(filepath.Base(f) == "vwap.pine" && j > 0) {
+			} else if !oneSide && !(filepath.Base(f) == "vwap.pine" && j > 0) && !((filepath.Base(f) == "strat_ma_system.pine" || filepath.Base(f) == "ma_system.pine") && p.Title == "保护价（收盘提交/次根生效）") {
 				t.Errorf("%s: %s has no value on the last bar", f, p.Title)
 			}
 		}
