@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布
+## 0.20.4.202612220855 (基于上游 v0.20.4)
 
 - 同步上游 v0.20.4，新增沙特市场、可自定义快捷键、Volatility Stop 指标与 Pine 兼容改进。
 - 适配 Fork 行情路由、图表面板和缓存。
