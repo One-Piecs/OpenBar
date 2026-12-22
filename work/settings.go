@@ -139,6 +139,10 @@ type settings struct {
 
 	DrawBarX, DrawBarY float64
 
+	// Keys are the keys the user bound to commands in place of theirs: see
+	// keys.go.
+	Keys keyBinds `json:",omitempty"`
+
 	// Templates are indicators kept by name, Workspaces layouts with their
 	// charts: see workspace.go.
 	Templates  []indTemplate `json:",omitempty"`

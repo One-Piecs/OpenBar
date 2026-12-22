@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -32,24 +33,32 @@ var (
 	tradeIcon = svg("<path d='M2.5 12.5 6 8.5l2.8 2.2L13.5 4.5'/><path d='M10.5 4.5h3v3'/><path d='M2.5 14.5h11'/>")
 )
 
-// settingsPages are the settings' pages; style is a page of the chart's
-// style, the one 恢复默认 puts back.
+// settingsPages are the settings' pages; reset is what the page's 恢复默认
+// puts back, nil for a page without it.
 var settingsPages = []struct {
 	label string
 	icon  *ui.SVG
 	build func(a *application, t *ui.Theme, k palette)
-	style bool
+	reset func(a *application)
 }{
-	{"外观", lookIcon, (*application).lookPage, true},
-	{"K线", candleIcon, (*application).candlesPage, true},
-	{"图表", chartIcon, (*application).chartPage, true},
-	{"坐标", scaleIcon, (*application).scalesPage, true},
-	{"数据源", dataIcon, (*application).dataPage, false},
-	{"缓存管理", dataIcon, (*application).klineCachePage, false},
-	{"本地接口", apiIcon, (*application).apiPage, false},
-	{"同步", syncIcon, (*application).syncPage, false},
-	{"交易", tradeIcon, (*application).tradePage, false},
-	{"关于", aboutIcon, (*application).aboutPage, false},
+	{"外观", lookIcon, (*application).lookPage, (*application).resetStyle},
+	{"K线", candleIcon, (*application).candlesPage, (*application).resetStyle},
+	{"图表", chartIcon, (*application).chartPage, (*application).resetStyle},
+	{"坐标", scaleIcon, (*application).scalesPage, (*application).resetStyle},
+	{"数据源", dataIcon, (*application).dataPage, nil},
+	{"缓存管理", dataIcon, (*application).klineCachePage, nil},
+	{"本地接口", apiIcon, (*application).apiPage, nil},
+	{"同步", syncIcon, (*application).syncPage, nil},
+	{"交易", tradeIcon, (*application).tradePage, nil},
+	{"快捷键", keysIcon, (*application).keysPage, func(a *application) { a.set.Keys = nil }},
+	{"关于", aboutIcon, (*application).aboutPage, nil},
+}
+
+// resetStyle puts the chart's style back as it starts, the theme kept.
+func (a *application) resetStyle() {
+	theme := a.set.Chart.Theme
+	a.set.Chart = defaultStyle()
+	a.set.Chart.Theme = theme
 }
 
 // choice is the field handle retained by the position model.
@@ -103,6 +112,7 @@ func (a *application) openSettings() {
 	a.confirmClose, a.confirmStop, a.confirmCancel = !c.SkipClose, !c.SkipStop, !c.SkipCancel
 	a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore = a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage
 	a.langBefore = a.lang.chosen()
+	a.keysBefore = maps.Clone(a.set.Keys)
 }
 
 // openSettingsPage opens the settings on the page labeled label.
@@ -208,6 +218,7 @@ func (a *application) closeSettings(keep bool) {
 		if a.lang.chosen() != a.langBefore {
 			a.lang.choose(a.langBefore)
 		}
+		a.set.Keys = a.keysBefore
 	}
 }
 
@@ -500,11 +511,9 @@ func (a *application) settingsDialog(t *ui.Theme, k palette) {
 				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Height(64), s.NoShrink(true), s.Padding(0, 20), s.Gap(10), s.Align(s.Center), s.BorderColor(k.line), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-				ui.Show(func() bool { return settingsPages[page.Get()].style }, func() {
+				ui.Show(func() bool { return settingsPages[page.Get()].reset != nil }, func() {
 					ui.Button(lang.T("恢复默认")).OnClick(func() {
-						theme := a.set.Chart.Theme
-						a.set.Chart = defaultStyle()
-						a.set.Chart.Theme = theme
+						settingsPages[a.page].reset(a)
 						a.settingsRevision++
 						a.publishUI()
 					})
@@ -632,7 +641,7 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 	row("语言", func() { a.dropdown("语言", languages, a.lang.chosen(), a.lang.choose) })
 	row("界面缩放", func() {
 		a.dropdown("界面缩放", zooms, strconv.FormatFloat(a.uiZoom(), 'f', -1, 64), func(v string) { st.Zoom, _ = strconv.ParseFloat(v, 64) }).
-			Tooltip(lang.T("整个窗口的文字、图标和图表一起放大缩小；也可以按 ⌘= 和 ⌘-，⌘0 回到实际大小"))
+			Tooltip(lang.F("整个窗口的文字、图标和图表一起放大缩小；也可以按 %s 和 %s，%s 回到实际大小", keyZoomIn.keys[0], keyZoomOut.keys[0], keyZoomReset.keys[0]))
 	})
 	row("标签宽度", func() {
 		cur := ""

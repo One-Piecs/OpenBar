@@ -1381,6 +1381,52 @@ func (m *Machine) periodOf(tf string, t int64) int64 {
 	return t
 }
 
+// dateLayouts are the dates timestamp(dateString) reads, its zone cut off:
+// ISO 8601's, with a T or a space, and RFC 2822's, with or without the time.
+var dateLayouts = []string{
+	"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02",
+	"2 Jan 2006 15:04:05", "2 Jan 2006 15:04", "2 Jan 2006",
+	"Mon, 2 Jan 2006 15:04:05", "Mon, 2 Jan 2006 15:04", "Mon, 2 Jan 2006",
+	"Jan 2 2006 15:04:05", "Jan 2 2006 15:04", "Jan 2 2006",
+}
+
+// parseDate reads timestamp's dateString. Its zone is Z, an offset on the
+// time (15:30:00+02:00) or a word of its own (+0200, GMT+5, UTC); with none
+// it is UTC, as TradingView has it.
+func parseDate(s string) (time.Time, bool) {
+	s, loc := strings.TrimSpace(s), time.UTC
+	switch sp := strings.LastIndexByte(s, ' '); {
+	case strings.HasSuffix(s, "Z"):
+		s = s[:len(s)-1]
+	case sp > 0 && dateZone(s[sp+1:]) != nil:
+		s, loc = s[:sp], dateZone(s[sp+1:])
+	default:
+		if i := strings.LastIndexAny(s, "+-"); i > 0 && strings.Contains(s[:i], ":") {
+			if z, ok := offsetZone(s[i:]); ok {
+				s, loc = s[:i], z
+			}
+		}
+	}
+	for _, l := range dateLayouts {
+		if t, err := time.ParseInLocation(l, s, loc); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// dateZone is the zone a date string's last word names, nil for none.
+func dateZone(w string) *time.Location {
+	var loc *time.Location
+	switch {
+	case strings.HasPrefix(w, "+"), strings.HasPrefix(w, "-"):
+		loc, _ = offsetZone(w)
+	case strings.HasPrefix(w, "GMT"), strings.HasPrefix(w, "UTC"):
+		loc, _ = formatTimeLocation(w)
+	}
+	return loc
+}
+
 func timePart(t time.Time, part string) float64 {
 	switch part {
 	case "year":
@@ -1404,7 +1450,17 @@ func timePart(t time.Time, part string) float64 {
 
 func compileTimestamp(c *compiler, a []cx, x *callX) (cx, error) {
 	if given(a[0]) && a[0].k == kStr {
-		return cx{}, errAt(x.t, "OpenBar 的 timestamp 不支持时区参数")
+		if given(a[1]) { // timestamp(timezone, year, month, …)
+			return cx{}, errAt(x.t, "OpenBar 的 timestamp 不支持时区参数")
+		}
+		if !a[0].konst {
+			return cx{}, errAt(x.t, "timestamp 的日期要是固定的文字")
+		}
+		t, ok := parseDate(a[0].ks)
+		if !ok {
+			return cx{}, errAt(x.t, "timestamp 读不懂日期 %q", a[0].ks)
+		}
+		return konstX(float64(t.UnixMilli())), nil
 	}
 	if err := need(x, a, []string{"year", "month", "day"}, "year", "month", "day"); err != nil {
 		return cx{}, err

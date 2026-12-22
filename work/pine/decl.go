@@ -203,7 +203,7 @@ func inputFn(kind string) *bfn {
 			}
 			opts := []string{"", "1", "3", "5", "15", "30", "45", "60", "120", "180", "240", "360", "720", "D", "2D", "3D", "W", "M"}
 			if o := get("options"); given(o) {
-				got, err := c.options(x, o)
+				got, err := c.options(x, indexOf(params, "options"))
 				if err != nil {
 					return cx{}, err
 				}
@@ -222,7 +222,7 @@ func inputFn(kind string) *bfn {
 				return cx{}, errAt(def.tok, "文字输入的默认值要是固定的文字")
 			}
 			if o := get("options"); given(o) {
-				opts, err := c.options(x, o)
+				opts, err := c.options(x, indexOf(params, "options"))
 				if err != nil {
 					return cx{}, err
 				}
@@ -244,7 +244,7 @@ func inputFn(kind string) *bfn {
 			var options []float64
 			if o := get("options"); given(o) {
 				var err error
-				if options, err = c.numOptions(x, o); err != nil {
+				if options, err = c.numOptions(x, indexOf(params, "options")); err != nil {
 					return cx{}, err
 				}
 				for _, v := range options {
@@ -265,7 +265,7 @@ func inputFn(kind string) *bfn {
 		}
 		in.Def = def.kv
 		if o := get("options"); given(o) {
-			nums, err := c.numOptions(x, o)
+			nums, err := c.numOptions(x, indexOf(params, "options"))
 			if err != nil {
 				return cx{}, err
 			}
@@ -294,46 +294,50 @@ func (c *compiler) addInput(in Input) int {
 	return len(c.s.Inputs) - 1
 }
 
-// options reads options = ["a", "b"], which the parser left as a tuple.
-func (c *compiler) options(x *callX, o cx) ([]string, error) {
-	for _, a := range x.args {
-		if a.name == "options" {
+// optionsList is the options argument's ["a", "b"], which the parser left as
+// a tuple: named, or in its place at, as input.string("A", "Mode", ["A", "B"]).
+func optionsList(x *callX, at int) (*tupleX, bool) {
+	for i, a := range x.args {
+		if a.name == "options" || a.name == "" && i == at {
 			tu, ok := a.x.(*tupleX)
-			if !ok {
-				break
-			}
-			var out []string
-			for _, e := range tu.xs {
-				// A literal, or a global holding one, as PRESENT = 'Present'.
-				v, err := c.expr(e, c.global)
-				if err != nil || v.k != kStr || !v.konst {
-					return nil, errAt(e.at(), "options 里要是固定的文字")
-				}
-				out = append(out, v.ks)
-			}
-			return out, nil
+			return tu, ok
 		}
 	}
-	return nil, errAt(x.t, "options 要写成 options = [\"A\", \"B\"]")
+	return nil, false
 }
 
-func (c *compiler) numOptions(x *callX, o cx) ([]float64, error) {
-	for _, a := range x.args {
-		if a.name == "options" {
-			if tu, ok := a.x.(*tupleX); ok {
-				var out []float64
-				for _, e := range tu.xs {
-					v, err := c.expr(e, c.global)
-					if err != nil || !v.konst || v.k != kFloat {
-						return nil, errAt(e.at(), "options 里要是固定的数")
-					}
-					out = append(out, v.kv)
-				}
-				return out, nil
-			}
-		}
+// options reads the options of the input whose params have them at at.
+func (c *compiler) options(x *callX, at int) ([]string, error) {
+	tu, ok := optionsList(x, at)
+	if !ok {
+		return nil, errAt(x.t, "options 要写成 options = [\"A\", \"B\"]")
 	}
-	return nil, errAt(x.t, "options 要写成 options = [1, 2, 3]")
+	var out []string
+	for _, e := range tu.xs {
+		// A literal, or a global holding one, as PRESENT = 'Present'.
+		v, err := c.expr(e, c.global)
+		if err != nil || v.k != kStr || !v.konst {
+			return nil, errAt(e.at(), "options 里要是固定的文字")
+		}
+		out = append(out, v.ks)
+	}
+	return out, nil
+}
+
+func (c *compiler) numOptions(x *callX, at int) ([]float64, error) {
+	tu, ok := optionsList(x, at)
+	if !ok {
+		return nil, errAt(x.t, "options 要写成 options = [1, 2, 3]")
+	}
+	var out []float64
+	for _, e := range tu.xs {
+		v, err := c.expr(e, c.global)
+		if err != nil || !v.konst || v.k != kFloat {
+			return nil, errAt(e.at(), "options 里要是固定的数")
+		}
+		out = append(out, v.kv)
+	}
+	return out, nil
 }
 
 const defaultPlotColor = 0x2962ffff

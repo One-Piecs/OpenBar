@@ -625,7 +625,7 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 			a.sel, a.creating = 0, nil
 			a.save()
 		})
-		toolButton(t, k, "tool-tree", "对象树", layersIcon, a.treeOpen).Tooltip(lang.T("对象树：图上的指标、画线和警报（Alt+O）")).OnClick(func() {
+		toolButton(t, k, "tool-tree", "对象树", layersIcon, a.treeOpen).Tooltip(a.tip(lang.T("对象树：图上的指标、画线和警报"), cmdTree)).OnClick(func() {
 			a.openTree()
 		})
 		armed := ui.NewSignal(false)
@@ -978,7 +978,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			id := d.ID
 			a.openDrawing(id)
 		})
-		barButton(t, k, "drawing-copy", "复制画线", lang.F("复制一份（%sC、%sV）", cmdKey, cmdKey), copyIcon, false).OnClick(func() {
+		barButton(t, k, "drawing-copy", "复制画线", lang.F("复制一份（%s、%s）", keyCopy, keyPaste), copyIcon, false).OnClick(func() {
 			a.duplicate(*d)
 			return // d now points into the list before the copy was added
 		})
@@ -991,7 +991,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			d.Locked = !d.Locked
 			a.save()
 		})
-		barButton(t, k, "drawing-delete", "删除画线", "删除（Delete）", trashIcon, false).OnClick(func() {
+		barButton(t, k, "drawing-delete", "删除画线", withKey(lang.T("删除画线"), keyDelete.keys[0].String()), trashIcon, false).OnClick(func() {
 			a.deleteSelected()
 		})
 	})
@@ -1035,7 +1035,7 @@ func (a *application) drawingShortcuts() {
 		return
 	}
 	if (a.creating != nil || a.tool != "" || a.sel != 0 || a.ruler.state != rulerOff) && !a.replay.picking {
-		ui.Shortcut(0, ui.KeyEscape, func() {
+		keyDrawEsc.on(func() {
 			defer a.publishUI()
 			a.clearRuler()
 			if d := a.creating; d != nil && d.Kind == "path" { // kept as far as it was placed
@@ -1048,23 +1048,21 @@ func (a *application) drawingShortcuts() {
 		})
 	}
 	if d := a.creating; d != nil && d.Kind == "path" {
-		ui.Shortcut(0, ui.KeyEnter, a.endPath)
+		keyEndPath.on(a.endPath)
 	}
 	if a.sel != 0 {
-		ui.Shortcut(0, ui.KeyDelete, a.deleteSelected)
-		ui.Shortcut(0, ui.KeyBackspace, a.deleteSelected)
+		keyDelete.on(a.deleteSelected)
 	}
 	if len(a.undo) > 0 {
-		ui.Shortcut(ui.Cmd, ui.KeyZ, a.undoDrawings)
+		keyUndo.on(a.undoDrawings)
 	}
 	if len(a.redo) > 0 {
-		ui.Shortcut(ui.Cmd, ui.KeyY, a.redoDrawings)
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, a.redoDrawings)
+		keyRedo.on(a.redoDrawings)
 	}
 	if a.sel != 0 {
-		ui.Shortcut(ui.Cmd, ui.KeyC, a.copySelected)
+		keyCopy.on(a.copySelected)
 	}
 	if a.clip != nil && a.clipSym == a.symbol {
-		ui.Shortcut(ui.Cmd, ui.KeyV, a.pasteClip)
+		keyPaste.on(a.pasteClip)
 	}
 }

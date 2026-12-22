@@ -74,6 +74,7 @@ type application struct {
 	tq               *market.TqSdk                 // China's futures, with a 快期 account
 	twelve           market.TwelveData             // the pairs and the late markets, with the user's key in use
 	dps              market.PSX                    // Pakistan's shares and indices, from the PSX's Data Portal
+	tdw              market.Tadawul                // Saudi Exchange
 	iss              market.MOEX                   // Russia's shares and indices, from the Moscow Exchange's ISS
 	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
 	hubResolver      *market.LongbridgeResolver    // local > manual > embedded priority router
@@ -159,6 +160,7 @@ type application struct {
 	nse            stockDir                       // India's NSE shares, from the NSE's list
 	psx            stockDir                       // Pakistan's shares and funds, from the PSX's list
 	moex           stockDir                       // the Moscow Exchange's TQBR shares, from ISS's list
+	saudi          stockDir                       // the Saudi Exchange's stocks, from stockanalysis.com's list
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
 	oandaList    []market.Instrument
@@ -291,6 +293,7 @@ type application struct {
 
 	// The settings dialog: open, and the style and the language as they
 	// were, for 取消, the 快期 account, the OANDA account, Twelve Data, Longbridge Hub, and local API too.
+	keysBefore        keyBinds
 	dialog, editing   bool
 	before            style
 	oandaBefore       oandaSettings // the OANDA account as the settings opened, for 取消
@@ -432,7 +435,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		oanda:  market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:     market.Biquote{HTTP: bin.HTTP},
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
-		dps:    market.PSX{HTTP: bin.HTTP}, iss: market.MOEX{HTTP: bin.HTTP},
+		dps:    market.PSX{HTTP: bin.HTTP}, iss: market.MOEX{HTTP: bin.HTTP}, tdw: market.Tadawul{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		waveData: newWaveDataManager(),
 		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, hubNews: map[string]hubNewsState{}, newsNow: time.Now,
@@ -445,6 +448,8 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 			fetch: func(ctx context.Context) ([]byte, error) { return market.PSXList(ctx, bin.HTTP) }},
 		moex: stockDir{file: "moex-symbols.json", parse: market.ParseMOEXList,
 			fetch: func(ctx context.Context) ([]byte, error) { return market.MOEXList(ctx, bin.HTTP) }},
+		saudi: stockDir{file: "tadawul-symbols.json", parse: market.ParseTadawulList,
+			fetch: func(ctx context.Context) ([]byte, error) { return market.TadawulList(ctx, bin.HTTP) }},
 		bqFetch:        func(ctx context.Context) ([]byte, error) { return market.BiquoteList(ctx, bin.HTTP) },
 		spawn:          func(f func()) { go f() },
 		infos:          map[string]market.Symbol{},
@@ -1317,7 +1322,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.nse.list, a.psx.list, a.moex.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.nse.list, a.psx.list, a.moex.list, a.saudi.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1369,14 +1374,17 @@ type stockDir struct {
 	failed  time.Time // when the list last did not come
 }
 
-// loadStocks reads the lists of stocks, Nasdaq's and the NSE's.
+// loadStocks reads the lists of stocks: Nasdaq's, the NSE's, the PSX's, the
+// Moscow Exchange's and the Saudi Exchange's.
 func (a *application) loadStocks() {
 	for _, d := range a.stockDirs() {
 		a.loadDir(d)
 	}
 }
 
-func (a *application) stockDirs() []*stockDir { return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex} }
+func (a *application) stockDirs() []*stockDir {
+	return []*stockDir{&a.us, &a.nse, &a.psx, &a.moex, &a.saudi}
+}
 
 // loadDir reads d's list from the cache folder or, a week old or missing,
 // from the exchange, keeping the old one if the exchange does not answer.
@@ -1794,7 +1802,9 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // feedOf is where sym's bars come from: Twelve Data, with the user's key,
 // for the pairs and the markets Yahoo has late; Yahoo for CME futures, US, Korean
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
-// Kong's, Shinnytech's (TqSdk) for China's futures, its exchange for a coin's.
+// Kong's, Shinnytech's (TqSdk) for China's futures, the PSX's Data Portal
+// for Pakistan's, the Moscow Exchange's ISS for Russia's, CNBC for Saudi
+// Arabia's, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
 	return a.preferredMarketFeed(sym, a.originalFeedOf(sym), false)
 }
@@ -1821,6 +1831,8 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 		return a.dps
 	case market.IsMOEX(sym):
 		return a.iss
+	case market.IsTadawul(sym):
+		return a.tdw
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
@@ -1917,6 +1929,12 @@ func byFeed(names []string) (groups [][]string) {
 			return "biquote"
 		case market.IsExness(n):
 			return "exness"
+		case market.IsPSX(n):
+			return "psx"
+		case market.IsMOEX(n):
+			return "moex"
+		case market.IsTadawul(n):
+			return "tadawul"
 		}
 		ex, _ := market.ExchangeOf(n)
 		if market.IsPerp(n) {
@@ -1932,7 +1950,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness", "psx", "moex") {
+	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness", "psx", "moex", "tadawul") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -2110,9 +2128,10 @@ func (a *application) syncClock() {
 	a.post(func() { a.clock = off })
 }
 
-// watch keeps sym on the watchlist shown, new at the top of its market's
-// section, or in a list of the user's own of its first, and opens the
-// section it is in, to show where it went.
+// watch keeps sym on the watchlist shown, new at the bottom of its market's
+// section, or in a list of the user's own of its first, as the import adds
+// them, and opens the section it is in and scrolls to it, to show where it
+// went.
 func (a *application) watch(sym string) {
 	sec := sectionOf(sym)
 	d := a.deck()
@@ -2137,11 +2156,12 @@ func (a *application) watch(sym string) {
 	}
 	if d != nil {
 		groups := cloneGroups(d.Groups)
-		groups[0].Symbols = slices.Insert(groups[0].Symbols, 0, sym)
+		groups[0].Symbols = append(groups[0].Symbols, sym)
 		d.Groups = groups
 	} else {
-		a.set.Watch = slices.Insert(slices.Clone(a.set.Watch), 0, sym)
+		a.set.Watch = append(slices.Clone(a.set.Watch), sym)
 	}
+	a.reveal = sym
 	a.save()
 	a.watchQuotes()
 }

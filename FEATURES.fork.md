@@ -9,7 +9,7 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.3`（`b58aafc`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.4`（`4cd2935`） |
 | 当前正式发布分支 | `release/fork` |
 | 上一版 Fork | [v0.20.0.202612181842](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.0.202612181842)（`6e03b1c`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
@@ -26,7 +26,7 @@
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.3
+upstream_version=v0.20.4
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
