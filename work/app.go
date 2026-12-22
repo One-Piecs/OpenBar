@@ -1118,21 +1118,28 @@ func (a *application) loadOlder() {
 	if from, _ := v.span(a.plotW, n); from > 200 {
 		return
 	}
-	a.older = true
-	feed := a.barFeedOf(a.symbol)
-	if _, isChartFeed := feed.(market.ChartFeed); !isChartFeed {
-		feed = a.barFeed(a.symbol)
-	}
 	c, ctx, gen, sym, iv, end := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.bars[0].T-1
 	f := a.share
 	var sourceEpoch *marketSourceEpoch
 	if f != nil {
 		sourceEpoch = f.marketSource.Load()
+		if sourceEpoch != c.marketSource {
+			return
+		}
+	}
+	a.older = true
+	feed := a.barFeedOf(a.symbol)
+	if _, isChartFeed := feed.(market.ChartFeed); !isChartFeed {
+		feed = a.barFeed(a.symbol)
 	}
 	a.spawn(func() {
 		got, err := marketHistoryPage(ctx, feed, sym, iv, end, fullPageBars, sourceEpoch, a.sqliteStore())
 		a.postStream(sym, c, func() {
-			if gen != c.gen || (f != nil && (f.marketSource.Load() != sourceEpoch || c.marketSource != sourceEpoch)) {
+			if gen != c.gen || (f != nil && c.marketSource != sourceEpoch) {
+				return
+			}
+			if f != nil && f.marketSource.Load() != sourceEpoch {
+				c.older = false
 				return
 			}
 			a.on(c, func() {

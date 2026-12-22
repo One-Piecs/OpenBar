@@ -23,6 +23,8 @@
 
 对象树中的长指标名称可收缩，确保显示、设置与删除按钮留在对话框内。见 `work/objtree.go` 和 `work/objtree_long_indicator_test.go`。
 
+`loadOlder()` 在共享行情源代数与当前图表不一致时不发起历史分页，回调因共享源代数变化被丢弃且未替换图表代数时复位 `older`，避免左下角加载提示卡住。见 `work/app.go` 和 `work/load_older_source_test.go`。
+
 ---
 
 ## 一、与上游快速对比命令
