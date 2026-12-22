@@ -5,6 +5,12 @@ func init() {
 	en["状态面板内容"] = "Panel content"
 	en["行情状态"] = "Market status"
 	en["回测统计"] = "Backtest statistics"
+	en["标记显示"] = "Marker mode"
+	en["候选信号"] = "Candidate signals"
+	en["仅实际发单"] = "Submitted orders only"
+	en["离场-止损"] = "Exit - Stop"
+	en["离场-止盈"] = "Exit - Target"
+	en["离场-主动平仓"] = "Exit - Close"
 	for zh, english := range map[string]string{"状态面板位置": "Panel position", "右下": "Bottom right", "右中": "Middle right", "左下": "Bottom left", "左中": "Middle left", "右上": "Top right", "左上": "Top left"} {
 		if _, exists := en[zh]; !exists {
 			en[zh] = english

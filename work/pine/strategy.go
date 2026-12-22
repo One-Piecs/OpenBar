@@ -1363,6 +1363,25 @@ func compileStrategyCancelAll(c *compiler, a []cx, x *callX) (cx, error) {
 }
 
 func initStrategyBuiltins() {
+	// ExitID records the selected fill comment (or order ID when absent).
+	builtinFuncs["openbar.closed_trade_exit_reason"] = &bfn{
+		params: []string{"trade_num"},
+		compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"trade_num"}, "trade_num"); err != nil {
+				return cx{}, err
+			}
+			if a[0].k != kFloat {
+				return cx{}, errAt(a[0].tok, "%s 的参数 %s 要是数值", x.fn, "trade_num")
+			}
+			return cx{k: kStr, s: func(m *Machine) string {
+				v := a[0].f(m)
+				if m.strat == nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v >= float64(len(m.strat.trades)) {
+					return ""
+				}
+				return m.strat.trades[int(v)].ExitID
+			}}, nil
+		},
+	}
 	builtinFuncs["strategy"] = &bfn{params: strategyDeclParams, global: true, compile: compileStrategy}
 	builtinFuncs["strategy.entry"] = &bfn{
 		params:  []string{"id", "direction", "qty", "limit", "stop", "oca_name", "oca_type", "comment", "alert_message", "disable_alert", "when"},

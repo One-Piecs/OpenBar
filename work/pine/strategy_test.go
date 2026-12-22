@@ -653,3 +653,27 @@ if bar_index == 1
 		t.Fatalf("second trade = %+v, want EntryID=L2 ExitID=X2 Exit=110", tr)
 	}
 }
+
+func TestClosedTradeExitReasonUsesFilledOrder(t *testing.T) {
+	src := `//@version=6
+strategy("Exit reason")
+if bar_index == 0
+    strategy.entry("L", strategy.long)
+if bar_index == 1
+    strategy.exit("Risk", "L", stop=105, limit=115, comment_loss="SL", comment_profit="TP")
+plotshape(openbar.closed_trade_exit_reason(strategy.closedtrades - 1) == "SL")
+plotshape(openbar.closed_trade_exit_reason(999) == "")
+`
+	bars := []market.Bar{
+		bar(0, 100, 101, 99, 100),
+		bar(1, 100, 101, 99, 100),
+		bar(2, 110, 120, 104, 110),
+	}
+	_, m := run(t, src, bars)
+	if len(m.Strategy.Trades) != 1 || m.Strategy.Trades[0].PnL <= 0 || m.Strategy.Trades[0].ExitID != "SL" {
+		t.Fatalf("expected profitable stop fill: %+v", m.Strategy.Trades)
+	}
+	if m.ShapeVals[0][2] != 1 || m.ShapeVals[1][2] != 1 {
+		t.Fatalf("exit reason or out-of-range result incorrect: %+v", m.ShapeVals)
+	}
+}

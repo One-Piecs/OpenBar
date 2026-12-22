@@ -159,8 +159,11 @@ records what it says. ` + "`go test ./pine`" + ` fails while this file and the c
 `)
 	names := Names()
 	slices.Sort(names)
-	for _, n := range names {
-		fmt.Fprintf(&b, "`%s` ", n)
+	for i, n := range names {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		fmt.Fprintf(&b, "`%s`", n)
 	}
 	b.WriteString("\n\n</details>\n")
 	return b.String()

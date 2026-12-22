@@ -167,11 +167,17 @@ var float extremeClose = na
 var bool trailActive = false
 bool sendL = false
 bool sendS = false
-bool sendExit = false
+bool exitSL = false
+bool exitTP = false
+bool exitClose = false
 
 if barstate.isconfirmed
     justClosed = strategy.closedtrades > seenClosed
     if justClosed
+        exitReason = openbar.closed_trade_exit_reason(strategy.closedtrades - 1)
+        exitTP := exitReason == "固定目标"
+        exitSL := exitReason == "初始ATR保护" or exitReason == "ATR保护"
+        exitClose := not exitTP and not exitSL
         lastExitBar := bar_index
         initialTicks := na
         tpTicks := na
@@ -202,7 +208,6 @@ if barstate.isconfirmed
         maExit = exitMode == "快慢线反转" ? maF <= maM : exitMode == "收盘破慢线" ? close < maM : false
         if flatNow or maExit or trailCloseExit
             strategy.close("Long", comment=flatNow ? "时段末平仓" : trailCloseExit ? "收盘跟踪退出" : "均线退出")
-            sendExit := true
 
     else if strategy.position_size < 0 and not na(initialTicks)
         entry = strategy.position_avg_price
@@ -224,7 +229,6 @@ if barstate.isconfirmed
         maExit = exitMode == "快慢线反转" ? maF >= maM : exitMode == "收盘破慢线" ? close > maM : false
         if flatNow or maExit or trailCloseExit
             strategy.close("Short", comment=flatNow ? "时段末平仓" : trailCloseExit ? "收盘跟踪退出" : "均线退出")
-            sendExit := true
 
     else if strategy.position_size == 0 and not justClosed and cooled and sizeOK
         if wantL
@@ -246,12 +250,20 @@ if barstate.isconfirmed
             strategy.exit("S-RISK", from_entry="Short", loss=initialTicks, profit=useTP ? tpTicks : na, comment_loss="初始ATR保护", comment_profit="固定目标")
             sendS := true
 
-// L/S/P 为指标候选；策略原生成交标记显示模拟成交。
-plotshape(showMarks and startL, title="多头趋势启动", style=shape.labelup, location=location.belowbar, color=#00C853, text="L", textcolor=color.white, size=size.normal, display=display.pane)
-plotshape(showMarks and pullL, title="多头回踩", style=shape.labelup, location=location.belowbar, color=#00897B, text="P+", textcolor=color.white, size=size.tiny, display=display.pane)
-plotshape(showMarks and startS, title="空头趋势启动", style=shape.labeldown, location=location.abovebar, color=#FF5252, text="S", textcolor=color.white, size=size.normal, display=display.pane)
-plotshape(showMarks and pullS, title="空头回踩", style=shape.labeldown, location=location.abovebar, color=#C62828, text="P-", textcolor=color.white, size=size.tiny, display=display.pane)
-plotshape(showMarks and sendExit, title="提交均线/时段退出", style=shape.xcross, location=location.abovebar, color=#FFB74D, size=size.tiny, display=display.pane)
+// 标记显示模式：候选信号显示全部趋势/回踩点；仅实际发单时显示提交订单的信号。
+markMode = input.string("候选信号", "标记显示", options=["候选信号", "仅实际发单"], group=g3)
+onlyFilledMarks = markMode == "仅实际发单"
+markStartL = onlyFilledMarks ? sendL and startL and not pullL : startL
+markPullL = onlyFilledMarks ? sendL and pullL : pullL
+markStartS = onlyFilledMarks ? sendS and startS and not pullS : startS
+markPullS = onlyFilledMarks ? sendS and pullS : pullS
+plotshape(showMarks and markStartL, title="多头趋势启动", style=shape.labelup, location=location.belowbar, color=#00C853, text="L", textcolor=color.white, size=size.normal, display=display.pane)
+plotshape(showMarks and markPullL, title="多头回踩", style=shape.labelup, location=location.belowbar, color=#00897B, text="P+", textcolor=color.white, size=size.tiny, display=display.pane)
+plotshape(showMarks and markStartS, title="空头趋势启动", style=shape.labeldown, location=location.abovebar, color=#FF5252, text="S", textcolor=color.white, size=size.normal, display=display.pane)
+plotshape(showMarks and markPullS, title="空头回踩", style=shape.labeldown, location=location.abovebar, color=#C62828, text="P-", textcolor=color.white, size=size.tiny, display=display.pane)
+plotshape(showMarks and exitSL, title="离场-止损", style=shape.labeldown, location=location.abovebar, color=#EF5350, text="SL", textcolor=color.white, size=size.tiny, display=display.pane)
+plotshape(showMarks and exitTP, title="离场-止盈", style=shape.labeldown, location=location.abovebar, color=#00897B, text="TP", textcolor=color.white, size=size.tiny, display=display.pane)
+plotshape(showMarks and exitClose, title="离场-主动平仓", style=shape.labeldown, location=location.abovebar, color=#FF9800, text="Exit", textcolor=color.white, size=size.tiny, display=display.pane)
 plot(showStop and strategy.position_size != 0 ? activeStop : na, "保护价（收盘提交/次根生效）", color=#EF5350, linewidth=1, style=plot.style_linebr, display=display.pane)
 
 // 收盘权益回撤（含未平仓浮盈亏）；以账户运行峰值为基准，非逐笔/盘中最大回撤。

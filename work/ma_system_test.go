@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"candle/market"
 	"candle/pine"
@@ -80,5 +81,21 @@ func TestMASystemStartMarkerOnChart(t *testing.T) {
 	shape := kindOfMust(t, "ma_system").script.Shapes[0]
 	if shape.Style != pine.ShapeLabelUp || shape.Text != "L" || shape.Size != 3 || shape.TextColor != 0xffffffff {
 		t.Fatalf("unexpected long marker: %+v", shape)
+	}
+}
+
+func TestMASystemMarkerSettingVisible(t *testing.T) {
+	a := withIndicators("ma_system")
+	tt := newTester(a, true)
+	defer tt.Close()
+	tt.Resize(1320, 650)
+	a.openIndicator(a.indicators[0].ID)
+	tt.Frame()
+	tt.Frame()
+	panel := findBounds(t, tt, "MA System 设置")
+	tt.Wheel(testPoint(panel.X+panel.W/2, panel.Y+150), 0, 3000, false, 0)
+	tt.Advance(time.Second)
+	if !tt.HasText("标记显示") {
+		t.Fatalf("marker setting not visible: %v", tt.Texts())
 	}
 }

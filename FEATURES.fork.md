@@ -25,6 +25,8 @@
 
 `loadOlder()` 在共享行情源代数与当前图表不一致时不发起历史分页，回调因共享源代数变化被丢弃且未替换图表代数时复位 `older`，避免左下角加载提示卡住。见 `work/app.go` 和 `work/load_older_source_test.go`。
 
+`MA System` 新增「标记显示」开关（默认「候选信号」，可切换「仅实际发单」），并在成交离场 K 线显示 `SL` / `TP` / `Exit` 文字标签。见 `work/indicators/ma_system.pine`、`work/lang/en_ma_system.go` 和 `work/pine/ma_system_test.go`；退出原因由 `work/pine/strategy.go` 中的 OpenBar Pine 扩展提供。
+
 ---
 
 ## 一、与上游快速对比命令
