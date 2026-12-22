@@ -44,6 +44,9 @@ type paneView struct {
 func (a *application) layout(h float32) (mainH float32, panes []paneBox) {
 	var want float32
 	for i := range a.indicators {
+		if a.indicators[i].Hidden {
+			continue
+		}
 		if a.indicators[i].hiddenOnInterval(a.currentInterval()) {
 			continue
 		}

@@ -84,7 +84,7 @@ func treeRow(t *ui.Theme, k palette, key, label string, icon *ui.SVG, name, sub 
 	}
 	row.Children(func() {
 		ui.Icon(icon).Style(mygostyle.Width(18), mygostyle.Height(18), mygostyle.TextColor(muted))
-		ui.Text(name).Style(mygostyle.FontSize(13), mygostyle.FontWeight(500), mygostyle.TextColor(ink), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
+		ui.Text(name).Style(mygostyle.FontSize(13), mygostyle.FontWeight(500), mygostyle.TextColor(ink), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
 		ui.Text(sub).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(muted), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Grow(1))
 		buttons()
 	})

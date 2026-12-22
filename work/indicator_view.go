@@ -172,6 +172,9 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 		for _, cs := range a.compares {
 			a.compareLegendRow(t, k, cs, i)
 		}
+		for j := range a.indicators {
+			a.hiddenPaneLegend(t, k, &a.indicators[j])
+		}
 		over := 0
 		for j := range a.indicators {
 			if a.indicators[j].hiddenOnInterval(a.currentInterval()) {
@@ -731,7 +734,7 @@ const (
 	indNameW  = 120
 	indCatW   = 56
 	indPaneW  = 40
-	indAddedW = 112 // count, delete and edit: a custom kind shows all three at once
+	indAddedW = 140 // count, restore, delete and edit
 )
 
 // indicatorsDialog lists the kinds to add, as TradingView's: a sidebar of
@@ -960,9 +963,11 @@ func kindListName(kind *indKind) (name, desc string) {
 
 func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, mixed, mine bool) {
 	count := 0
+	hidden := false
 	for _, ind := range a.indicators {
 		if ind.Kind == kind.key {
 			count++
+			hidden = hidden || ind.Hidden
 		}
 	}
 	listName, desc := kindListName(kind)
@@ -1046,6 +1051,9 @@ func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, m
 		}
 		ui.Text(map[bool]string{false: lang.T("主图"), true: lang.T("副图")}[kind.pane]).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted), mygostyle.Width(indPaneW), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 		ui.Row().Style(mygostyle.Width(indAddedW), mygostyle.NoShrink(true), mygostyle.Gap(4), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End)).Children(func() {
+			if hidden {
+				legendButton(t, k, "kind-restore-"+kind.key, lang.F("恢复 %s", listName), eyeIcon).OnClick(func() { a.restoreHiddenPaneIndicator(kind.key) })
+			}
 			if count > 0 {
 				fixedText(span(lang.F("已添加 %d", count), 12, k.accent, 0))
 				// Takes the one added last off the chart, the list left open.

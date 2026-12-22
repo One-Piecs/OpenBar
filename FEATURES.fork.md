@@ -19,6 +19,10 @@
 
 本次 Fork 增加 SQLite K 线持久缓存。`work/kline_sqlite.go` 提供 WAL 数据库、来源与口径隔离、verified/pending 状态、覆盖校验、旧 JSON 指纹迁移、统计和清理。普通 Feed、Longbridge ChartFeed seed、source epoch 历史分页及实际 Yahoo fallback provider 共用该持久层。forming bar 仍只在内存中更新，SQLite 关闭或故障时继续使用原有网络和 JSON 路径。缓存管理页显示 SQLite 诊断并提供全部清理确认。指标设置的线条粗细选择状态在点击后立即刷新，与主图样式保持一致（`work/indicator_view.go`）。关键接入位于 `work/kline_cache.go`、`work/market_feed.go`、`work/market_route.go`、`work/kline_cache_view.go`。
 
+隐藏副图指标时释放副图空间；主图图例提供左侧固定按钮的紧凑恢复入口，指标列表也支持恢复原实例，再次显示时恢复原有高度。见 `work/pane.go`、`work/indicator_view.go`、`work/hidden_pane.go`、`work/lang/en_hidden_pane.go` 和 `work/hidden_pane_test.go`。
+
+对象树中的长指标名称可收缩，确保显示、设置与删除按钮留在对话框内。见 `work/objtree.go` 和 `work/objtree_long_indicator_test.go`。
+
 ---
 
 ## 一、与上游快速对比命令
