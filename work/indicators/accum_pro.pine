@@ -1,0 +1,317 @@
+//@version=6
+strategy("主力真吸货 · ACCUM PRO OB v1.0.4", shorttitle="ACCUM PRO OB", overlay=false, precision=2, initial_capital=100000, default_qty_type=strategy.percent_of_equity, default_qty_value=20, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.05, slippage=2, calc_on_every_tick=true, calc_on_order_fills=false, process_orders_on_close=false)
+
+// 01. 参数设置
+
+g1 = "01 · Classic 原版指标"
+nLow = input.int(38, "低点检测周期", minval=2, group=g1)
+nEMA = input.int(3, "吸货平滑周期", minval=1, group=g1)
+nRisk = input.int(21, "风险周期", minval=2, group=g1)
+nTrend = input.int(27, "涨跌周期", minval=2, group=g1)
+factor = input.float(618.0, "吸货缩放系数", minval=0.01, group=g1)
+
+g2 = "02 · Advanced 量价分析"
+volLen = input.int(20, "成交量分析周期", minval=5, group=g2)
+atrLen = input.int(14, "ATR周期", minval=2, group=g2)
+setupLevel = input.float(65.0, "吸筹评分阈值", minval=0, maxval=100, group=g2)
+entryLevel = input.float(50.0, "趋势确认最低评分", minval=0, maxval=100, group=g2)
+lowZone = input.float(40.0, "低位区间阈值", minval=0, maxval=100, group=g2)
+setupBars = input.int(20, "底部形态有效周期", minval=1, group=g2)
+pivotLen = input.int(3, "背离确认周期", minval=1, group=g2)
+breakLen = input.int(20, "突破检测周期", minval=2, group=g2)
+washVol = input.float(1.2, "回收相对成交量", minval=0.1, group=g2)
+
+g3 = "03 · 特征评分权重"
+wLow = input.float(25, "低位异动", minval=0, group=g3)
+wVol = input.float(20, "相对成交量", minval=0, group=g3)
+wWick = input.float(20, "下跌承接", minval=0, group=g3)
+wFlow = input.float(15, "资金流代理", minval=0, group=g3)
+wDiv = input.float(10, "量价背离", minval=0, group=g3)
+wATR = input.float(10, "波动率收缩", minval=0, group=g3)
+
+g4 = "04 · Pro 多周期共振"
+useMTF = input.bool(true, "启用多周期过滤", group=g4)
+autoTF = input.bool(true, "自动匹配高周期", group=g4)
+manualTF1 = input.timeframe("W", "手动高周期一", group=g4)
+manualTF2 = input.timeframe("M", "手动高周期二", group=g4)
+minMTF = input.int(2, "最少确认周期数", minval=1, maxval=2, group=g4)
+
+g5 = "05 · 策略与风险管理"
+enableStrategy = input.bool(true, "启用策略回测", group=g5)
+stopATR = input.float(2.0, "ATR止损倍数", minval=0.1, step=0.1, group=g5)
+rewardRisk = input.float(2.0, "盈亏比", minval=0.1, step=0.1, group=g5)
+trendExit = input.bool(true, "启用趋势离场", group=g5)
+// OB FIX 01: Unix 毫秒，UTC 2020-01-01 00:00 至 2099-12-31 23:59。
+startTime = input.time(1577836800000, "回测开始日期", group=g5)
+endTime = input.time(4102444740000, "回测结束日期", group=g5)
+
+g6 = "06 · 显示设置"
+showClassic = input.bool(true, "显示Classic原版", group=g6)
+showScore = input.bool(true, "显示综合评分", group=g6)
+showSignals = input.bool(true, "显示形态信号", group=g6)
+showTable = input.bool(true, "显示分析面板", group=g6)
+showLevels = input.bool(true, "显示参考线", group=g6)
+showGradient = input.bool(true, "显示吸货柱高光", group=g6)
+closedOnly = input.bool(false, "曲线仅显示收盘值", group=g6)
+// OB FIX 02: 不依赖图表主题变量。
+FG = input.color(#EEEEEE, "前景颜色", group=g6)
+BG = input.color(#131722, "背景颜色", group=g6)
+// OB FIX 03: 副图标签放在绘图区内部，避免边缘裁切。
+sigAccumY = input.float(12.0, "吸筹标签Y", minval=0, maxval=100, group=g6)
+sigWashY = input.float(24.0, "回收标签Y", minval=0, maxval=100, group=g6)
+sigDivY = input.float(36.0, "背离标签Y", minval=0, maxval=100, group=g6)
+sigEntryY = input.float(48.0, "确认标签Y", minval=0, maxval=100, group=g6)
+sigDistY = input.float(88.0, "派发标签Y", minval=0, maxval=100, group=g6)
+
+// 02. 基础函数
+clamp(float x, float lo, float hi) =>
+    math.max(lo, math.min(hi, x))
+
+safeDiv(float a, float b, float fallback) =>
+    not na(a) and not na(b) and b != 0.0 ? a / b : fallback
+
+cnSma(float src, int n, int m) =>
+    float result = na
+    result := na(src) ? result[1] : na(result[1]) ? src : (m * src + (n - m) * result[1]) / n
+    result
+
+calcRSV(int length) =>
+    float lo = ta.lowest(low, length)
+    float hi = ta.highest(high, length)
+    safeDiv(close - lo, hi - lo, 0.5) * 100.0
+
+fmt(float x) =>
+    na(x) ? "N/A" : str.tostring(x, "#.00")
+
+// 03. Classic 吸货算法
+deltaLow = low - low[1]
+absMove = cnSma(math.abs(deltaLow), 3, 1)
+upMove = cnSma(math.max(deltaLow, 0.0), 3, 1)
+ratio = na(upMove) ? na : safeDiv(absMove, upMove, 0.0) * 100.0
+strength = ta.ema(close * 1.2 != 0.0 ? ratio * 10.0 : ratio / 10.0, nEMA)
+lowestLow = ta.lowest(low, nLow)
+highestStrength = ta.highest(strength, nLow)
+newLow = low <= lowestLow
+rawPulse = na(strength) ? na : newLow ? (strength + highestStrength * 2.0) / 2.0 : 0.0
+gate = ta.lowest(low, 90) != 0.0 ? 1.0 : 0.0
+accumulation = ta.ema(rawPulse, nEMA) / factor * gate
+
+// 04. Classic 风险线和涨跌线
+rsvRisk = calcRSV(nRisk)
+risk1 = cnSma(rsvRisk, 13, 8)
+risk2 = cnSma(risk1, 13, 8)
+risk = math.ceil(risk2)
+rsvTrend = calcRSV(nTrend)
+k = cnSma(rsvTrend, 5, 1)
+d = cnSma(k, 3, 1)
+j = 3.0 * k - 2.0 * d
+trend = ta.sma(j, 5)
+
+// 05. Advanced 成交量完整性
+volumeValid = not na(volume) and volume >= 0
+validCount = math.sum(volumeValid ? 1.0 : 0.0, volLen)
+volumeSum = math.sum(nz(volume, 0.0), volLen)
+volumeWindow = validCount == volLen and volumeSum > 0
+volumeMA = ta.sma(volume, volLen)[1]
+volumeReady = volumeWindow and volumeWindow[1] and not na(volumeMA) and volumeMA > 0
+rvol = volumeReady ? volume / volumeMA : na
+
+// 06. Advanced K线承接
+barRange = math.max(high - low, syminfo.mintick)
+lowerWick = clamp((math.min(open, close) - low) / barRange, 0.0, 1.0)
+clv = high > low ? clamp((close - low) / barRange, 0.0, 1.0) : 0.5
+wickScore = 100.0 * (0.6 * lowerWick + 0.4 * clv)
+volumeScore = 100.0 * clamp((rvol - 0.75) / 1.25, 0.0, 1.0) * clv
+
+// 07. Advanced OBV / CMF
+priceChange = nz(ta.change(close), 0.0)
+signedVolume = priceChange > 0 ? nz(volume, 0.0) : priceChange < 0 ? -nz(volume, 0.0) : 0.0
+obv = ta.cum(signedVolume)
+obvFlow = volumeReady ? clamp(safeDiv(math.sum(signedVolume, volLen), volumeSum, 0.0), -1.0, 1.0) : na
+moneyMultiplier = high > low ? ((close - low) - (high - close)) / (high - low) : 0.0
+moneyVolume = moneyMultiplier * nz(volume, 0.0)
+cmf = volumeReady ? clamp(safeDiv(math.sum(moneyVolume, volLen), volumeSum, 0.0), -1.0, 1.0) : na
+flowScore = clamp(50.0 + 25.0 * (cmf + obvFlow), 0.0, 100.0)
+
+// 08. Advanced 已确认底背离
+pricePivot = ta.pivotlow(low, pivotLen, pivotLen)
+pivotEvent = not na(pricePivot) and volumeReady[pivotLen]
+previousPivot = ta.valuewhen(pivotEvent, low[pivotLen], 1)
+previousFlow = ta.valuewhen(pivotEvent, obvFlow[pivotLen], 1)
+divergence = pivotEvent and not na(previousPivot) and not na(previousFlow) and low[pivotLen] < previousPivot and obvFlow[pivotLen] > previousFlow
+divAge = ta.barssince(divergence)
+divScore = not na(divAge) ? 100.0 * clamp(1.0 - float(divAge) / setupBars, 0.0, 1.0) : 0.0
+
+// 09. Advanced 波动率收缩
+atr = ta.atr(atrLen)
+atrPct = safeDiv(atr, math.abs(close), 0.0)
+atrBaseline = ta.sma(atrPct, 50)
+atrRatio = safeDiv(atrPct, atrBaseline, 1.0)
+compressionScore = 100.0 * clamp((1.15 - atrRatio) / 0.45, 0.0, 1.0)
+
+// 10. Advanced 低位异动
+accPeak = ta.highest(accumulation, 100)
+pulseScore = 100.0 * clamp(safeDiv(accumulation, accPeak, 0.0), 0.0, 1.0)
+lowScore = clamp(0.65 * (100.0 - rsvTrend) + 0.35 * pulseScore, 0.0, 100.0)
+
+// 11. 综合评分
+weightSum = wLow + wVol + wWick + wFlow + wDiv + wATR
+warmup = math.max(120, math.max(math.max(nLow, nRisk), math.max(nTrend, volLen)) + 50)
+classicReady = bar_index >= 89
+ready = bar_index >= warmup and volumeReady and weightSum > 0 and not na(trend) and not na(accumulation)
+score = ready ? clamp((lowScore * wLow + volumeScore * wVol + wickScore * wWick + flowScore * wFlow + divScore * wDiv + compressionScore * wATR) / weightSum, 0.0, 100.0) : na
+
+// 12. Pro 自动高周期
+chartSec = timeframe.in_seconds()
+autoTF1 = switch
+    chartSec < 300 => "5"
+    chartSec < 900 => "15"
+    chartSec < 3600 => "60"
+    chartSec < 14400 => "240"
+    chartSec < 86400 => "D"
+    chartSec < 604800 => "W"
+    chartSec < 2628000 => "M"
+    chartSec < 7884000 => "3M"
+    => "12M"
+autoTF2 = switch
+    chartSec < 300 => "15"
+    chartSec < 900 => "60"
+    chartSec < 3600 => "240"
+    chartSec < 14400 => "D"
+    chartSec < 86400 => "W"
+    chartSec < 604800 => "M"
+    chartSec < 2628000 => "3M"
+    => "12M"
+tf1 = autoTF ? autoTF1 : manualTF1
+tf2 = autoTF ? autoTF2 : manualTF2
+tf1Sec = timeframe.in_seconds(tf1)
+tf2Sec = timeframe.in_seconds(tf2)
+validTF1 = tf1Sec > chartSec
+validTF2 = tf2Sec > chartSec and tf2Sec != tf1Sec
+
+// 13. Pro 已收盘高周期确认
+htfState() =>
+    float r = calcRSV(nTrend)
+    float hk = cnSma(r, 5, 1)
+    float hd = cnSma(hk, 3, 1)
+    float ht = ta.sma(3.0 * hk - 2.0 * hd, 5)
+    float ema20 = ta.ema(close, 20)
+    float state = bar_index >= math.max(89, nTrend + 20) ? (close >= ema20 and ht >= 50.0 ? 1.0 : 0.0) : na
+    state
+
+float htf1 = na
+float htf2 = na
+if validTF1
+    htf1 := request.security(syminfo.tickerid, tf1, htfState()[1], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+if validTF2
+    htf2 := request.security(syminfo.tickerid, tf2, htfState()[1], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+mtfAvailable = (not na(htf1) ? 1 : 0) + (not na(htf2) ? 1 : 0)
+mtfCount = (htf1 == 1.0 ? 1 : 0) + (htf2 == 1.0 ? 1 : 0)
+mtfOK = not useMTF or (mtfAvailable >= minMTF and mtfCount >= minMTF)
+
+// 14. Pro 形态识别
+confirmed = barstate.isconfirmed
+recentLow = ta.barssince(newLow)
+recentLowOK = not na(recentLow) and recentLow <= setupBars
+priorLow = ta.lowest(low, breakLen)[1]
+priorHigh = ta.highest(high, breakLen)[1]
+crossUp = ta.crossover(trend, float(risk))
+crossDown = ta.crossunder(trend, float(risk))
+breakout = ta.crossover(close, priorHigh)
+accumCondition = ready and recentLowOK and rsvTrend <= lowZone and score >= setupLevel and clv >= 0.5
+accumSignal = confirmed and accumCondition and not accumCondition[1]
+washCondition = ready and low < priorLow and close > priorLow and lowerWick >= 0.35 and clv >= 0.65 and rvol >= washVol
+washSignal = confirmed and washCondition and not washCondition[1]
+distCondition = ready and rsvTrend >= 70.0 and cmf < -0.10 and obvFlow < 0.0 and close < open and rvol >= 1.0
+distSignal = confirmed and distCondition and not distCondition[1]
+setupAge = ta.barssince(accumSignal or washSignal)
+recentSetup = not na(setupAge) and setupAge <= setupBars
+entryCondition = ready and recentSetup and score >= entryLevel and cmf >= 0.0 and (crossUp or breakout) and mtfOK and not distCondition
+entrySignal = confirmed and entryCondition and not entryCondition[1]
+exitSignal = confirmed and (distCondition or (crossDown and trend < 50.0))
+
+// 15. Strategy 回测
+inDateRange = time >= startTime and time <= endTime
+longEntry = enableStrategy and entrySignal and inDateRange and strategy.position_size == 0
+if longEntry
+    int stopTicks = int(math.max(1, math.ceil(atr * stopATR / syminfo.mintick)))
+    int profitTicks = int(math.max(1, math.round(stopTicks * rewardRisk)))
+    strategy.entry("Long", strategy.long, alert_message="ACCUM PRO: Long Entry")
+    strategy.exit("ATR Exit", from_entry="Long", loss=stopTicks, profit=profitTicks, alert_message="ACCUM PRO: ATR Exit")
+if enableStrategy and confirmed and strategy.position_size > 0
+    if (trendExit and exitSignal) or time > endTime
+        strategy.close("Long", comment="Trend Exit", alert_message="ACCUM PRO: Trend Exit")
+
+// 16. Classic 副图
+displayReady = not closedOnly or confirmed
+classicVisible = showClassic and classicReady and displayReady
+accPlot = classicVisible ? accumulation : na
+riskPlot = classicVisible ? risk : na
+trendPlot = classicVisible ? trend : na
+plot(showClassic ? 0.0 : na, "底线", color=#CC3333, linewidth=1)
+plot(accPlot, "吸货柱", color=#AA00DD, style=plot.style_columns, display=display.pane)
+plot(showGradient ? accPlot : na, "吸货柱外层", color=#EE00FF, linewidth=3, style=plot.style_histogram, display=display.pane)
+plot(showGradient ? accPlot : na, "吸货柱高光", color=#FFBBFF, linewidth=1, style=plot.style_histogram, display=display.pane)
+plot(accPlot, "主力吸货", color=#22AA44, linewidth=1)
+plot(riskPlot, "风险", color=#3986D7, linewidth=2)
+plot(trendPlot, "涨跌", color=FG, linewidth=2)
+
+// 17. Pro 综合评分
+plot(showScore and displayReady ? score : na, "吸筹特征评分", color=#F0AD39, linewidth=2)
+plot(showLevels ? 80.0 : na, "高位参考线", color=color.new(color.red, 70))
+plot(showLevels ? setupLevel : na, "吸筹评分阈值", color=color.new(color.orange, 50))
+plot(showLevels ? 50.0 : na, "中轴", color=color.new(color.gray, 80))
+plot(showLevels ? 20.0 : na, "低位参考线", color=color.new(color.green, 70))
+bgcolor(showSignals and confirmed and accumCondition ? color.new(color.green, 92) : showSignals and confirmed and distCondition ? color.new(color.red, 92) : na)
+
+// 18. Pro 信号标记（固定Y坐标、高对比文字、正常字号）
+plotshape(showSignals and accumSignal ? sigAccumY : na, title="疑似吸筹", text="吸筹", style=shape.labelup, location=location.absolute, color=#20A66B, textcolor=color.white, size=size.normal)
+plotshape(showSignals and washSignal ? sigWashY : na, title="扫低回收", text="回收", style=shape.labelup, location=location.absolute, color=#9B59B6, textcolor=color.white, size=size.normal)
+plotshape(showSignals and entrySignal ? sigEntryY : na, title="趋势确认", text="确认", style=shape.labelup, location=location.absolute, color=#00BFFF, textcolor=color.black, size=size.normal)
+plotshape(showSignals and distSignal ? sigDistY : na, title="派发特征", text="派发", style=shape.labeldown, location=location.absolute, color=#D94848, textcolor=color.white, size=size.normal)
+plotshape(showSignals and confirmed and divergence ? sigDivY : na, title="已确认底背离", text="背离", style=shape.labelup, location=location.absolute, color=#F0C419, textcolor=color.black, size=size.normal)
+plotshape(showSignals and entrySignal, title="主图趋势确认", style=shape.triangleup, location=location.belowbar, color=#00BFFF, size=size.small, force_overlay=true)
+plotshape(showSignals and distSignal, title="主图派发特征", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small, force_overlay=true)
+
+// 19. Pro 分析面板
+var table panel = table.new(position.top_right, 4, 7, bgcolor=color.new(BG, 10), frame_color=color.new(color.gray, 50), frame_width=1, border_width=0)
+scoreColor = na(score) ? color.gray : score >= 80 ? #00C853 : score >= 65 ? #4CAF50 : score >= 50 ? #FFB300 : color.gray
+stateText = not ready ? "数据不足" : distCondition ? "派发特征" : entrySignal ? "趋势确认" : washCondition ? "扫低回收" : accumCondition ? "疑似吸筹" : recentSetup ? "底部观察" : "中性"
+stateColor = not ready ? color.gray : distCondition ? color.red : entrySignal ? color.aqua : washCondition ? color.purple : accumCondition ? color.green : FG
+
+cell(int col, int row, string name, string value, color c) =>
+    table.cell(panel, col, row, name, text_color=FG, text_size=size.normal, text_halign=text.align_left)
+    table.cell(panel, col + 1, row, value, text_color=c, text_size=size.normal, text_halign=text.align_right)
+
+if barstate.islast and showTable
+    cell(0, 0, "ACCUM PRO OB", "v1.0.4", color.aqua)
+    cell(2, 0, "状态", stateText, stateColor)
+    cell(0, 1, "综合评分", fmt(score) + "/100", scoreColor)
+    cell(2, 1, "主力吸货", fmt(accumulation), #22AA44)
+    cell(0, 2, "风险", fmt(risk), #3986D7)
+    cell(2, 2, "涨跌", fmt(trend), FG)
+    cell(0, 3, "相对量", fmt(rvol), color.orange)
+    cell(2, 3, "CMF", fmt(cmf), na(cmf) ? color.gray : cmf > 0 ? color.green : color.red)
+    cell(0, 4, "OBV Flow", fmt(obvFlow), na(obvFlow) ? color.gray : obvFlow > 0 ? color.green : color.red)
+    cell(2, 4, "ATR Ratio", fmt(atrRatio), color.orange)
+    cell(0, 5, "HTF " + tf1, na(htf1) ? "N/A" : htf1 == 1 ? "多头" : "未确认", htf1 == 1 ? color.green : color.gray)
+    cell(2, 5, "HTF " + tf2, na(htf2) ? "N/A" : htf2 == 1 ? "多头" : "未确认", htf2 == 1 ? color.green : color.gray)
+    cell(0, 6, "共振", not useMTF ? "OFF" : str.tostring(mtfCount) + "/" + str.tostring(minMTF), mtfOK ? color.green : color.gray)
+    cell(2, 6, "高周期数据", str.tostring(mtfAvailable) + "/2", mtfAvailable == 2 ? color.green : color.gray)
+if barstate.islast and not showTable
+    table.clear(panel, 0, 0, 3, 6)
+
+// 20. TradingView Alert
+string alertMsg = ""
+if accumSignal
+    alertMsg := alertMsg + "疑似吸筹; "
+if washSignal
+    alertMsg := alertMsg + "扫低回收; "
+if confirmed and divergence
+    alertMsg := alertMsg + "确认底背离; "
+if entrySignal
+    alertMsg := alertMsg + "趋势确认; "
+if distSignal
+    alertMsg := alertMsg + "派发特征; "
+if confirmed and str.length(alertMsg) > 0
+    alert(syminfo.tickerid + " | " + timeframe.period + " | " + alertMsg + "Score=" + fmt(score) + " | MTF=" + str.tostring(mtfCount), alert.freq_once_per_bar_close)

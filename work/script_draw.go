@@ -1593,13 +1593,14 @@ func drawShapes(cv canvas, ind *indicator, s *series, j int, sh pine.Shape) {
 		if math.IsNaN(float64(cy)) {
 			continue
 		}
-		drawShape(p, style, sh.Char, xc, cy, sz, c, textCol, sh.Text)
+		shapeLabel := maSystemTableText(ind.Kind, sh.Text)
+		drawShape(p, style, sh.Char, xc, cy, sz, c, textCol, shapeLabel)
 		if sh.Text != "" && style != pine.ShapeLabelUp && style != pine.ShapeLabelDown {
 			ty := cy - sz/2 - 8
 			if loc == pine.LocBelowBar || loc == pine.LocBottom {
 				ty = cy + sz/2 + 8
 			}
-			label(p, xc, ty, span(sh.Text, 11, textCol, 0), alignCenter)
+			label(p, xc, ty, span(shapeLabel, 11, textCol, 0), alignCenter)
 		}
 	}
 }

@@ -26,6 +26,7 @@ var shipped embed.FS
 var shippedScripts = []struct{ file, category, alias string }{
 	{"wma", "均线", "均线 加权 Weighted"},
 	{"ma_system", "均线", "均线系统 策略 回测 EMA MA System"},
+	{"accum_pro", "震荡", "主力真吸货 ACCUM PRO OB 量价 吸筹"},
 	{"hma", "均线", "均线 赫尔 Hull"},
 	{"vwma", "均线", "均线 成交量加权"},
 	{"vwap", "成交量", "均价 Volume Weighted Average Price"},
