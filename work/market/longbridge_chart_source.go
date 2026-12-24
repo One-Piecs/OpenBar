@@ -16,11 +16,17 @@ const (
 	ChartHub ChartSource = iota+1
 	ChartFallback
 	ChartSecondary
+	ChartTDX
 )
 
 // ChartKlinesAt never silently switches source. A history page belongs
 // to the same provider as its seed and live stream.
 func (h Longbridge) ChartKlinesAt(ctx context.Context,symbol,interval string,end int64,limit int,source ChartSource)([]Bar,error){
+	if source != ChartHub {
+		if fallback, ok := h.autoAShareChart(symbol); ok {
+			return h.aShareChartKlines(ctx, fallback, symbol, interval, end, limit, source)
+		}
+	}
 	switch source {
 	case ChartHub:
 		if h.VendorOHLCV && end==0 {
@@ -57,13 +63,13 @@ func (h Longbridge) ChartKlinesAt(ctx context.Context,symbol,interval string,end
 }
 
 func (h Longbridge) ChartSeed(ctx context.Context,symbol,interval string)([]Bar,ChartSource,error){
-	return h.chartSeedFrom(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary})
+	return h.chartSeedFrom(ctx,symbol,interval,h.ChartSourceOrder(symbol,interval))
 }
 
 // ChartSeedWithStatus distinguishes a display-only Hub bootstrap from
 // a verified vendor seed. Only the primary chart consumes pending seeds.
 func(h Longbridge)ChartSeedWithStatus(ctx context.Context,symbol,interval string,diagnose ...func(string))([]Bar,ChartSource,bool,error){
-	return h.chartSeedFromWithStatus(ctx,symbol,interval,[]ChartSource{ChartHub,ChartFallback,ChartSecondary},diagnose...)
+	return h.chartSeedFromWithStatus(ctx,symbol,interval,h.ChartSourceOrder(symbol,interval),diagnose...)
 }
 
 // FreshChartSeed retries smaller official pages within one bounded budget.
@@ -221,6 +227,9 @@ func(h Longbridge)chartSeedFrom(ctx context.Context,symbol,interval string,sourc
 
 // Only the primary chart route uses this strict secondary-provider path.
 func(h Longbridge)streamFallbackAt(ctx context.Context,symbol,interval string,source ChartSource,fn func(Bar,bool,int64))error{
+	if fallback, ok := h.autoAShareChart(symbol); ok {
+		return h.streamAShareChartFallback(ctx, fallback, symbol, interval, source, fn)
+	}
 	switch f:=h.Fallback.(type){
 	case Yahoo:
 		if source==ChartFallback{
@@ -287,6 +296,12 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 	if hooks.Bar==nil || (hooks.Switch==nil&&hooks.SwitchSeed==nil&&hooks.SwitchEpoch==nil){return fmt.Errorf("chart stream callbacks required")}
 	// The history basis also controls the live path, including US daily.
 	h.Adjust=h.adjustForPeriod(symbol,interval)
+	order := h.ChartSourceOrder(symbol, interval)
+	_, autoAShare := h.autoAShareChart(symbol)
+	var failed map[ChartSource]bool
+	if autoAShare {
+		failed = make(map[ChartSource]bool)
+	}
 	scope := hooks.Endpoint
 	switchTo:=func(sources ...ChartSource)error{
 		var rows []Bar
@@ -318,7 +333,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			// A retired endpoint needs a complete replacement seed even if
 			// the provider enum is still ChartHub. Do not append across it.
 			if !scope.Current() && hooks.SwitchEpoch != nil {
-				if err := switchTo(ChartHub, ChartFallback, ChartSecondary); err != nil { return err }
+				if err := switchTo(order...); err != nil { return err }
 				continue
 			}
 			hubCtx := scope.Context(ctx)
@@ -349,7 +364,7 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			if hooks.Preview!=nil{hooks.Preview(CandlePricePreview{})}
 			if ctx.Err()!=nil{return ctx.Err()}
 			if !scope.Current() && hooks.SwitchEpoch != nil {
-				if err := switchTo(ChartHub, ChartFallback, ChartSecondary); err != nil { return err }
+				if err := switchTo(order...); err != nil { return err }
 				continue
 			}
 			if err==nil || errors.Is(err,errHubResync){return err}
@@ -372,11 +387,15 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 				if probeErr==nil&&len(rows)>0{return errHubResync}
 			}
 			if !scope.Current() && hooks.SwitchEpoch != nil {
-				if err := switchTo(ChartHub, ChartFallback, ChartSecondary); err != nil { return err }
+				if err := switchTo(order...); err != nil { return err }
 				continue
 			}
-			if switchErr:=switchTo(ChartFallback,ChartSecondary);switchErr!=nil{return err}
-		case ChartFallback,ChartSecondary:
+			fallbacks := order[1:]
+			if autoAShare {
+				fallbacks = aShareRecoverySources(order, source, false, failed)
+			}
+			if switchErr:=switchTo(fallbacks...);switchErr!=nil{return err}
+		case ChartFallback,ChartSecondary,ChartTDX:
 			current:=source
 			fallback,cancel:=context.WithTimeout(ctx,30*time.Second)
 			streamErr:=h.streamFallbackAt(fallback,symbol,interval,current,func(b Bar,closed bool,at int64){
@@ -385,7 +404,12 @@ func (h Longbridge) StreamChart(ctx context.Context,symbol,interval string,sourc
 			timedOut:=fallback.Err()!=nil
 			cancel()
 			if ctx.Err()!=nil{return ctx.Err()}
-			if current==ChartSecondary{
+			if autoAShare {
+				candidates := aShareRecoverySources(order, current, timedOut || streamErr == nil, failed)
+				if err := switchTo(candidates...); err != nil && !timedOut && streamErr != nil {
+					return streamErr
+				}
+			}else if current==ChartSecondary{
 				_ = switchTo(ChartHub,ChartFallback)
 			}else if streamErr!=nil&&!timedOut{
 				_ = switchTo(ChartHub,ChartSecondary)

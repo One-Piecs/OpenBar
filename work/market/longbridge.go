@@ -455,6 +455,7 @@ func (c hubCandle) bar(in Instrument, interval string) Bar {
 // US intraday history and the native candle stream must use the same
 // unadjusted basis. Keep the existing daily/higher history policy.
 func (h Longbridge) adjustForPeriod(symbol,interval string) string {
+	if h.rawAShareChart(symbol, interval) {return "none"}
 	if h.Adjust!="" {return h.Adjust}
 	if h.usSession(symbol,interval)!="" {return "none"}
 	return "forward"
@@ -694,6 +695,9 @@ func (h Longbridge) Klines(ctx context.Context, symbol, interval string, end int
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if order := h.ChartSourceOrder(symbol, interval); limit > 0 && slices.Contains(order, ChartTDX) {
+		return h.rawAShareFallbackPage(ctx, symbol, interval, end, limit, err, order)
 	}
 	return h.Fallback.Klines(ctx, symbol, interval, end, limit)
 }

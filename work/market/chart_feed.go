@@ -50,6 +50,9 @@ func (h Longbridge) WithChartLowPriority(v bool) ChartFeed {
 // ChartAdjustment exposes the existing analysis basis for routed charts.
 // Keep the previous US intraday default even for an unconfigured adapter.
 func (h Longbridge) ChartAdjustment(symbol, interval string) string {
+	if h.rawAShareChart(symbol, interval) {
+		return "none"
+	}
 	if h.Adjust != "" {
 		return h.Adjust
 	}
