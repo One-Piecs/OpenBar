@@ -65,9 +65,10 @@ func(m *hubWatchMember)referenceReady(ctx context.Context,ep LongbridgeEndpoint,
 	}
 }
 func(m *hubWatchMember)fallback(ctx context.Context,h Longbridge,missing bool,fn func(Ticker)){
-	if h.Fallback==nil{return}
+	feed := h.quoteFallback()
+	if feed==nil{return}
 	for ctx.Err()==nil{
-		_ = h.Fallback.Watch(ctx,[]string{m.id},func(q Ticker){
+		_ = feed.Watch(ctx,[]string{m.id},func(q Ticker){
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			if ctx.Err()!=nil||q.Symbol!=m.id{return}

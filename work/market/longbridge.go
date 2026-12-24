@@ -971,7 +971,7 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 		type quoter interface {
 			Quotes(context.Context, []string) ([]Ticker, error)
 		}
-		if f, ok := h.Fallback.(quoter); ok {
+		if f, ok := h.quoteFallback().(quoter); ok {
 			got, err := f.Quotes(ctx, missing)
 			out = append(out, got...)
 			if err != nil && len(out) == 0 {
@@ -1425,7 +1425,7 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 	hs, ok := hubSymbol(id)
 	if !ok {
 		if h.Fallback==nil{return fmt.Errorf("unsupported watch symbol %s",id)}
-		return h.Fallback.Watch(ctx, []string{id}, fn)
+		return h.quoteFallback().Watch(ctx, []string{id}, fn)
 	}
 	for ctx.Err() == nil {
 		state.reset()
@@ -1462,7 +1462,7 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 		if hubCapacityError(err){retryAt=time.Now().Add(30*time.Second)}
 		if h.Fallback!=nil{
 			fallback,cancel:=context.WithTimeout(ctx,30*time.Second)
-			_ = h.Fallback.Watch(fallback,[]string{id},func(t Ticker){if fallback.Err()==nil{fn(t)}})
+			_ = h.quoteFallback().Watch(fallback,[]string{id},func(t Ticker){if fallback.Err()==nil{fn(t)}})
 			cancel()
 		}
 		if ctx.Err()!=nil{return ctx.Err()}

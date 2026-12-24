@@ -34,6 +34,7 @@ type Eastmoney struct {
 	Tencent string
 	// Strict chart sessions never splice Tencent bars into Eastmoney.
 	chartNoTencent bool
+	hubQuoteTDXFirst bool
 	// MinuteHistory enables the public TDX servers for older A-share minutes.
 	// TDX overrides their address, including for local TCP tests.
 	MinuteHistory bool

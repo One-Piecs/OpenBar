@@ -547,6 +547,9 @@ func (e Eastmoney) Quotes(ctx context.Context, ids []string) ([]Ticker, error) {
 		}
 		return append(out, got...), nil
 	}
+	if e.hubQuoteTDXFirst && slices.ContainsFunc(ids, IsAShare) {
+		return e.hubFallbackQuotes(ctx, ids)
+	}
 	return orTencent(e,
 		func() ([]Ticker, error) { return e.eastQuotes(ctx, ids) },
 		func() ([]Ticker, error) { return e.tencentQuotes(ctx, ids) })
