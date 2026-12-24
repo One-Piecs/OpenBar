@@ -282,9 +282,9 @@ jobs:
           (
             cd work
             GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
-            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15
           )
-          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
+          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs" --intel
 
       - name: Package release assets and validate update manifests
         env:
@@ -293,6 +293,7 @@ jobs:
         run: |
           set -euo pipefail
           DARWIN_DIR="outputs/darwin-arm64"
+          INTEL_DIR="outputs/darwin-amd64"
           WIN_DIR="outputs/windows-amd64"
           RELEASE_DIR="outputs/release"
           rm -rf "$RELEASE_DIR"
@@ -314,6 +315,10 @@ jobs:
             MACOS_PKG="${RELEASE_DIR}/OpenBar-v${VERSION}-macos-arm64.zip"
           fi
 
+          INTEL_ZIP="${PWD}/${RELEASE_DIR}/OpenBar-v${VERSION}-macos-amd64.zip"
+          (cd "$INTEL_DIR" && zip -qry --symlinks "$INTEL_ZIP" OpenBar.app)
+          INTEL_TAR="${INTEL_DIR}/openbar-${VERSION}-darwin-amd64.tar.gz"
+          INTEL_MANIFEST="${INTEL_DIR}/update-darwin-amd64.json"
           WIN_EXE="${WIN_DIR}/OpenBar.exe"
           if [ ! -f "$WIN_EXE" ]; then
             echo "::error::Expected Windows executable not found: ${WIN_EXE}"
@@ -334,14 +339,14 @@ jobs:
           DARWIN_MANIFEST="${DARWIN_DIR}/update-darwin-arm64.json"
           WIN_MANIFEST="${WIN_DIR}/update-windows-amd64.json"
 
-          for req in "$DARWIN_TAR" "$WIN_TAR" "$DARWIN_MANIFEST" "$WIN_MANIFEST"; do
+          for req in "$DARWIN_TAR" "$INTEL_TAR" "$WIN_TAR" "$DARWIN_MANIFEST" "$INTEL_MANIFEST" "$WIN_MANIFEST"; do
             if [ ! -f "$req" ]; then
               echo "::error::Expected build artifact not found: ${req}"
               exit 1
             fi
           done
 
-          python3 - "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$DARWIN_MANIFEST" "$WIN_MANIFEST" <<'PY'
+          python3 - "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$DARWIN_MANIFEST" "$INTEL_MANIFEST" "$WIN_MANIFEST" <<'PY'
           import json, pathlib, sys
           version, repo, tag = sys.argv[1], sys.argv[2], sys.argv[3]
           expected_prefix = f"https://github.com/{repo}/releases/download/{tag}/"
@@ -361,7 +366,9 @@ jobs:
 
           ASSET_FILES=(
             "$MACOS_PKG"
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-macos-amd64.zip"
             "$DARWIN_TAR"
+            "$INTEL_TAR"
             "$WIN_ZIP"
             "$WIN_EXE"
             "$WIN_TAR"
@@ -369,7 +376,7 @@ jobs:
           if [ -f "${DARWIN_DIR}/install.sh" ]; then
             ASSET_FILES+=("${DARWIN_DIR}/install.sh")
           fi
-          for d in "${DARWIN_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+          for d in "${DARWIN_DIR}"/*.delta "${INTEL_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
             if [ -f "$d" ]; then
               ASSET_FILES+=("$d")
             fi
@@ -411,6 +418,7 @@ jobs:
           set -euo pipefail
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
           DARWIN_DIR="outputs/darwin-arm64"
+          INTEL_DIR="outputs/darwin-amd64"
           WIN_DIR="outputs/windows-amd64"
           RELEASE_DIR="outputs/release"
 
@@ -430,7 +438,9 @@ jobs:
 
           ASSET_FILES=(
             "$MACOS_PKG"
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-macos-amd64.zip"
             "${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
+            "${INTEL_DIR}/openbar-${VERSION}-darwin-amd64.tar.gz"
             "${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
             "${WIN_DIR}/OpenBar.exe"
             "${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
@@ -439,13 +449,14 @@ jobs:
           if [ -f "${DARWIN_DIR}/install.sh" ]; then
             ASSET_FILES+=("${DARWIN_DIR}/install.sh")
           fi
-          for d in "${DARWIN_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+          for d in "${DARWIN_DIR}"/*.delta "${INTEL_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
             if [ -f "$d" ]; then
               ASSET_FILES+=("$d")
             fi
           done
           MANIFEST_FILES=(
             "${DARWIN_DIR}/update-darwin-arm64.json"
+            "${INTEL_DIR}/update-darwin-amd64.json"
             "${WIN_DIR}/update-windows-amd64.json"
           )
 

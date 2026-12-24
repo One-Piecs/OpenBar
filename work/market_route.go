@@ -12,6 +12,12 @@ func (a *application) preferredMarketFeed(sym string, original market.Feed, char
 	if a.set.HubOff || !market.HubSupportsSymbol(sym) {
 		return original
 	}
+	// The Hub does not support backward adjustment. Use the configured
+	// A-share source when explicitly selected.
+	if market.IsAShare(sym) && a.east.AShareSource.Normalized() != market.AShareAuto ||
+		chart && market.IsEastmoney(sym) && a.set.Adjustment == market.AdjustmentBackward {
+		return original
+	}
 	lb := market.NewLongbridgeWithResolver(original, a.hubResolver)
 	if chart {
 		if market.IsUSStock(sym) {
@@ -21,7 +27,7 @@ func (a *application) preferredMarketFeed(sym string, original market.Feed, char
 			}
 		} else if market.IsEastmoney(sym) {
 			lb.Adjust = "forward"
-			if a.set.Unadjusted {
+			if a.set.Adjustment == market.AdjustmentNone {
 				lb.Adjust = "none"
 			}
 		}
@@ -64,7 +70,15 @@ func marketAnalysisAdjustment(a *application,symbol,interval string)string{
 	switch {
 	case market.IsUSStock(symbol) && a.set.HubOff:
 		return "split"
-	case market.IsUSStock(symbol), market.IsEastmoney(symbol):
+	case market.IsEastmoney(symbol):
+		switch a.priceAdjustment(symbol, interval) {
+		case market.AdjustmentNone:
+			return "none"
+		case market.AdjustmentBackward:
+			return "backward"
+		}
+		return "forward"
+	case market.IsUSStock(symbol):
 		return "forward"
 	default:
 		return "none"

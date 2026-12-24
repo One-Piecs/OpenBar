@@ -145,9 +145,10 @@ jobs:
       - name: Market boundary benchmark tool tests
         run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
 
-      - name: Build darwin/arm64, windows/amd64, linux/amd64, candleshim, tools
+      - name: Build darwin/arm64, darwin/amd64, windows/amd64, linux/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
+          (cd work && GOOS=darwin GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=linux GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
@@ -205,7 +206,7 @@ jobs:
           (
             cd work
             GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
-            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.11
+            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15
           )
           bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
 

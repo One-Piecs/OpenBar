@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	mygostyle "github.com/egoist/mygo/style"
@@ -154,7 +155,9 @@ func label(p *ui.Painter, x, y float32, sp ui.Span, a align) {
 	case alignEnd:
 		x -= w
 	}
-	if glyph, ok := chartGlyphStyles[sp.Style]; ok && len(sp.Text) > 0 && sp.Text[0] >= '0' && sp.Text[0] <= '9' {
+	// MyGo puts a plain number together from its characters' glyphs, but a
+	// colon's depends on both its neighbours: times take the system's shaping.
+	if glyph, ok := chartGlyphStyles[sp.Style]; ok && len(sp.Text) > 0 && sp.Text[0] >= '0' && sp.Text[0] <= '9' && !strings.Contains(sp.Text, ":") {
 		p.TextSpans(p.ShapeText(sp.Text, glyph, 0), []ui.Span{sp}, x, y-h/2, mygostyle.Palette.Text)
 		return
 	}
@@ -1343,14 +1346,19 @@ func (a *application) drawBars(p *ui.Painter, plot ui.Rect, k palette, bars []ma
 		for i := from; i <= to; i++ {
 			b := bars[i]
 			up := b.C >= b.O
-			body, edge := k.bodyDown, st.BorderDown.or(k.bodyDown)
+			body, edge, wick := k.bodyDown, st.BorderDown.or(k.bodyDown), st.WickDown.or(k.bodyDown)
 			if up {
-				body, edge = k.bodyUp, st.BorderUp.or(k.bodyUp)
+				body, edge, wick = k.bodyUp, st.BorderUp.or(k.bodyUp), st.WickUp.or(k.bodyUp)
 			}
 			xc := plot.X + v.x(i, plot.W, n)
 			left, right := snap(xc-v.spacing/2), snap(xc+v.spacing/2)
 			t, bt := snap(y(max(b.O, b.C))), snap(y(min(b.O, b.C)))
 			box := ui.Rect{X: left, Y: t, W: max(right-left, px), H: max(bt-t, px)}
+			if st.RenkoWicks {
+				cx := strokeCenter(mid(xc), stroke, px)
+				p.Line(cx, snap(y(b.H)), cx, box.Y, stroke, wick)
+				p.Line(cx, box.Y+box.H, cx, snap(y(b.L)), stroke, wick)
+			}
 			if st.Body {
 				p.Fill(box, body, 0)
 			}

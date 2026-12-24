@@ -9,13 +9,15 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.4`（`4cd2935`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.6`（`fc078f0`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.0.202612181842](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.0.202612181842)（`6e03b1c`） |
+| 上一版 Fork | [v0.20.4.202612222058](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.4.202612222058)（`ccf118f`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
-| 最后校准日期 | 2026-12-21 |
+| 最后校准日期 | 2026-12-24 |
 
 回放跨周期保留持仓与多仓位拖拽止盈止损、欧洲交易所、Twelve Data 与 Exness、自选 K 线本地缓存、自选「盘前/后」列、工具菜单品种新闻/财经日历/分享图表、系统钥匙串密钥存储与 Pine 兼容升级来自上游 v0.20.1。Fork 将长桥个股详情资讯独立到 `work/longbridge_news.go` 与上游品种新闻弹窗并存，缠论主图价位避让适配多仓位模拟标牌，Longbridge Hub `ChartFeed` 保留独立 seed/对账路径并支持回放跨周期续接。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.1)
+
+A 股使用自动数据源时保留 Longbridge 优先。显式选择东方财富、腾讯行情或通达信后，按选择路由 A 股。A 股和港股的后复权图表使用东方财富适配器，避免向 Hub v2.3.7 请求它不支持的口径。见 `work/ashare_source.go`、`work/market_route.go` 和 `work/kline_cache.go`。
 
 本次 Fork 增加 SQLite K 线持久缓存。`work/kline_sqlite.go` 提供 WAL 数据库、来源与口径隔离、verified/pending 状态、覆盖校验、旧 JSON 指纹迁移、统计和清理。普通 Feed、Longbridge ChartFeed seed、source epoch 历史分页及实际 Yahoo fallback provider 共用该持久层。forming bar 仍只在内存中更新，SQLite 关闭或故障时继续使用原有网络和 JSON 路径。缓存管理页显示 SQLite 诊断并提供全部清理确认。指标设置的线条粗细选择状态在点击后立即刷新，与主图样式保持一致（`work/indicator_view.go`）。关键接入位于 `work/kline_cache.go`、`work/market_feed.go`、`work/market_route.go`、`work/kline_cache_view.go`。
 
@@ -34,7 +36,7 @@
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.4
+upstream_version=v0.20.6
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
@@ -129,7 +131,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
   - GitHub Release 标题与对应 tag 完全一致。
   - Fork 正式版统一从 `release/fork` 打版本标签并发布。功能和修复先汇入该分支，`main` 用于同步上游。
   - `tools/release.sh` 在发版预检和打标签前校验当前分支，生成四段版本号并同步推送分支和标签。开发分支可用 `--build-only` 生成本地产物。`tools/release.go` 的发布命令仅用于上游流程。
-  - `.github/workflows/release.yml` 校验手动发布分支和标签的提交归属，并构建签名 macOS（`darwin/arm64`）及 Windows（`windows/amd64`）产物、校验更新清单。
+  - `.github/workflows/release.yml` 校验手动发布分支和标签的提交归属，并构建签名 macOS（`darwin/arm64`、`darwin/amd64`）及 Windows（`windows/amd64`）产物、校验更新清单。
 - **第三方许可证收集**：`tools/licenses.go` 对缺失独立许可证文件的 `github.com/longbridge/*` 子模块复用 `openapi-go` 许可证，并同步 `licenses/` 打包资源。
 - **文档同步**：`README.md` 与 `README.zh-CN.md` 补充 Longbridge Hub、美股夜盘与缠论结构说明；`.github/PULL_REQUEST_TEMPLATE.md` 仅 1 处行尾空白差异。
 

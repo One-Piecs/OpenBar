@@ -11,7 +11,7 @@
 //
 //	openbar-release changelog 0.12.14
 //	openbar-release bump 0.12.14
-//	openbar-release build -platform darwin/arm64,windows/amd64,linux/amd64
+//	openbar-release build -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
 //	openbar-release upload -publish
 //	openbar-release cut 0.12.14 -mode local   # build & publish locally (~25-35s)
 //	openbar-release cut 0.12.14 -mode tag     # push tag for GitHub Actions (~2s local)
@@ -23,6 +23,7 @@ import (
 	"cmp"
 	"compress/flate"
 	"context"
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -43,7 +44,7 @@ import (
 )
 
 const (
-	mygoCLIVersion   = "v1.0.0-beta.11"
+	mygoCLIVersion   = "v1.0.0-beta.15"
 	winresVersion    = "v0.3.3"
 	defaultKeyRel    = "Library/Application Support/mygo/update-keys/Candle/mygo-update.key"
 	defaultRepo      = "margbug01/OpenBar"
@@ -386,7 +387,7 @@ func regenWinRes(ver string) error {
 // Release assets into <out>/release/.
 func cmdBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
-	platformsFlag := fs.String("platform", defaultPlatforms, "comma-separated platforms (darwin/arm64,windows/amd64,linux/amd64)")
+	platformsFlag := fs.String("platform", defaultPlatforms, "comma-separated platforms (darwin/arm64,darwin/amd64,windows/amd64,linux/amd64)")
 	outFlag := fs.String("out", "outputs", "output base directory")
 	keyFlag := fs.String("key", "", "path to mygo-update.key (falls back to MYGO_UPDATER_PRIVATE_KEY or default macOS key path)")
 	allowUnsigned := fs.Bool("allow-unsigned", false, "allow building without updater signing key (for PR previews)")
@@ -453,9 +454,11 @@ func cmdBuild(args []string) error {
 		fmt.Printf("  built candleshim in %s\n", time.Since(ts).Round(time.Millisecond))
 	}
 
+	// An older mygo writes other bundles: v0.11.1's say they open on macOS 12.
 	mygoBin := findTool("mygo")
-	if mygoBin == "" {
-		fmt.Printf("  tip: run 'go run tools/release.go setup' once to pre-install mygo and save ~5s per build\n")
+	if info, err := buildinfo.ReadFile(mygoBin); err != nil || info.Main.Version != mygoCLIVersion {
+		mygoBin = ""
+		fmt.Printf("  tip: run 'go run tools/release.go setup' once to pre-install mygo %s and save ~5s per build\n", mygoCLIVersion)
 	}
 
 	// Build each platform concurrently into its own isolated output dir so
@@ -510,7 +513,9 @@ func cmdBuild(args []string) error {
 			defer stageWg.Done()
 			switch r.target {
 			case "darwin/arm64":
-				stageErrs[i] = stageDarwin(r.dir, stageDir, ver)
+				stageErrs[i] = stageDarwin(r.dir, stageDir, ver, "arm64")
+			case "darwin/amd64":
+				stageErrs[i] = stageDarwin(r.dir, stageDir, ver, "amd64")
 			case "windows/amd64":
 				stageErrs[i] = stageWindows(r.dir, stageDir, ver)
 			case "linux/amd64":
@@ -547,7 +552,7 @@ func cmdBuild(args []string) error {
 	return nil
 }
 
-func stageDarwin(srcDir, stageDir, ver string) error {
+func stageDarwin(srcDir, stageDir, ver, arch string) error {
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
 		return err
@@ -560,7 +565,7 @@ func stageDarwin(srcDir, stageDir, ver string) error {
 		src := filepath.Join(srcDir, name)
 		switch {
 		case strings.HasSuffix(name, ".dmg"):
-			dst := filepath.Join(stageDir, fmt.Sprintf("OpenBar-v%s-macos-arm64.dmg", ver))
+			dst := filepath.Join(stageDir, fmt.Sprintf("OpenBar-v%s-macos-%s.dmg", ver, arch))
 			if err := copyFile(src, dst); err != nil {
 				return err
 			}

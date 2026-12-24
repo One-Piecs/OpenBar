@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+- 同步上游 v0.20.5 至 v0.20.6，新增 Gate 行情、MT5 只读行情接入、布加勒斯特市场和 A 股数据源与复权设置。
+- 新增 Pine 本地接口（写入需显式开启）、策略参数 CSV 导入导出、回测 Excel 参数表及砖形图影线。
+- 升级至 MyGo beta.15，适配 Fork 的 Longbridge 行情、缓存与图表。正式发布增加 Intel Mac 安装包。
+
 ## 0.20.4.202612222058 (基于上游 v0.20.4)
 
 - `MA System` 新增「标记显示」设置项（默认「候选信号」，可选「仅实际发单」），并将离场标记替换为明确的 `SL`、`TP`、`Exit` 文字标签。

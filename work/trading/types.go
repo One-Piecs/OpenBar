@@ -383,10 +383,17 @@ func (c *Client) validateSymbol(symbol string) error {
 			return errors.New("Use a Kraken Futures symbol such as PF_XBTUSD")
 		}
 	case Gate:
-		// Gate native symbols use BTC_USDT; internal normalized symbols use BTCUSDT.
+		// Gate native symbols use BTC_USDT / ETH_BTC; internal normalized
+		// symbols use BTCUSDT. Perpetuals settle in USDT only.
 		native := strings.Replace(symbol, "_", "", 1)
-		if !strings.HasSuffix(native, "USDT") || strings.Count(native, "USDT") != 1 {
-			return errors.New("Use a Gate symbol such as BTC_USDT; perpetuals must settle in USDT")
+		if c.cfg.Market == Perpetual || !strings.Contains(symbol, "_") {
+			if !strings.HasSuffix(native, "USDT") || strings.Count(native, "USDT") != 1 {
+				return errors.New("Use a Gate symbol such as BTC_USDT; perpetuals must settle in USDT")
+			}
+			return nil
+		}
+		if base, quote, ok := strings.Cut(symbol, "_"); !ok || base == "" || quote == "" || strings.Contains(quote, "_") {
+			return errors.New("Use a Gate symbol such as BTC_USDT or ETH_BTC")
 		}
 	case Hyperliquid:
 		if c.cfg.Market == Spot {

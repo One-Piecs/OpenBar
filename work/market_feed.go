@@ -245,7 +245,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						a.seedIndicatorAlerts(sym, iv, liveBars)
 						return
 					}
-					if a.quotes[sym].ExchangeTime == 0 {
+					if a.quotes[sym].ExchangeTime == 0 && a.barPricesAreQuotes(sym, iv) {
 						a.onPrice(sym, bar.C)
 					}
 					a.checkIndicatorAlerts(sym, iv, liveBars, closed)

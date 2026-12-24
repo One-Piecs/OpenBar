@@ -624,13 +624,8 @@ func drawLines(cv canvas, ind *indicator, s *series) {
 		if x1 < x0 {                         // left and right are on the screen
 			left, right = right, left
 		}
-		if right {
-			x1, y1 = far(x0, y0, x1, y1)
-		}
-		if left {
-			x0, y0 = far(x1, y1, x0, y0)
-		}
 		if left || right { // kept to the pane, so that it is drawn in a few pieces
+			x0, y0, x1, y1 = runOn(r, x0, y0, x1, y1, left, right)
 			if t0, t1 := clipSeg(x0, y0, x1, y1, r.X-4, r.Y-4, r.X+r.W+4, r.Y+r.H+4); t1 > t0 {
 				dx, dy := x1-x0, y1-y0
 				x0, y0, x1, y1 = x0+dx*t0, y0+dy*t0, x0+dx*t1, y0+dy*t1

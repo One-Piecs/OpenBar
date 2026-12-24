@@ -23,7 +23,7 @@ import (
 	"strings"
 )
 
-var targets = []string{"darwin/arm64", "windows/amd64"}
+var targets = []string{"darwin/arm64", "darwin/amd64", "windows/amd64"}
 
 type module struct {
 	path, version, dir string
@@ -101,7 +101,7 @@ func main() {
 		only := ""
 		if len(m.targets) < len(targets) {
 			for t := range m.targets {
-				only = "（只在 " + map[string]string{"darwin/arm64": "macOS", "windows/amd64": "Windows"}[t] + " 版里）"
+				only = "（只在 " + map[string]string{"darwin/arm64": "macOS", "darwin/amd64": "macOS", "windows/amd64": "Windows"}[t] + " 版里）"
 			}
 		}
 		fmt.Fprintf(&list, "%-32s %-10s %s/%s\n", m.path, m.version, m.path, only)

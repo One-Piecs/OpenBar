@@ -798,7 +798,7 @@ func (a *application) autoRunBars(cl *cell) []market.Bar {
 	case "heikin":
 		return heikinAshiBars(bars)
 	case "renko":
-		bricks, _ := renkoBars(bars, a.set.Chart.RenkoBox)
+		bricks, _ := renkoBars(bars, a.set.Chart.RenkoBox, a.set.Chart.RenkoWicks)
 		return bricks
 	default:
 		return bars

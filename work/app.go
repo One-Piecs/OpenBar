@@ -182,6 +182,14 @@ type application struct {
 	bqLoading     bool
 	bqFailed      time.Time // when the list last did not come
 	bqFetch       func(context.Context) ([]byte, error)
+
+	// mt5List are the symbols of the MetaTrader 5 terminal, read through its
+	// bridge: see mt5_feed.go.
+	mt5List    []market.Instrument
+	mt5ByID    map[string]int
+	mt5Loading bool
+	mt5Err     string // why the last load did not come
+
 	// The search's instrument lists, cached on disk so it works before they
 	// come. The fetchers are fields so it can be tested without a network.
 	allFetch, perpFetch, othersFetch func(context.Context) ([]market.Ticker, error)
@@ -298,6 +306,8 @@ type application struct {
 	before            style
 	oandaBefore       oandaSettings // the OANDA account as the settings opened, for 取消
 	beforeTq          [2]string
+	ashareBefore      market.AShareSource
+	aiScriptsBefore   bool
 	twelveBefore      twelveSettings // the Twelve Data account as the settings opened, for 取消
 	twelveCheck       twelveCheck
 	beforeAPI         bool
@@ -417,11 +427,14 @@ type application struct {
 	saveImage     func(name string, png []byte) (string, error)
 	openExternal  func(url string) error
 	saveCSV       func(name string, data []byte) (string, error)
+	openCSV       func() ([]byte, error) // a strategy's inputs to load, nil for none
 	saveXLSX      func(name string, data []byte) (string, error)
 	syncer        syncer
 }
 
 func newApplication(set settings, file string, bin market.Binance, post func(func())) *application {
+	set.AShareSource = set.AShareSource.Normalized()
+	set.Adjustment = set.Adjustment.Normalized()
 	set.Tabs = tabsOf(set) // settings from before the tabs have the one chart area
 	tq := &market.TqSdk{HTTP: bin.HTTP}
 	tq.SetLogin(set.TqUser, set.TqPass)
@@ -431,7 +444,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	}
 	embeddedHub := market.NewEmbeddedLongbridgeHub(oauthPath, set.HubRegion, "zh-CN")
 	a := &application{
-		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP}, tv: market.TVScan{HTTP: bin.HTTP},
+		bin: bin, yahoo: market.NewYahoo(bin.HTTP), east: market.Eastmoney{HTTP: bin.HTTP, AShareSource: set.AShareSource, Adjustment: set.Adjustment}, tv: market.TVScan{HTTP: bin.HTTP},
 		oanda:  market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:     market.Biquote{HTTP: bin.HTTP},
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
@@ -475,13 +488,17 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		saveImage:      func(string, []byte) (string, error) { return "", nil },
 		openExternal:   func(string) error { return nil },
 		saveCSV:        func(string, []byte) (string, error) { return "", nil },
+		openCSV:        func() ([]byte, error) { return nil, nil },
 		saveXLSX:       func(string, []byte) (string, error) { return "", nil },
-		icons:          newIcons("", bin.Icons, bin.Icon),
-		lang:           ownLanguage(),
+		icons: newIcons("", func(ctx context.Context, kept map[string]string) (map[string]string, error) {
+			return market.CoinIcons(ctx, bin.HTTP, kept)
+		}, bin.Icon),
+		lang: ownLanguage(),
 	}
 	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
 	// Read the clients at call time: tests and proxies can replace them after
 	// the application is built.
+	a.icons.gate = market.Gate{HTTP: bin.HTTP}.Info
 	a.allFetch = func(ctx context.Context) ([]market.Ticker, error) { return a.bin.Tickers(ctx) }
 	a.oandaFetch = func(ctx context.Context) ([]byte, error) { return market.OandaList(ctx, bin.HTTP, a.oanda) }
 	a.perpFetch = func(ctx context.Context) ([]market.Ticker, error) {
@@ -779,6 +796,8 @@ func (a *application) current() settings {
 	s := a.set
 	if a.editing {
 		s.Chart = a.before
+		s.AShareSource = a.ashareBefore
+		s.AIScripts = a.aiScriptsBefore
 	}
 	if a.indEditing {
 		s.Charts = slices.Clone(s.Charts)
@@ -1314,7 +1333,7 @@ func (a *application) foundFor(query string) *foundCache {
 	if !f.done || f.q != q || f.gen != a.searchGen || !slices.Equal(f.watch, watch) {
 		pairs := slices.Concat(a.all, a.perps, a.others)
 		if q == "" {
-			hits := browseHits(pairs, watch, a.oandaList, a.bqList, a.exnessList)
+			hits := browseHits(pairs, watch, a.oandaList, a.bqList, a.exnessList, a.mt5List)
 			*f = foundCache{done: true, gen: a.searchGen, watch: slices.Clone(watch), hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 			return f
 		}
@@ -1329,7 +1348,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.nse.list, a.psx.list, a.moex.list, a.saudi.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1834,6 +1853,8 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 		return a.bq
 	case market.IsExness(sym):
 		return a.exnessFeed()
+	case market.IsMT5(sym):
+		return a.mt5Feed()
 	case market.IsPSX(sym):
 		return a.dps
 	case market.IsMOEX(sym):
@@ -1875,7 +1896,7 @@ func (a *application) barFeed(sym string) market.Feed {
 	if a.cell == nil {
 		return f
 	}
-	if _, isChartFeed := f.(market.ChartFeed); !isChartFeed && a.icons.dir != "" {
+	if _, isChartFeed := f.(market.ChartFeed); !isChartFeed && a.icons.dir != "" && !market.IsMT5(sym) {
 		a.syncKlinePolicy()
 		a.klines.setLimitMB(a.set.KlineCacheMB)
 		source, kind, profile := a.klineProfile(sym)
@@ -1897,7 +1918,7 @@ func (a *application) barFeedOf(sym string) market.Feed {
 		original = y
 	case market.IsEastmoney(sym):
 		e := a.east
-		e.Raw = a.set.Unadjusted
+		e.Adjustment = a.set.Adjustment
 		original = e
 	default:
 		original = a.originalFeedOf(sym)
@@ -1936,6 +1957,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "biquote"
 		case market.IsExness(n):
 			return "exness"
+		case market.IsMT5(n):
+			return "mt5"
 		case market.IsPSX(n):
 			return "psx"
 		case market.IsMOEX(n):
@@ -1957,7 +1980,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness", "psx", "moex", "tadawul") {
+	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -2246,6 +2269,9 @@ func (a *application) names(sym string) (base, quote string) {
 	if code, ok := strings.CutPrefix(sym, "EXNESS:"); ok { // the account's own code: XAUUSD, XAUUSDm
 		return code, ""
 	}
+	if code, ok := strings.CutPrefix(sym, "MT5:"); ok { // the terminal's own code: EURUSD.a, #AAPL
+		return code, ""
+	}
 	return splitPair(market.Code(sym)) // a perpetual: as its pair
 }
 
@@ -2291,6 +2317,9 @@ func (a *application) tick(sym string) float64 {
 	if i, ok := a.exnessByID[sym]; ok && a.exnessList[i].Tick > 0 {
 		return a.exnessList[i].Tick
 	}
+	if i, ok := a.mt5ByID[sym]; ok && a.mt5List[i].Tick > 0 {
+		return a.mt5List[i].Tick
+	}
 	if i, ok := a.bqByID[sym]; ok && a.bqList[i].Tick > 0 {
 		return a.bqList[i].Tick // the search knows its markets' steps before they are opened
 	}
@@ -2311,6 +2340,16 @@ func (a *application) after(sym string) string {
 			return " " + s.Desc
 		}
 		return ""
+	}
+	if market.IsMT5(sym) { // what the broker calls it: "Euro vs US Dollar"
+		desc := a.infos[sym].Desc
+		if i, ok := a.mt5ByID[sym]; ok && desc == "" {
+			desc = a.mt5List[i].Name
+		}
+		if desc == "" || market.MT5Name(desc) == sym { // Deriv's "Volatility 75 Index" is described as itself
+			return ""
+		}
+		return " " + desc
 	}
 	if market.IsOanda(sym) { // what it is, as OANDA names it: "Gold/USD"
 		if s, ok := a.infos[sym]; ok && s.Desc != "" {
@@ -2386,10 +2425,24 @@ func daySession(sym string) (market.Instrument, bool) {
 }
 
 // perpKind is what a perpetual is: 永续, or for one on a stock or gold,
-// 股票永续 or 商品永续.
+// 股票永续 or 商品永续. A Gate perpetual's symbol info is not in yet in the
+// search: Gate's contract kinds say it then.
 func (a *application) perpKind(sym string) string {
 	if s := a.infos[sym]; s.Desc != "" {
 		return lang.T(s.Desc)
+	}
+	if ex, ok := market.ExchangeOf(sym); ok && ex.Name == "Gate" && market.IsPerp(sym) {
+		base, _ := a.names(sym)
+		if a.icons.gateInfo == nil {
+			a.loadGate()
+		} else {
+			switch a.icons.gateInfo.Perps[iconCoin(base)] {
+			case "stocks":
+				return lang.T("股票永续")
+			case "metals", "commodities":
+				return lang.T("商品永续")
+			}
+		}
 	}
 	return lang.T("永续")
 }
@@ -2402,6 +2455,9 @@ func (a *application) venue(sym string) string {
 	}
 	if market.IsExness(sym) {
 		return "Exness"
+	}
+	if market.IsMT5(sym) {
+		return "MT5"
 	}
 	if market.IsBiquote(sym) {
 		return "Biquote"
@@ -2439,6 +2495,9 @@ func exchangeTag(sym string) string {
 	}
 	if market.IsExness(sym) {
 		return "Exness"
+	}
+	if market.IsMT5(sym) {
+		return "MT5"
 	}
 	if market.IsBiquote(sym) {
 		return "Biquote"

@@ -368,8 +368,14 @@ func (a *application) toolbarLeft(t *ui.Theme, k palette) {
 			return a.set.FuturesRTH
 		}).Get, func(bool) { a.sessionButtons(t, k) })
 		divider(k)
-	} else if in, _ := market.InstrumentOf(a.symbol); market.IsEastmoney(a.symbol) && !in.Index { // 前复权 or 不复权
-		ui.DynamicOn(modelValue(a, func() bool { return a.set.Unadjusted }).Get, func(bool) { a.adjustButtons(t, k) })
+	} else if market.IsEastmoney(a.symbol) {
+		type priceSettings struct {
+			source     market.AShareSource
+			adjustment market.PriceAdjustment
+		}
+		ui.DynamicOn(modelValue(a, func() priceSettings {
+			return priceSettings{a.east.AShareSource, a.set.Adjustment}
+		}).Get, func(priceSettings) { a.priceControls() })
 		divider(k)
 	}
 	a.indicatorsButton(t, k)
@@ -418,7 +424,7 @@ func (a *application) zoomShortcuts() {
 func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 	q, hasQ := a.quotes[a.symbol]
 	last, ok = q.Last, hasQ
-	if bars := a.live(); len(bars) > 0 && (!hasQ || a.fresherThanQuote(bars[len(bars)-1])) {
+	if bars := a.live(); len(bars) > 0 && a.barPricesAreQuotes(a.symbol, a.interval) && (!hasQ || a.fresherThanQuote(bars[len(bars)-1])) {
 		last, ok = bars[len(bars)-1].C, true
 	}
 	chg, moved = a.change(a.symbol, q)
@@ -439,7 +445,7 @@ func (a *application) lastPrice() (last, from, chg float64, ok, moved bool) {
 // its day at 317.18), and its pre-market's and after-hours' bars are not
 // its regular price.
 func (a *application) fresherThanQuote(b market.Bar) bool {
-	if a.rth() || a.quotes[a.symbol].ExchangeTime > 0 {
+	if !a.barPricesAreQuotes(a.symbol, a.interval) || a.rth() || a.quotes[a.symbol].ExchangeTime > 0 {
 		return false
 	}
 	if !market.IsUSStock(a.symbol) {
@@ -526,22 +532,6 @@ func (a *application) sessionButtons(t *ui.Theme, k palette) {
 		}
 		a.save()
 		a.reopen(hasSessions)
-	})
-}
-
-// adjustButtons choose how an A share's or a Hong Kong stock's days, weeks
-// and months are priced: adjusted for dividends and splits from the newest
-// back (前复权), as Chinese apps show them, or as traded. Minutes are as
-// traded either way, and an index is never adjusted.
-func (a *application) adjustButtons(t *ui.Theme, k palette) {
-	opts := [2]pairOption{
-		{lang.T("前复权"), lang.T("前复权：按分红送转从最新一根往前调整日线、周线和月线，国内行情软件默认如此"), false},
-		{lang.T("不复权"), lang.T("不复权：日线、周线和月线是当时实际成交的价格"), true},
-	}
-	a.pairButtons(t, k, a.set.Unadjusted, opts, a.intervalMs() < 86_400_000, lang.T("分钟和小时 K 线本来就不复权，两种都一样"), func() {
-		a.set.Unadjusted = !a.set.Unadjusted
-		a.save()
-		a.reopen(market.IsEastmoney)
 	})
 }
 
@@ -830,7 +820,13 @@ func (a *application) chart(t *ui.Theme, k palette) {
 			a.publishUI()
 		}
 	}
-	box.Style(mygostyle.Cursor(cursorShape)).OnHover(func(in bool) { over = in; refreshPointer() }).OnPointerMove(func(x, y float32) {
+	box.Style(mygostyle.Cursor(cursorShape)).OnHover(func(in bool) {
+		over = in
+		if in {
+			cl.legendRow = ""
+		}
+		refreshPointer()
+	}).OnPointerMove(func(x, y float32) {
 		r := box.Bounds()
 		hx, hy, over = x, y, x >= 0 && y >= 0 && x < r.W && y < r.H
 		a.on(cl, func() {
@@ -1754,6 +1750,10 @@ func (a *application) results(t *ui.Theme, k palette) {
 	}
 	f := a.filter(q)
 	groups := a.searchGroups(f)
+	mt5 := f.exchange == "MT5" && (a.mt5Err != "" || a.mt5List == nil)
+	if mt5 {
+		a.mt5Note(t)
+	}
 	if f != a.searchShown {
 		a.searchShown, a.searchIdx, a.searchReveal = f, 0, true
 	}
@@ -1774,6 +1774,7 @@ func (a *application) results(t *ui.Theme, k palette) {
 	a.qb.selected = ui.NewSignal(selected)
 	if len(shown) == 0 {
 		switch {
+		case mt5:
 		case q == "":
 			note(lang.T("没有可浏览的品种"))
 		case a.allState < 2 || a.perpState < 2 && a.perpState != 0 || a.usAsking == q || a.zhAsking == q:

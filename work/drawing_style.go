@@ -356,7 +356,11 @@ func dashOf(style int, w float32) (on, off float32) {
 // clipSeg is the part of the segment from x0, y0 to x1, y1 inside the box
 // l, t, r, b, as fractions of it (Liang–Barsky); t1 <= t0 for none.
 func clipSeg(x0, y0, x1, y1, l, t, r, b float32) (float32, float32) {
-	t0, t1 := float32(0), float32(1)
+	return clipLine(x0, y0, x1, y1, l, t, r, b, 0, 1)
+}
+
+// clipLine is clipSeg for the part of the segment's line from t0 to t1.
+func clipLine(x0, y0, x1, y1, l, t, r, b, t0, t1 float32) (float32, float32) {
 	dx, dy := x1-x0, y1-y0
 	for _, e := range [][2]float32{{-dx, x0 - l}, {dx, r - x0}, {-dy, y0 - t}, {dy, b - y0}} {
 		p, q := e[0], e[1]
@@ -376,19 +380,36 @@ func clipSeg(x0, y0, x1, y1, l, t, r, b float32) (float32, float32) {
 	return t0, t1
 }
 
-// extended is the segment from x0, y0 to x1, y1 run on as d extends.
-func extended(d *drawing, x0, y0, x1, y1 float32) (float32, float32, float32, float32) {
+// runOn is the segment from x0, y0 to x1, y1 run on past its start, its end
+// or both to just outside box, and no farther: the rasterizer drops a line
+// that goes on and on. An end already past the box stays where it is.
+func runOn(box ui.Rect, x0, y0, x1, y1 float32, start, end bool) (float32, float32, float32, float32) {
+	inf := float32(math.Inf(1))
+	t0, t1 := clipLine(x0, y0, x1, y1, box.X-4, box.Y-4, box.X+box.W+4, box.Y+box.H+4, -inf, inf)
+	if x0 == x1 && y0 == y1 || t1 <= t0 {
+		return x0, y0, x1, y1
+	}
+	dx, dy := x1-x0, y1-y0
+	ax, ay, bx, by := x0, y0, x1, y1
+	if start && t0 < 0 {
+		ax, ay = x0+dx*t0, y0+dy*t0
+	}
+	if end && t1 > 1 {
+		bx, by = x0+dx*t1, y0+dy*t1
+	}
+	return ax, ay, bx, by
+}
+
+// extended is the segment from x0, y0 to x1, y1 run on through plot as d
+// extends. Lines beside it, lo to hi below, run as far as they show too.
+func extended(d *drawing, plot ui.Rect, lo, hi, x0, y0, x1, y1 float32) (float32, float32, float32, float32) {
 	l, r := extends(d)
 	if x1 < x0 { // left and right are on the screen
 		l, r = r, l
 	}
-	if r {
-		x1, y1 = far(x0, y0, x1, y1)
-	}
-	if l {
-		x0, y0 = far(x1, y1, x0, y0)
-	}
-	return x0, y0, x1, y1
+	lo, hi = min(lo, 0), max(hi, 0)
+	plot.Y, plot.H = plot.Y-hi, plot.H+hi-lo
+	return runOn(plot, x0, y0, x1, y1, l, r)
 }
 
 // strokeBox draws the edges of r in d's line.

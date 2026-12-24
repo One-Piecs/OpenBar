@@ -19,6 +19,7 @@ type style struct {
 	// 商品
 	Type                                   string  // "" candles, "hollow", "heikin", "renko", "bars", "line", "area", "baseline", "footprint"
 	RenkoBox                               float64 `json:",omitempty"` // Renko brick size; 0 for automatic ATR(14)
+	RenkoWicks                             bool    `json:",omitempty"` // Renko bricks show how far the price went the other way
 	Up, Down                               hexColor
 	Body, Borders, Wick                    bool
 	BorderUp, BorderDown, WickUp, WickDown hexColor // unset, the body's

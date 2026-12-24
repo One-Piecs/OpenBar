@@ -174,6 +174,18 @@ func inputFn(kind string) *bfn {
 		}
 		switch k {
 		case "fixed", "fixedNum":
+			switch {
+			case k == "fixed" && def.k == kStr:
+				c.s.fixed = append(c.s.fixed, fixedInput{in: in, at: len(c.s.Inputs), text: def.s})
+			case k == "fixedNum" && def.k == kFloat:
+				c.s.fixed = append(c.s.fixed, fixedInput{in: in, at: len(c.s.Inputs), text: func(m *Machine) string {
+					v := def.f(m)
+					if math.IsNaN(v) {
+						return "na"
+					}
+					return time.UnixMilli(int64(v)).In(m.env.Loc).Format("2006-01-02 15:04 MST")
+				}})
+			}
 			if def.konst {
 				if def.k == kStr {
 					return strX(def.ks), nil

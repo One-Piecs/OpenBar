@@ -1159,8 +1159,6 @@ func (c *compiler) name(t token, sc *scope) (cx, error) {
 		switch t.text {
 		case "last_bar_index", "last_bar_time":
 			c.s.globalTail = true
-		case "timenow":
-			c.s.wallClock = true
 		case "barstate.islastconfirmedhistory":
 			c.s.lastHistory = true
 		}

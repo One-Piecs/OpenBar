@@ -242,6 +242,9 @@ func (a *application) alertMessage(al priceAlert, msg string, close float64, bar
 
 // exchangeName is where sym trades: Binance, Bybit, Cboe.
 func exchangeName(sym string) string {
+	if tag := exchangeTag(sym); tag != "" {
+		return tag
+	}
 	if ex, ok := market.ExchangeOf(sym); ok {
 		return ex.Name
 	}

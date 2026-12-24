@@ -81,6 +81,7 @@ func machineOwn(s, from settings) settings {
 	s.HubEmbeddedOff, s.HubRegion = from.HubEmbeddedOff, from.HubRegion
 	s.TwelveData.Key = from.TwelveData.Key
 	s.LocalAPI, s.LocalAPIPort = from.LocalAPI, from.LocalAPIPort
+	s.LocalAPIKey, s.AIScripts = from.LocalAPIKey, from.AIScripts
 	s.SyncDir, s.SyncAt = from.SyncDir, from.SyncAt
 	s.TradeNotify.Webhook = from.TradeNotify.Webhook
 	s.AutoTrade.SignalWebhook = from.AutoTrade.SignalWebhook

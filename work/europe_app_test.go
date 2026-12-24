@@ -121,3 +121,76 @@ func TestSearchAsksYahooForEurope(t *testing.T) {
 		t.Fatalf("Zalando's ticker %q", in.Ticker)
 	}
 }
+
+// Bucharest's shares and its BET index come from Yahoo as BVB:TLV and BVB:BET
+// (TLV.RO, ^BET.RO); the search finds them by code, Yahoo ticker, name and
+// index code; they go under 欧股; the legend and status show their exchange,
+// RON and 15 minutes, in Chinese and in English, and their days open at
+// 10:00 in Bucharest.
+func TestBucharestStockExchange(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	a := testApp()
+	for q, want := range map[string]string{
+		"tlv": "BVB:TLV", "TLV.RO": "BVB:TLV", "tlv.ro": "BVB:TLV",
+		"banca transilvania": "BVB:TLV", "hidroelectrica": "BVB:H2O",
+		"teraplast": "BVB:TRP", "transelectrica": "BVB:TEL", "vrancart": "BVB:VNC",
+		"BET": "BVB:BET", "BET.RO": "BVB:BET", "^BET.RO": "BVB:BET",
+	} {
+		if hits := a.findings(q, 5); len(hits) == 0 || hits[0].Symbol != want {
+			t.Errorf("%s: %v, want %s first", q, hits, want)
+		}
+	}
+	if sectionOf("BVB:TLV") != "eu" || sectionOf("BVB:BET") != "eu" {
+		t.Fatalf("sections: %s %s", sectionOf("BVB:TLV"), sectionOf("BVB:BET"))
+	}
+	if _, ok := a.feedOf("BVB:TLV").(market.Yahoo); !ok {
+		t.Fatal("TLV not from Yahoo")
+	}
+	if got := a.venue("BVB:TLV"); got != "布加勒斯特证券交易所 · RON · 晚 15 分钟" {
+		t.Fatalf("TLV venue %q", got)
+	}
+	if in, ok := market.InstrumentOf("BVB:BET"); !ok || in.Ticker != "^BET.RO" || !in.Index || in.Name != "布加勒斯特 BET 指数" {
+		t.Fatalf("BET: %+v %v", in, ok)
+	}
+	lang.Set("en")
+	if got := a.venue("BVB:TLV"); got != "Bucharest Stock Exchange · RON · 15 min late" {
+		t.Fatalf("in English: %q", got)
+	}
+	for _, c := range []struct {
+		lang string
+		want []string
+	}{
+		{"", []string{"  ·  1小时  ·  布加勒斯特证券交易所 · RON · 晚 15 分钟", "延迟 15 分钟", "欧股", " Banca Transilvania"}},
+		{"en", []string{"  ·  1h  ·  Bucharest Stock Exchange · RON · 15 min late", "Delayed 15m", "Europe", " Banca Transilvania"}},
+	} {
+		lang.Set(c.lang)
+		a := yahooApp("BVB:TLV", "1h", 3_600_000)
+		a.set.Watch = []string{"BVB:TLV", "BVB:BET"}
+		for i, s := range a.set.Watch {
+			a.quotes[s] = market.Ticker{Symbol: s, Open: 30, Last: 31 + float64(i)}
+		}
+		tt := newTester(a, true)
+		for _, want := range c.want {
+			if !tt.HasText(want) {
+				t.Errorf("%q: no %q", c.lang, want)
+			}
+		}
+		if tt.HasText("实时") {
+			t.Fatalf("%q: a 15-minute-late share said to be live", c.lang)
+		}
+		if c.lang == "en" {
+			for _, s := range tt.Texts() {
+				if han(s) {
+					t.Errorf("Chinese in English: %q", s)
+				}
+			}
+		}
+	}
+	lang.Set("")
+	a = yahooApp("BVB:TLV", "1h", 3_600_000)
+	bucharest, _ := time.LoadLocation("Europe/Bucharest")
+	day := time.Date(2026, 7, 14, 15, 0, 0, 0, bucharest)
+	if got := a.dayOf()(day.UnixMilli()); got != time.Date(2026, 7, 14, 10, 0, 0, 0, bucharest).UnixMilli() {
+		t.Fatalf("Bucharest's day begins at %s", time.UnixMilli(got).In(bucharest))
+	}
+}

@@ -16,7 +16,7 @@ func TestTransformedBarsKeepMarketSessions(t *testing.T) {
 	if ha[0].Session != "Pre" || ha[1].Session != "Regular" {
 		t.Fatalf("Heikin Ashi lost sessions: %+v", ha)
 	}
-	bricks, _ := renkoBars(bars, 1)
+	bricks, _ := renkoBars(bars, 1, false)
 	for _, brick := range bricks {
 		if brick.Session != "Regular" {
 			t.Fatalf("Renko brick lost its source session: %+v", brick)

@@ -23,7 +23,7 @@ import (
 // 取消, Escape or a click beside the dialog puts it back as it was.
 
 var (
-	gearIcon  = svg("<path d='M13.5 5H8M8 11H2.5'/><circle cx='5' cy='5' r='2.2'/><circle cx='11' cy='11' r='2.2'/>")
+	gearIcon  = svg("<path d='M4.5 1.938h7L15 8l-3.5 6.062h-7L1 8z'/><circle cx='8' cy='8' r='2.5'/>")
 	lookIcon  = svg("<circle cx='8' cy='8' r='5.5'/><path d='M8 2.5a5.5 5.5 0 0 1 0 11z' fill='currentColor'/>")
 	scaleIcon = svg("<path d='M2.5 2v11.5H14'/><path d='m5 10 3-3 2 2 3.5-4.5'/>")
 	chartIcon = svg("<rect x='2.5' y='2.5' width='11' height='11' rx='1.5'/><path d='M2.5 8h11M8 2.5v11'/>")
@@ -104,7 +104,8 @@ func (a *application) openSettings() {
 	a.hubAuthChanged = false
 	a.hubOAuthErr = ""
 	a.twelveBefore, a.twelveCheck = a.set.TwelveData, twelveCheck{}
-	a.beforeAPI, a.beforeAPIPort = a.set.LocalAPI, a.set.LocalAPIPort
+	a.ashareBefore = a.set.AShareSource
+	a.beforeAPI, a.beforeAPIPort, a.aiScriptsBefore = a.set.LocalAPI, a.set.LocalAPIPort, a.set.AIScripts
 	a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 	a.klineCacheInput = strconv.Itoa(normalizedKlineCacheMB(a.set.KlineCacheMB))
 	c := a.set.OrderConfirm
@@ -162,6 +163,7 @@ func (a *application) closeSettings(keep bool) {
 			SkipAll: !a.confirmAll, SkipBuy: !a.confirmBuy, SkipSell: !a.confirmSell,
 			SkipClose: !a.confirmClose, SkipStop: !a.confirmStop, SkipCancel: !a.confirmCancel,
 		}
+		a.applyAShareSource(a.set.AShareSource)
 		a.save()
 		if a.set.Oanda != a.oandaBefore {
 			a.applyOanda()
@@ -212,7 +214,8 @@ func (a *application) closeSettings(keep bool) {
 			a.watchQuotes()
 		}
 		a.set.TwelveData = a.twelveBefore
-		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
+		a.set.AShareSource = a.ashareBefore
+		a.set.LocalAPI, a.set.LocalAPIPort, a.set.AIScripts = a.beforeAPI, a.beforeAPIPort, a.aiScriptsBefore
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage = a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore
 		if a.lang.chosen() != a.langBefore {
@@ -673,6 +676,9 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 			ui.NumberInput(renkoBoxValue, 0, 1e12, step).OnChange(func() { st.RenkoBox = renkoBoxValue.Peek() }).Key("renko-box").Style(s.Width(170), s.NoShrink(true)).Label(lang.T("砖块大小"))
 			ui.Text(lang.T("0 为自动 (ATR)")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
 		})
+		a.checkRow(&st.RenkoWicks, "显示影线", func() {
+			ui.Text(lang.T("最高价和最低价会含影线，指标、策略回测和正在跑的自动交易都跟着变")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
+		})
 	})
 	section(t, "颜色")
 	row("快速配色", func() {
@@ -932,6 +938,11 @@ func (a *application) dataPage(t *ui.Theme, k palette) {
 	}, func() { a.hubStatusControls(t, k) })
 	ui.Text(lang.T("地址和令牌原样存在这台电脑的 OpenBar 设置文件里；连接顺序为本地服务（环境变量 / hub.local.env）> 手工配置地址和令牌 > OAuth 登录内嵌服务。关闭总开关后将直接走 Yahoo / 东方财富。")).
 		Style(s.FontSize(12), s.TextColor(t.TextMuted), s.MaxWidth(440), s.Padding(8, 0, 4, 0))
+	row("A 股数据源", func() {
+		a.dropdown("A 股数据源", ashareSourceOptions, string(a.set.AShareSource), func(v string) {
+			a.set.AShareSource = market.AShareSource(v).Normalized()
+		}).Tooltip(lang.T("切换所有 A 股图表的 K 线和报价数据源"))
+	})
 	section(t, "国内期货")
 	sectionNote(t, "上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")
 	row("快期账号", func() {
@@ -1102,16 +1113,21 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 		}
 	})
 	section(t, "MCP")
-	sectionNote(t, "Claude Code 等 MCP 客户端可把 OpenBar 当工具用：读图表状态、K 线、足迹、GEX、永续的持仓量与资金费率、爆仓和爆仓价位估算。先启用上面的本地 API，再在终端运行：")
-	cmd := "claude mcp add --transport http openbar http://127.0.0.1:" + strconv.Itoa(localAPIPort(a.set.LocalAPIPort)) + "/mcp"
+	sectionNote(t, "Claude Code 等 MCP 客户端可把 OpenBar 当工具用：读图表状态、K 线、足迹、GEX、永续的持仓量与资金费率、爆仓和爆仓价位估算，也能读你的 Pine 脚本、检查能不能编译。先启用上面的本地 API，再点「复制」，到终端粘贴运行：")
+	cmd := func(key string) string {
+		return "claude mcp add --transport http openbar http://127.0.0.1:" + strconv.Itoa(localAPIPort(a.set.LocalAPIPort)) + "/mcp --header \"Authorization: Bearer " + key + "\""
+	}
 	ui.Row().Style(s.Width(s.Fill), s.MaxWidth(noteW), s.Padding(8, 12), s.Gap(10), s.Align(s.Center), s.Radius(6), s.Background(k.field)).Children(func() {
-		ui.Text(cmd).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0))
+		ui.Text(cmd("••••••")).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(t.Text), s.Grow(1), s.MinWidth(0))
 		ui.Button(lang.T("复制")).Key("mcp-copy").OnClick(func() {
-			c.WriteClipboard(cmd)
+			a.ensureLocalAPIKey()
+			c.WriteClipboard(cmd(a.set.LocalAPIKey))
 			a.notify(lang.T("已复制"), "")
 		})
 	})
 	ui.Text(lang.F("工具：%s", mcpToolNames())).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.MaxWidth(noteW), s.Padding(6, 0, 0, 0))
+	a.checkRow(&a.set.AIScripts, "允许 AI 修改脚本", nil)
+	sectionNote(t, "允许后，AI 可以新建和改写你的 Pine 脚本。改写前的版本留在脚本文件夹的 backup 里；编译不过的不会保存；正在自动交易或往 Webhook 发信号的脚本不能改。以前添加过 OpenBar 的，要先删掉再用上面的命令重新添加。")
 }
 
 // syncPage carries the setup to other machines: in a file exported and

@@ -648,7 +648,7 @@ func appendDayBreaks(out []dayBreak, bars []market.Bar, from, to int, ivMs int64
 // of what TradFi perpetuals trade (market.ZhNames: 比特币, 海力士), or of the
 // US stock they follow (英伟达 NVDAUSDT.P).
 func searchAll(query string, pairs []market.Ticker, futures, stocks, found []market.Instrument, limit int) []market.Ticker {
-	norm := strings.NewReplacer("/", "", "-", "", " ", "")
+	norm := strings.NewReplacer("/", "", "-", "", " ", "", "_", "")
 	q := strings.ToUpper(norm.Replace(query))
 	if q == "" {
 		return nil
@@ -713,11 +713,11 @@ func searchAll(query string, pairs []market.Ticker, futures, stocks, found []mar
 	var hits []hit
 	usd := dollars(pairs)
 	// A pair goes by its busiest exchange's day, the exchanges' together and
-	// Binance's first.
+	// Binance's first. Gate's names carry an underscore; the pair does not.
 	busiest := map[string]float64{}
 	pairOf := func(id string) (string, int) {
 		ex, _ := market.ExchangeOf(id)
-		return strings.TrimPrefix(id, ex.Prefix), slices.IndexFunc(market.Exchanges, func(e market.Exchange) bool { return e.Prefix == ex.Prefix })
+		return strings.ReplaceAll(strings.TrimPrefix(id, ex.Prefix), "_", ""), slices.IndexFunc(market.Exchanges, func(e market.Exchange) bool { return e.Prefix == ex.Prefix })
 	}
 	for _, t := range pairs {
 		p, _ := pairOf(t.Symbol)
@@ -927,8 +927,12 @@ var popularByCode = func() map[string]struct{ Zh, Py string } {
 var quoteAssets = []string{"FDUSD", "USDT", "USDC", "TUSD", "USD1", "DAI", "BTC", "ETH", "BNB",
 	"EUR", "TRY", "BRL", "JPY", "IDR", "ARS", "MXN", "PLN", "RON", "ZAR", "UAH", "COP", "CZK"}
 
-// splitPair tells a pair's coin from its money: BTCIDR is BTC in IDR.
+// splitPair tells a pair's coin from its money: BTCIDR is BTC in IDR, and
+// Gate's BTC_USDT is BTC in USDT.
 func splitPair(code string) (base, quote string) {
+	if b, q, ok := strings.Cut(code, "_"); ok && b != "" && q != "" {
+		return b, q
+	}
 	for _, q := range quoteAssets {
 		if b, ok := strings.CutSuffix(code, q); ok && b != "" {
 			return b, q

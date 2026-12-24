@@ -165,7 +165,6 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 	for _, w := range sub.Warnings {
 		c.s.Warnings = append(c.s.Warnings, w)
 	}
-	c.s.wallClock = c.s.wallClock || sub.wallClock
 	c.s.globalTail = c.s.globalTail || sub.globalTail
 	c.s.lastHistory = c.s.lastHistory || sub.lastHistory
 	// Prior-bar expressions stay fixed within a developing bucket. Nested

@@ -9,7 +9,7 @@
 **English** · [简体中文](README.zh-CN.md) · [Website](https://margbug01.github.io/OpenBar/) · [中文官网](https://margbug01.github.io/OpenBar/zh.html) · [Download Latest](https://github.com/margbug01/OpenBar/releases/latest) · [Changelog](CHANGELOG.md)
 
 [![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-23272e?style=flat-square&logo=windows&logoColor=white)](https://github.com/margbug01/OpenBar/releases/latest)
-[![macOS 13+ Apple Silicon](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-23272e?style=flat-square&logo=apple&logoColor=white)](https://github.com/margbug01/OpenBar/releases/latest)
+[![macOS 13+ Apple Silicon and Intel](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon%20%7C%20Intel-23272e?style=flat-square&logo=apple&logoColor=white)](https://github.com/margbug01/OpenBar/releases/latest)
 [![Linux x64](https://img.shields.io/badge/Linux-x64-23272e?style=flat-square&logo=linux&logoColor=white)](https://github.com/margbug01/OpenBar/releases/latest)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-23272e?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 [![UI MyGo](https://img.shields.io/badge/UI-MyGo-15624a?style=flat-square)](https://github.com/egoist/mygo)
@@ -20,7 +20,7 @@
 
 </div>
 
-> **OpenBar** (formerly Candle through v0.6.1) is a free, open-source native desktop alternative to TradingView for Windows 10/11, macOS 13+ (Apple Silicon), and Linux (x64). Compiled directly in Go + MyGo with no Electron or WebView shell, no login wall, no subscription, and no exchange API key requirement for public charting, OpenBar ships 8 chart types (including Heikin Ashi, Renko, and Baseline), 38 built-in indicators and strategies (including VPVR, SMC, Candlestick Patterns, RSI Divergence, and Linear Regression Channel), Pine Script v5/v6 indicators and `strategy()` backtesting, 17 drawing tools (including Anchored VWAP and risk/reward sizing), multi-symbol percentage compare, all 41 multi-chart layouts, background desktop price alerts, Bar Replay with paper trading, a watchlist technical screener, live crypto L2 order book depth, chart notes, CSV export, and an opt-in loopback HTTP API for local AI agents inside a single lightweight binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP).
+> **OpenBar** (formerly Candle through v0.6.1) is a free, open-source native desktop alternative to TradingView for Windows 10/11, macOS 13+ (Apple Silicon and Intel), and Linux (x64). Compiled directly in Go + MyGo with no Electron or WebView shell, no login wall, no subscription, and no exchange API key requirement for public charting, OpenBar ships 8 chart types (including Heikin Ashi, Renko, and Baseline), 38 built-in indicators and strategies (including VPVR, SMC, Candlestick Patterns, RSI Divergence, and Linear Regression Channel), Pine Script v5/v6 indicators and `strategy()` backtesting, 17 drawing tools (including Anchored VWAP and risk/reward sizing), multi-symbol percentage compare, all 41 multi-chart layouts, background desktop price alerts, Bar Replay with paper trading, a watchlist technical screener, live crypto L2 order book depth, chart notes, CSV export, and an opt-in loopback HTTP API for local AI agents inside a single lightweight binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP).
 
 ## Contents
 
@@ -56,28 +56,32 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 
 | Market | Example symbols | Public data source | Latency & behavior |
 |---|---|---|---|
-| **Crypto Spot** | `BTCUSDT`, `BYBIT:ETHUSDT`, `MEXC:SOLUSDT` | Binance (`data-api.binance.vision`), Bybit v5, MEXC | Real-time WebSocket, 1,300+ Binance spot pairs, configurable daily open anchor |
-| **USDT Perpetuals** | `BTCUSDT.P`, `BYBIT:BTCUSDT.P`, `MEXC:ETHUSDT.P` | Binance (`fapi.binance.com`), Bybit, MEXC | Real-time stream with mark price, funding rate, and settlement countdown |
+| **Crypto Spot** | `BTCUSDT`, `BYBIT:ETHUSDT`, `MEXC:SOLUSDT`, `GATE:BTC_USDT` | Binance (`data-api.binance.vision`), Bybit v5, MEXC, Gate v4 | Real-time WebSocket, 1,300+ Binance spot pairs, configurable daily open anchor |
+| **USDT Perpetuals** | `BTCUSDT.P`, `BYBIT:BTCUSDT.P`, `MEXC:ETHUSDT.P`, `GATE:BTC_USDT.P` | Binance (`fapi.binance.com`), Bybit, MEXC, Gate | Real-time stream with mark price, funding rate, and settlement countdown |
 | **CME Futures** | `CME:NQ`, `CME:MNQ`, `CME:ES`, `CME:MES`, `CME:MGC`, `CME:MCL`, `CME:SI` | Yahoo Finance public feed | Real exchange prints (10-min delayed) with **ETH / RTH** session switching |
 | **China Futures** | `SHFE:au`, `DCE:i`, `CZCE:SA`, `CFFEX:IF`, `INE:sc`, `GFEX:si`; months like `SHFE:au2606` | Shinnytech market data (TqSdk's DIFF) | Real time, 77 products of all six exchanges with their night sessions; needs a free Shinnytech (快期) account, entered in Settings › Data source; with it, 5s / 15s / 30s second bars too |
-| **Forex (18 pairs)** | `FX:EURUSD`, `FX:USDJPY`, `FX:USDCNH` | Yahoo Finance (majors, crosses, CNH/CNY/HKD) | London midnight day boundary, daily bars built from hourly feed (730 days), no volume bars |
-| **US Stocks & ETFs** | `US:NVDA`, `US:AAPL`, `US:QQQ` | Local Nasdaq symbol list + Longbridge Hub (Local > Manual > Embedded OAuth), Yahoo fallback | Intraday market quotes, instant local search, public company icons |
-| **China A-Shares & Indices** | `SSE:600795`, `SSE:000001`, `SZSE:399006` | **Longbridge Hub (Local > Manual > Embedded OAuth), Eastmoney / Tencent fallback** | Forward-adjusted prices, per-host cooldown gates, seamless backup when throttled |
-| **Hong Kong Equities** | `HKEX:00700`, `HKEX:HSI`, `HKEX:HSTECH` | **Longbridge Hub (Local > Manual > Embedded OAuth), Eastmoney / Tencent fallback** | Forward-adjusted prices aligned to HKEX trading sessions |
+| **Forex (24 pairs)** | `FX:EURUSD`, `FX:USDJPY`, `FX:USDCNH`, `FX:USDRON` | Yahoo Finance (majors, crosses, CNH/CNY/HKD, and USD/EUR/GBP/CHF/CAD/JPY against RON) | London midnight day boundary, daily bars built from hourly feed (730 days), no volume bars |
+| **US Stocks & ETFs** | `US:NVDA`, `US:AAPL`, `US:QQQ` | Local Nasdaq symbol list + Yahoo Finance | Intraday market quotes, instant local search, public company icons |
+| **China A-Shares & Indices** | `SSE:600795`, `SSE:000001`, `SZSE:399006` | **Auto / Eastmoney / Tencent / TDX** | Source in Settings › Data source; adjustment on the chart toolbar. Daily and longer stock candles default to forward adjustment; TDX is unadjusted |
+| **Hong Kong Equities** | `HKEX:00700`, `HKEX:HSI`, `HKEX:HSTECH` | **Eastmoney primary + automatic Tencent failover** | Forward-adjusted prices aligned to HKEX trading sessions |
 | **Korea KOSPI & VIX** | `KRX:000660`, `CBOE:VIX` | Yahoo Finance | KOSPI 20-min delayed, Cboe VIX 15-min delayed |
 | **Japan Stocks & Nikkei 225** | `TSE:7203`, `TSE:130A`, `TVC:NI225` | Yahoo Finance + Eastmoney search | Tokyo Stock Exchange 20-min delayed, Nikkei 225 30-min delayed; found by Chinese name (`丰田`) or code (`7203`) |
 | **European Stocks & UCITS ETFs** | `EURONEXT:MC`, `XAMS:ASML`, `XETR:SAP`, `XETR:VWCE`, `LSE:CSPX`, `SIX:NESN`, `MIL:RACE`, `BME:SAN` | Yahoo Finance | Euronext (Paris `EURONEXT:` ↔ `.PA`, Amsterdam `XAMS:` ↔ `.AS`, Brussels `XBRU:` ↔ `.BR`, Lisbon `XLIS:` ↔ `.LS`), Xetra `XETR:` ↔ `.DE`, LSE `LSE:` ↔ `.L`, SIX `SIX:` ↔ `.SW`, Borsa Italiana `MIL:` ↔ `.MI`, BME `BME:` ↔ `.MC`; 15-min delayed, each on its own clock (9:00–17:30, London and Lisbon 8:00–16:30) with its currency (EUR, GBX/GBP/USD, CHF) in the legend; find them by name (`nestle`, `vwce`) or by Yahoo ticker (`SAP.DE`, `CSPX.L`) |
+| **Bucharest Stock Exchange (BVB)** | `BVB:TLV`, `BVB:SNP`, `BVB:H2O`, `BVB:BET` | Yahoo Finance | all 276 Romanian shares Yahoo Finance carries, the BET ETF and the BET index (Bucharest Exchange Trading), `BVB:` ↔ `.RO` (TLV is `TLV.RO`, BET is `^BET.RO`); 15-min delayed, 10:00–18:00 Bucharest time in RON; find them by name (`banca transilvania`, `hidroelectrica`) or by Yahoo ticker (`TLV.RO`) |
 | **Exness CFDs** | `EXNESS:XAUUSD`, `EXNESS:EURUSD`, `EXNESS:BTCUSD` | Your Exness account through the Exness Trader API 1.0.2 | Candles from 1 second (`S1`/`S5`/`S15`) up; live bid ticks over a signed WebSocket; set up the account in the Exchange API dialog |
+| **MetaTrader 5** | `MT5:EURUSD`, `MT5:US30.cash`, `MT5:#AAPL` | Your broker, through the MT5 terminal on the same Windows PC | Every symbol the broker has, with MT5's own candles and live bid; [needs a small bridge program](#metatrader-5) |
 
 <details>
 <summary>Expand data source notes, proxy handling, and local storage paths</summary>
 
 - **System proxy support**: OpenBar automatically picks up OS system proxy settings (Windows Network Proxy / macOS System Settings › Proxy) and `HTTPS_PROXY` / `HTTP_PROXY` environment variables without restarting.
 - **US stocks & logos**: Full Nasdaq ticker list refreshes weekly from `www.nasdaqtrader.com` into local cache; company icons load once from Financial Modeling Prep public logos; crypto icons cache locally from Binance public assets.
-- **Longbridge Hub (built-in + external)**: US, mainland China and Hong Kong quotes, candles, and real-time streams prefer Longbridge Hub in strict 3-tier priority: **Local service** (`OPENBAR_LONGBRIDGE_HUB_URL` / `http://127.0.0.1:44130` with `OPENBAR_LONGBRIDGE_HUB_TOKEN` or `~/.config/longbridge-hub/hub.local.env`) > **Manual URL & token** > **Built-in OAuth Longbridge Hub** (`github.com/One-Piecs/longbridge-hub/v2`, no external hub daemon needed). Configure, sign in via OAuth 2.0, choose region (`Global` / `CN`), and inspect active market tiers and quote packages in Settings › Data source. On failure or when switched off, OpenBar uses the existing feeds and periodically retries; active local/manual tiers automatically shut down the built-in hub to avoid duplicate upstream sessions. Entitlements depend on the Longbridge account; search and price precision use the existing sources.
-- **China & HK fallback**: Eastmoney `push2` (quotes) and `push2his` (K-lines) use independent host-level cooldown gates. Whenever Eastmoney rejects connections or enters cooldown, OpenBar transparently switches to Tencent (`web.ifzq.gtimg.cn` / `ifzq.gtimg.cn` / `qt.gtimg.cn`) for K-lines, live polling, quotes, and symbol metadata, and switches back once Eastmoney recovers.
+- **A-share Auto and Hong Kong failover**: Eastmoney `push2` quotes and `push2his` candles have independent cooldowns. When Eastmoney fails or enters cooldown, Tencent (`web.ifzq.gtimg.cn`, `ifzq.gtimg.cn`, and `qt.gtimg.cn`) supplies candles, live polling, quotes, and symbol metadata. OpenBar retries Eastmoney after cooldown.
+- **A-share source**: Choose Auto, Eastmoney, Tencent Finance, or TDX in the single dropdown under **Settings › Data source**. **Confirm** applies and saves the source for all A-share charts, live candles, and quotes. **Cancel** keeps the previous source. Manual modes report failures without switching providers. Auto uses Eastmoney first, then Tencent, with optional TDX minute history. Hong Kong always uses automatic Eastmoney and Tencent routing.
+- **A-share adjustment**: The chart toolbar has one adjustment dropdown. Changes apply and save immediately. Eastmoney and Tencent support forward, backward, and unadjusted daily, weekly, and monthly stock candles, with forward adjustment as the default. Intraday candles, indices, and TDX show a disabled unadjusted dropdown and preserve your adjustment preference. Quotes, market changes, and trading prices remain unadjusted. Switching adjustment does not convert existing drawings.
+- **TDX**: Minute, hour, day, week, month, and custom intervals use unadjusted prices. The optional Auto history supplement has one 5-second total budget. Failures preserve received HTTP bars and report an error only when no bars remain. Caller cancellation is propagated. TDX uses direct TCP, does not support HTTP proxies, and does not reuse connections between calls. Manual TDX polls every 15 seconds. HTTP and Auto poll every 5 seconds. Closed markets use 12 times the polling interval. Hong Kong-only watches keep the HTTP polling defaults.
 - **China futures**: OpenBar logs in to Shinnytech's market data with your free [Shinnytech account](https://www.shinnytech.com/register-intro/) (Settings › Data source), as their TqSdk does. `SHFE:au` follows the main contract as it rolls over (`KQ.m@SHFE.au`); `SHFE:au2606` is that month. The account is kept in `settings.json` as typed.
-- **Real-time / delayed badge**: The top bar's status shows a green **Live** dot for markets that arrive as they trade and an amber **Delayed Xm** for those the free sources have late (CME 10 min; Cboe VIX, LSE, B3, Euronext, Xetra, SIX, Borsa Italiana and BME 15 min; KRX and TSE 20 min; Nikkei 225 and DXY 30 min). Hover it for the data source and the reason.
+- **Real-time / delayed badge**: The top bar's status shows a green **Live** dot for markets that arrive as they trade and an amber **Delayed Xm** for those the free sources have late (CME 10 min; Cboe VIX, LSE, B3, Euronext, Xetra, SIX, Borsa Italiana, BME and BVB 15 min; KRX and TSE 20 min; Nikkei 225 and DXY 30 min). Hover it for the data source and the reason.
 - **Bring your own Twelve Data API key**: In **Settings › Data source**, enter a [Twelve Data](https://twelvedata.com) API key (masked), press **Test connection** to see its plan and today's credits, and tick **Prefer for forex and delayed markets**. Forex and the delayed European, Japanese, Korean and Brazilian stocks then load from Twelve Data's REST API (`/time_series`, `/quote`, `/symbol_search`) with deeper history, and the badge turns **Live**. The free plan covers real-time forex (800 credits a day); other exchanges need a paid Twelve Data plan. Without a key nothing changes. The key stays in this machine's `settings.json`, never in an export or the sync folder, and Twelve Data's bars are cached apart from Yahoo's.
 - **Local storage paths**:
   - Settings, watchlists, drawings, alerts, layouts: Windows `%APPDATA%\OpenBar\settings.json`, macOS `~/Library/Application Support/OpenBar/settings.json`, Linux `~/.config/OpenBar/settings.json`.
@@ -102,7 +106,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 - **Resizable watchlist & symbol details panel**: Defaults to 380px with drag resizing (280–640px), dockable on the right, multi-column below the chart, or hidden. Includes 4-column click sorting (Symbol / Last price / Change / Change %), thousands commas, remove with <kbd>Delete</kbd> after clicking a row or from the right-click menu (nothing covers the numbers on hover), 22px asset badges, CME/CN/HK badges, delayed `D` indicators, and a collapsible bottom symbol details card.
 - **5-color flags, custom watchlists & global search**: Flag rows in red, blue, green, orange, or purple and filter from the header. Copy the default list or create multiple custom watchlists with named sections and drag reordering, step through symbols with <kbd>Space</kbd>/<kbd>↓</kbd> and <kbd>Shift+Space</kbd>/<kbd>↑</kbd>, or press <kbd>⌘K</kbd> (or type letters on the chart) to open global symbol search.
 - **Watchlist technical screener** (<kbd>Alt+S</kbd> or Tools menu): Scans every symbol in the active watchlist in parallel on the chosen timeframe, computing Wilder RSI(14), MACD(12,26,9) histogram and recent crossover, EMA(20/50) trend, relative volume (RVOL), Bollinger(20,2) %B, and a composite Buy/Sell rating, with filtering, column sorting, and one-click chart switching.
-- **Live crypto L2 order book** (<kbd>Alt+D</kbd> or Tools menu): Opens a real-time L2 depth sidebar and cumulative depth curve for Binance Spot, Binance USD-M Perpetuals, Bybit Spot, and Bybit Linear Perpetuals. Shows spread, bid/ask imbalance ratio, and creates a price alert when you click any book price level.
+- **Live crypto L2 order book** (<kbd>Alt+D</kbd> or Tools menu): Opens a real-time L2 depth sidebar and cumulative depth curve for Binance Spot, Binance USD-M Perpetuals, Bybit Spot, Bybit Linear Perpetuals, Gate Spot, and Gate USDT Perpetuals. Shows spread, bid/ask imbalance ratio, and creates a price alert when you click any book price level.
 
 ### 3. 38 Built-in Indicators & Strategies, Pine Script v5/v6 & Strategy Backtesting
 - **38 built-ins aligned to TradingView formulas**: 8 native Go indicators (MA, EMA, BOLL, MACD, RSI, KDJ, VOL, and Visible Range Volume Profile **VPVR** with POC, 70% Value Area VAH/VAL, up/down volume split, and price-axis tags) plus 30 embedded Pine scripts covering moving averages, channels, trend, oscillators, volatility, volume, patterns (**Smart Money Concepts SMC**, **Candlestick Patterns**, **RSI Divergence**, **Linear Regression Channel** with R²), and 3 built-in strategies. Stack multiple instances and save or append reusable templates.
@@ -135,7 +139,7 @@ Binance perpetual entry protection is submitted separately after fills. Pending 
 
 - Query balances, open orders, recent order history, and perpetual positions.
 - Place market or limit orders, cancel open orders, close a selected perpetual position, and submit position take-profit and stop-loss orders.
-- Enter the exchange's native symbol: `BTCUSDT` on Binance and Bitget, `BTC-USDT` for OKX spot, or `BTC-USDT-SWAP` for OKX perpetuals. OKX perpetual quantities are contracts. Bitget spot market buys use quote-currency quantities when quote sizing is selected.
+- Enter the exchange's native symbol: `BTCUSDT` on Binance and Bitget, `BTC_USDT` on Gate, `BTC-USDT` for OKX spot, or `BTC-USDT-SWAP` for OKX perpetuals. OKX perpetual quantities are contracts. Bitget spot market buys use quote-currency quantities when quote sizing is selected.
 - Enable trading for the current session, then review and confirm each trade; **Settings > Trade** can skip confirmation per action. A failed network request can have an unknown execution outcome. Refresh orders before submitting again.
 
 Credentials are stored separately from chart settings in `trading/accounts.json` beside `settings.json`. The directory uses mode `0700` and the file uses `0600` where supported by the operating system. The file contains plaintext credentials and is excluded from OpenBar's configuration export and sync. Query results refresh on request; they are not a private-account WebSocket feed. The trading symbol is independent of the chart symbol.
@@ -144,7 +148,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.4) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.6) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -176,12 +180,23 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.4` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.6` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+ (Apple Silicon)**: Download `OpenBar-v0.20.4-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.4-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.4-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.4-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 13+**: Download `OpenBar-v0.20.6-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.6-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.6-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.6-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.6-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Canvas › Language**). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
+
+### MetaTrader 5
+
+OpenBar reads your broker's markets from the MT5 terminal on the same Windows PC, through a small read-only Python program, [`mt5_bridge.py`](tools/mt5_bridge). It listens on `127.0.0.1` only, refuses web pages, and never trades.
+
+1. Open MT5, log in (a demo account works) and keep it open.
+2. Install [Python 3.12](https://www.python.org/downloads/) (64-bit), then run `pip install MetaTrader5 aiohttp tzdata`.
+3. Download [`mt5_bridge.py`](https://raw.githubusercontent.com/margbug01/OpenBar/main/tools/mt5_bridge/mt5_bridge.py) and run `python mt5_bridge.py`. Keep its window open.
+4. In OpenBar, press `Ctrl+K`, set **Exchange** to **MT5**, and pick a market.
+
+If candles are hours off from MT5's, set the broker's server time with `--server-tz`; see the [bridge's guide](tools/mt5_bridge/README.md).
 
 ### Build from Source
 
@@ -195,8 +210,8 @@ go test ./...
 # Windows (x64)
 go build -trimpath -ldflags="-H windowsgui -s -w" -o ../outputs/OpenBar.exe .
 
-# macOS (Apple Silicon)
-go run github.com/egoist/mygo/cmd/mygo@v0.11.1 build -skip-dmg
+# macOS (Apple Silicon; for Intel add -platform darwin/amd64)
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15 build -skip-dmg
 
 # Linux (x64): needs GTK 4.14+ at run time, no cgo or GTK headers to build
 go build -trimpath -ldflags="-s -w" -o ../outputs/openbar .
@@ -269,7 +284,7 @@ Place `.pine` files in `%APPDATA%\OpenBar\indicators` (Windows), `~/Library/Appl
 
 - **Trading scope**: The exchange trading window supports Binance, OKX, and Bitget spot and USDT perpetual accounts, and Exness CFD accounts through the Exness Trader API 1.0.2 (Ed25519-signed; positions, pending and stop orders, SL/TP, close and partial close). Other market feeds remain charting-only. Bar Replay paper trading and Pine backtests remain local simulations.
 - **Feed delays & caps**: CME futures are 10-min delayed, Korean KOSPI and Tokyo stocks 20-min delayed, Cboe VIX and Europe's exchanges 15-min and the Nikkei 225 30-min delayed. Yahoo's Tokyo minutes start a few minutes after the 9:00 open. Forex comes from Yahoo without volume and covers up to 730 daily bars. China/HK intraday history depth is bounded by Eastmoney (~1.5 months) or Tencent failover windows (320–800 bars / 5 HK trading days).
-- **Platform coverage**: Prebuilt macOS releases target Apple Silicon (arm64) only; Intel Macs are not packaged. Linux releases are x64 only and need GTK 4.14 or later; text is laid out with the system font, so with wide fonts such as DejaVu Sans a few labels end in an ellipsis.
+- **Platform coverage**: Prebuilt macOS releases come for Apple Silicon (arm64) and Intel (amd64); both need macOS 13 or later. Linux releases are x64 only and need GTK 4.14 or later; text is laid out with the system font, so with wide fonts such as DejaVu Sans a few labels end in an ellipsis.
 
 ---
 

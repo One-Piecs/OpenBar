@@ -22,7 +22,7 @@ func TestLicensesHaveEveryModule(t *testing.T) {
 			listed[f[0]+" "+f[1]] = true
 		}
 	}
-	for _, target := range []string{"darwin/arm64", "windows/amd64"} {
+	for _, target := range []string{"darwin/arm64", "darwin/amd64", "windows/amd64"} {
 		goos, goarch, _ := strings.Cut(target, "/")
 		cmd := exec.Command("go", "list", "-tags", "mygo_noinspector", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{end}}{{end}}", ".")
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch)

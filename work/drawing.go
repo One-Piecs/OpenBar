@@ -327,18 +327,6 @@ func distSeg(x, y, x0, y0, x1, y1 float32) float32 {
 	return float32(math.Hypot(float64(x-x0-t*dx), float64(y-y0-t*dy)))
 }
 
-// far is where the line from x0, y0 through x1, y1 leaves any plot: 4000
-// DIPs on. Much farther and the rasterizer drops the line.
-func far(x0, y0, x1, y1 float32) (float32, float32) {
-	dx, dy := x1-x0, y1-y0
-	l := float32(math.Hypot(float64(dx), float64(dy)))
-	if l == 0 {
-		return x1, y1
-	}
-	k := 4000 / l
-	return x0 + dx*k, y0 + dy*k
-}
-
 // channelOffset is how far down the second line of a channel runs from its first.
 func channelOffset(m mapper, d *drawing) float32 {
 	x0, y0 := m.xy(d.Pts[0])
@@ -383,15 +371,16 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		return false
 	}
 	x1, y1 := m.xy(d.Pts[1])
+	plot := ui.Rect{W: m.w, H: m.h}
 	switch d.Kind {
 	case "callout": // its bubble, or the leader from it to what it points at
 		r, ok := a.textBox[d.ID]
 		return ok && (x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H || near(x0, y0, r.X+r.W/2, r.Y+r.H/2))
 	case "trend", "ray":
-		return near(extended(d, x0, y0, x1, y1))
+		return near(extended(d, plot, 0, 0, x0, y0, x1, y1))
 	case "channel":
 		off := channelOffset(m, d)
-		ax0, ay0, ax1, ay1 := extended(d, x0, y0, x1, y1)
+		ax0, ay0, ax1, ay1 := extended(d, plot, off, off, x0, y0, x1, y1)
 		if near(ax0, ay0, ax1, ay1) || near(ax0, ay0+off, ax1, ay1+off) {
 			return true
 		}
@@ -446,17 +435,16 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		}
 	case "fib_channel":
 		// On a level's line, or between the outer two where the bands show.
-		off := channelOffset(m, d)
-		ax0, ay0, ax1, ay1 := extended(d, x0, y0, x1, y1)
-		lo, hi := float32(math.Inf(1)), float32(math.Inf(-1))
-		for _, lv := range shownLevels(d) {
+		off, on := channelOffset(m, d), shownLevels(d)
+		lo, hi := levelSpan(d, on, off)
+		ax0, ay0, ax1, ay1 := extended(d, plot, lo, hi, x0, y0, x1, y1)
+		for _, lv := range on {
 			o := levelShare(d, lv.V) * off
 			if near(ax0, ay0+o, ax1, ay1+o) {
 				return true
 			}
-			lo, hi = min(lo, o), max(hi, o)
 		}
-		if !backOn(d) || lo > hi || ax0 == ax1 || x < min(ax0, ax1) || x > max(ax0, ax1) {
+		if !backOn(d) || len(on) == 0 || ax0 == ax1 || x < min(ax0, ax1) || x > max(ax0, ax1) {
 			return false
 		}
 		yl := ay0 + (ay1-ay0)*(x-ax0)/(ax1-ax0)
@@ -490,6 +478,19 @@ func levelShare(d *drawing, v float64) float32 {
 		v = 1 - v
 	}
 	return float32(v)
+}
+
+// levelSpan is how far below the first line of a Fibonacci channel, its
+// third point off below it, the highest and lowest of levels on are.
+func levelSpan(d *drawing, on []fibLevel, off float32) (lo, hi float32) {
+	for i, lv := range on {
+		o := levelShare(d, lv.V) * off
+		if i == 0 {
+			lo, hi = o, o
+		}
+		lo, hi = min(lo, o), max(hi, o)
+	}
+	return lo, hi
 }
 
 // handleRadius is the radius, in DIPs, of the grips that move a drawing's
@@ -771,7 +772,7 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 		box := drawCallout(p, d, x0, y0, x1, y1, col, a.set.Chart.Background.or(k.bg), k.text)
 		a.textBox[d.ID] = ui.Rect{X: box.X - plot.X, Y: box.Y - plot.Y, W: box.W, H: box.H}
 	case "trend", "ray":
-		ex0, ey0, ex1, ey1 := extendedIn(d, left, right, x0, y0, x1, y1)
+		ex0, ey0, ex1, ey1 := extendedIn(d, plot, 0, 0, x0, y0, x1, y1)
 		strokeLine(p, ex0, ey0, ex1, ey1, w, col, style)
 		lineText(p, d, x0, y0, x1, y1, textColor(d, col))
 		if statsOn(d) {
@@ -780,7 +781,7 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 		}
 	case "channel":
 		off := channelOffset(m, d)
-		ax0, ay0, ax1, ay1 := extendedIn(d, left, right, x0, y0, x1, y1)
+		ax0, ay0, ax1, ay1 := extendedIn(d, plot, off, off, x0, y0, x1, y1)
 		if backOn(d) {
 			var band ui.Path
 			band.MoveTo(ax0, ay0).LineTo(ax1, ay1).LineTo(ax1, ay1+off).LineTo(ax0, ay0+off).Close()
@@ -840,9 +841,9 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 
 // extendedIn is extended, kept to the plot from left to right: so that a
 // background between extended lines is no wider than it.
-func extendedIn(d *drawing, left, right, x0, y0, x1, y1 float32) (float32, float32, float32, float32) {
-	x0, y0, x1, y1 = extended(d, x0, y0, x1, y1)
-	t0, t1 := clipSeg(x0, y0, x1, y1, left-4, -1e9, right+4, 1e9)
+func extendedIn(d *drawing, plot ui.Rect, lo, hi, x0, y0, x1, y1 float32) (float32, float32, float32, float32) {
+	x0, y0, x1, y1 = extended(d, plot, lo, hi, x0, y0, x1, y1)
+	t0, t1 := clipSeg(x0, y0, x1, y1, plot.X-4, -1e9, plot.X+plot.W+4, 1e9)
 	if t1 <= t0 || x0 == x1 {
 		return x0, y0, x1, y1
 	}
@@ -944,8 +945,9 @@ func levelColor(d *drawing, lv fibLevel, col mygostyle.Color) mygostyle.Color {
 // left or right end.
 func (a *application) drawFibChannel(p *ui.Painter, plot ui.Rect, m mapper, d *drawing, x0, y0, x1, y1 float32, col mygostyle.Color, w float32) {
 	off := channelOffset(m, d)
-	ax0, ay0, ax1, ay1 := extendedIn(d, plot.X, plot.X+plot.W, x0, y0, x1, y1)
 	on := shownLevels(d)
+	lo, hi := levelSpan(d, on, off)
+	ax0, ay0, ax1, ay1 := extendedIn(d, plot, lo, hi, x0, y0, x1, y1)
 	if backOn(d) {
 		for i := 1; i < len(on); i++ {
 			oa, ob := levelShare(d, on[i-1].V)*off, levelShare(d, on[i].V)*off

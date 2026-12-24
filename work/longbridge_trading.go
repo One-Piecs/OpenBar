@@ -443,7 +443,7 @@ func tradingQuoteAsset(symbol string) string {
 	case strings.HasSuffix(s, ".SH"), strings.HasSuffix(s, ".SZ"):
 		return "CNH"
 	}
-	for _, quote := range []string{"USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB", "EUR", "TRY"} {
+	for _, quote := range []string{"USDT", "USDC", "FDUSD", "USD1", "GUSD", "RLUSD", "USD", "BTC", "ETH", "BNB", "EUR", "TRY", "DAI"} {
 		if strings.HasSuffix(strings.TrimSuffix(s, "-SWAP"), quote) {
 			return quote
 		}

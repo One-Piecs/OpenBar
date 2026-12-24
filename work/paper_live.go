@@ -130,8 +130,12 @@ func (a *application) togglePaper() {
 	a.save()
 }
 
-// livePrice is the chart's market's price now, its newest bar's close.
+// livePrice is the market's traded price, never an adjusted chart price.
 func (a *application) livePrice() (float64, bool) {
+	if !a.barPricesAreQuotes(a.symbol, a.interval) {
+		q, ok := a.quotes[a.symbol]
+		return q.Last, ok && validPrice(q.Last)
+	}
 	bars := a.live()
 	if len(bars) == 0 || !validPrice(bars[len(bars)-1].C) {
 		return 0, false

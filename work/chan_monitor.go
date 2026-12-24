@@ -50,7 +50,7 @@ func chanWatchSymbols(syms []string)[]string{
 }
 
 func(a *application)chanMonitorKey(syms []string)string{
-	return fmt.Sprintf("%q/%s/%t/%t/%t",syms,a.interval,a.set.HubOff,a.set.StocksETH,a.set.Unadjusted)
+	return fmt.Sprintf("%q/%s/%t/%t/%s/%s",syms,a.interval,a.set.HubOff,a.set.StocksETH,a.set.Adjustment,a.set.AShareSource)
 }
 
 func(a *application)stopChanMonitor(){

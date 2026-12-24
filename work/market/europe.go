@@ -32,6 +32,7 @@ var euExchanges = []euExchange{
 	{"SIX", ".SW", "瑞士证券交易所", "eu", zone("Europe/Zurich", 1), hm(9, 0), hm(17, 30), "CHF", "XSWX"},
 	{"MIL", ".MI", "意大利证券交易所", "eu", zone("Europe/Rome", 1), hm(9, 0), hm(17, 30), "EUR", "XMIL"},
 	{"BME", ".MC", "马德里证券交易所", "eu", zone("Europe/Madrid", 1), hm(9, 0), hm(17, 30), "EUR", "XMAD"},
+	{"BVB", ".RO", "布加勒斯特证券交易所", "eu", zone("Europe/Bucharest", 2), hm(10, 0), hm(18, 0), "RON", "XBSE"},
 }
 
 // euDelay is how late Yahoo shows Europe's exchanges.
@@ -64,14 +65,23 @@ func euOf(id string) (Instrument, bool) {
 	if !ok || !euCode(code) {
 		return Instrument{}, false
 	}
+	if i := slices.IndexFunc(Indices, func(in Instrument) bool { return in.ID == id }); i >= 0 {
+		return Indices[i], true
+	}
 	if i := slices.IndexFunc(Europe, func(in Instrument) bool { return in.ID == id }); i >= 0 {
 		return Europe[i], true
 	}
 	return e.stock(code), true
 }
 
-// euOfTicker is the European market Yahoo names ticker: MC.PA, ASML.AS.
+// euOfTicker is the European market Yahoo names ticker: MC.PA, ASML.AS, and
+// an index's with its caret (^BET.RO), with or without the caret.
 func euOfTicker(ticker string) (Instrument, bool) {
+	for _, try := range []string{ticker, "^" + ticker} {
+		if i := slices.IndexFunc(Indices, func(in Instrument) bool { return strings.EqualFold(in.Ticker, try) }); i >= 0 && IsEurope(Indices[i].ID) {
+			return Indices[i], true
+		}
+	}
 	for _, e := range euExchanges {
 		if code, ok := strings.CutSuffix(ticker, e.suffix); ok && euCode(code) {
 			return euOf(e.prefix + ":" + code)
@@ -119,7 +129,7 @@ func EuShare(q string) (Instrument, bool) {
 
 // Europe are the European shares and UCITS ETFs the search finds without
 // asking anyone: the blue chips and the funds looked up most.
-var Europe = []Instrument{
+var Europe = slices.Concat([]Instrument{
 	euNamed("EURONEXT", "MC", "路威酩轩", "LVMH Moet Hennessy Louis Vuitton", "lu wei ming xuan", ""),
 	euNamed("EURONEXT", "AIR", "空中客车", "Airbus", "kong zhong ke che", ""),
 	euNamed("EURONEXT", "OR", "欧莱雅", "L'Oreal", "ou lai ya", ""),
@@ -156,7 +166,20 @@ var Europe = []Instrument{
 	euNamed("BME", "ITX", "印第纺织", "Inditex", "yin di fang zhi", ""),
 	euNamed("BME", "BBVA", "西班牙对外银行", "BBVA Banco Bilbao Vizcaya Argentaria", "xi ban ya dui wai yin hang", ""),
 	euNamed("BME", "IBE", "伊维尔德罗拉", "Iberdrola", "yi wei er de luo la", ""),
-}
+	euNamed("BVB", "TLV", "Banca Transilvania", "Banca Transilvania", "", ""),
+	euNamed("BVB", "SNP", "OMV Petrom", "OMV Petrom", "", ""),
+	euNamed("BVB", "H2O", "Hidroelectrica", "Hidroelectrica", "", ""),
+	euNamed("BVB", "BRD", "BRD - Groupe Societe Generale", "BRD - Groupe Societe Generale", "", ""),
+	euNamed("BVB", "BVB", "Bursa de Valori Bucuresti", "Bursa de Valori Bucuresti", "", ""),
+	euNamed("BVB", "FP", "Fondul Proprietatea", "Fondul Proprietatea", "", ""),
+	euNamed("BVB", "SNG", "Romgaz", "Romgaz", "", ""),
+	euNamed("BVB", "TGN", "Transgaz", "Transgaz", "", ""),
+	euNamed("BVB", "EL", "Electrica", "Electrica", "", ""),
+	euNamed("BVB", "DIGI", "Digi Communications", "Digi Communications", "", ""),
+	euNamed("BVB", "ATB", "Antibiotice", "Antibiotice", "", ""),
+	euNamed("BVB", "ONE", "One United Properties", "One United Properties", "", ""),
+	euNamed("BVB", "TVBETETF", "ETF BET Patria-Tradeville", "ETF BET Patria-Tradeville", "", ""),
+}, bvbShares)
 
 // euNamed is a market of the catalog, found by its Chinese name, its
 // pinyin and its English name; currency, where it is not its exchange's.

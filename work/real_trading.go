@@ -91,6 +91,15 @@ func realStopScope(id realIdentity) string {
 	return string(id.Config.Exchange) + "|" + string(id.Config.Market) + "|" + id.Symbol
 }
 
+// presetOf is the preset kept under key. A Gate spot pair's (BTC_USDT) was
+// kept without the underscore up to v0.20.4.
+func presetOf[T any](presets map[string]T, key string) T {
+	if p, ok := presets[key]; ok {
+		return p
+	}
+	return presets[strings.ReplaceAll(key, "_", "")]
+}
+
 // rememberRealStops saves the values currently shown on the toolbar under the
 // bound symbol. current() calls it before serialising settings, so a chart
 // switch (which saves first) cannot strand the old symbol's levels.
@@ -110,7 +119,7 @@ func (a *application) rememberRealStops() {
 // symbol's own values on the toolbar. A symbol never configured starts blank.
 func (a *application) loadRealStops(id realIdentity) {
 	a.rememberRealStops()
-	preset := a.set.RealStopPresets[realStopScope(id)]
+	preset := presetOf(a.set.RealStopPresets, realStopScope(id))
 	a.realTrade.SL, a.realTrade.TP = preset.SL, preset.TP
 }
 
@@ -138,7 +147,7 @@ func (a *application) rememberRealSize() {
 // default (percent 50) with an empty fixed amount.
 func (a *application) loadRealSize(id realIdentity) {
 	a.rememberRealSize()
-	preset := a.set.RealSizePresets[realStopScope(id)]
+	preset := presetOf(a.set.RealSizePresets, realStopScope(id))
 	s := &a.realTrade
 	if preset.SizeMode == "" {
 		s.SizeMode, s.Amount, s.SizePct = defaultRealSizeMode, "", defaultRealSizePct
@@ -219,22 +228,46 @@ func realChartSymbol(cfg trading.Config, chart string) (string, error) {
 		return "", errors.New(lang.T("图表与默认账户的现货或永续类型不一致"))
 	}
 	native := strings.TrimSuffix(strings.TrimPrefix(chart, ex.Prefix), ".P")
-	quote := ""
-	for _, q := range []string{"USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB", "EUR", "TRY"} {
-		if strings.HasSuffix(native, q) && len(native) > len(q) {
-			quote = q
-			break
-		}
-	}
-	base := strings.TrimSuffix(native, quote)
-	if quote == "" || strings.ContainsAny(native, ":/- ") || strings.ToUpper(native) != native || perp && quote != "USDT" {
+	if native == "" || strings.ContainsAny(native, ":/- ") || strings.ToUpper(native) != native {
 		return "", errors.New(lang.T("无法将当前图表转换为交易所交易对"))
 	}
-	if cfg.Exchange == trading.OKX {
+	// Gate's names carry an underscore (BTC_USDT, ETH_BTC, BTC_USD1); other
+	// venues' do not. Gate lists pairs quoted in many assets, so a Gate chart
+	// reads its pair from the underscore itself; everywhere else the quote is
+	// split off by its usual suffix. Then spell the pair as the account's
+	// exchange does.
+	code := strings.ReplaceAll(native, "_", "")
+	base, quote := "", ""
+	if b, q, ok := strings.Cut(native, "_"); ok && ex.Name == "Gate" && b != "" && q != "" && !strings.Contains(q, "_") {
+		base, quote = b, q
+	} else {
+		for _, q := range []string{"USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB", "EUR", "TRY"} {
+			if strings.HasSuffix(code, q) && len(code) > len(q) {
+				quote = q
+				break
+			}
+		}
+		base = strings.TrimSuffix(code, quote)
+	}
+	if quote == "" || perp && quote != "USDT" {
+		return "", errors.New(lang.T("无法将当前图表转换为交易所交易对"))
+	}
+	switch cfg.Exchange {
+	case trading.OKX:
 		native = base + "-" + quote
 		if perp {
 			native += "-SWAP"
 		}
+	case trading.Gate:
+		// Gate's spot orders keep the native pair (BTC_USDT, ETH_BTC);
+		// its perpetual adapter names contracts without the underscore.
+		if perp {
+			native = code
+		} else {
+			native = base + "_" + quote
+		}
+	default:
+		native = code
 	}
 	return native, nil
 }
