@@ -269,7 +269,8 @@ type Env struct {
 	// it) at tf (as Pine writes it) when the chart's cannot: another
 	// market's, or a shorter bar size's. ErrSecurityPending while they load;
 	// nil where there is no data source, as in pinecheck.
-	Security func(sym, tf string) ([]market.Bar, error)
+	Security         func(sym, tf string) ([]market.Bar, error)
+	ChartTransformed bool // Heikin Ashi or Renko bars: not traded prices, so chart.is_standard is false
 }
 
 // Machine runs a script on bars and holds what it worked out.

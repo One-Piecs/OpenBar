@@ -78,7 +78,7 @@ func TestIncrementalRunsMatchFullOnes(t *testing.T) {
 func checkIncremental(t *testing.T, name, src string) {
 	t.Helper()
 	all := testBars(260)
-	env := Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 }}
+	env := Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 * 86_400_000 }}
 	s, err := Compile(src)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,13 @@ func checkIncremental(t *testing.T, name, src string) {
 			from = n - 2 // the bar before was half formed: it is run again
 		}
 		m = s.Run(m, partial, nil, from, env)
-		if from > 0 && m.lastFrom != from {
+		// A script that keys drawings off last_bar_index or the last
+		// confirmed-history bar is allowed to rerun from the first bar when a
+		// new bar arrives: that event changes the global tail, so the engine
+		// deliberately invalidates the incremental prefix. The bar-by-bar
+		// comparison against the full run below still checks the result.
+		globalResize := s.globalTail || s.lastHistory || s.securityLookahead
+		if from > 0 && m.lastFrom != from && !(globalResize && m.lastFrom == 0) {
 			t.Fatalf("%s: n=%d partial fell back to lastFrom=%d, want %d", name, n, m.lastFrom, from)
 		}
 		m = s.Run(m, all[:n], nil, n-1, env)

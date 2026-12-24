@@ -1,0 +1,181 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © FibAlgo
+//@version=6
+indicator('确认K线·斐波那契回撤区 [FibAlgo]', shorttitle='FibAlgo · 斐波那契区间', overlay=true, max_lines_count=60, max_labels_count=60)
+
+// ─────────────────────────────────────────────────────────────
+// Closed-Candle Fib Zone Lite
+// Draws Fibonacci levels on the latest confirmed swing (A -> B) and
+// classifies each CLOSED candle as "Inside" (ratio <= 1.0) or
+// "Beyond" (ratio > 1.0). Nothing is evaluated on the forming bar.
+//
+// ratio = (B - close) / (B - A)
+//   0.0 = swing end (B), 1.0 = swing start (A), above 1.0 = past A.
+// ─────────────────────────────────────────────────────────────
+
+// === INPUTS ===
+GRP_SWING = '摆动与价位'
+pivotLen = input.int(10, '枢轴点长度', minval=2, maxval=50, step=1, group=GRP_SWING,
+     tooltip='确认摆动高点或低点时，左右两侧各需满足的K线数。数值越大，摆动越少、越大，但确认越晚。枢轴点只有在右侧收盘满该K线数后才会被采用。')
+levelSet = input.string('核心', '斐波那契价位', options=['核心', '扩展'], group=GRP_SWING,
+     tooltip='核心：0、0.382、0.5、0.618、1.0。扩展：0、0.236、0.382、0.5、0.618、0.786、1.0、1.272、1.618。价位 0 为摆动终点（B），价位 1.0 为摆动起点（A）。')
+
+GRP_VIS = '显示'
+showLevels = input.bool(true, '显示斐波那契价位', group=GRP_VIS, tooltip='绘制最新摆动的价位线与标签。')
+showShade = input.bool(true, '为已收盘K线着色', group=GRP_VIS, tooltip='按所属区间为每根已收盘K线的背景着色：区间内或已突破。区间内（比例 <= 1.0）也包含收盘价越过摆动终点（B）的K线，此时比例低于 0。')
+showStatus = input.bool(true, '显示状态标记', group=GRP_VIS, tooltip='在右上角标记中显示最后一根已收盘K线位于区间内还是已突破。')
+insideCol = input.color(#26a69a, '区间内颜色（比例 <= 1.0）', group=GRP_VIS,
+     tooltip='用于所有比例 <= 1.0 的收盘价，包括越过摆动终点（B）、比例低于 0 的K线。')
+beyondCol = input.color(#ff9800, '已突破颜色（比例 > 1.0）', group=GRP_VIS)
+
+// === ClosedBarFib, FibAlgo's library, inlined ===
+// OpenBar runs no `import`, so the exports of libraries/closedbarfib.pine (MPL-2.0, © FibAlgo) stand
+// here as they are, `export` left off, between the two markers. TestClosedBarFibInlineIsTheLibrary
+// (pine/fibalgo_test.go) keeps them the same as indicators/lib/closedbarfib.pine, the one copy.
+// ---- ClosedBarFib begin ----
+// @function Price of a Fibonacci level on the B -> A axis.
+// @param a Swing start price (level 1.0).
+// @param b Swing end price (level 0.0).
+// @param level Fibonacci level. 0 = B, 1 = A, above 1 = beyond A.
+// @returns Price at that level.
+levelPrice(float a, float b, float level) =>
+    b - (b - a) * level
+// @function Retracement ratio of a price: (B - price) / (B - A).
+// @param a Swing start price.
+// @param b Swing end price.
+// @param price Price to measure, normally the close of a confirmed bar.
+// @returns 0.0 at B, 1.0 at A, above 1.0 past A, below 0 past B. na when a == b or an input is na.
+retraceRatio(float a, float b, float price) =>
+    b != a ? (b - price) / (b - a) : na
+// @function Mutually exclusive zone of a ratio.
+// @param ratio Value from retraceRatio().
+// @param limit Boundary between the zones. Default 1.0.
+// @returns 1 = Inside (ratio <= limit, includes ratios below 0), 2 = Beyond (ratio > limit), na when ratio is na.
+//          Evaluate it on a confirmed bar (barstate.isconfirmed) to avoid repainting.
+zone(float ratio, float limit = 1.0) =>
+    na(ratio) ? na : ratio <= limit ? 1 : 2
+// @function Updates an alternating zigzag swing (A -> B) from the pivots of the current bar.
+//           Same-type pivots are merged in favour of the more extreme one. Call it only on confirmed bars.
+//           The caller keeps the state in var variables and feeds it back on the next bar.
+// @param aPx Current swing start price (na at first).
+// @param aBar Current swing start bar_index.
+// @param bPx Current swing end price (na at first).
+// @param bBar Current swing end bar_index.
+// @param lastType Type of the last pivot: 1 = high, -1 = low, 0 = none yet.
+// @param ph Result of ta.pivothigh(high, pivotLen, pivotLen) on this bar (na if none).
+// @param pl Result of ta.pivotlow(low, pivotLen, pivotLen) on this bar (na if none).
+// @param pivotLen The right-side length used for ph and pl. The pivot bar is bar_index - pivotLen.
+// @returns [aPx, aBar, bPx, bBar, lastType, changed]. changed is true when A or B moved on this bar.
+updateSwing(float aPx, int aBar, float bPx, int bBar, int lastType, float ph, float pl, int pivotLen) =>
+    float a = aPx
+    int aB = aBar
+    float b = bPx
+    int bB = bBar
+    int t = lastType
+    bool changed = false
+    int pivBar = bar_index - pivotLen
+    if not na(ph)
+        if t == 1
+            if ph > b
+                b := ph
+                bB := pivBar
+                changed := true
+        else
+            a := b
+            aB := bB
+            b := ph
+            bB := pivBar
+            t := 1
+            changed := true
+    if not na(pl)
+        if t == -1
+            if pl < b
+                b := pl
+                bB := pivBar
+                changed := true
+        else
+            a := b
+            aB := bB
+            b := pl
+            bB := pivBar
+            t := -1
+            changed := true
+    [a, aB, b, bB, t, changed]
+// ---- ClosedBarFib end ----
+
+// === SWING STATE (zigzag of alternating confirmed pivots) ===
+float ph = ta.pivothigh(high, pivotLen, pivotLen)
+float pl = ta.pivotlow(low, pivotLen, pivotLen)
+
+var float aPx = na
+var float bPx = na
+var int aBar = na
+var int bBar = na
+var int lastType = 0   // 1 = last pivot was a high, -1 = a low
+bool swingChanged = false
+
+if barstate.isconfirmed
+    [a, aB, b, bB, t, ch] = updateSwing(aPx, aBar, bPx, bBar, lastType, ph, pl, pivotLen)
+    aPx := a
+    aBar := aB
+    bPx := b
+    bBar := bB
+    lastType := t
+    swingChanged := ch
+
+// === ZONE (closed candles only, mutually exclusive) ===
+bool hasSwing = not na(aPx) and not na(bPx) and bPx != aPx
+float ratio = hasSwing ? retraceRatio(aPx, bPx, close) : na
+bool inside = barstate.isconfirmed and hasSwing and zone(ratio) == 1
+bool beyond = barstate.isconfirmed and hasSwing and zone(ratio) == 2
+
+bgcolor(showShade ? (inside ? color.new(insideCol, 88) : beyond ? color.new(beyondCol, 85) : na) : na)
+
+// === DRAWING (redrawn only when the swing changes) ===
+var line[] fibLines = array.new<line>()
+var label[] fibLabels = array.new<label>()
+var line swingLine = na
+
+if swingChanged and hasSwing
+    for ln in fibLines
+        line.delete(ln)
+    array.clear(fibLines)
+    for lb in fibLabels
+        label.delete(lb)
+    array.clear(fibLabels)
+    line.delete(swingLine)
+    if showLevels
+        swingLine := line.new(aBar, aPx, bBar, bPx, color=color.new(color.gray, 30), style=line.style_dotted, width=1)
+        float swingRange = bPx - aPx
+        float[] levels = levelSet == '扩展' ? array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618) : array.from(0.0, 0.382, 0.5, 0.618, 1.0)
+        for lvl in levels
+            float lvlPx = bPx - swingRange * lvl
+            bool isKey = lvl == 0.0 or lvl == 1.0
+            color lvlCol = isKey ? color.new(chart.fg_color, 15) : color.new(chart.fg_color, 45)
+            array.push(fibLines, line.new(bBar, lvlPx, bar_index, lvlPx, color=lvlCol, width=isKey ? 2 : 1))
+            array.push(fibLabels, label.new(bar_index, lvlPx, str.tostring(lvl, "0.###") + "  " + str.tostring(lvlPx, format.mintick), style=label.style_label_left, color=color.new(color.gray, 100), textcolor=lvlCol, size=size.small))
+
+// Move level labels to the right edge so older swings do not leave them mid-chart
+if barstate.islast
+    for ln in fibLines
+        line.set_x2(ln, bar_index + 1)
+    for lb in fibLabels
+        label.set_x(lb, bar_index + 2)
+
+// === STATUS LABEL (last closed candle) ===
+var int lastZone = 0
+var float lastRatio = na
+if inside
+    lastZone := 1
+    lastRatio := ratio
+else if beyond
+    lastZone := 2
+    lastRatio := ratio
+
+var table statusTbl = na
+if barstate.islast and showStatus
+    string statusTxt = lastZone == 1 ? '区间内  ' + str.tostring(lastRatio, "0.00") : lastZone == 2 ? '已突破  ' + str.tostring(lastRatio, "0.00") : '等待已确认的摆动'
+    color statusCol = lastZone == 1 ? insideCol : lastZone == 2 ? beyondCol : color.gray
+    if na(statusTbl)
+        statusTbl := table.new(position.top_right, 1, 1)
+    table.cell(statusTbl, 0, 0, statusTxt, text_color=color.white, bgcolor=statusCol, text_size=size.small)

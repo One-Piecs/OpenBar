@@ -222,7 +222,7 @@ func (a *application) paneDrops(k palette, panes []paneBox, dragging *ui.Signal[
 		id := a.indicators[pn.idx].ID
 		kind, _ := kindOf(a.indicators[pn.idx].Kind)
 		drop := ui.Box().Key(fmt.Sprintf("pane-drop-%d", id)).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(pn.y), mygostyle.Height(pn.h), mygostyle.Left(0), mygostyle.Right(axisW)).
-			Label(lang.F("放到 %s 的位置", kind.short))
+			Label(lang.F("放到 %s 的位置", kindDisplayName(kind)))
 		drop.IgnoreInput(func() bool { return !dragging.Get() })
 		direction := ui.NewSignal(0)
 		drop.OnDragOver(func(v paneDrag, over bool) {
@@ -293,7 +293,7 @@ func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *ind
 			name := lang.T(pd.name)
 
 			onValue := ui.NewSignal(on)
-			ui.Checkbox(onValue, name).OnChange(func() { ind.Params[p] = map[bool]float64{true: 1, false: 0}[onValue.Peek()]; a.save() }).Key(fmt.Sprintf("switch-%d-%d", ind.ID, p)).Label(lang.F("开关 %s %s", kind.short, name))
+			ui.Checkbox(onValue, name).OnChange(func() { ind.Params[p] = map[bool]float64{true: 1, false: 0}[onValue.Peek()]; a.save() }).Key(fmt.Sprintf("switch-%d-%d", ind.ID, p)).Label(lang.F("开关 %s %s", kindDisplayName(kind), name))
 
 		}
 	})
@@ -313,7 +313,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 	}
 	// MinWidth keeps a row without its name and values under the pointer, for its buttons.
 	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Height(22), mygostyle.MinWidth(30), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
-		Label(strings.TrimSpace(kind.short + " " + param))
+		Label(strings.TrimSpace(kindDisplayName(kind) + " " + param))
 	if drag {
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
 	}
@@ -328,7 +328,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		// TradingView's: neither the name nor the clickable backtest pill moves
 		// away when the pointer hovers the row.
 		if st := a.set.Chart; st.IndTitles {
-			title := []ui.Span{{Text: kind.short, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}}
+			title := []ui.Span{{Text: kindDisplayName(kind), Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}}
 			// A script's inputs can run past the chart, taking the buttons after them
 			// along (#128): cut short, as TradingView's legend does.
 			if short := shorten(param, legendInputs); showInputs && short != "" {
@@ -987,7 +987,7 @@ func kindListName(kind *indKind) (name, desc string) {
 		file := strings.TrimSuffix(filepath.Base(kind.custom), filepath.Ext(kind.custom))
 		return cmp.Or(file, kind.short), kind.name
 	}
-	return kind.short, lang.T(kind.name)
+	return kindDisplayName(kind), lang.T(kind.name)
 }
 
 func (a *application) kindRow(t *ui.Theme, k palette, kind *indKind, selected, mixed, mine bool) {
@@ -1188,9 +1188,9 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 			return max(0, h)
 		}
 
-		panel.Style(mygostyle.Width(540), mygostyle.MaxHeight(height), mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.F("%s 设置", kind.short))
+		panel.Style(mygostyle.Width(540), mygostyle.MaxHeight(height), mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.F("%s 设置", kindDisplayName(kind)))
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
-			dialogHeader(t, k, kind.short+" · "+lang.T(kind.name), "关闭指标设置", func() { a.closeIndicator(false) })
+			dialogHeader(t, k, kindDisplayName(kind)+" · "+lang.T(kind.name), "关闭指标设置", func() { a.closeIndicator(false) })
 			shown := make([]string, len(indTabs))
 			for i, tab := range indTabs {
 				shown[i] = lang.T(tab)
@@ -1298,13 +1298,13 @@ func (a *application) indicatorInputsPage(t *ui.Theme, kind *indKind, ind *indic
 	}
 	if kind.source {
 		row("源", func() {
-			a.dropdown(kind.short+" 源", sources, ind.Source, func(v string) { ind.Source = v }).Style(mygostyle.Width(170), mygostyle.MinWidth(170)).Label(lang.F("%s 源", kind.short))
+			a.dropdown(kind.short+" 源", sources, ind.Source, func(v string) { ind.Source = v }).Style(mygostyle.Width(170), mygostyle.MinWidth(170)).Label(lang.F("%s 源", kindDisplayName(kind)))
 		})
 	}
 	if kind.offset {
 		row("偏移", func() {
 			offsetValue := ui.NewSignal(ind.Offset)
-			ui.NumberInput(offsetValue, -maxOffset, maxOffset, 1).OnChange(func() { ind.Offset = offsetValue.Peek(); a.cell.repaintData() }).Key("ind-offset-"+id).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.F("%s 偏移", kind.short))
+			ui.NumberInput(offsetValue, -maxOffset, maxOffset, 1).OnChange(func() { ind.Offset = offsetValue.Peek(); a.cell.repaintData() }).Key("ind-offset-"+id).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.F("%s 偏移", kindDisplayName(kind)))
 			ui.Text(lang.T("根K线")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
 		})
 	}
@@ -1710,7 +1710,7 @@ func (a *application) indicatorVisibilityPage(t *ui.Theme, kind *indKind, ind *i
 						if a.cell.legendRevision != nil {
 							a.cell.legendRevision.Set(a.cell.legendRevision.Peek() + 1)
 						}
-					}).Key("ind-visible-" + id + "-" + iv.key).Label(lang.F("%s %s 显示", kind.short, iv.name()))
+					}).Key("ind-visible-" + id + "-" + iv.key).Label(lang.F("%s %s 显示", kindDisplayName(kind), iv.name()))
 				})
 			}
 		})
@@ -1847,9 +1847,10 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 	pd := kind.params[j]
 	key := "ind-param-" + id + "-" + strconv.Itoa(j)
 	name := lang.T(pd.name)
-	label := kind.short + " " + name
+	short := kindDisplayName(kind)
+	label := short + " " + name
 	if name == "" { // untitled beside another on its line: read out by its place
-		label = kind.short + " " + lang.F("参数 %d", j+1)
+		label = short + " " + lang.F("参数 %d", j+1)
 	}
 	wide, narrow := float32(220), float32(170)
 	if !alone {

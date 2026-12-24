@@ -1,0 +1,555 @@
+// This Source Code Form is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © FibAlgo
+//@version=6
+indicator('前日前周高低点·突破与扫单统计 [FibAlgo]', shorttitle='FibAlgo · 前日/前周高低点', overlay=true, max_labels_count=500, max_lines_count=500)
+
+// Records what happened at the previous day and week high/low on this chart.
+// A take is judged by its period's close and written when that period's last candle has closed.
+
+// ---------- OpenBar compatibility ----------
+// OpenBar has no array.sort_indices: the same order, newest price first, ties keeping their places.
+f_sortDesc(array<float> v) =>
+    array<int> idx = array.new<int>()
+    for i = 0 to v.size() - 1
+        int at = 0
+        while at < idx.size() and v.get(idx.get(at)) >= v.get(i)
+            at += 1
+        idx.insert(at, i)
+    idx
+
+// ---------- Inputs ----------
+showDayIn = input.bool(true, '显示日线价位', group='价位', display=display.none, tooltip='在前一交易日的高点与低点处画线，当某交易日越过该价位时附以“流动性扫单”或“有效突破”标签。仅用于小于 1D 的周期。')
+showWeekIn = input.bool(true, '显示周线价位', group='价位', display=display.none, tooltip='在前一交易周的高点与低点处画线，当某交易周越过该价位时附以“流动性扫单”或“有效突破”标签。仅用于小于 1W 的周期。')
+showTags = input.bool(true, '显示扫单/突破标签', group='价位', display=display.none, tooltip='每次触及一个标签，写在该交易日或交易周收盘处，覆盖该周期最后几根K线。关闭：不显示标签；价位线、名称、面板和警报保持不变。')
+showPanel = input.bool(true, '显示面板', group='面板', display=display.none, tooltip='统计面板：已绘制的已收盘交易日与交易周数量、各价位被触及、流动性扫单和有效突破的次数，以及一项抛硬币检验。仅为历史统计，不构成预测。')
+panelPos = input.string('底部左侧', '面板位置', options=['底部左侧', '底部右侧', '顶部左侧', '顶部右侧'], group='面板', display=display.none, tooltip='面板所在角落。图表会在该侧留出空白带，默认视图下面板不遮挡K线、价位线、标签或名称。')
+cDayH = input.color(#FF9800, '日线高点', group='颜色', display=display.none, tooltip='前一交易日高点的颜色：其价位线、标签与名称')
+cDayL = input.color(#2196F3, '日线低点', group='颜色', display=display.none, tooltip='前一交易日低点的颜色：其价位线、标签与名称')
+cWeekH = input.color(#E91E63, '周线高点', group='颜色', display=display.none, tooltip='前一交易周高点的颜色：其价位线、标签与名称')
+cWeekL = input.color(#7E57C2, '周线低点', group='颜色', display=display.none, tooltip='前一交易周低点的颜色：其价位线、标签与名称')
+
+// ---------- Types ----------
+// One period family (day or week): the running period, the level it inherited, this candle's events, and a stash for a period whose last candle was not recognised.
+type Per
+    bool isDay
+    float curH
+    float curL
+    float preH
+    float preL
+    bool started = false
+    bool partial = false
+    bool havePrev = false
+    bool finished = false
+    int startTime
+    bool takenH = false
+    bool takenL = false
+    line lnH
+    line lnL
+    bool pend = false
+    float pendH
+    float pendL
+    float pendPreH
+    float pendPreL
+    float pendClose
+    int pendStart
+    line pendLnH
+    line pendLnL
+    bool evTakenH = false
+    bool evTakenL = false
+    bool evSweptH = false
+    bool evBrokeH = false
+    bool evSweptL = false
+    bool evBrokeL = false
+    float judgedH
+    float judgedL
+
+// One closed day or week of the record: its lines, its outcome on each side (0 none, 1 swept, 2 broke) and its tags leave the chart together.
+type Rec
+    int startTime
+    int endBar
+    line lnH
+    line lnL
+    int resH = 0
+    int resL = 0
+    label tagH
+    label tagL
+
+// One line of a tag written on this candle.
+type TagLine
+    string txt
+    string word
+    string tip
+    float ext
+    color col
+    Rec rec
+
+// What this candle produced, kept apart so it prints in order: taken lines, then fallback records before normal ones.
+type Out
+    string taken = ''
+    string fbMsg = ''
+    string nmMsg = ''
+    array<TagLine> fbH
+    array<TagLine> nmH
+    array<TagLine> fbL
+    array<TagLine> nmL
+
+// Running counts of what is drawn: periods per family (0 day, 1 week) and, per level (0 PDH, 1 PDL, 2 PWH, 3 PWL), takes, swept and broke.
+type Tally
+    array<int> periods
+    array<int> taken
+    array<int> swept
+    array<int> broke
+
+// ---------- Helpers ----------
+fmt(float v) =>
+    str.tostring(v, format.mintick)
+
+// Joins two blocks of lines, skipping an empty one.
+addLine(string a, string b) =>
+    b == '' ? a : a == '' ? b : a + '\n' + b
+
+// Black text on a light background, white text on a dark one.
+inkFor(color bg) =>
+    0.299 * color.r(bg) + 0.587 * color.g(bg) + 0.114 * color.b(bg) >= 150 ? color.black : color.white
+
+// Adds (sign 1) or removes (sign -1) one record in the running counts.
+method add(Tally t, Rec r, int fam, int sign) =>
+    t.periods.set(fam, t.periods.get(fam) + sign)
+    for side = 0 to 1
+        int res = side == 0 ? r.resH : r.resL
+        int k = 2 * fam + side
+        if res > 0
+            t.taken.set(k, t.taken.get(k) + sign)
+            if res == 1
+                t.swept.set(k, t.swept.get(k) + sign)
+            else
+                t.broke.set(k, t.broke.get(k) + sign)
+    t
+
+// Removes one record from the chart and from the counts. Records of one candle leave together, so a tag they share goes once.
+method drop(Rec r, Tally t, int fam) =>
+    line.delete(r.lnH)
+    line.delete(r.lnL)
+    label.delete(r.tagH)
+    label.delete(r.tagL)
+    t.add(r, fam, -1)
+
+// The bar of a queue's oldest record, or na when the queue is empty.
+headEnd(array<Rec> q) =>
+    q.size() > 0 ? q.first().endBar : na
+
+// Events are per candle: cleared on every bar before the family runs.
+method clearEv(Per p) =>
+    p.evTakenH := false
+    p.evTakenL := false
+    p.evSweptH := false
+    p.evBrokeH := false
+    p.evSweptL := false
+    p.evBrokeL := false
+    p.judgedH := na
+    p.judgedL := na
+    p
+
+// On a period's first candle: stash the old period when its last candle was not recognised, then start the new period with the old one's high and low as its levels. On other candles: follow the running high and low.
+method startStep(Per p, bool isNew, float prevClose, color cH, color cL, int wd) =>
+    if isNew
+        if p.started and not p.finished and p.havePrev
+            p.pend := true
+            p.pendH := p.curH
+            p.pendL := p.curL
+            p.pendPreH := p.preH
+            p.pendPreL := p.preL
+            p.pendClose := prevClose
+            p.pendStart := p.startTime
+            p.pendLnH := p.lnH
+            p.pendLnL := p.lnL
+            line.set_x2(p.lnH, bar_index - 1)
+            line.set_x2(p.lnL, bar_index - 1)
+        bool first = not p.started
+        if p.started
+            if p.partial
+                p.havePrev := false
+            else
+                p.preH := p.curH
+                p.preL := p.curL
+                p.havePrev := true
+        p.curH := high
+        p.curL := low
+        p.started := true
+        p.partial := first
+        p.finished := false
+        p.startTime := time
+        p.takenH := false
+        p.takenL := false
+        p.lnH := na
+        p.lnL := na
+        if p.havePrev
+            p.lnH := line.new(bar_index, p.preH, bar_index, p.preH, color=cH, width=wd)
+            p.lnL := line.new(bar_index, p.preL, bar_index, p.preL, color=cL, width=wd)
+    else if p.started
+        p.curH := math.max(p.curH, high)
+        p.curL := math.min(p.curL, low)
+    p
+
+// Writes one record: its outcome on each side, the counts, the events, the alert lines and the tag lines.
+method writeRec(Per p, float pH, float pL, float lvH, float lvL, float cl, int st, line lH, line lL, bool fb, Out o, array<Rec> q, Tally t, color cH, color cL, string sfx) =>
+    Rec r = Rec.new(st, bar_index, lH, lL, pH > lvH ? (cl <= lvH ? 1 : 2) : 0, pL < lvL ? (cl >= lvL ? 1 : 2) : 0)
+    q.push(r)
+    t.add(r, p.isDay ? 0 : 1, 1)
+    p.judgedH := lvH
+    p.judgedL := lvL
+    string per = p.isDay ? '交易日' : '交易周'
+    for side = 0 to 1
+        int res = side == 0 ? r.resH : r.resL
+        if res > 0
+            bool hiSide = side == 0
+            float lv = hiSide ? lvH : lvL
+            float ext = hiSide ? pH : pL
+            string hl = hiSide ? '高点' : '低点'
+            string word = res == 1 ? '流动性扫单' : '有效突破'
+            string full = '前一' + per + ' ' + hl
+            if hiSide
+                p.evSweptH := p.evSweptH or res == 1
+                p.evBrokeH := p.evBrokeH or res == 2
+            else
+                p.evSweptL := p.evSweptL or res == 1
+                p.evBrokeL := p.evBrokeL or res == 2
+            string msg = full + '记录: ' + word + ' | 价位 ' + fmt(lv) + ' | ' + per + ' ' + hl + ' ' + fmt(ext) + ' | ' + per + ' 收盘价 ' + fmt(cl) + (fb ? ' | 写入于下一' + per + '的首根K线' : '') + ' | ' + sfx
+            string tip = full + ' ' + fmt(lv) + '\n' + (p.isDay ? '交易日' : '交易周') + hl + ' ' + fmt(ext) + ', ' + per + ' 收盘价 ' + fmt(cl) + '\n' + (res == 1 ? '流动性扫单：该' + per + '收于该价位或收回其内侧' : '有效突破：该' + per + '收于该价位之外') + (fb ? '\n写入于下一' + per : '')
+            TagLine tl = TagLine.new((p.isDay ? 'PD' : 'PW') + (hiSide ? 'H' : 'L') + ' ' + word, word, tip, ext, hiSide ? cH : cL, r)
+            if fb
+                o.fbMsg := addLine(o.fbMsg, msg)
+                array.push(hiSide ? o.fbH : o.fbL, tl)
+            else
+                o.nmMsg := addLine(o.nmMsg, msg)
+                array.push(hiSide ? o.nmH : o.nmL, tl)
+    r
+
+// On a closed candle: announce the first take of each level, write a stashed record, then write the record of a period whose last candle this is.
+method closeStep(Per p, bool isLast, Out o, array<Rec> q, Tally t, color cH, color cL, string sfx) =>
+    string full = '前一' + (p.isDay ? '交易日' : '交易周')
+    if p.havePrev and not p.takenH and high > p.preH
+        p.takenH := true
+        p.evTakenH := true
+        o.taken := addLine(o.taken, full + '高点被触及 | 价位 ' + fmt(p.preH) + ' | K线最高价 ' + fmt(high) + ' | 收盘价 ' + fmt(close) + ' | ' + sfx)
+    if p.havePrev and not p.takenL and low < p.preL
+        p.takenL := true
+        p.evTakenL := true
+        o.taken := addLine(o.taken, full + '低点被触及 | 价位 ' + fmt(p.preL) + ' | K线最低价 ' + fmt(low) + ' | 收盘价 ' + fmt(close) + ' | ' + sfx)
+    if p.pend
+        p.writeRec(p.pendH, p.pendL, p.pendPreH, p.pendPreL, p.pendClose, p.pendStart, p.pendLnH, p.pendLnL, true, o, q, t, cH, cL, sfx)
+        p.pend := false
+    if isLast and p.started and not p.finished
+        p.finished := true
+        if p.havePrev
+            line.set_x2(p.lnH, bar_index)
+            line.set_x2(p.lnL, bar_index)
+            p.writeRec(p.curH, p.curL, p.preH, p.preL, close, p.startTime, p.lnH, p.lnL, false, o, q, t, cH, cL, sfx)
+    p
+
+// ---------- State ----------
+var Per dayP = Per.new(isDay = true)
+var Per weekP = Per.new(isDay = false)
+var array<Rec> qDay = array.new<Rec>()
+var array<Rec> qWeek = array.new<Rec>()
+var Tally tally = Tally.new(array.new_int(2, 0), array.new_int(4, 0), array.new_int(4, 0), array.new_int(4, 0))
+// The newest tag on each side (0 high, 1 low): its bar, price and height, for stacking.
+var array<int> prevTagX = array.new_int(2, -100000)
+var array<float> prevTagY = array.new_float(2, na)
+var array<float> prevTagTh = array.new_float(2, na)
+const int MAX_PERIODS = 240
+
+// ---------- Per-bar values, in global scope so every series is calculated on every bar ----------
+int tfSec = timeframe.in_seconds()
+bool dayOn = showDayIn and tfSec < 86400
+bool weekOn = showWeekIn and tfSec < 604800
+bool newDay = timeframe.change('D') or barstate.isfirst
+bool newWeek = timeframe.change('W') or barstate.isfirst
+// A period's last candle closes when the period does. A week also ends on a candle after which the symbol's own session calendar puts the next candle in a later week, as on markets closed at the weekend.
+bool dayLast = session.islastbar
+int weekCloseTime = time_close('W')
+int thisCandleWeek = time('W')
+int nextCandleWeek = time('W', bars_back = -1)
+bool weekLast = time_close == weekCloseTime or (not na(nextCandleWeek) and nextCandleWeek > thisCandleWeek)
+float hi8 = ta.highest(high, 8)
+float lo8 = ta.lowest(low, 8)
+float prevClose = close[1]
+// The row unit u is the previous bar's span over 23 (see the vertical rule), so nothing depends on itself.
+var float uRow = na
+float u = math.max(nz(uRow, (high - low) / 23), syminfo.mintick)
+string sfx = syminfo.ticker + ' ' + timeframe.period
+
+dayP.clearEv()
+weekP.clearEv()
+float tagTop = na
+float tagBot = na
+string alertMsg = ''
+
+// ---------- Record: the week family first, then the day family; nothing is recorded or drawn on a non-standard chart ----------
+if chart.is_standard
+    if weekOn
+        weekP.startStep(newWeek, prevClose, cWeekH, cWeekL, 3)
+    if dayOn
+        dayP.startStep(newDay, prevClose, cDayH, cDayL, 2)
+    if barstate.isconfirmed
+        Out o = Out.new(fbH = array.new<TagLine>(), nmH = array.new<TagLine>(), fbL = array.new<TagLine>(), nmL = array.new<TagLine>())
+        if weekOn
+            weekP.closeStep(weekLast, o, qWeek, tally, cWeekH, cWeekL, sfx)
+        if dayOn
+            dayP.closeStep(dayLast, o, qDay, tally, cDayH, cDayL, sfx)
+        // One tag per side for all records of this candle, its box over the period's own last candles; a tag that would meet the newest one on its side moves past it.
+        for side = 0 to 1
+            bool up = side == 0
+            array<TagLine> ls = up ? array.concat(o.fbH, o.nmH) : array.concat(o.fbL, o.nmL)
+            int n = ls.size()
+            if showTags and n > 0
+                float ext = up ? nz(hi8, high) : nz(lo8, low)
+                string txt = ''
+                string tip = ''
+                for [i, tl] in ls
+                    ext := up ? math.max(ext, tl.ext) : math.min(ext, tl.ext)
+                    txt += (i > 0 ? '\n' : '') + (n > 1 ? tl.txt : tl.word)
+                    tip += (i > 0 ? '\n\n' : '') + tl.tip
+                float th = (0.25 + 0.75 * n) * u
+                float y = up ? ext + 0.25 * u : ext - 0.25 * u
+                float pY = prevTagY.get(side)
+                float pTh = prevTagTh.get(side)
+                if bar_index - prevTagX.get(side) < (n >= 2 ? 7 : 4) and not na(pY)
+                    if up and y < pY + pTh and y + th > pY
+                        y := pY + pTh + 0.2 * u
+                    else if not up and y > pY - pTh and y - th < pY
+                        y := pY - pTh - 0.2 * u
+                color bg = color.new(ls.first().col, 10)
+                label tag = label.new(bar_index, y, txt, style=up ? label.style_label_lower_right : label.style_label_upper_right, color=bg, textcolor=inkFor(bg), size=size.small, tooltip=tip)
+                for tl in ls
+                    Rec owner = tl.rec
+                    if up
+                        owner.tagH := tag
+                    else
+                        owner.tagL := tag
+                prevTagX.set(side, bar_index)
+                prevTagY.set(side, y)
+                prevTagTh.set(side, th)
+                if up
+                    tagTop := y + th
+                else
+                    tagBot := y - th
+        // Budget: at most 240 closed days and weeks together. The oldest candle's records leave with their lines and tags, so every kind of drawing ends at the same candle.
+        while qDay.size() + qWeek.size() > MAX_PERIODS
+            int dEnd = headEnd(qDay)
+            int wEnd = headEnd(qWeek)
+            int oldest = na(dEnd) ? wEnd : na(wEnd) ? dEnd : math.min(dEnd, wEnd)
+            while headEnd(qDay) == oldest
+                Rec gone = qDay.shift()
+                gone.drop(tally, 0)
+            while headEnd(qWeek) == oldest
+                Rec gone = qWeek.shift()
+                gone.drop(tally, 1)
+        alertMsg := addLine(addLine(o.taken, o.fbMsg), o.nmMsg)
+
+// ---------- Vertical rule: one span S over what is drawn on the last 150 candles sets every vertical distance, in rows of u = S / 23 ----------
+bool dayRun = chart.is_standard and dayOn and dayP.havePrev
+bool weekRun = chart.is_standard and weekOn and weekP.havePrev
+float pdh = dayRun ? dayP.preH : na
+float pdl = dayRun ? dayP.preL : na
+float pwh = weekRun ? weekP.preH : na
+float pwl = weekRun ? weekP.preL : na
+float lvlTop = math.max(nz(pdh, pwh), nz(pwh, pdh))
+float lvlBot = math.min(nz(pdl, pwl), nz(pwl, pdl))
+// One row beyond the outer levels keeps room for a name on every bar, so no value depends on which bar is last.
+float hiDraw = high
+float loDraw = low
+if not na(lvlTop)
+    hiDraw := math.max(hiDraw, lvlTop + u)
+    loDraw := math.min(loDraw, lvlBot - u)
+if not na(tagTop)
+    hiDraw := math.max(hiDraw, tagTop)
+if not na(tagBot)
+    loDraw := math.min(loDraw, tagBot)
+var float allHi = na
+var float allLo = na
+allHi := math.max(nz(allHi, hiDraw), hiDraw)
+allLo := math.min(nz(allLo, loDraw), loDraw)
+float hi150 = ta.highest(hiDraw, 150)
+float lo150 = ta.lowest(loDraw, 150)
+float span = bar_index < 149 ? allHi - allLo : hi150 - lo150
+uRow := span / 23
+
+// Empty bands for the status line (above) and the panel (on its side): shares of S set by the panel's corner and number of rows.
+string offText = not chart.is_standard ? '需要标准K线图表类型' : tfSec >= 604800 ? '价位线需要小于 1W 的周期' : not showDayIn and not showWeekIn ? '日线与周线价位均已关闭' : not dayOn and not weekOn ? '日线价位需要小于 1D 的周期' : ''
+int panelRows = not showPanel ? 0 : offText != '' ? 1 : dayOn and weekOn ? 7 : 5
+bool panelTop = str.startswith(panelPos, '顶部')
+float headShare = panelTop and panelRows == 7 ? 0.38 : panelTop and panelRows == 5 ? 0.24 : 0.10
+float footShare = not panelTop and panelRows == 7 ? 0.30 : not panelTop and panelRows == 5 ? 0.18 : 0.02
+plot(hiDraw + headShare * span, '顶部留白', color=color.new(chart.fg_color, 100), display=display.pane, editable=false)
+plot(loDraw - footShare * span, '底部留白', color=color.new(chart.fg_color, 100), display=display.pane, editable=false)
+
+// The levels in force, and the level a record judged on this candle, for the Data Window and the alert placeholders.
+plot(pdh, 'PDH', color=cDayH, display=display.data_window)
+plot(pdl, 'PDL', color=cDayL, display=display.data_window)
+plot(pwh, 'PWH', color=cWeekH, display=display.data_window)
+plot(pwl, 'PWL', color=cWeekL, display=display.data_window)
+plot(nz(dayP.judgedH, pdh), 'PDH（判定值）', color=cDayH, display=display.data_window)
+plot(nz(dayP.judgedL, pdl), 'PDL（判定值）', color=cDayL, display=display.data_window)
+plot(nz(weekP.judgedH, pwh), 'PWH（判定值）', color=cWeekH, display=display.data_window)
+plot(nz(weekP.judgedL, pwl), 'PWL（判定值）', color=cWeekL, display=display.data_window)
+
+// ---------- Alerts: one message per closed candle with every event of that candle, and twelve named conditions ----------
+if chart.is_standard and barstate.isconfirmed and alertMsg != ''
+    alert(alertMsg, alert.freq_once_per_bar_close)
+
+alertcondition(chart.is_standard and barstate.isconfirmed and dayP.evTakenH, 'PDH 被触及', '前一交易日高点被触及 | 价位 {{plot("PDH")}} | 收盘价 {{close}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and dayP.evSweptH, 'PDH 流动性扫单', '前一交易日高点记录: 流动性扫单 | 价位 {{plot("PDH judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and dayP.evBrokeH, 'PDH 有效突破', '前一交易日高点记录: 有效突破 | 价位 {{plot("PDH judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and dayP.evTakenL, 'PDL 被触及', '前一交易日低点被触及 | 价位 {{plot("PDL")}} | 收盘价 {{close}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and dayP.evSweptL, 'PDL 流动性扫单', '前一交易日低点记录: 流动性扫单 | 价位 {{plot("PDL judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and dayP.evBrokeL, 'PDL 有效突破', '前一交易日低点记录: 有效突破 | 价位 {{plot("PDL judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and weekP.evTakenH, 'PWH 被触及', '前一交易周高点被触及 | 价位 {{plot("PWH")}} | 收盘价 {{close}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and weekP.evSweptH, 'PWH 流动性扫单', '前一交易周高点记录: 流动性扫单 | 价位 {{plot("PWH judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and weekP.evBrokeH, 'PWH 有效突破', '前一交易周高点记录: 有效突破 | 价位 {{plot("PWH judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and weekP.evTakenL, 'PWL 被触及', '前一交易周低点被触及 | 价位 {{plot("PWL")}} | 收盘价 {{close}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and weekP.evSweptL, 'PWL 流动性扫单', '前一交易周低点记录: 流动性扫单 | 价位 {{plot("PWL judged")}} | {{ticker}} {{interval}}')
+alertcondition(chart.is_standard and barstate.isconfirmed and weekP.evBrokeL, 'PWL 有效突破', '前一交易周低点记录: 有效突破 | 价位 {{plot("PWL judged")}} | {{ticker}} {{interval}}')
+
+// ---------- Level names after the last candle: names that would meet share one label, one line each, top-down ----------
+var array<label> nameLabels = array.new<label>()
+if barstate.islast
+    for lb in nameLabels
+        label.delete(lb)
+    nameLabels.clear()
+    // The running lines reach the last candle (a finished period's lines were closed at its record).
+    if chart.is_standard and dayOn and not dayP.finished and not na(dayP.lnH)
+        line.set_x2(dayP.lnH, bar_index)
+        line.set_x2(dayP.lnL, bar_index)
+    if chart.is_standard and weekOn and not weekP.finished and not na(weekP.lnH)
+        line.set_x2(weekP.lnH, bar_index)
+        line.set_x2(weekP.lnL, bar_index)
+    array<float> lvPrice = array.new_float()
+    array<string> lvName = array.new_string()
+    array<string> lvFull = array.new_string()
+    array<color> lvCol = array.new_color()
+    if dayRun
+        lvPrice.push(pdh)
+        lvName.push('PDH')
+        lvFull.push('前一交易日高点')
+        lvCol.push(cDayH)
+        lvPrice.push(pdl)
+        lvName.push('PDL')
+        lvFull.push('前一交易日低点')
+        lvCol.push(cDayL)
+    if weekRun
+        lvPrice.push(pwh)
+        lvName.push('PWH')
+        lvFull.push('前一交易周高点')
+        lvCol.push(cWeekH)
+        lvPrice.push(pwl)
+        lvName.push('PWL')
+        lvFull.push('前一交易周低点')
+        lvCol.push(cWeekL)
+    // Each name starts as a group one row tall; adjacent groups closer than half their heights plus 0.2u merge (at most 3 merges for 4 names).
+    array<int> byPrice = f_sortDesc(lvPrice)
+    array<float> gSum = array.new_float()
+    array<int> gN = array.new_int()
+    array<string> gTxt = array.new_string()
+    array<string> gTip = array.new_string()
+    array<color> gCol = array.new_color()
+    for i in byPrice
+        gSum.push(lvPrice.get(i))
+        gN.push(1)
+        gTxt.push(lvName.get(i))
+        gTip.push(lvFull.get(i) + ' ' + fmt(lvPrice.get(i)))
+        gCol.push(lvCol.get(i))
+    bool merged = true
+    while merged and gN.size() > 1
+        merged := false
+        for g = 0 to gN.size() - 2
+            float hA = (0.25 + 0.75 * gN.get(g)) * u
+            float hB = (0.25 + 0.75 * gN.get(g + 1)) * u
+            if math.abs(gSum.get(g) / gN.get(g) - gSum.get(g + 1) / gN.get(g + 1)) < (hA + hB) / 2 + 0.2 * u
+                gSum.set(g, gSum.get(g) + gSum.remove(g + 1))
+                gN.set(g, gN.get(g) + gN.remove(g + 1))
+                gTxt.set(g, gTxt.get(g) + '\n' + gTxt.remove(g + 1))
+                gTip.set(g, gTip.get(g) + '\n' + gTip.remove(g + 1))
+                gCol.remove(g + 1)
+                merged := true
+                break
+    for [g, nameTxt] in gTxt
+        color nameBg = color.new(gCol.get(g), 10)
+        nameLabels.push(label.new(bar_index + 1, gSum.get(g) / gN.get(g), nameTxt, style=label.style_label_left, color=nameBg, textcolor=inkFor(nameBg), size=size.small, tooltip=gTip.get(g)))
+
+// ---------- Panel: counts of exactly what is drawn, built on the last bar only ----------
+// A text cell: labels left-aligned, numbers right-aligned.
+f_cell(table t, int c, int r, string txt, string align, string tip) =>
+    table.cell(t, c, r, txt, text_color=chart.fg_color, text_size=size.small, text_halign=align, tooltip=tip)
+
+// One text across cells 0 to 4.
+f_wide(table t, int r, string txt, string tip) =>
+    f_cell(t, 0, r, txt, text.align_left, tip)
+    for c = 1 to 4
+        table.cell(t, c, r, '', text_size=size.small)
+    table.merge_cells(t, 0, r, 4, r)
+
+var table pnl = na
+if barstate.islast
+    table.delete(pnl)
+    pnl := na
+    if showPanel
+        string pos = panelPos == '顶部左侧' ? position.top_left : panelPos == '顶部右侧' ? position.top_right : panelPos == '底部右侧' ? position.bottom_right : position.bottom_left
+        pnl := table.new(pos, 5, panelRows + 1, bgcolor=chart.bg_color, frame_color=color.new(chart.fg_color, 70), frame_width=1)
+        int r = 0
+        // In a top corner an empty first row keeps the panel below the status line.
+        if panelTop
+            f_wide(pnl, 0, '', '')
+            table.cell_set_height(pnl, 0, 0, 7)
+            r := 1
+        if offText != ''
+            string offTip = not chart.is_standard ? '平均K线（Heikin Ashi）、Renko、卡吉、新价线、点数图和范围图显示的不是真实成交的最高价、最低价和收盘价，因此不记录也不绘制任何内容。' : tfSec >= 604800 ? '在 1W 及以上周期，每根K线即一整周，图表内不存在前一交易日或交易周。' : not showDayIn and not showWeekIn ? '请打开“显示日线价位”或“显示周线价位”。' : '在 1D 周期，每根K线即一整个交易日；请打开“显示周线价位”。'
+            f_wide(pnl, r, offText, offTip)
+        else
+            int dStart = qDay.size() > 0 ? qDay.first().startTime : na
+            int wStart = qWeek.size() > 0 ? qWeek.first().startTime : na
+            int since = na(dStart) ? wStart : na(wStart) ? dStart : math.min(dStart, wStart)
+            f_cell(pnl, 0, r, na(since) ? '尚无已收盘的交易日或交易周' : '统计起点 ' + str.format_time(since, 'yyyy-MM-dd'), text.align_left, '统计范围：图表上仍绘制价位线的最新已收盘交易日与交易周（合计最多 240 个），自所示日期起。仅为图表上的历史统计，不构成预测。')
+            table.cell(pnl, 1, r, '', text_size=size.small)
+            table.merge_cells(pnl, 0, r, 1, r)
+            f_cell(pnl, 2, r, '触及', text.align_left, '该周期向上越过前一高点（或向下越过前一低点）。')
+            f_cell(pnl, 3, r, '流动性扫单', text.align_left, '触及，且该周期收于该价位或收回其内侧。')
+            f_cell(pnl, 4, r, '有效突破', text.align_left, '触及，且该周期收于该价位之外。')
+            r += 1
+            // One row per running level, in the order PDH, PDL, PWH, PWL.
+            for k = 0 to 3
+                bool dayLv = k < 2
+                if dayLv ? dayOn : weekOn
+                    int nPer = tally.periods.get(dayLv ? 0 : 1)
+                    int tk = tally.taken.get(k)
+                    int sw = tally.swept.get(k)
+                    int br = tally.broke.get(k)
+                    string unit = dayLv ? '交易日' : '交易周'
+                    string rowTip = '前一' + unit + (k % 2 == 0 ? '高点' : '低点') + '：绘制于 ' + str.tostring(nPer) + ' 个已收盘' + unit + (nPer == 1 ? '' : '') + '，其中 ' + str.tostring(tk) + ' 个触及该价位；' + str.tostring(sw) + ' 个收于该价位或收回其内侧（流动性扫单），' + str.tostring(br) + ' 个收于该价位之外（有效突破）。'
+                    table.cell(pnl, 0, r, '  ', bgcolor=k == 0 ? cDayH : k == 1 ? cDayL : k == 2 ? cWeekH : cWeekL, text_size=size.small, tooltip=rowTip)
+                    f_cell(pnl, 1, r, (dayLv ? 'PD' : 'PW') + (k % 2 == 0 ? 'H' : 'L') + ', ' + str.tostring(nPer) + ' ' + unit + (nPer == 1 ? '' : ''), text.align_left, rowTip)
+                    f_cell(pnl, 2, r, str.tostring(tk), text.align_right, rowTip)
+                    f_cell(pnl, 3, r, str.tostring(sw), text.align_right, rowTip)
+                    f_cell(pnl, 4, r, str.tostring(br), text.align_right, rowTip)
+                    r += 1
+            int allT = tally.taken.sum()
+            int allS = tally.swept.sum()
+            int allB = tally.broke.sum()
+            string allTip = '上方各价位行之和。'
+            f_cell(pnl, 0, r, '全部价位', text.align_left, allTip)
+            table.cell(pnl, 1, r, '', text_size=size.small)
+            table.merge_cells(pnl, 0, r, 1, r)
+            f_cell(pnl, 2, r, str.tostring(allT), text.align_right, allTip)
+            f_cell(pnl, 3, r, str.tostring(allS), text.align_right, allTip)
+            f_cell(pnl, 4, r, str.tostring(allB), text.align_right, allTip)
+            r += 1
+            // Coin range: half the takes plus or minus their square root, a rounded up and b rounded down.
+            int a = math.ceil(allT / 2.0 - math.sqrt(allT))
+            int b = math.floor(allT / 2.0 + math.sqrt(allT))
+            string coin = allT >= 20 ? '抛硬币检验：扫单 ' + str.tostring(allS) + (allS >= a and allS <= b ? ' 次，在范围内 ' : ' 次，超出范围 ') + str.tostring(a) + '-' + str.tostring(b) : '抛硬币检验需要至少 20 次触及'
+            string coinTip = allT >= 20 ? '均匀硬币抛 ' + str.tostring(allT) + ' 次，约每 100 次中有 95 次正面次数介于 ' + str.tostring(a) + ' 到 ' + str.tostring(b) + ' 次之间（触及次数的一半加减其平方根：两个标准差）。在范围内：扫单与有效突破的分配离一半不远，属于硬币常见的偏离。超出范围：偏离更大。它不对下一次触及作任何说明。' : '抛硬币检验从 20 次触及开始；本图目前有 ' + str.tostring(allT) + ' 次。'
+            f_wide(pnl, r, coin, coinTip)
+        // In a bottom corner an empty last row keeps every text above the strip where TradingView draws its earnings, dividend and split markers.
+        if not panelTop
+            f_wide(pnl, panelRows, '', '')
+            table.cell_set_height(pnl, 0, panelRows, 3)

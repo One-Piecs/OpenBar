@@ -1,0 +1,190 @@
+// This Pine Script(TM) is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// (c) FibAlgo
+//@version=6
+indicator('ICT·交易时段流动性扫单统计 [FibAlgo]', shorttitle='FibAlgo · ICT 扫单统计', overlay=true, max_boxes_count=200, max_lines_count=200, max_labels_count=100, behind_chart=false)
+
+// Draws Asia / London / New York killzones with their high and low, then keeps an honest record of what
+// happened on the charts you have loaded: when a finished window's high/low was swept by the next window,
+// did price close back inside the range, or beyond it?
+// Counts only. It gives no buy/sell signals and says nothing about the future.
+// Closed bars only ([1]); no request.* calls, so no lookahead.
+
+// === INPUTS ===
+gTz = '时区'
+tz = input.string("America/New_York", '全部时段的时区', group=gTz, tooltip='示例：America/New_York、Europe/London、UTC+0。下列时段均按该时区读取。')
+
+gAs = '亚洲时段'
+showAs = input.bool(true, '显示', group=gAs)
+sesAs  = input.session("2000-0000", '时间窗', group=gAs, tooltip='默认为纽约时间 20:00-00:00。允许跨午夜的时间窗。')
+colAs  = input.color(#7E57C2, '颜色', group=gAs)
+
+gLn = '伦敦时段'
+showLn = input.bool(true, '显示', group=gLn)
+sesLn  = input.session("0200-0500", '时间窗', group=gLn, tooltip='默认为纽约时间 02:00-05:00。')
+colLn  = input.color(#2962FF, '颜色', group=gLn)
+
+gNy = '纽约时段'
+showNy = input.bool(true, '显示', group=gNy)
+sesNy  = input.session("0700-1000", '时间窗', group=gNy, tooltip='默认为纽约时间 07:00-10:00。')
+colNy  = input.color(#F57C00, '颜色', group=gNy)
+
+gLv = '时段高低点'
+showLv  = input.bool(true, '显示每个已完成时间窗的高点/低点', group=gLv, tooltip='时间窗结束后绘制其高点与低点，并向右延伸，直到同类时间窗再次开始。')
+fillTr  = input.int(85, '方框填充透明度', minval=0, maxval=100, group=gLv)
+
+gRec = '结果记录'
+showRec = input.bool(true, '显示表格', group=gRec)
+tblPos  = input.string('右上', '表格位置', options=['右上', '左上', '右下', '左下'], group=gRec)
+
+// === TYPES ===
+type Kz
+    box   bx
+    line  hiL
+    line  loL
+    label lb
+    float hi
+    float lo
+    int   endT
+    bool  done = false
+
+type Rec
+    bool  armed = false
+    float rh
+    float rl
+    float lc
+    bool  sh = false
+    bool  sl = false
+    int   n = 0
+    int   one = 0
+    int   both = 0
+    int   none = 0
+    int   back = 0
+
+// === STATE ===
+var Kz kA = Kz.new()
+var Kz kL = Kz.new()
+var Kz kN = Kz.new()
+var Rec rAL = Rec.new()
+var Rec rLN = Rec.new()
+
+isIntraday = timeframe.isintraday
+tfOk = isIntraday and timeframe.in_seconds() <= 3600
+inA = isIntraday and showAs and not na(time(timeframe.period, sesAs, tz))
+inL = isIntraday and showLn and not na(time(timeframe.period, sesLn, tz))
+inN = isIntraday and showNy and not na(time(timeframe.period, sesNy, tz))
+
+// === STEP (all values are from the previous, closed bar) ===
+stepKz(Kz k, bool on, bool start, bool ended, color c, string nm) =>
+    if start
+        k.done := false
+        k.hi := high[1]
+        k.lo := low[1]
+        k.bx := box.new(bar_index - 1, high[1], bar_index - 1, low[1], border_color=color.new(c, 30), border_width=1, bgcolor=color.new(c, fillTr))
+        k.lb := label.new(bar_index - 1, high[1], nm, style=label.style_label_lower_left, color=c, textcolor=color.white, size=size.tiny)
+    else if on and not na(k.bx)
+        k.hi := math.max(k.hi, high[1])
+        k.lo := math.min(k.lo, low[1])
+        box.set_right(k.bx, bar_index - 1)
+        box.set_top(k.bx, k.hi)
+        box.set_bottom(k.bx, k.lo)
+        label.set_y(k.lb, k.hi)
+    if ended and not na(k.bx)
+        k.endT := time[1]
+        k.done := true
+        if showLv
+            k.hiL := line.new(box.get_left(k.bx), k.hi, bar_index - 1, k.hi, color=c, width=1, style=line.style_dashed)
+            k.loL := line.new(box.get_left(k.bx), k.lo, bar_index - 1, k.lo, color=c, width=1, style=line.style_dashed)
+    else if k.done and not on and showLv and not na(k.hiL)
+        line.set_x2(k.hiL, bar_index - 1)
+        line.set_x2(k.loL, bar_index - 1)
+    0
+
+// Record: the reference window (ref) is finished; the target window sweeps its high/low or not.
+// A window only counts when its start was seen (no half windows at the left edge of the chart) and the
+// reference ended no more than 12 hours before the target started (no stale Friday-vs-Monday pairs).
+// Single-side sweep: "closed back inside" = last close of the target window is back inside the reference range.
+stepRec(Rec r, Kz ref, bool tOn, bool tSt, bool tEnd) =>
+    if tSt
+        r.armed := ref.done and not na(ref.endT) and (time[1] - ref.endT) <= 12 * 3600000
+        r.rh := ref.hi
+        r.rl := ref.lo
+        r.sh := false
+        r.sl := false
+    if tOn and r.armed
+        if high[1] > r.rh
+            r.sh := true
+        if low[1] < r.rl
+            r.sl := true
+        r.lc := close[1]
+    if tEnd and r.armed
+        r.n += 1
+        if r.sh and r.sl
+            r.both += 1
+        else if r.sh or r.sl
+            r.one += 1
+            if (r.sh and r.lc <= r.rh) or (r.sl and r.lc >= r.rl)
+                r.back += 1
+        else
+            r.none += 1
+        r.armed := false
+    0
+
+onA = inA[1]
+stA = inA[1] and not inA[2]
+enA = not inA[1] and inA[2]
+onL = inL[1]
+stL = inL[1] and not inL[2]
+enL = not inL[1] and inL[2]
+onN = inN[1]
+stN = inN[1] and not inN[2]
+enN = not inN[1] and inN[2]
+// Drawing and counting run once per closed bar only, so realtime ticks cannot double count.
+if barstate.isconfirmed and tfOk
+    stepKz(kA, onA, stA, enA, colAs, '亚洲 KZ')
+    stepKz(kL, onL, stL, enL, colLn, '伦敦 KZ')
+    stepKz(kN, onN, stN, enN, colNy, '纽约 KZ')
+    stepRec(rAL, kA, onL, stL, enL)
+    stepRec(rLN, kL, onN, stN, enN)
+
+// === TABLE ===
+tp = switch tblPos
+    '左上'     => position.top_left
+    '右下' => position.bottom_right
+    '左下'  => position.bottom_left
+    => position.top_right
+
+varip bool merged = false
+var table tb = table.new(tp, 5, 5, bgcolor=chart.bg_color, border_color=color.new(chart.fg_color, 70), border_width=1, frame_color=color.new(chart.fg_color, 70), frame_width=1)
+
+f_pct(int a, int b) => b > 0 ? str.tostring(a * 100.0 / b, "0") + "%" : "-"
+
+f_cell(int c, int r, string t, bool head) =>
+    table.cell(tb, c, r, t, text_color=head ? color.white : chart.fg_color, bgcolor=head ? #2962FF : na, text_halign=c == 0 ? text.align_left : text.align_right, text_size=size.small)
+
+f_row(int r, string nm, Rec x) =>
+    f_cell(0, r, nm, false)
+    f_cell(1, r, str.tostring(x.n), false)
+    f_cell(2, r, f_pct(x.one, x.n), false)
+    f_cell(3, r, f_pct(x.both, x.n), false)
+    f_cell(4, r, f_pct(x.back, x.one) + " (n=" + str.tostring(x.one) + ")", false)
+
+if barstate.islast and showRec
+    if not tfOk
+        table.cell(tb, 0, 0, '请使用 1 小时或更小的日内周期', text_color=color.white, bgcolor=#2962FF, text_halign=text.align_left, text_size=size.small)
+        if not merged
+            table.merge_cells(tb, 0, 0, 4, 0)
+            merged := true
+    else
+        table.cell(tb, 0, 0, '流动性扫单结果记录（已加载K线）', text_color=color.white, bgcolor=#2962FF, text_halign=text.align_left, text_size=size.small)
+        if not merged
+            table.merge_cells(tb, 0, 0, 4, 0)
+            merged := true
+        f_cell(0, 1, '时间窗组合', true)
+        f_cell(1, 1, "n", true)
+        f_cell(2, 1, '单边扫单', true)
+        f_cell(3, 1, '双边扫单', true)
+        f_cell(4, 1, '单边扫单后收回区间内', true)
+        f_row(2, '亚洲 > 伦敦', rAL)
+        f_row(3, '伦敦 > 纽约', rLN)
+        table.cell(tb, 0, 4, '仅为已加载历史的统计，不构成信号。', text_color=color.new(chart.fg_color, 30), text_halign=text.align_left, text_size=size.tiny)
+        table.merge_cells(tb, 0, 4, 4, 4)

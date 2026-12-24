@@ -20,7 +20,7 @@ func (a *application) hiddenPaneLegend(t *ui.Theme, k palette, ind *indicator) {
 				a.save()
 			}
 		})
-		ui.Text(kind.short).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+		ui.Text(kindDisplayName(kind)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
 	})
 }
 

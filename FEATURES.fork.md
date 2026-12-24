@@ -29,6 +29,21 @@ A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权
 
 `MA System` 新增「标记显示」开关（默认「候选信号」，可切换「仅实际发单」），并在成交离场 K 线显示 `SL` / `TP` / `Exit` 文字标签。见 `work/indicators/ma_system.pine`、`work/lang/en_ma_system.go` 和 `work/pine/ma_system_test.go`；退出原因由 `work/pine/strategy.go` 中的 OpenBar Pine 扩展提供。
 
+本次 Fork 内置 FibAlgo 开源指标套件（8 个，MPL-2.0 © FibAlgo，脚本位于 `work/indicators/fibalgo_*.pine`，公共库在 `work/indicators/lib/closedbarfib.pine`），指标选择器新增独立「FibAlgo」分类（`work/fibalgo.go` 注册分类与图标、`work/scripts.go` 追加 `shippedScripts` 条目与搜索别名）：
+
+1. `fibalgo_event_stats` 事件统计·上涨概率（Wilson 95% 置信区间、基准概率与冷却去重）
+2. `fibalgo_risk_reward` 风险收益护栏（仓位、止损止盈与风控提示）
+3. `fibalgo_pdhl_record` 前日/前周高低点（PDH/PDL/PWH/PWL、流动性扫单与有效突破记录）
+4. `fibalgo_wyckoff_nine_tests` 威科夫九项测试（吸筹/派发的 SC/BC 与二次测试评分表）
+5. `fibalgo_fib_zone` 斐波那契区间（收盘确认的摆动枢轴与回撤区）
+6. `fibalgo_measured_move` 等幅测量目标区（AB=CD 扩展区与回调）
+7. `fibalgo_killzones` ICT 扫单统计（亚洲/伦敦/纽约交易时段与扫单计数）
+8. `fibalgo_cause_effect` 威科夫因果计数（点数图式计数与目标价区间）
+
+脚本内文案为中文，英文翻译集中在 `work/lang/en_fibalgo.go`（约 470 条），通过 `kindDisplayName` 与 `fibalgoLabelText`/`fibalgoBoxText` 仅对 FibAlgo 指标做 `lang.T` 本地化，其他内置指标的标签路径保持原样。翻译由 `tools/fibalgo/translate.py` 配合 `tools/fibalgo/zh_CN.json` 对 Pine 字符串字面量可重复应用，便于后续同步上游 FibAlgo 更新。
+
+为运行该套件，Pine 兼容层新增 `str.startswith`/`str.endswith`/`str.substring`/`str.repeat`/`str.replace_all` 与 `time()`/`time_close()` 的 `bars_back` 参数、`chart.is_standard`（`work/pine/compat_builtins.go`），并修正三处引擎语义（均有回归测试）：数值 `for` 循环默认步长为 +1，`end < start` 的空区间不再自动反向执行（`work/pine/compile.go`，`TestForLoopEmptyRangeAndExplicitStep`）；`time(timeframe, ..., timezone)` 的时区参数真正生效，`D/W/M` 分桶按显式时区对齐（`work/pine/builtins.go` 的 `periodOfIn`）；`"0000-0000"` 会话按 TradingView 全天会话处理。时区解析增加 `sync.Map` 缓存（`work/pine/timeformat.go`），消除 killzones 每次更新重复 `LoadLocation("America/New_York")` 的系统调用（该指标冷更新约 172ms 降至约 5ms）。`pine.Env` 新增 `ChartTransformed`（`work/pine/run.go`），由 `work/scripts.go` 按图表是否为 Heikin Ashi/砖形注入，供 `chart.is_standard` 使用。指标全量性能测试预算改为随指标数量线性增长（`work/indicator_test.go`），避免新增脚本导致固定阈值误报。
+
 ---
 
 ## 一、与上游快速对比命令
@@ -141,6 +156,12 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 
 - 新增 Fork 词条优先放入 `work/lang/en_<feature>.go`，合并时复用上游已有词条。执行 `go test ./lang` 和 `TestEnglishShowsNoChinese` 验证。
 
+### 9. FibAlgo 指标套件与 Pine v6 兼容补齐
+
+- **8 个内置指标 + 独立分类**：事件统计、风险收益护栏、PDH/PDL/PWH/PWL 记录、威科夫九项测试、斐波那契区间、等幅测量、ICT 时段扫单、威科夫因果计数；脚本与公共库为新增独立文件（`work/indicators/fibalgo_*.pine`、`work/indicators/lib/`），分类注册与本地化集中在 `work/fibalgo.go`、`work/lang/en_fibalgo.go`，翻译可由 `tools/fibalgo/translate.py` 重复生成。
+- **最小挂接上游文件**：`work/scripts.go`（`shippedScripts` 追加 8 行 + 搜索别名 + 注入 `ChartTransformed`）、`work/script_draw.go`（图元文本本地化路由一行）、`work/indicator_view.go`/`alerts.go`/`strategy_view.go`/`workspace.go`/`objtree.go`/`hidden_pane.go`（指标显示名统一走 `kindDisplayName`）、`work/ma_system_translation.go`（FibAlgo 表格文本走 `lang.T`）。
+- **Pine 引擎修复**：数值 `for` 空区间语义、`time()` 时区参数与按显式时区分桶、`"0000-0000"` 全天会话、时区解析缓存、`Env.ChartTransformed`；新增兼容函数独立放在 `work/pine/compat_builtins.go`，不改动上游函数表主体。详见基线叙述与 `docs/pine-compatibility.md`（由 `work/pine/compat_doc_test.go` 校验）。
+
 ---
 
 ## 三、修改的上游文件与合并冲突对照表
@@ -188,6 +209,8 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/vpvr.go` | 缠论 | 保留可见 K 线取样和柱宽上限，复用上游固定范围成交量分布的绘制逻辑 |
 | `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域及行情、资讯页签，接入独立个股详情内容 |
 | `work/wave/calendar.go` | Hub/夜盘 + 波浪 | 美股 23/5（`2026-12-06` 起 `20:00–21:00 ET` 休市、`21:00–04:00 ET` 夜盘）日历收盘与未来时段适配 |
+| `work/scripts.go`、`work/script_draw.go`、`work/indicator_view.go`、`work/alerts.go`、`work/strategy_view.go`、`work/workspace.go`、`work/objtree.go`、`work/hidden_pane.go`、`work/ma_system_translation.go` | FibAlgo 套件 | `shippedScripts` 追加 8 个 FibAlgo 条目与 `ChartTransformed` 注入；显示名/图元文本经 `kindDisplayName` 与 `fibalgo*Text` 路由（仅 `fibalgo_` 前缀生效，其他指标原样返回）。合并上游相邻改动时保留这些小钩子 |
+| `work/pine/compile.go`、`work/pine/builtins.go`、`work/pine/run.go`、`work/pine/timeformat.go` | FibAlgo + Pine 兼容 | `for` 循环步长语义、`time()` 时区与 `periodOfIn` 分桶、`Env.ChartTransformed`、时区 `sync.Map` 缓存；新增内置函数集中在独立文件 `work/pine/compat_builtins.go` |
 
 ### C. 可随上游修复收敛的局部补丁与配套测试
 

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var testEnv = Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 }}
+var testEnv = Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 * 86_400_000 }}
 
 // A table is made once with var and filled on the last bar, by its
 // functions and its methods: cells, their setters, merges, clearing; na or

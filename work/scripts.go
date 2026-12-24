@@ -58,6 +58,14 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"chan", "形态", "缠论 Chan Theory 分型 笔 线段 中枢 三买 三卖 买卖点 chanlun"},
 	{"linreg", "通道", "Linear Regression Channel 线性回归通道 回归线 R2 Pearson"},
 	{"rsi_div", "震荡", "RSI Divergence 背离 底背离 顶背离 隐藏背离"},
+	{"fibalgo_event_stats", fibalgoCategory, "交易统计 事件统计 上涨概率 基准概率 置信区间 Event Stats Up Rate Wilson"},
+	{"fibalgo_risk_reward", fibalgoCategory, "风险管理 风险收益比 交易护栏 仓位 止损 止盈 Risk Reward Guardrail Position Size"},
+	{"fibalgo_pdhl_record", fibalgoCategory, "关键价位 前日高低点 前周高低点 流动性扫单 有效突破 Previous Day Week High Low PDH PDL PWH PWL Sweep"},
+	{"fibalgo_wyckoff_nine_tests", fibalgoCategory, "威科夫 九项测试 吸筹 派发 高潮 二次测试 Wyckoff Nine Tests Accumulation Distribution SC BC"},
+	{"fibalgo_fib_zone", fibalgoCategory, "斐波那契 回撤区 枢轴点 摆动 高低点 Fib Zone Retracement Pivot Swing Closed Bar"},
+	{"fibalgo_measured_move", fibalgoCategory, "斐波那契 扩展区 等幅测量 AB=CD 回调 Measured Move Fibonacci Extension Zones Pullback"},
+	{"fibalgo_killzones", fibalgoCategory, "ICT 流动性 扫单 交易时段 亚洲 伦敦 纽约 Killzones Asia London New York Session Sweep"},
+	{"fibalgo_cause_effect", fibalgoCategory, "威科夫 因果 计数 点数图 目标价 交易区间 Cause Effect Point Figure Count Target"},
 }
 
 func init() {
@@ -213,7 +221,7 @@ func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, strin
 	session := waveMarketSessionTag(a, sym)
 	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Session: session, Loc: time.UTC,
 		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
-		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
+		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars, ChartTransformed: a.set.Chart.Type == "heikin" || a.set.Chart.Type == "renko"}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
 		switch {
@@ -223,7 +231,7 @@ func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, strin
 			env.Loc = chicago
 		}
 	}
-	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG), a.secRev)
+	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG), a.secRev, env.ChartTransformed)
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.

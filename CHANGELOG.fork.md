@@ -2,6 +2,14 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布（`feat/fibalgo-indicators`，基于上游 v0.20.6）
+
+- 新增内置 FibAlgo 开源指标套件（MPL-2.0）：事件统计·上涨概率、风险收益护栏、前日/前周高低点、威科夫九项测试、斐波那契区间、等幅测量目标区、ICT 时段扫单统计、威科夫因果计数，共 8 个；指标选择器新增「FibAlgo」分类，支持中文搜索别名与中英文界面切换。
+- Pine 兼容补齐：`str.startswith`、`str.endswith`、`str.substring`、`str.repeat`、`str.replace_all`，`time()`/`time_close()` 的 `bars_back` 参数与 `chart.is_standard`。
+- 修复数值 `for` 循环在终值小于初值时错误执行一次的问题（空数组 `for i = 0 to array.size() - 1` 惯用法）；现在默认步长为 +1，仅显式 `by` 可为负。
+- 修复 `time()` 时区参数被忽略、日/周/月分桶未按指定时区对齐的问题；`"0000-0000"` 会话按全天处理。
+- 优化时区解析：重复解析同一 IANA/偏移时区改为缓存命中，ICT 时段指标冷更新耗时从约 172ms 降至约 5ms。
+
 ## 0.20.6.202612241025 (基于上游 v0.20.6)
 
 - A 股自动行情在启用长桥时，通达信成为长桥后的首个备用源，随后依次尝试东方财富、腾讯行情。复权 K 线不使用通达信。

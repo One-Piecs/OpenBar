@@ -1,0 +1,665 @@
+// This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © FibAlgo
+//@version=6
+indicator('威科夫·因果计数目标 [FibAlgo]', shorttitle = 'FibAlgo · 因果计数', overlay = true, max_boxes_count = 100, max_lines_count = 50, max_labels_count = 50, max_bars_back = 500)
+
+// Wyckoff's law of cause and effect: a trading range builds a cause, and the move out of it
+// is the effect. The school sizes the cause with a horizontal point-and-figure count: find the
+// count line, the price row that the most columns cross, and multiply those columns by the box
+// and the reversal. The count is added to the range's opposite extreme (the near target) and
+// to the count line (the far target). This script finds finished ranges by itself, checks that
+// price tested both edges, builds the point-and-figure columns from the range's highs and lows
+// (or its closes) on the bar that leaves the range and projects the band from that side. A range,
+// its count and its band are fixed on that bar; later bars only end the band. Every count also
+// carries a mirror: a target at the same distance on the other side of the exit close, ended
+// under the same rules, so the record has a reference on the same chart. The range that holds
+// the newest bars is shown while it builds, with the same tests and count; it is redrawn on
+// each closed bar and enters neither the record, the alerts nor the zones.
+
+// ---------------------------------------------------------------- inputs
+const string G_RANGE = '区间'
+const string G_COUNT = '计数'
+const string G_DRAW  = '绘制'
+const string G_PANEL = '面板'
+const color  NEUTRAL = #787B86
+
+int    atrLen    = input.int(14, 'ATR 周期', minval = 1, group = G_RANGE, tooltip = '距离以该 ATR 衡量。格值使用区间最后一根K线的 ATR，因此较宽的突破K线不会抬高计数。')
+int    minBars   = input.int(20, '区间最少K线数', minval = 5, maxval = 200, group = G_RANGE, tooltip = '区间至少要持续该K线数，收盘价突破其边缘时才会计数。')
+float  maxHeight = input.float(6.0, '区间最大高度（ATR）', minval = 1.0, step = 0.5, group = G_RANGE, tooltip = '区间的最高价与最低价保持在“ATR 与 100 根K线平均真实波幅二者中的较大者”的该倍数以内，因此平静的区间不会因 ATR 缩小而自行裁剪。当新K线将使区间变高时，其最早的K线会被移出。')
+int    maxBars   = input.int(300, '区间最多K线数', minval = 20, maxval = 380, group = G_RANGE, tooltip = '区间最多保留其最新的该数量K线。')
+int    minTests  = input.int(2, '每侧边缘最少测试次数', minval = 1, maxval = 10, group = G_RANGE, tooltip = '收盘价必须交替到达区间的上三分之一和下三分之一，各至少该次数，突破才会计数。从未在两侧边缘之间轮换的盘整不构成“因”。')
+float  bufAtr    = input.float(0.25, '突破缓冲（ATR）', minval = 0.0, step = 0.05, group = G_RANGE, tooltip = '当一根K线的收盘价超出区间高点或低点该距离时，区间即告完成。')
+string pfSrc     = input.string('最高/最低价', '点数图价格', options = ['最高/最低价', '收盘价'], group = G_COUNT, tooltip = '最高/最低价：上升列按K线最高价延伸（下降列按最低价），并按最低价（最高价）反转，即经典的最高/最低价法。收盘价：仅使用收盘价。')
+string boxMode   = input.string('ATR 倍数', '格值模式', options = ['ATR 倍数', '固定价格'], group = G_COUNT)
+float  boxAtr    = input.float(0.25, '格值（ATR 倍数）', minval = 0.05, step = 0.05, group = G_COUNT, tooltip = '点数图格值，以区间最后一根K线的 ATR 计。更细的格值可在较短的区间中分辨出更多列。')
+float  boxFixed  = input.float(1.0, '格值（固定价格）', minval = 0.0, group = G_COUNT, tooltip = '在“固定价格”模式下使用，单位为品种自身的价格单位。')
+int    reversal  = input.int(3, '反转格数', minval = 1, maxval = 10, group = G_COUNT, tooltip = '当价格逆当前列反转该格数时开始新的一列。计数会乘以该值。')
+int    minCols   = input.int(5, '计数线最少列数', minval = 1, maxval = 100, group = G_COUNT, tooltip = '若穿过计数线的列数少于该值，说明该区间积累的“因”不足，不计数。')
+
+int    showN     = input.int(3, '显示区间数量', minval = 1, maxval = 20, group = G_DRAW, tooltip = '最新的多少个已计数区间保留在图上。面板的记录统计已加载历史上的每一个已计数区间，无论是否绘制。只有最新的区间带有其“因”标签。目标价位为理论测量值，并非确定性预测。')
+bool   showBuild = input.bool(true, '显示正在构建的区间', group = G_DRAW, display = display.none, tooltip = '一旦包含最新K线的区间达到最少K线数即绘制它：一个无填充的虚线框、其至今的计数线，以及一个标明其K线数、两侧边缘测试次数和目前计数的标签。它在每根收盘K线上重绘，直到收盘价离开该区间；它不计入记录、警报或目标区间。')
+string lblSizeIn = input.string('标准', '文字大小', options = ['小', '标准', '大'], group = G_DRAW, display = display.none)
+color  upCol     = input.color(#089981, '上方目标带颜色', group = G_DRAW, display = display.none)
+color  dnCol     = input.color(#F23645, '下方目标带颜色', group = G_DRAW, display = display.none)
+
+bool   showPanel = input.bool(true, '显示面板', group = G_PANEL, display = display.none)
+string panelPos  = input.string('右上', '面板位置', options = ['右上', '右下', '左上', '左下'], group = G_PANEL, display = display.none)
+string panelSize = input.string('标准', '面板大小', options = ['小', '标准', '大'], group = G_PANEL, display = display.none)
+float  panelGap  = input.float(13, '顶部留白（占图表高度 %）', minval = 0, maxval = 40, step = 1, group = G_PANEL, display = display.none, tooltip = '顶部面板上方的空白，使其不遮挡状态行。')
+bool   keepRoom  = input.bool(true, '让K线避开面板', group = G_PANEL, display = display.none, tooltip = '在可见K线上方（底部面板则在下方）增加空白价格空间，使K线不会穿过面板，并在另一侧为正在构建的区间的标签留出空间。关闭后K线可使用全部高度。OpenBar 的表格绘制在K线之上，该留白暂不生效。')
+
+// ---------------------------------------------------------------- helpers
+// The price format of the symbol's tick, with thousands separators like the price scale.
+priceFormat() =>
+    int   d  = 0
+    float mt = syminfo.mintick
+    while d < 10 and math.abs(mt * math.pow(10, d) - math.round(mt * math.pow(10, d))) > 1e-6
+        d += 1
+    d == 0 ? "#,##0" : "#,##0." + str.repeat("0", d)
+
+var string PRICE_FMT = priceFormat()
+
+fmtPrice(float p) =>
+    str.tostring(p, PRICE_FMT)
+
+textSize(string s) =>
+    switch s
+        '小' => size.small
+        '大' => size.large
+        => size.normal
+
+agoText(int n) =>
+    n <= 0 ? '（结束于本K线）' : n == 1 ? '（结束于 1 根K线前）' : str.tostring(n) + ' 根K线前结束）'
+
+// The point-and-figure box: a multiple of the given ATR (the range's last bar) or a fixed
+// price, never finer than 1/200 of the range's height.
+boxSizeFor(float atrRef, float hi, float lo) =>
+    float b = boxMode == '固定价格' ? math.max(boxFixed, syminfo.mintick) : boxAtr * atrRef
+    math.max(b, (hi - lo) / 200)
+
+// Tests of a range's edges from its closes, oldest first: a test is a visit to the upper or the
+// lower third, counted when the closes arrive from the other third. Visits alternate, so both
+// counts reach N exactly when the closes rotated between the edges N times each.
+edgeTests(array<float> closes, float hi, float lo) =>
+    float third = (hi - lo) / 3
+    int   zPrev = 0
+    int   nTop  = 0
+    int   nBot  = 0
+    for c in closes
+        int z = c >= hi - third ? 1 : c <= lo + third ? -1 : 0
+        if z != 0 and z != zPrev
+            nTop  += z == 1 ? 1 : 0
+            nBot  += z == -1 ? 1 : 0
+            zPrev := z
+    [nTop, nBot]
+
+// Wyckoff's horizontal count on point-and-figure columns built from the given highs and lows,
+// oldest first, starting from the range's first close. A rising column extends on highs and
+// turns on lows, a falling one the other way (closes in Close mode). Columns are kept as their
+// lowest and highest box index. Returns [columns, count, row]: the count is the number of
+// columns on the count line, the row the most columns cross; a tie goes to the row nearer midRow.
+pfCount(array<float> highs, array<float> lows, float boxSize, float midRow, float firstClose) =>
+    array<int> colLo = array.new<int>()
+    array<int> colHi = array.new<int>()
+    int topB = math.floor(firstClose / boxSize)
+    int botB = topB
+    int dirP = 0
+    int n    = highs.size()
+    if n > 0
+        for k = 0 to n - 1
+            float hx = highs.get(k) / boxSize
+            float lx = lows.get(k) / boxSize
+            if dirP == 1
+                if hx >= topB + 1
+                    topB := math.floor(hx)
+                else if lx <= topB - reversal
+                    colLo.push(botB)
+                    colHi.push(topB)
+                    topB := topB - 1
+                    botB := math.ceil(lx)
+                    dirP := -1
+            else if dirP == -1
+                if lx <= botB - 1
+                    botB := math.ceil(lx)
+                else if hx >= botB + reversal
+                    colLo.push(botB)
+                    colHi.push(topB)
+                    botB := botB + 1
+                    topB := math.floor(hx)
+                    dirP := 1
+            else
+                if hx >= topB + 1
+                    topB := math.floor(hx)
+                    dirP := 1
+                else if lx <= botB - 1
+                    botB := math.ceil(lx)
+                    dirP := -1
+    if dirP != 0
+        colLo.push(botB)
+        colHi.push(topB)
+    int nCols   = colLo.size()
+    int cnt     = 0
+    int bestRow = 0
+    if nCols > 0
+        int rMin  = int(colLo.min())
+        int rMax  = int(colHi.max())
+        int nRows = rMax - rMin + 1
+        array<int> hits = array.new<int>(nRows, 0)
+        for k = 0 to nCols - 1
+            for r = colLo.get(k) - rMin to colHi.get(k) - rMin
+                hits.set(r, hits.get(r) + 1)
+        bestRow := rMin
+        for r = 0 to nRows - 1
+            int hv = hits.get(r)
+            if hv > cnt or (hv == cnt and math.abs(r + rMin - midRow) < math.abs(bestRow - midRow))
+                cnt     := hv
+                bestRow := r + rMin
+    [nCols, cnt, bestRow]
+
+// Moves a label's anchor beyond an obstacle it would overlap. The label is h tall and hangs
+// below its anchor (below = true) or stands above it.
+clearOf(float y, bool below, float h, float oTop, float oBot, float gap) =>
+    bool hit = below ? (oTop >= y - h and oBot <= y) : (oBot <= y + h and oTop >= y)
+    hit ? (below ? oBot - gap : oTop + gap) : y
+
+string tablePos = switch panelPos
+    '右下' => position.bottom_right
+    '左上'     => position.top_left
+    '左下'  => position.bottom_left
+    => position.top_right
+bool   isTop    = panelPos == '右上' or panelPos == '左上'
+string headSize = panelSize == '小' ? size.normal : panelSize == '大' ? size.huge : size.large
+string bodySize = panelSize == '小' ? size.small : panelSize == '大' ? size.large : size.normal
+float  rowShare = panelSize == '小' ? 0.16 : panelSize == '大' ? 0.29 : 0.21
+
+// One counted range: the cause, its count, the effect band and its mirror, all fixed on breakBar.
+type CauseCount
+    int    startBar
+    int    breakBar
+    int    cols
+    int    dir
+    float  rangeTop
+    float  rangeBottom
+    float  mid
+    float  countLevel
+    float  boxSize
+    float  proj
+    float  atrAtBreak
+    float  bandNear
+    float  bandFar
+    float  mirrorTarget
+    float  mirrorFail
+    int    expiry
+    int    causeSide
+    float  causeY
+    string state       = '进行中'
+    string mirrorState = '进行中'
+    int    endBar
+    box    rangeBox
+    box    bandBox
+    line   countLn
+    label  causeLabel
+    label  stateLbl
+
+method bandText(CauseCount this) =>
+    '效应: ' + str.tostring(this.cols) + ' 列 = ' + str.tostring(this.proj / this.atrAtBreak, "0.0") + ' ATR\n' + fmtPrice(math.max(this.bandNear, this.bandFar)) + " - " + fmtPrice(math.min(this.bandNear, this.bandFar))
+
+// Three short lines keep the label narrow: the cause in columns, the effect in ATR, then the
+// band's state once it has ended.
+method causeText(CauseCount this) =>
+    string head = '因: ' + str.tostring(this.cols) + ' 列\n效应: ' + str.tostring(this.proj / this.atrAtBreak, "0.0") + " ATR"
+    this.state == '进行中' ? head : head + '\n目标带: ' + this.state
+
+method causeTip(CauseCount this) =>
+    string sgn = this.dir == 1 ? " + " : " - "
+    str.tostring(this.cols) + ' 列位于计数线 × ' + str.tostring(reversal) + ' 格反转 × 格值 ' + fmtPrice(this.boxSize) + " = " + fmtPrice(this.proj) + '。近端目标: 区间' + (this.dir == 1 ? '低点 ' + fmtPrice(this.rangeBottom) : '高点 ' + fmtPrice(this.rangeTop)) + sgn + '计数 = ' + fmtPrice(this.bandNear) + '。远端目标: 计数线' + fmtPrice(this.countLevel) + sgn + '计数 = ' + fmtPrice(this.bandFar) + "."
+
+// Draws the range box, its count line, the cause label on the side of the range where the
+// earlier candles and older bands leave room, and the band over its live window. The label
+// opens left from the range's last bar and stays narrow; on the last bar the newest label is
+// moved right when it would run past the left edge of the window. The band's text sits at its
+// outer edge, where no candle is while the band is live: a touch of the near edge ends it.
+method drawOn(CauseCount this, color dirCol, string tSize) =>
+    float bTop = math.max(this.bandNear, this.bandFar)
+    float bBot = math.min(this.bandNear, this.bandFar)
+    this.rangeBox   := box.new(this.startBar, this.rangeTop, this.breakBar - 1, this.rangeBottom, border_color = color.new(chart.fg_color, 50), border_width = 1, bgcolor = color.new(chart.fg_color, 92))
+    this.countLn    := line.new(this.startBar, this.countLevel, this.breakBar - 1, this.countLevel, color = dirCol, style = line.style_dotted, width = 2)
+    this.bandBox    := box.new(this.breakBar, bTop, this.breakBar + this.expiry, bBot, border_color = dirCol, border_width = 1, bgcolor = color.new(dirCol, 80), text = this.bandText(), text_size = tSize, text_color = chart.fg_color, text_halign = text.align_left, text_valign = this.dir == 1 ? text.align_top : text.align_bottom)
+    this.causeLabel := label.new(this.breakBar - 1, this.causeY, this.causeText(), style = this.causeSide == 1 ? label.style_label_lower_right : label.style_label_upper_right, color = chart.fg_color, textcolor = chart.bg_color, size = tSize, tooltip = this.causeTip())
+    this
+
+// Ends a band: the box stops where the band ended (at least 10 bars wide), dotted unless
+// reached. A reached band keeps its colour, a failed one turns grey and an expired one, which
+// price never touched, is the faintest, so a long untouched window does not outweigh the counts
+// that mattered. A state word, with the band's prices in its tooltip, sits on the bar the band
+// ended, beyond the outer edge and a little beyond that bar's wick, and opens left over the
+// band's own window, where every earlier bar stayed short of the near edge.
+method finish(CauseCount this, string endState, color dirCol) =>
+    this.state  := endState
+    this.endBar := bar_index
+    bool  hit     = endState == '已到达'
+    color tone    = hit ? dirCol : NEUTRAL
+    int   fillT   = hit ? 82 : endState == '已失败' ? 86 : 95
+    int   borderT = hit ? 30 : endState == '已失败' ? 40 : 70
+    float bTop    = math.max(this.bandNear, this.bandFar)
+    float bBot    = math.min(this.bandNear, this.bandFar)
+    if not na(this.bandBox)
+        this.bandBox.set_right(math.max(bar_index, this.breakBar + math.min(this.expiry, 10)))
+        this.bandBox.set_bgcolor(color.new(tone, fillT))
+        this.bandBox.set_border_color(color.new(tone, borderT))
+        this.bandBox.set_border_style(hit ? line.style_solid : line.style_dotted)
+        this.bandBox.set_text("")
+        string why   = hit ? '价格触及近端目标' : endState == '已失败' ? 'K线收盘回到区间中部另一侧' : '目标带的时间窗口已到期'
+        string tip   = '目标带 ' + fmtPrice(bTop) + " - " + fmtPrice(bBot) + '，来自 ' + str.tostring(this.cols) + ' 列: ' + endState + " " + str.tostring(bar_index - this.breakBar) + ' 根K线，自突破起。原因: ' + why + '。'
+        float gapW   = 0.3 * this.atrAtBreak
+        float wordY  = this.dir == 1 ? math.max(bTop, high) + gapW : math.min(bBot, low) - gapW
+        this.stateLbl := label.new(bar_index, wordY, endState, style = this.dir == 1 ? label.style_label_lower_right : label.style_label_upper_right, color = color.new(chart.bg_color, 100), textcolor = chart.fg_color, size = size.small, tooltip = tip)
+    if not na(this.causeLabel)
+        this.causeLabel.set_text(this.causeText())
+    this
+
+method clearDrawings(CauseCount this) =>
+    box.delete(this.rangeBox)
+    box.delete(this.bandBox)
+    line.delete(this.countLn)
+    label.delete(this.causeLabel)
+    label.delete(this.stateLbl)
+    this.rangeBox   := na
+    this.bandBox    := na
+    this.countLn    := na
+    this.causeLabel := na
+    this.stateLbl   := na
+    this
+
+// True when the two bands' boxes share time and price.
+method bandOverlaps(CauseCount this, CauseCount other) =>
+    bool hit = false
+    if not na(this.bandBox) and not na(other.bandBox)
+        hit := this.bandBox.get_left() <= other.bandBox.get_right() and other.bandBox.get_left() <= this.bandBox.get_right() and this.bandBox.get_bottom() <= other.bandBox.get_top() and other.bandBox.get_bottom() <= this.bandBox.get_top()
+    hit
+
+// ---------------------------------------------------------------- state
+float atr     = ta.atr(atrLen)
+float atrPrev = atr[1]
+// The height cap's unit: a quiet range shrinks ATR(14), the 100-bar average true range moves slowly.
+float avgTr   = ta.sma(ta.tr(true), 100)
+float capAtr  = na(avgTr) ? atr : math.max(atr, avgTr)
+bool  useHL   = pfSrc == '最高/最低价'
+
+// The candidate range: bars rStart .. previous bar, with their high and low.
+var int   rStart = na
+var float rHi    = na
+var float rLo    = na
+
+var array<CauseCount> shown = array.new<CauseCount>()
+var array<CauseCount> live  = array.new<CauseCount>()
+var array<CauseCount> mLive = array.new<CauseCount>()
+var int nReached = 0
+var int nFailed  = 0
+var int nExpired = 0
+var int mReached = 0
+var int mEnded   = 0
+// Paired record: counts whose effect and mirror both ended, and those where only one side reached.
+var int nPairs = 0
+var int onlyE  = 0
+var int onlyO  = 0
+
+// Zone announcement: na on every bar but the one a band is counted on.
+float zTop = na
+float zBot = na
+float zDir = na
+float zInv = na
+float zExp = na
+
+bool countedUp   = false
+bool countedDn   = false
+bool bandReached = false
+bool bandFailed  = false
+
+// ---------------------------------------------------------------- end live bands (closed bars only)
+if barstate.isconfirmed and live.size() > 0
+    for i = live.size() - 1 to 0
+        CauseCount rec = live.get(i)
+        bool reached = rec.dir == 1 ? high >= rec.bandNear : low <= rec.bandNear
+        bool failed  = rec.dir == 1 ? close < rec.mid : close > rec.mid
+        bool expired = bar_index - rec.breakBar >= rec.expiry
+        string endState = reached ? '已到达' : failed ? '已失败' : expired ? '已到期' : ""
+        if endState != ""
+            rec.finish(endState, rec.dir == 1 ? upCol : dnCol)
+            live.remove(i)
+            nReached    += endState == '已到达' ? 1 : 0
+            nFailed     += endState == '已失败' ? 1 : 0
+            nExpired    += endState == '已到期' ? 1 : 0
+            bandReached := bandReached or endState == '已到达'
+            bandFailed  := bandFailed or endState == '已失败'
+            if rec.mirrorState != '进行中'
+                bool eHit = endState == '已到达'
+                bool oHit = rec.mirrorState == '已到达'
+                nPairs += 1
+                onlyE  += eHit and not oHit ? 1 : 0
+                onlyO  += oHit and not eHit ? 1 : 0
+
+// The mirror of each count: the same distances on the other side of the exit close, the same
+// touch-versus-close rule and the same expiry. It is the record's reference on this chart.
+if barstate.isconfirmed and mLive.size() > 0
+    for i = mLive.size() - 1 to 0
+        CauseCount rec = mLive.get(i)
+        bool mHit  = rec.dir == 1 ? low <= rec.mirrorTarget : high >= rec.mirrorTarget
+        bool mBack = rec.dir == 1 ? close > rec.mirrorFail : close < rec.mirrorFail
+        bool mOld  = bar_index - rec.breakBar >= rec.expiry
+        string st = mHit ? '已到达' : mBack ? '已失败' : mOld ? '已到期' : ""
+        if st != ""
+            rec.mirrorState := st
+            mLive.remove(i)
+            mEnded   += 1
+            mReached += st == '已到达' ? 1 : 0
+            if rec.state != '进行中'
+                bool eHit = rec.state == '已到达'
+                bool oHit = st == '已到达'
+                nPairs += 1
+                onlyE  += eHit and not oHit ? 1 : 0
+                onlyO  += oHit and not eHit ? 1 : 0
+
+// ---------------------------------------------------------------- find, test, count and project (closed bars only)
+if barstate.isconfirmed and not na(atr) and not na(atrPrev)
+    if na(rStart)
+        rStart := bar_index
+        rHi    := high
+        rLo    := low
+    else
+        int nPrior = bar_index - rStart
+        int side   = 0
+        if nPrior >= minBars
+            side := close > rHi + bufAtr * atr ? 1 : close < rLo - bufAtr * atr ? -1 : 0
+        bool counted = false
+        if side != 0
+            // The range's closes and the prices its columns use, oldest first.
+            array<float> cs = array.new<float>()
+            array<float> hs = array.new<float>()
+            array<float> ls = array.new<float>()
+            for i = nPrior to 1
+                cs.push(close[i])
+                hs.push(useHL ? high[i] : close[i])
+                ls.push(useHL ? low[i] : close[i])
+            // Evidence of a trading range: closes visit the upper and the lower third in turn.
+            [tTop, tBot] = edgeTests(cs, rHi, rLo)
+            float boxSize = boxSizeFor(atrPrev, rHi, rLo)
+            if math.min(tTop, tBot) >= minTests and boxSize > 0
+                [pfN, cnt, bestRow] = pfCount(hs, ls, boxSize, (rHi + rLo) / 2 / boxSize, close[nPrior])
+                if cnt >= minCols
+                    float countLevel = math.max(rLo, math.min(rHi, bestRow * boxSize))
+                    float proj       = cnt * boxSize * reversal
+                    float bandNear   = (side == 1 ? rLo : rHi) + side * proj
+                    float bandFar    = countLevel + side * proj
+                    // A count whose near target the exit close already passed is too small a cause.
+                    if side == 1 ? bandNear > close : bandNear < close
+                        counted := true
+                        float mid = (rHi + rLo) / 2
+                        // The cause label opens left from the range's last bar. It goes above or
+                        // below the range, whichever side leaves the nearer clear room: beyond the
+                        // candles of the 60 bars before the range, and beyond any older band (with
+                        // its state word) that reaches into that stretch near the range's edge.
+                        int   reachL = math.min(nPrior + 60, 450, bar_index)
+                        float hiL    = rHi
+                        float loL    = rLo
+                        if reachL > nPrior
+                            for i = nPrior + 1 to reachL
+                                hiL := math.max(hiL, high[i])
+                                loL := math.min(loL, low[i])
+                        for o in shown
+                            if not na(o.bandBox) and o.bandBox.get_right() >= bar_index - reachL
+                                float oTop = o.bandBox.get_top()
+                                float oBot = o.bandBox.get_bottom()
+                                if not na(o.stateLbl)
+                                    oTop := o.dir == 1 ? math.max(oTop, o.stateLbl.get_y()) : oTop
+                                    oBot := o.dir == -1 ? math.min(oBot, o.stateLbl.get_y()) : oBot
+                                if oTop > rHi and oBot < hiL + 3 * atrPrev
+                                    hiL := math.max(hiL, oTop + atrPrev)
+                                if oBot < rLo and oTop > loL - 3 * atrPrev
+                                    loL := math.min(loL, oBot - atrPrev)
+                        float needUp  = hiL - rHi
+                        float needDn  = rLo - loL
+                        int   lblSide = needUp < needDn ? 1 : needDn < needUp ? -1 : side
+                        // One cause label on the chart: the newest count's.
+                        if shown.size() > 0
+                            CauseCount prev = shown.last()
+                            label.delete(prev.causeLabel)
+                            prev.causeLabel := na
+                        CauseCount rec = CauseCount.new(startBar = rStart, breakBar = bar_index, cols = cnt, dir = side, rangeTop = rHi, rangeBottom = rLo, mid = mid, countLevel = countLevel, boxSize = boxSize, proj = proj, atrAtBreak = atrPrev, bandNear = bandNear, bandFar = bandFar, mirrorTarget = 2 * close - bandNear, mirrorFail = 2 * close - mid, expiry = math.min(3 * nPrior, 300), causeSide = lblSide, causeY = lblSide == 1 ? hiL : loL)
+                        rec.drawOn(side == 1 ? upCol : dnCol, textSize(lblSizeIn))
+                        live.push(rec)
+                        mLive.push(rec)
+                        shown.push(rec)
+                        if shown.size() > showN
+                            shown.shift().clearDrawings()
+                        zTop      := math.max(bandNear, bandFar)
+                        zBot      := math.min(bandNear, bandFar)
+                        zDir      := side
+                        zInv      := mid
+                        zExp      := rec.expiry
+                        countedUp := side == 1
+                        countedDn := side == -1
+        if counted
+            // The next range starts on the bar that left this one.
+            rStart := bar_index
+            rHi    := high
+            rLo    := low
+        else
+            float nh = math.max(rHi, high)
+            float nl = math.min(rLo, low)
+            if nh - nl <= maxHeight * capAtr and bar_index - rStart + 1 <= maxBars
+                rHi := nh
+                rLo := nl
+            else
+                // Too tall or too long: keep the newest bars that still fit.
+                float hi    = high
+                float lo    = low
+                int   start = bar_index
+                int   reach = math.min(bar_index - rStart, maxBars - 1)
+                for i = 1 to reach
+                    float h = math.max(hi, high[i])
+                    float l = math.min(lo, low[i])
+                    if h - l > maxHeight * capAtr
+                        break
+                    hi    := h
+                    lo    := l
+                    start := bar_index - i
+                rStart := start
+                rHi    := hi
+                rLo    := lo
+
+// ---------------------------------------------------------------- zone announcement (hidden)
+plot(zTop, '区间顶部', display = display.none)
+plot(zBot, '区间底部', display = display.none)
+plot(zDir, '区间方向', display = display.none)
+plot(zInv, '区间失效位', display = display.none)
+plot(zExp, '区间到期K线数', display = display.none)
+
+// ---------------------------------------------------------------- alerts
+alertcondition(countedUp, '上方目标带已计数', '一个已完成的区间被计数；其目标带位于价格上方。目标价位为理论测量值，并非确定性预测。')
+alertcondition(countedDn, '下方目标带已计数', '一个已完成的区间被计数；其目标带位于价格下方。目标价位为理论测量值，并非确定性预测。')
+alertcondition(bandReached, '目标带已到达', '价格到达一个进行中的目标带。')
+alertcondition(bandFailed, '计数失效', 'K线收盘回到已计数区间的中部另一侧；其目标带已结束。')
+
+// ---------------------------------------------------------------- ended counts do not stack
+// An ended count whose band shares time and price with a newer band gives way to it whole:
+// band, state word, range box and count line, so no cause stays drawn without its effect.
+if barstate.islast and shown.size() > 1
+    for i = 0 to shown.size() - 2
+        CauseCount older = shown.get(i)
+        if older.state != '进行中' and not na(older.bandBox)
+            for j = i + 1 to shown.size() - 1
+                if older.bandOverlaps(shown.get(j))
+                    older.clearDrawings()
+                    break
+
+// ---------------------------------------------------------------- the range building now (display only)
+// The candles in view, for the room the panel and the building label need.
+// OpenBar compatibility: it has no chart.left_visible_bar_time /
+// chart.right_visible_bar_time, so treat every loaded bar as in view. The
+// invisible room plots then keep a value on the last bar, and the labels use
+// the loaded range instead of the ten-ATR fallback. OpenBar draws tables above
+// the candles, so the extra room only widens the autoscale.
+bool inView = true
+var float visHi    = na
+var float visLo    = na
+var int   visFirst = na
+if inView
+    visHi := na(visHi) ? high : math.max(visHi, high)
+    visLo := na(visLo) ? low : math.min(visLo, low)
+    if na(visFirst)
+        visFirst := bar_index
+float low40  = ta.lowest(low, 40)
+float high40 = ta.highest(high, 40)
+
+CauseCount newest = na
+bool newestLive = false
+if shown.size() > 0
+    newest     := shown.last()
+    newestLive := newest.state == '进行中'
+
+// The newest cause label opens left from the range's last bar. When that would run it past the
+// left edge of the window, it moves right to keep its first word in view (about 16% of the
+// bars in view are its width, 20% at Large text), never past the last bar. The label sits
+// beyond the range's extreme, so it covers no candle of the range.
+if barstate.islast and not na(newest) and not na(visFirst)
+    if not na(newest.causeLabel) and newest.breakBar - 1 >= visFirst
+        float wBars = (bar_index - visFirst + 1) * (lblSizeIn == '大' ? 0.2 : 0.16)
+        int   xMin  = math.min(visFirst + int(math.ceil(wBars)), bar_index)
+        if newest.breakBar - 1 < xMin
+            newest.causeLabel.set_x(xMin)
+
+// On the last bar the candidate range, once it holds the minimum bars, is drawn with the same
+// tests and count a finished range gets: a dashed box with no fill, its count line so far and a
+// label on the side away from the panel. It is redrawn on each closed bar, gives way to the
+// fixed drawing when a close leaves the range and never enters the record, the alerts or the zones.
+var box   buildBox = na
+var line  buildLn  = na
+var label buildLbl = na
+bool   building = false
+string buildRow = ""
+string buildTip = ""
+float  lblRoom  = na
+if barstate.islast
+    box.delete(buildBox)
+    line.delete(buildLn)
+    label.delete(buildLbl)
+    buildBox := na
+    buildLn  := na
+    buildLbl := na
+    // On an open bar the range holds the closed bars before it.
+    int eOff  = barstate.isconfirmed ? 0 : 1
+    int bBars = na(rStart) ? 0 : bar_index - eOff - rStart + 1
+    if showBuild and bBars >= minBars and not na(atr) and not na(atrPrev)
+        int   fromOff = bar_index - rStart
+        int   xEnd    = bar_index - eOff
+        float atrRef  = eOff == 0 ? atr : atrPrev
+        array<float> bcs = array.new<float>()
+        array<float> bhs = array.new<float>()
+        array<float> bls = array.new<float>()
+        for i = fromOff to eOff
+            bcs.push(close[i])
+            bhs.push(useHL ? high[i] : close[i])
+            bls.push(useHL ? low[i] : close[i])
+        [uTop, uBot] = edgeTests(bcs, rHi, rLo)
+        float bBoxSize = boxSizeFor(atrRef, rHi, rLo)
+        if bBoxSize > 0
+            building := true
+            [bN, bCnt, bRow] = pfCount(bhs, bls, bBoxSize, (rHi + rLo) / 2 / bBoxSize, close[fromOff])
+            float  bLevel = math.max(rLo, math.min(rHi, bRow * bBoxSize))
+            string tests  = '边缘测试: ' + str.tostring(uTop) + ' 次上沿，' + str.tostring(uBot) + ' 次下沿' + (math.min(uTop, uBot) >= minTests ? "" : " (" + str.tostring(minTests) + ' 次为所需)')
+            string soFar  = bCnt >= minCols ? str.tostring(bCnt) + ' 列 = ' + str.tostring(bCnt * bBoxSize * reversal / atrRef, "0.0") + " ATR" : str.tostring(bCnt) + ' 列（' + str.tostring(minCols) + ' 列为所需)'
+            buildRow := '构建中: ' + str.tostring(bBars) + ' 根K线，' + str.tostring(bCnt) + ' 列\n' + tests
+            buildTip := '正在构建的区间: ' + str.tostring(bBars) + ' 根K线，' + fmtPrice(rHi) + " - " + fmtPrice(rLo) + '。它在每根收盘K线上重绘，不计入记录、警报或目标区间。测试: 收盘价到达上三分之一 ' + str.tostring(uTop) + ' 次，到达下三分之一 ' + str.tostring(uBot) + ' 次（交替计数）; 需要各 ' + str.tostring(minTests) + ' 次。目前计数: ' + str.tostring(bCnt) + ' 列位于计数线 ' + fmtPrice(bLevel) + ' × ' + str.tostring(reversal) + ' 格反转 × 格值 ' + fmtPrice(bBoxSize) + " = " + fmtPrice(bCnt * bBoxSize * reversal) + '。收盘价高于 ' + fmtPrice(rHi + bufAtr * atr) + ' 或低于 ' + fmtPrice(rLo - bufAtr * atr) + ' 时区间结束，并按当时的 ATR 计算; 只有当测试与计数在那时成立、且近端目标越过该收盘价时才会计数。'
+            // The label opens left from the range's last bar, away from the panel, beyond the
+            // candles of the last 40 bars, the bands and state words there and the newest cause label.
+            bool  below = not showPanel or isTop
+            float spanV = (not na(visHi) and visHi > visLo) ? visHi - visLo : 10 * atrRef
+            float hLbl  = 0.12 * spanV
+            float gapB  = 0.3 * atrRef
+            float yB    = below ? math.min(rLo, nz(low40, rLo)) : math.max(rHi, nz(high40, rHi))
+            for o in shown
+                if not na(o.bandBox) and o.bandBox.get_right() >= xEnd - 40
+                    float oTop = o.bandBox.get_top()
+                    float oBot = o.bandBox.get_bottom()
+                    if not na(o.stateLbl)
+                        oTop := o.dir == 1 ? math.max(oTop, o.stateLbl.get_y() + 0.06 * spanV) : oTop
+                        oBot := o.dir == -1 ? math.min(oBot, o.stateLbl.get_y() - 0.06 * spanV) : oBot
+                    yB := clearOf(yB, below, hLbl, oTop, oBot, gapB)
+            if not na(newest)
+                if not na(newest.causeLabel) and newest.breakBar - 1 >= xEnd - 40
+                    float hCause = 0.14 * spanV
+                    float cTop   = newest.causeSide == 1 ? newest.causeY + hCause : newest.causeY
+                    float cBot   = newest.causeSide == 1 ? newest.causeY : newest.causeY - hCause
+                    yB := clearOf(yB, below, hLbl, cTop, cBot, gapB)
+            buildBox := box.new(rStart, rHi, xEnd, rLo, border_color = color.new(chart.fg_color, 35), border_width = 1, border_style = line.style_dashed, bgcolor = color.new(chart.bg_color, 100))
+            if bCnt > 0
+                buildLn := line.new(rStart, bLevel, xEnd, bLevel, color = color.new(chart.fg_color, 35), style = line.style_dashed, width = 1)
+            buildLbl := label.new(xEnd, yB, '因构建中: ' + str.tostring(bBars) + ' 根K线\n' + tests + '\n目前计数: ' + soFar, style = below ? label.style_label_upper_right : label.style_label_lower_right, color = color.new(chart.bg_color, 15), textcolor = chart.fg_color, size = lblSizeIn == '大' ? size.normal : size.small, textalign = text.align_left, tooltip = buildTip)
+            if keepRoom
+                lblRoom := below ? yB - hLbl : yB + hLbl
+
+// ---------------------------------------------------------------- panel room
+// Candles draw over tables on the price chart, so the panel gets price room of its own: an
+// invisible point on the last bar beyond the candles in view widens the autoscaled range. A
+// second point on the other side keeps the building label inside the scale.
+float roomLvl = na
+if keepRoom and showPanel and barstate.islast and not na(visHi) and visHi > visLo
+    float hiEnd = na(lblRoom) ? visHi : math.max(visHi, lblRoom)
+    float loEnd = na(lblRoom) ? visLo : math.min(visLo, lblRoom)
+    float share = math.min(0.6, rowShare * (building and not newestLive ? 1.2 : 1.0) + (isTop ? panelGap / 100 : 0))
+    float extra = (hiEnd - loEnd) * share / (1 - share)
+    roomLvl := isTop ? hiEnd + extra : loEnd - extra
+plot(roomLvl, '面板留白', color = color.new(chart.bg_color, 100), display = display.pane, editable = false)
+plot(lblRoom, '标签留白', color = color.new(chart.bg_color, 100), display = display.pane, editable = false)
+
+// ---------------------------------------------------------------- panel
+// The headline gives the effect side and the other side the same weight. The reading row shows
+// the counts where just one side reached and calls a side ahead only when a sign test on them
+// says the lead is more than chance. The last row says where price stands now: the newest live
+// band, else the range building now, else how long ago the newest band ended.
+var table panel = na
+if showPanel and barstate.islast
+    if not na(panel)
+        table.delete(panel)
+    panel := table.new(tablePos, 2, 6)
+    int r0 = 0
+    if isTop
+        table.cell(panel, 0, 0, "", height = panelGap)
+        r0 := 1
+    int    ended  = nReached + nFailed + nExpired
+    string recTip = '效应侧: 已加载历史中已结束的计数，其近端目标（上方目标带取最高价，下方取最低价）在K线收盘回到区间中部另一侧之前被触及。' + str.tostring(nReached) + ' 个已到达，' + str.tostring(nFailed) + ' 个失败，' + str.tostring(nExpired) + ' 个到期。仅为计数，不构成预测。'
+    string mirTip = '另一侧: 对每个计数的镜像做同样的检验，即在突破收盘价的另一侧同距离处设一个目标，以另一方向同距离的收盘作为结束条件，到期规则相同。它显示这种幅度的普通波动在本图上出现的频繁程度。'
+    table.cell(panel, 0, r0, '效应侧', text_color = chart.fg_color, bgcolor = chart.bg_color, text_size = bodySize, tooltip = recTip)
+    table.cell(panel, 1, r0, '另一侧', text_color = chart.fg_color, bgcolor = chart.bg_color, text_size = bodySize, tooltip = mirTip)
+    table.cell(panel, 0, r0 + 1, ended > 0 ? str.tostring(nReached) + ' / ' + str.tostring(ended) : '暂无', text_color = chart.bg_color, bgcolor = NEUTRAL, text_size = headSize, tooltip = recTip)
+    table.cell(panel, 1, r0 + 1, mEnded > 0 ? str.tostring(mReached) + ' / ' + str.tostring(mEnded) : '暂无', text_color = chart.bg_color, bgcolor = NEUTRAL, text_size = headSize, tooltip = mirTip)
+    // Sign test: of the counts where only one side reached, each side should take about half
+    // if the effect side has no edge. A lead counts only beyond twice its standard deviation.
+    // The row shows those two counts, so the reader sees the gap the verdict is about.
+    int    split   = onlyE + onlyO
+    bool   clear   = split > 0 and math.abs(onlyE - onlyO) > 2 * math.sqrt(split)
+    string verdict = split == 0 ? '两侧相近' : clear ? (onlyE > onlyO ? '效应侧领先' : '另一侧领先') : '差距可能来自偶然'
+    string reading = nPairs > 0 ? '仅一侧到达: ' + str.tostring(onlyE) + ' 对 ' + str.tostring(onlyO) + "\n" + verdict : '两侧须待计数结束后再比较'
+    string shares  = ended > 0 and mEnded > 0 ? '效应侧 ' + str.tostring(int(math.round(100.0 * nReached / ended))) + '%，另一侧 ' + str.tostring(int(math.round(100.0 * mReached / mEnded))) + '% 的已结束计数到达目标。' : ""
+    string readTip = shares + '在 ' + str.tostring(nPairs) + ' 个两侧均已结束的计数中，仅效应侧到达的有 ' + str.tostring(onlyE) + ' 个，仅另一侧到达的有 ' + str.tostring(onlyO) + ' 个。只有当该差值超过两者之和的平方根的两倍（约 95% 的符号检验）时，才判定一侧领先; 更小的差距，在这么多的计数下仅凭偶然也经常出现。仅基于已加载历史，不构成预测。'
+    table.cell(panel, 0, r0 + 2, reading, text_color = chart.fg_color, bgcolor = chart.bg_color, text_size = bodySize, tooltip = readTip)
+    table.merge_cells(panel, 0, r0 + 2, 1, r0 + 2)
+    if newestLive
+        float  dist    = newest.dir == 1 ? (newest.bandNear - close) / atr : (close - newest.bandNear) / atr
+        string liveRow = dist > 0 ? '最新目标带: ' + str.tostring(dist, "0.0") + ' ATR ' + (newest.dir == 1 ? '高于现价' : '低于现价') : '最新目标带: 价格已在目标带内'
+        string liveTip = '目标带 ' + fmtPrice(math.max(newest.bandNear, newest.bandFar)) + " - " + fmtPrice(math.min(newest.bandNear, newest.bandFar)) + ". " + newest.causeTip() + ' 目标带在收盘价 ' + (newest.dir == 1 ? '低于 ' : '高于 ') + fmtPrice(newest.mid) + ' 时失效，并在 ' + str.tostring(newest.expiry) + ' 根K线后到期。'
+        table.cell(panel, 0, r0 + 3, liveRow, text_color = chart.fg_color, bgcolor = color.new(newest.dir == 1 ? upCol : dnCol, 75), text_size = bodySize, tooltip = liveTip)
+    else if building
+        string agoTip = ""
+        if not na(newest)
+            agoTip := ' 最新计数的目标带' + newest.state + " " + agoText(bar_index - newest.endBar) + "."
+        table.cell(panel, 0, r0 + 3, buildRow, text_color = chart.fg_color, bgcolor = chart.bg_color, text_size = bodySize, tooltip = buildTip + agoTip)
+    else
+        string lastRow = '尚无已计数的区间'
+        string lastTip = '当一个区间达到 ' + str.tostring(minBars) + ' 根K线及以上、在两侧边缘均受到测试，并且收盘突破一侧边缘且计数足以越过该收盘价时，才会出现目标带。'
+        if not na(newest)
+            lastRow := '最新目标带' + newest.state + " " + agoText(bar_index - newest.endBar)
+            lastTip := '最新已计数区间（带有“因”标签的那个）的目标带。' + newest.causeTip()
+        table.cell(panel, 0, r0 + 3, lastRow, text_color = chart.fg_color, bgcolor = chart.bg_color, text_size = bodySize, tooltip = lastTip)
+    table.merge_cells(panel, 0, r0 + 3, 1, r0 + 3)

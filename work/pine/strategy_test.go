@@ -509,7 +509,7 @@ func assertStrategyBitIdentical(t *testing.T, label string, got, want *StrategyR
 
 func TestStrategyIncrementalLiveTicksPerformanceAndParity(t *testing.T) {
 	all := testBars(320)
-	env := Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 }}
+	env := Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 * 86_400_000 }}
 	// Strategy combining pyramiding, per-entry exit brackets, reversals, commissions, and an array.
 	src := `//@version=6
 strategy("IncParity", overlay = true, pyramiding = 2, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 40, commission_type = strategy.commission.percent, commission_value = 0.05)

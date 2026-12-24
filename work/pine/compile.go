@@ -673,13 +673,10 @@ func (c *compiler) forStmt(st *forS, sc *scope) (func(*Machine), error) {
 		}
 		step := 1.0
 		if by.f != nil {
-			step = math.Abs(by.f(m))
+			step = by.f(m)
 		}
 		if step == 0 || math.IsNaN(step) {
 			return
-		}
-		if b < a {
-			step = -step
 		}
 		n := 0
 		for v := a; step > 0 && v <= b || step < 0 && v >= b; v += step {

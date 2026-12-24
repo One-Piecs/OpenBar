@@ -1,0 +1,111 @@
+//@version=6
+indicator('事件统计·上涨概率 [FibAlgo]', shorttitle='FibAlgo · 事件统计', overlay=true)
+
+// Descriptive history table. The event definition is the USER's choice; it is not a signal.
+// Counts how often the chosen event occurred on THIS chart's loaded history and what price did h bars later (in ATR units),
+// next to an all-bars baseline. Not a forecast. No request.*, no lookahead, no drawing objects except one table.
+
+string G1 = '事件'
+string evIn  = input.string('收盘价突破 N 根K线最高价', '事件', options=['收盘价突破 N 根K线最高价', 'RSI 上穿 30', '阳线实体 > 1.5 ATR'], group=G1)
+int    hIn   = input.int(10, '前瞻K线数 (h)', minval=1, maxval=100, group=G1, tooltip='结果在事件K线收盘后 h 根K线测量，并以该K线已收盘为准。距上一次被统计的事件不足 h 根K线的事件不重复统计（冷却期）。')
+int    nIn   = input.int(20, 'N（突破回看K线数）', minval=2, maxval=200, group=G1)
+string G2 = '显示'
+string tblPos = input.string('右下', '位置', options=['右上', '右下', '左上', '左下'], group=G2)
+string tblSz = input.string('极小', '表格大小', options=['极小', '小', '标准'], group=G2)
+tsz = tblSz == '标准' ? size.normal : tblSz == '小' ? size.small : size.tiny
+
+const int ATR_LEN = 14
+const float Z = 1.96
+
+type Stat
+    int   n
+    float sum
+    float sumSq
+    int   up
+
+method add(Stat s, float r) =>
+    s.n += 1
+    s.sum += r
+    s.sumSq += r * r
+    if r > 0
+        s.up += 1
+
+method mean(Stat s) => s.n > 0 ? s.sum / s.n : na
+method upRate(Stat s) => s.n > 0 ? s.up / s.n : na
+method variance(Stat s) => s.n > 1 ? math.max((s.sumSq - s.sum * s.sum / s.n) / (s.n - 1), 0.0) : na
+method wilsonLo(Stat s) =>
+    float n = s.n
+    float p = s.up / n
+    (p + Z * Z / (2 * n) - Z * math.sqrt(p * (1 - p) / n + Z * Z / (4 * n * n))) / (1 + Z * Z / n)
+method wilsonHi(Stat s) =>
+    float n = s.n
+    float p = s.up / n
+    (p + Z * Z / (2 * n) + Z * math.sqrt(p * (1 - p) / n + Z * Z / (4 * n * n))) / (1 + Z * Z / n)
+
+float atr = ta.atr(ATR_LEN)
+float rsi = ta.rsi(close, 14)
+
+bool ev = switch evIn
+    '收盘价突破 N 根K线最高价' => close > ta.highest(high, nIn)[1]
+    'RSI 上穿 30' => ta.crossover(rsi, 30)
+    => (close - open) > 1.5 * atr
+
+ev := ev and not na(atr) and atr > 0
+
+var Stat evS = Stat.new(0, 0.0, 0.0, 0)
+var Stat baseS = Stat.new(0, 0.0, 0.0, 0)
+var int nAll = 0
+var int lastCnt = na
+
+// Cooldown decided at the event bar from past data only.
+bool cnt = ev and (na(lastCnt) or bar_index - lastCnt >= hIn)
+if cnt
+    lastCnt := bar_index
+
+// Resolution h bars later, all inputs are closed-bar values.
+float atrH = atr[hIn]
+bool canRes = bar_index >= hIn and not na(atrH) and atrH > 0
+float ret = canRes ? (close - close[hIn]) / atrH : na
+if canRes
+    baseS.add(ret)
+    if ev[hIn]
+        nAll += 1
+    if cnt[hIn]
+        evS.add(ret)
+
+int pending = int(math.sum(ev ? 1.0 : 0.0, hIn))
+
+pos = switch tblPos
+    '右上' => position.top_right
+    '右下' => position.bottom_right
+    '左上' => position.top_left
+    => position.bottom_left
+
+// OpenBar: the chart's own colours, so the table reads on a dark theme and on a light one.
+var table t = table.new(pos, 1, 8, bgcolor=chart.bg_color, border_width=1, border_color=color.new(chart.fg_color, 78))
+
+fmt(float x, string f) => na(x) ? "-" : str.tostring(x, f)
+sgn(float x, string f) => na(x) ? "-" : (x > 0 ? "+" : "") + str.tostring(x, f)
+
+// v1f: single narrow column + tiny text so the table fits a 390 px wide chart pane. Same numbers as v1e.
+if barstate.islast
+    color cTxt = chart.fg_color
+    color cDim = color.new(chart.fg_color, 38)
+    bool thin = evS.n < 30
+    float diff = evS.mean() - baseS.mean()
+    // Baseline h-bar returns overlap, so its effective n is n / h. Welch-style 95% band on the difference of means.
+    float se = math.sqrt(evS.variance() / evS.n + baseS.variance() / math.max(baseS.n / hIn, 1))
+    bool sig = not na(se) and math.abs(diff) > 1.96 * se
+    t.cell(0, 0, '仅为历史统计，不构成信号。', text_color=cTxt, text_size=tsz, text_halign=text.align_left)
+    t.cell(0, 1, evIn + '，h=' + str.tostring(hIn), text_color=cTxt, text_size=tsz, text_halign=text.align_left)
+    t.cell(0, 2, '事件数/有效数/待完成: ' + str.tostring(nAll) + "/" + str.tostring(evS.n) + "/" + str.tostring(pending), text_color=cTxt, text_size=tsz, text_halign=text.align_left)
+    if thin
+        t.cell(0, 3, '样本不足（有效数 < 30）', text_color=cDim, text_size=tsz, text_halign=text.align_left)
+        t.cell(0, 4, "", text_size=tsz)
+        t.cell(0, 5, "", text_size=tsz)
+    else
+        t.cell(0, 3, '平均涨跌（ATR）事件|基准|差值:\n' + sgn(evS.mean(), "#.00") + " | " + sgn(baseS.mean(), "#.00") + " | " + sgn(diff, "#.00"), text_color=cTxt, text_size=tsz, text_halign=text.align_left)
+        t.cell(0, 4, '上涨概率与 Wilson 95% 置信区间（有效数）| 基准:\n' + fmt(evS.upRate() * 100, "#") + "% [" + fmt(evS.wilsonLo() * 100, "#") + "-" + fmt(evS.wilsonHi() * 100, "#") + '] 有效 | ' + fmt(baseS.upRate() * 100, "#") + "%", text_color=cTxt, text_size=tsz, text_halign=text.align_left)
+        t.cell(0, 5, sig ? '超出 95% 区间' : '差异不显著', text_color=sig ? cTxt : cDim, text_size=tsz, text_halign=text.align_left)
+    t.cell(0, 6, '试 20 个事件：约 1 个会因偶然显得显著。', text_color=cDim, text_size=tsz, text_halign=text.align_left)
+    t.cell(0, 7, '已加载K线数（已收盘）: ' + str.tostring(bar_index + 1 - (timenow < time_close ? 1 : 0)) + '\n（随数据量而变）', text_color=cDim, text_size=tsz, text_halign=text.align_left)

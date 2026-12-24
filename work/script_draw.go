@@ -48,7 +48,7 @@ func (s *series) drawingObjects() *pineDrawObjects {
 		}
 	}
 	vm := s.vm
-	objects := &pineDrawObjects{key, vm.Lines(), vm.Boxes(), vm.Labels(), vm.LineFills(), vm.Polylines(), vm.Tables()}
+	objects := &pineDrawObjects{key, vm.Lines(), fibalgoBoxText(s.kind, vm.Boxes()), fibalgoLabelText(s.kind, vm.Labels()), vm.LineFills(), vm.Polylines(), vm.Tables()}
 	pineDrawCache[id] = objects
 	return objects
 }

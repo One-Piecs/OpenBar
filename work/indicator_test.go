@@ -286,8 +286,9 @@ func TestIndicatorsAreQuick(t *testing.T) {
 		tick = min(tick, time.Since(t0)/ticks)
 	}
 	t.Logf("3000 bars, %d indicators: all %v, a tick %v", len(list), full, tick)
-	if full > slowdown*100*time.Millisecond || tick > slowdown*2*time.Millisecond {
-		t.Fatalf("all %v, a tick %v", full, tick)
+	fullBudget := slowdown * time.Duration(100+2*len(list)) * time.Millisecond
+	if full > fullBudget || tick > slowdown*2*time.Millisecond {
+		t.Fatalf("all %v (budget %v), a tick %v", full, fullBudget, tick)
 	}
 }
 

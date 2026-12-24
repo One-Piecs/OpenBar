@@ -100,7 +100,7 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 				continue
 			}
 			id := ind.ID
-			name := kind.short + " " + ind.paramText()
+			name := kindDisplayName(kind) + " " + ind.paramText()
 			hidden := !a.indShown(ind)
 			treeRow(t, k, fmt.Sprintf("tree-ind-%d", id), strings.TrimSpace(name), fxIcon, strings.TrimSpace(name), lang.T(kind.name), hidden, func() {
 				label, icon := "隐藏指标", eyeIcon

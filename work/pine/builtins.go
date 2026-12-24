@@ -991,7 +991,15 @@ func init() {
 				if math.IsNaN(t) {
 					return nan
 				}
-				return timePart(time.UnixMilli(int64(t)).In(m.env.Loc), part)
+				loc := m.env.Loc
+				if given(a[1]) && a[1].k == kStr {
+					if zone := strings.TrimSpace(a[1].s(m)); zone != "" {
+						if z, ok := formatTimeLocation(zone); ok {
+							loc = z
+						}
+					}
+				}
+				return timePart(time.UnixMilli(int64(t)).In(loc), part)
 			}), nil
 		}}
 	}
@@ -1294,14 +1302,14 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 		}
 		return numX(func(m *Machine) float64 {
 			bt := m.bars[m.i].T
+			loc := m.env.Loc
+			if tzFn != nil {
+				if tz, ok := formatTimeLocation(tzFn(m)); ok {
+					loc = tz
+				}
+			}
 			if sessFn != nil {
 				if sess := strings.TrimSpace(sessFn(m)); sess != "" {
-					loc := m.env.Loc
-					if tzFn != nil {
-						if tz, err := time.LoadLocation(tzFn(m)); err == nil {
-							loc = tz
-						}
-					}
 					if !inSession(time.UnixMilli(bt).In(loc), sess) {
 						return nan
 					}
@@ -1313,7 +1321,7 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 			}
 			start, span := bt, m.env.IntervalMs
 			if tf != "" && tf != m.env.Period {
-				start, span = m.periodOf(tf, bt), tfMillis(tf, m.env)
+				start, span = m.periodOfIn(tf, bt, loc), tfMillis(tf, m.env)
 			}
 			if closeTime {
 				return float64(start + span)
@@ -1339,6 +1347,9 @@ func inSession(at time.Time, spec string) bool {
 		if err1 != nil || err2 != nil {
 			return true
 		}
+		if s == 0 && e == 0 { // "0000-0000" is TradingView's round-the-clock session
+			return true
+		}
 		if s <= e && cur >= s && cur < e || s > e && (cur >= s || cur < e) {
 			return true
 		}
@@ -1347,11 +1358,15 @@ func inSession(at time.Time, spec string) bool {
 }
 
 func (m *Machine) periodOf(tf string, t int64) int64 {
+	return m.periodOfIn(tf, t, m.env.Loc)
+}
+
+func (m *Machine) periodOfIn(tf string, t int64, loc *time.Location) int64 {
 	n, u, ok := parseTF(tf)
 	if !ok {
 		return t
 	}
-	at := time.UnixMilli(t).In(m.env.Loc)
+	at := time.UnixMilli(t).In(loc)
 	switch u {
 	case 'S':
 		span := int64(n) * 1000
@@ -1360,14 +1375,22 @@ func (m *Machine) periodOf(tf string, t int64) int64 {
 		span := int64(n) * 60_000
 		return t / span * span
 	case 'D':
-		d := m.dayOf(t)
+		// In the chart's own zone the exchange calendar (DayOf) decides where
+		// a day starts, which may differ from midnight UTC. An explicit time()
+		// timezone keys the day to that zone's midnight instead.
+		var d int64
+		if loc == m.env.Loc {
+			d = m.dayOf(t)
+		} else {
+			d = time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, loc).UnixMilli()
+		}
 		if n == 1 {
 			return d
 		}
 		span := int64(n) * 86_400_000
 		return d / span * span
 	case 'W':
-		d := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, m.env.Loc)
+		d := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, loc)
 		mon := d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7)).UnixMilli()
 		if n == 1 {
 			return mon
@@ -1376,7 +1399,7 @@ func (m *Machine) periodOf(tf string, t int64) int64 {
 		return mon / span * span
 	case 'M':
 		m0 := (int(at.Month())-1)/n*n + 1
-		return time.Date(at.Year(), time.Month(m0), 1, 0, 0, 0, 0, m.env.Loc).UnixMilli()
+		return time.Date(at.Year(), time.Month(m0), 1, 0, 0, 0, 0, loc).UnixMilli()
 	}
 	return t
 }

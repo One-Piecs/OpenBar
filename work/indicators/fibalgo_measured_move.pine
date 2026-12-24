@@ -1,0 +1,1865 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © FibAlgo
+
+//@version=6
+indicator('等幅测量·斐波那契扩展区 [FibAlgo]', shorttitle = 'FibAlgo · 等幅测量目标区', overlay = true, behind_chart = false, max_bars_back = 5000, max_boxes_count = 50, max_lines_count = 40, max_labels_count = 70)
+
+// =============================================================================================
+// THE IDEA
+// Three confirmed pivots A-B-C describe a swing: A-B is the impulse, B-C the pullback, and the
+// next leg C-D is still unknown. Two rulers that traders use by hand estimate where D may land:
+//
+//   AB=CD measured move     D = C + r * (B - A)    the new leg repeats the A-B leg (r = 1)
+//   BC Fibonacci extension  D = C + k * (B - C)    the new leg is k times the pullback
+//
+// Both start at C, so they agree only for some pullback depths: r * (B - A) = k * (B - C) gives
+// BC / AB = r / k. With r = 1 the 1.272 extension agrees when C retraced about 0.786 of A-B, the
+// 1.618 at 0.618, the 2.0 at 0.5 and the 2.618 at 0.382. Where the two prices land within a
+// tolerance, the script shades a zone: the agreeing prices widened by a separate padding, so
+// strictness and height are set apart.
+//
+// PIVOTS
+// A pivot high tops the pivRight bars after it and the bars before it: pivLeft bars back, or only
+// back to the last swing low when that low is closer, never fewer than MIN_LEFT bars, so a quick
+// bounce in a steep move counts and a one-bar blip does not. A pivot of the other kind must also
+// lie minSwing ATRs from the last swing point, as on a zigzag; a more extreme pivot of the same
+// kind replaces the last one. Pivots are known pivRight bars late and drawn back on their bars.
+//
+// OLD STRUCTURE
+// Two rulers that agree are still arithmetic on one swing. By default a zone is drawn only when
+// a swing point older than A, still untaken (no bar since traded through it), sits inside the
+// band: a price where the market turned before. Otherwise the swing gets the single AB=CD line,
+// with a note that says why. The near half rule and the prior leg (XABCD) rule are optional.
+//
+// LIFE OF A ZONE
+// A zone that price reached before C confirmed is skipped, never counted as a reach. A close
+// beyond C voids the projection, as on a hand-drawn AB=CD; a zone not reached within expMult
+// times the A-B duration, and at least MIN_LIFE bars, is missed. A touch is a high or low that
+// enters the zone. A touching bar that closes beyond the far edge ran on; otherwise, from that
+// close, the zone turned when price moves the test distance back before it moves that far on.
+//
+// WHAT A ZONE IS, AND WHAT IT IS NOT
+// A zone is the arithmetic of two rulers, not a forecast and not a level that holds. Each drawn
+// zone carries a random band: same width, same side of price, a distance drawn from the chart's
+// EARLIER zones, same expiry and voiding rule, tested by the same function on the same bar. The
+// figures show both turn rates side by side; when they are close, the zones picked no better
+// place than chance on this chart. The leg record says how often the next leg went the full
+// AB=CD distance and how far the median leg ran, and the median leg mark puts this chart's
+// typical leg on the newest swing.
+//
+// WHICH SWING IS SHOWN
+// The letters and legs belong to the newest swing whose C is a pullback inside A-B. A later
+// pivot that is not such a pullback leaves them in place: they stay until a new swing replaces
+// them, so the chart always says which swing the last projection came from. The swing fades
+// when its projection ends. A reached AB=CD line stops and fades; an unreached one is removed,
+// so a void target does not stretch the price scale away from the candles. While the leg now
+// running carries its own letters, an ended swing that reached its projection stays, faded,
+// with its outcome, when all its letters stand left of the running leg: one swing worked
+// through, then the leg now running. Its letters then read in lower case, a b c, so only the
+// leg now running is lettered A and B. Any other ended swing steps aside whole: its letters,
+// its legs, its AB=CD line and its median leg mark with their notes, so no line stays unnamed.
+//
+// BETWEEN SWINGS
+// Once a projection has ended, the next swing is two thirds known: its A and B are the newest
+// swing points, or the new high or low price is making, and only C is missing. The script steps
+// C through that leg and works out, with the same f_project, which turns would draw a zone under
+// the rules that are on. The nearest run of such turns is the pullback window, tagged with its
+// depth as a share of the leg. With no window, once B has confirmed as a pivot and the extreme of
+// the pullback lies the minimum swing from B, a dashed AB=CD preview runs from it; a preview
+// whose two ends are both unconfirmed is not drawn. With neither, the leg carries the agreement
+// depths: one dotted line from B per BC extension, at r / k of the leg, where a turn would put
+// that extension on the AB=CD price. They are the formula above drawn on the leg itself, before
+// the older swing rules, and only the depths the pullback can still reach are drawn. Every depth
+// tag has one form, C at the depth and the extension it meets, with 'meets AB=CD' added where
+// there is room. A depth whose tag clears neither the candles, the letters and the running leg
+// on a phone and a desktop view, nor the kept boxes, their tags and the other depth tags on the
+// zoomed-out view, is left out with its line. The leg is lettered A and B, and C? marks the
+// extreme the preview starts from; an end that has not confirmed as a pivot carries a question
+// mark. When the preview's tag, or the window's, would cover a letter or the candles wherever it
+// goes, its note is written on the B letter. All of it is built on the last bars only, moves
+// with every new extreme, never feeds the hidden zone data and is replaced when C confirms.
+//
+// TEXT ON THE CHART
+// behind_chart is false, so no candle crosses a word, and no drawing carries hover text. A live
+// zone names its rulers on a tag beyond its far edge; a line or edge that lands just beyond B
+// writes its note on the B letter instead, so the letter is never covered. A finished zone keeps
+// its rulers and outcome on a tag under its box, running right from the box's left end, or from
+// the left edge of the view when that end has scrolled off: a box on screen always says what it
+// is. On TradingView, chart.left_visible_bar_time makes the script run again when the chart is
+// scrolled; only the place of those tags depends on it. OpenBar has no such variable, so there a
+// finished zone's tag stays at its box's own start. Names that would print over each other on a
+// zoomed-out desktop view wait until there is room. The window tag, the depth tags and the median
+// leg name hang left from just past the last bar, in the empty right margin, and take the side
+// that clears the newest candles, the letters and the running leg's line on a phone view and a
+// desktop view.
+//
+// FIGURES
+// The strip is two lines at the bottom middle, in the band the price scale leaves under the
+// lowest candle: what the chart shows now beside the share of past legs that went the full AB=CD
+// distance and the median leg, then how often the counted zones turned and how often their
+// random bands did. Hover a cell for the counts. 'Full table' shows every figure in a corner.
+// While a table sits at the bottom, an invisible line under the lowest candle or drawing of a
+// phone view widens that band, so a letter or a note under the lowest of them, such as the
+// AB=CD note under its line, stays clear of the strip.
+//
+// LIMITS OF PINE
+// Pine places a drawing by looking up its bar in the history buffer. Left to size that buffer on
+// its own, Pine may keep only a few hundred bars, and a drawing anchored further back stops a
+// long intraday chart with an error. So the script keeps HISTORY_BARS bars of history, and no
+// drawing starts or moves more than MAX_BACK bars back. A drawing is only moved while it grows.
+// =============================================================================================
+
+// ---------------------------------------------------------------------------------------------
+// Inputs. Every input stays out of the status line, so the legend shows the name in full.
+// ---------------------------------------------------------------------------------------------
+const string GRP_SW = '摆动'
+const string GRP_PR = '投影'
+const string GRP_DR = '显示'
+const string GRP_ST = '统计'
+const string TT_EXT = '乘以 B-C 回调幅度后加到 C 上：D = C + k * (B - C)。勾选框用于启用或停用该比例。'
+
+int    pivLeft      = input.int(10, '枢轴点左侧K线数', minval = 1, group = GRP_SW, display = display.none, tooltip = '枢轴点左侧必须保持低于高点或高于低点的K线数。当另一类型的最近摆动点更近时，窗口在该处截止，但绝不少于三根K线。')
+int    pivRight     = input.int(5, '枢轴点右侧K线数', minval = 1, group = GRP_SW, display = display.none, tooltip = '枢轴点得到确认前，右侧必须收盘的K线数。枢轴点和目标区在转折点之后这么多根K线才出现。')
+float  minSwing     = input.float(1.5, '最小摆动幅度（× ATR）', minval = 0.0, step = 0.25, group = GRP_SW, display = display.none, tooltip = '只有当另一类型的枢轴点与最近摆动点至少相距该 ATR 倍数时才计入，如同锯齿线一样，因此几根K线的小波动永远不会成为 A、B 或 C。0 表示计入每个枢轴点。')
+
+string abRatioIn    = input.string('1.0', 'AB=CD 比例', options = ['1.0', '1.272'], group = GRP_PR, display = display.none, tooltip = 'C-D 段相对于 A-B 段的倍数。1.0 即经典的等段等幅测量。')
+bool   useExt1      = input.bool(true, 'BC 扩展位 1', inline = 'x1', group = GRP_PR, display = display.none)
+float  ext1         = input.float(1.272, '', minval = 0.1, step = 0.001, inline = 'x1', group = GRP_PR, display = display.none, tooltip = TT_EXT)
+bool   useExt2      = input.bool(true, 'BC 扩展位 2', inline = 'x2', group = GRP_PR, display = display.none)
+float  ext2         = input.float(1.618, '', minval = 0.1, step = 0.001, inline = 'x2', group = GRP_PR, display = display.none, tooltip = TT_EXT)
+bool   useExt3      = input.bool(true, 'BC 扩展位 3', inline = 'x3', group = GRP_PR, display = display.none)
+float  ext3         = input.float(2.0, '', minval = 0.1, step = 0.001, inline = 'x3', group = GRP_PR, display = display.none, tooltip = TT_EXT)
+bool   useExt4      = input.bool(true, 'BC 扩展位 4', inline = 'x4', group = GRP_PR, display = display.none)
+float  ext4         = input.float(2.618, '', minval = 0.1, step = 0.001, inline = 'x4', group = GRP_PR, display = display.none, tooltip = TT_EXT)
+float  tolMult      = input.float(0.5, '吻合容差（× ATR）', minval = 0.05, step = 0.05, group = GRP_PR, display = display.none, tooltip = '等幅测量价位与扩展价位必须接近到何种程度才视为吻合。数值越小，绘制的目标区越少。ATR 取自确认 C 的那根K线。')
+float  padMult      = input.float(0.3, '目标区填充（× ATR）', minval = 0.05, step = 0.05, group = GRP_PR, display = display.none, tooltip = '在吻合价位上下各自增加的距离，决定每个目标区的高度。更高的目标区也更容易包含更早的摆动点。')
+bool   needSwing    = input.bool(true, '仅在存在更早摆动点时绘制目标区', group = GRP_PR, display = display.none, tooltip = '勾选后，只有当一个早于 A 的摆动高点或低点位于目标区内时才绘制目标区：即市场此前曾经转折的价位。没有这类摆动点的摆动改以单独的 AB=CD 线显示。')
+bool   freshOnly    = input.bool(true, '更早摆动点此后未被越过', group = GRP_PR, display = display.none, tooltip = '勾选后，更早的摆动点必须仍未被越过：其后没有K线的高点超过该高点或低点低于该低点。目标区会将其标注为未被越过的高点或低点；不勾选时，已被越过的摆动点也可计入，并标注为旧高点或旧低点。')
+bool   nearHalf     = input.bool(false, '更早摆动点须位于近端一半', group = GRP_PR, display = display.none, tooltip = '勾选后，更早的摆动点必须位于价格最先到达的那一半目标区内，使价格在首次触及时就遇到旧的转折点。若唯一的更早摆动点位于远端一半，则该摆动改以 AB=CD 线显示。')
+bool   inLegOnly    = input.bool(false, '目标区须位于前一段之内', group = GRP_PR, display = display.none, tooltip = 'X 是 A 之前的枢轴点。勾选后，只有当目标区位于 X-A 段（即 XABCD 框架）之内时才绘制。其他摆动改以单独的 AB=CD 线显示。')
+int    atrLen       = input.int(14, 'ATR 周期', minval = 1, group = GRP_PR, display = display.none, tooltip = '平均真实波幅的K线数，用于衡量最小摆动幅度、容差、填充和触及检验。')
+float  expMult      = input.float(2.0, '到期时间（× A-B 持续时间）', minval = 0.5, step = 0.5, group = GRP_PR, display = display.none, tooltip = '自 C 起算，在 A-B 段持续时间的该倍数内未被触及的目标区标记为已错过。每个目标区在绘制后至少保持进行中 30 根K线。')
+
+int    zonesKept    = input.int(8, '图上保留的目标区数', minval = 1, maxval = 20, group = GRP_DR, display = display.none, tooltip = '最近的多少个目标区保留其底色。更早的方框会被移除；其结果仍保留在统计数据中。')
+string closedIn     = input.string('仅已触及', '保留的已完成目标区', options = ['仅已触及', '已触及与已错过', '全部', '无'], group = GRP_DR, display = display.none, tooltip = '哪些已完成的目标区保留其方框和一个标明吻合的标尺以及目标区结局（反转、继续运行或错过）的小标签。标签位于方框下方，从方框左端向右延伸。错过和已失效的目标区从未被触及，因此默认移除其方框。每个已完成的目标区仍计入统计数据。')
+bool   showMM       = input.bool(true, '未绘制目标区时显示 AB=CD 线', group = GRP_DR, display = display.none, tooltip = '当最新摆动没有绘制目标区时，从 C 引出一条虚线标出 AB=CD 价位，其注释说明原因：无扩展位吻合、无未被越过的摆动点或无更早的摆动点、摆动点位于远端一半、超出 X 或尚无 X，或在 C 确认前已被触及。恰好落在 B 附近的线段会将其注释写在字母 B 上。一旦价格到达该线，线段停止、变淡并标注为已到达。若价格先收盘越过 C，或摆动超时，该线会被移除。')
+bool   showLeg      = input.bool(true, '中位数段标记', group = GRP_DR, display = display.none, tooltip = '在 C 加上本图 C-D 段中位数乘以 A-B 处的一个点线标记。它需要至少十个已完成的段，并且当它会与目标区、AB=CD 价位、B 或 C 重叠，或其名称会在两侧遮挡最新K线时被省略。只有最新的进行中摆动保留该标记。')
+bool   showSwing    = input.bool(true, 'X-A-B-C 摆动与更早的摆动点', group = GRP_DR, display = display.none, tooltip = '为最新投影背后的摆动的各个枢轴点标注字母，并用虚线连接各段；它们会保留到新的摆动将其取代，并在其投影结束后变淡。当正在运行的段带有自己的字母时，一个已到达其投影的已结束摆动会保留并变淡，其字母改写为小写 a、b、c，前提是其全部字母都位于该段之前；任何其他已结束的摆动连同其线条一起让位。启用前一段规则时显示 X。最新的目标区还会从位于其内的附近更早摆动点引出一条点线。')
+bool   showPath     = input.bool(true, '从 C 到投影的路径', group = GRP_DR, display = display.none, tooltip = '在最新目标区（或 AB=CD 线）进行期间，从 C 到其近端边缘的一条点线。')
+bool   showWatch    = input.bool(true, '回调窗口与 AB=CD 预览', group = GRP_DR, display = display.none, tooltip = '在没有进行中投影时，最后一段被标注为 A 和 B，一个虚线窗口标出当前正在运行的回调需要在该段的什么比例处转折，才能使下一个摆动在已启用的规则下绘制出目标区。若没有窗口，则一旦 B 已确认且回调的极值点与 B 相距最小摆动幅度，该点被标注为 C?，并从它引出一条虚线 AB=CD 预览。尚未确认为枢轴点的端点带问号。标签找不到合适位置时，其注释写在字母 B 上。两者都随每个新极值移动，只存在于最后几根K线上，并在 C 确认后被替换。')
+bool   showDepths   = input.bool(true, '最后一段上的吻合深度', group = GRP_DR, display = display.none, tooltip = '在标注了字母的段上，既无窗口也无预览时，从 B 为每个 BC 扩展位引出一条点线，标出该扩展位恰好落在 AB=CD 价位时的回调深度（占该段的比例）。每个标签读作“位于该深度的 C”及其吻合的扩展位。找不到合适位置的标签会被省略。它们先于更早摆动点规则：在这些位置转折只有在那些规则允许时才绘制目标区，否则绘制 AB=CD 线。回调已经越过的深度会被省略。')
+bool   showText     = input.bool(true, '进行中目标区的文字', group = GRP_DR, display = display.none, tooltip = '在最新目标区远端边缘之外以标签标明吻合的标尺以及目标区内的任何更早摆动点，价格进入后加上“已触及”。来自更早摆动、仍在进行中的目标区在空间允许时会有一个以“更早的”开头的标签。')
+color  bullCol      = input.color(#089981, '向上投影颜色', inline = 'c', group = GRP_DR, display = display.none)
+color  bearCol      = input.color(#F23645, '向下', inline = 'c', group = GRP_DR, display = display.none)
+color  mutedCol     = input.color(#787B86, '摆动与已错过目标区颜色', group = GRP_DR, display = display.none)
+
+string tableIn      = input.string('简表', '统计数据', options = ['简表', '完整表格', '关闭'], group = GRP_ST, display = display.none, tooltip = '简表：底部居中的两行，位于最低K线之下：图表当前显示的内容、过去的段走完 AB=CD 距离的频率以及中位数段，然后是被计数目标区的反转频率及其随机带的反转频率。悬停单元格可查看计数。完整表格：以九行显示全部统计数据。关闭：不显示统计数据。')
+string tablePosIn   = input.string('自动', '位置', options = ['自动', '底部居左', '底部居右', '顶部居右', '顶部居左', '底部居中', '顶部居中', '右侧居中'], group = GRP_ST, display = display.none, tooltip = '自动：简表置于底部居中，完整表格置于底部居左。顶部位置从图例行下方开始；底部位置为角落标记留出一行。')
+int    statLookback = input.int(50, '统计目标区数', minval = 5, maxval = 500, group = GRP_ST, display = display.none, tooltip = '统计数据跟踪最近的多少个目标区，以其自身与随机带的过程均已结束为准。段记录保留同样数量的已完成摆动。')
+float  holdMult     = input.float(1.0, '触及检验距离（× ATR）', minval = 0.25, step = 0.25, group = GRP_ST, display = display.none, tooltip = '收盘价越过远端边缘的触及K线计为继续运行。否则，自其收盘价起，当价格先向回移动该 ATR 倍数、然后才继续向前移动同样距离时，目标区记为反转。两者同时发生的K线计为继续运行。随机带采用相同的检验。')
+
+bool   showTable    = tableIn != '关闭'
+bool   fullTable    = tableIn == '完整表格'
+bool   stripBot     = showTable and (tablePosIn == '自动' or str.startswith(tablePosIn, '底部'))
+float  abRatio      = abRatioIn == '1.272' ? 1.272 : 1.0
+string abBase       = abRatio == 1.0 ? 'AB=CD' : 'AB=CD x' + str.tostring(abRatio)
+
+// ---------------------------------------------------------------------------------------------
+// Types and state
+// ---------------------------------------------------------------------------------------------
+// A confirmed swing point. bar is the pivot bar itself, known only pivRight bars later. taken
+// turns true on the first closed bar that trades above a high or below a low.
+type Pivot
+    int   bar
+    float price
+    bool  isHigh
+    bool  taken = false
+
+// One projection zone, its life on the chart, and its random band. The band lives in the same
+// record, so the pair is followed and counted as one.
+type Projection
+    int     dir                 // 1 = projected up (B is a high), -1 = projected down
+    float   cPrice              // a close beyond C before the zone is reached voids it
+    float   top
+    float   bot
+    int     startBar            // the bar that confirmed C, where the zone is first drawn
+    int     expiryBar
+    string  tag                 // the agreeing rulers and any older swing inside
+    string  rulers              // the agreeing rulers alone, for a finished zone's tag
+    int     state       = 0     // ACTIVE, REACHED, INVALID or EXPIRED
+    bool    over        = false // the zone's story is over
+    bool    older       = false // a newer swing took the letters: the name starts with earlier
+    bool    word        = true  // false while an older finished zone's tag would print over this one
+    bool    grown       = false // a finished box has its final width and is never moved again
+    bool    named       = false // the name is written on the B letter instead of a tag
+    int     endBar      = -1
+    int     reachBar    = -1
+    float   touchClose  = na    // close of the touching bar, where the touch test starts
+    float   touchRange  = na    // the touch test distance, fixed at the touch
+    int     outcome     = 0     // 1 turned, -1 ran on, 0 not tested yet
+    bool    hasBand     = false // false for a zone with no earlier zone to take a distance from
+    float   kTop        = na
+    float   kBot        = na
+    int     kState      = 0
+    int     kTouchBar   = -1
+    float   kTouchClose = na
+    float   kTouchRange = na
+    int     kOutcome    = 0
+    bool    kOver       = false
+    box     zone
+    label   tagLabel            // the live name beyond the far edge
+    line    path                // dotted leg from C to the zone, newest projection only
+    line    level               // dotted line from the older swing to the zone, newest projection only
+    label   wordLabel           // a finished zone's rulers and outcome, under its box
+
+const int ACTIVE     = 0
+const int REACHED    = 1
+const int INVALID    = 2
+const int EXPIRED    = 3
+const int AHEAD      = 6        // bars a live drawing reaches past the last bar; inside the default right margin
+const int MIN_LEFT   = 3
+const int MIN_LIFE   = 30
+const int MIN_WIDTH  = 30
+const int HISTORY_BARS = 5000   // bars of history kept, so Pine can place a drawing anchored this far back
+const int MAX_BACK   = 4900     // bars back a drawing may start or move to, inside that history
+const int LEVEL_BACK = 120
+const int DISTS      = 200
+const int HISTORY    = 150
+const int MIN_LEGS   = 10
+const float B_ROOM   = 2.0      // ATRs from a letter within which a line runs through it
+const int FADE_TEXT  = 30
+const int FADE_LINE  = 20
+const int WATCH_STEPS = 200
+const float WATCH_MIN = 0.05
+const float WIN_MIN  = 0.25
+const float FLOOR    = 0.1      // share of a phone view's price range the invisible floor line sits under its lowest low or drawing
+// Views measured on TradingView's default layout: bars shown, pane width without the price axis,
+// room between the last bar and the axis, and pane height, in pixels.
+const int   PH_BARS  = 43
+const float PH_W     = 333.0
+const float PH_M     = 76.0
+const float PH_H     = 790.0
+const int   DT_BARS  = 238
+const float DT_W     = 1420.0
+const float DT_M     = 63.0
+const float DT_H     = 880.0
+const int   WD_BARS  = 1130
+const float WD_W     = 1420.0
+const float WD_M     = 12.0
+const float WD_H     = 880.0
+const int   CANDLES  = 300      // closed bars kept for the tests that keep names off the candles
+const float TOP_M    = 0.11
+const float BOT_M    = 0.09
+const float CLEAR_PX = 8.0
+const float CHAR_PX  = 5.0
+const float TAG_PAD  = 12.0
+const float TEXT_PX  = 16.0
+const string SPACE_TL  = ' \n \n \n \n \n \n \n \n \n \n \n '
+const string SPACE_TR  = ' \n \n \n \n \n \n '
+const string SPACE_BOT = ' \n '
+
+// The bar times a drawing is placed by: kept as deep as the drawings may reach.
+max_bars_back(time, HISTORY_BARS)
+
+var array<Pivot>      swings    = array.new<Pivot>()       // last four alternating swing points: X, A, B, C
+var array<Pivot>      pivHist   = array.new<Pivot>()
+var array<Projection> live      = array.new<Projection>()
+var array<Projection> shown     = array.new<Projection>()
+var array<label>      abcLabels = array.new<label>()       // the drawn swing's letters: X when shown, A, B, C
+var array<int>        abcSide   = array.new<int>()         // 1 a letter sits above its pivot, -1 below
+var array<line>       abcLines  = array.new<line>()
+var array<label>      wLetters  = array.new<label>()       // letters of the leg now running, last bars only
+var array<int>        wLetSide  = array.new<int>()
+var array<line>       depLines  = array.new<line>()        // agreement depths on the leg now running, last bars only
+var array<label>      depTags   = array.new<label>()
+var bool              lettersHidden = false                // the drawn swing steps aside for wLetters
+var bool              lettersLower  = false                // the drawn swing is kept beside wLetters, lettered a, b, c
+var array<int>        skipBars  = array.new<int>()
+var array<float>      distHist  = array.new<float>()
+var array<float>      legRatios = array.new<float>()
+var array<float>      extList   = array.new<float>()
+var array<float>      hiHist    = array.new<float>()
+var array<float>      loHist    = array.new<float>()
+var array<int>        statStart = array.new<int>()
+var array<int>        statZBars = array.new<int>()
+var array<int>        statZOut  = array.new<int>()
+var array<int>        statKBars = array.new<int>()
+var array<int>        statKOut  = array.new<int>()
+var line              mmLine    = na
+var label             mmLabel   = na
+var int               mmSide    = 1
+var string            mmWhy     = ''
+var bool              mmOnB     = false
+var line              mmPath    = na
+var line              legLine   = na
+var label             legLabel  = na
+var int               legSide   = 1
+var bool              legWanted = false
+var int               legX1     = na
+var float             legY      = na
+var string            legTxt    = ''
+var int               legPref   = 1
+var float             swingCPrice = na
+var bool              swingLive   = false
+var bool              swingVoid   = false
+var bool              swingReached = false                 // the drawn swing ended with price at its projection
+var int               swingStart  = -1
+var int               swingDir    = 0
+var int               swingExpiry = -1
+var float             swingMM     = na
+var Projection        swingZone   = na
+var box               watchBox    = na
+var label             watchLabel  = na
+var line              watchLeg    = na                     // the A-B leg the window or preview is measured on
+var line              watchLeg2   = na                     // the B to C? leg of the preview
+var line              watchMM     = na
+var line              watchPath   = na
+var label             watchMMTag  = na
+var line              floorLine   = na                     // invisible, widens the band under the lowest candle or drawing for the strip
+var int               watchMMSide = 0                      // 1 the preview tag sits above its line, -1 below
+var int               watchState  = 0                      // 1 window, 2 too deep, 3 no zone fits, 4 leg retraced, 5 swing forming, 0 none
+var int               watchDir    = 0
+var int               watchSide   = 0
+var string            watchDepth  = ''
+var bool              depthsOn    = false
+var float             sinceHi     = na
+var float             sinceLo     = na
+var int               sinceHiBar  = na
+var int               sinceLoBar  = na
+var float             afterHiLo   = na
+var int               afterHiLoBar = na
+var float             afterLoHi   = na
+var int               afterLoHiBar = na
+// The first bar of the view. The script runs again when the chart is scrolled, so this follows
+// the view; it only places finished tags and never touches the zones or the hidden data.
+// OpenBar compatibility: it has no chart.left_visible_bar_time, so chartLeftVisible stays na and a
+// finished zone's tag stays at its box's own start, where the chart can be scrolled back to.
+int                   chartLeftVisible = na
+var int               leftVis     = na
+
+if barstate.isfirst
+    if useExt1
+        extList.push(ext1)
+    if useExt2
+        extList.push(ext2)
+    if useExt3
+        extList.push(ext3)
+    if useExt4
+        extList.push(ext4)
+
+if na(leftVis) and time >= chartLeftVisible
+    leftVis := bar_index
+
+// ---------------------------------------------------------------------------------------------
+// Functions
+// ---------------------------------------------------------------------------------------------
+f_stateText(Projection p) =>
+    p.state == INVALID ? '已失效' : p.state == EXPIRED ? '已错过' : p.state == REACHED ? (p.outcome == 1 ? '已反转' : p.outcome == -1 ? '继续运行' : '已触及') : '等待中'
+
+f_wordText(Projection p) =>
+    p.rulers + ' - ' + f_stateText(p)
+
+f_keepClosed(int s) =>
+    closedIn == '全部' or (closedIn == '已触及与已错过' and s != INVALID) or (closedIn == '仅已触及' and s == REACHED)
+
+// True when a drawing may start on, or move to, bar x: inside the history the script keeps.
+f_reach(int x) =>
+    bar_index - x <= MAX_BACK
+
+// The pivot bar of the newest swing high (isHigh true) or low, or na: it bounds the left window
+// of the next pivot of the other kind.
+f_lastBar(bool isHigh) =>
+    int found = na
+    for s in swings
+        if s.isHigh == isHigh
+            found := s.bar
+    found
+
+// A name beyond its level, away from price, extending left from its anchor.
+f_farStyle(int dir) =>
+    dir == 1 ? label.style_label_lower_right : label.style_label_upper_right
+
+// The opposite side, between the level and price.
+f_nearStyle(int dir) =>
+    dir == 1 ? label.style_label_upper_right : label.style_label_lower_right
+
+// Where a name on a level stands against the B letter, which sits beyond B, away from C. 0 clear,
+// 1 close to B and short of it (the side toward C is clear), 2 close to B and beyond it, where the
+// line runs through the letter and the name goes on the letter itself.
+f_nearB(float level, float bPrice, int dir, float room) =>
+    bool beyondB = dir == 1 ? level >= bPrice : level <= bPrice
+    math.abs(level - bPrice) > nz(room) ? 0 : beyondB ? 2 : 1
+
+// A name on an opaque tag in the chart's background colour, with no hover text.
+f_name(int x, float y, string txt, string style) =>
+    label.new(x, y, txt, style = style, color = chart.bg_color, textcolor = chart.fg_color, size = size.small, textalign = text.align_right)
+
+// Mixes two colours into one opaque colour: w = 0 gives base, w = 1 gives tint.
+f_mix(color base, color tint, float w) =>
+    color.rgb(color.r(base) + (color.r(tint) - color.r(base)) * w, color.g(base) + (color.g(tint) - color.g(base)) * w, color.b(base) + (color.b(tint) - color.b(base)) * w)
+
+// A live zone's name: an opaque tag lightly tinted with the zone's colour, on its far edge.
+f_tag(int x, float y, string txt, int dir, color col) =>
+    label.new(x, y, txt, style = f_farStyle(dir), color = f_mix(chart.bg_color, col, 0.18), textcolor = chart.fg_color, size = size.small, textalign = text.align_right)
+
+// A finished zone's tag: its rulers and how it ended, under the box and running right from the
+// box's left end. f_wordsToView moves it to the left edge of the view when that end has scrolled
+// off, so a box on screen always says what it is.
+f_word(Projection p, color base) =>
+    bool show = p.word and f_reach(p.startBar)
+    if not show
+        label.delete(p.wordLabel)
+        p.wordLabel := na
+    if show and na(p.wordLabel)
+        p.wordLabel := label.new(p.startBar, p.bot, '', style = label.style_label_upper_left, color = f_mix(chart.bg_color, base, 0.25), textcolor = chart.fg_color, size = size.small, textalign = text.align_left)
+    if show
+        label.set_text(p.wordLabel, f_wordText(p))
+    true
+
+// Colours a zone by its state and writes its name. A zone from an earlier swing waits a step
+// lighter; a zone price ran through keeps a lighter fill with a dashed, opaque edge, so it still
+// reads as a box zoomed out; kept missed or invalidated zones turn muted. No text is written
+// inside a box.
+f_paint(Projection p) =>
+    if not na(p.zone)
+        bool  muted = p.state == INVALID or p.state == EXPIRED
+        bool  ranOn = p.outcome == -1
+        color base  = muted ? mutedCol : p.dir == 1 ? bullCol : bearCol
+        int   fillT = muted ? 74 : ranOn ? 76 : p.state == REACHED ? 62 : p.older ? 80 : 72
+        box.set_bgcolor(p.zone, color.new(base, fillT))
+        box.set_border_color(p.zone, color.new(base, 0))
+        box.set_border_style(p.zone, ranOn ? line.style_dashed : line.style_solid)
+        if p.over
+            f_word(p, base)
+    if not na(p.tagLabel)
+        string name = p.older ? '更早的 ' + p.tag : p.tag
+        label.set_text(p.tagLabel, p.state == REACHED ? name + ' - 已触及' : name)
+    true
+
+// Only the newest projection keeps its path, structure line and name. Every zone still followed
+// now belongs to an earlier swing and gets a tag back from f_nameOlder once it has room.
+f_dropPaths() =>
+    for q in live
+        line.delete(q.path)
+        q.path := na
+        line.delete(q.level)
+        q.level := na
+        label.delete(q.tagLabel)
+        q.tagLabel := na
+        q.named    := false
+        q.older    := true
+        f_paint(q)
+    true
+
+// A finished pullback swing and the leg that followed: C-D as a multiple of A-B, recorded when the
+// pivot after D confirms, since only then can D no longer be replaced.
+f_recordLeg(Pivot a, Pivot b, Pivot c, Pivot d) =>
+    bool shaped = b.isHigh ? (c.price > a.price and c.price < b.price) : (c.price < a.price and c.price > b.price)
+    if shaped and b.price != a.price
+        legRatios.push((d.price - c.price) / (b.price - a.price))
+        if legRatios.size() > statLookback
+            legRatios.shift()
+    true
+
+f_remember(Pivot np) =>
+    pivHist.push(np)
+    if pivHist.size() > HISTORY
+        pivHist.shift()
+    true
+
+// The newest swing point older than A inside the band, or na. With nearOnly, only the half price
+// meets first counts. An untaken swing is preferred; with fresh, only an untaken one is returned.
+f_structure(int aBar, float top, float bot, int dir, bool fresh, bool nearOnly) =>
+    float mid   = (top + bot) / 2
+    float lo    = nearOnly and dir == -1 ? mid : bot
+    float hi    = nearOnly and dir == 1 ? mid : top
+    Pivot found = na
+    Pivot open  = na
+    for h in pivHist
+        if h.bar < aBar and h.price >= lo and h.price <= hi
+            found := h
+            if not h.taken
+                open := h
+    fresh or not na(open) ? open : found
+
+// Keeps the swing points alternating like a zigzag. Returns true when A-B-C changed.
+f_pushPivot(Pivot np, float minMove) =>
+    int   n    = swings.size()
+    Pivot last = na
+    if n > 0
+        last := swings.last()
+    bool isFirst = n == 0
+    bool alterns = n > 0 and last.isHigh != np.isHigh and math.abs(np.price - last.price) >= nz(minMove)
+    bool extends = n > 0 and last.isHigh == np.isHigh and (np.isHigh ? np.price > last.price : np.price < last.price)
+    if alterns and n >= 4
+        f_recordLeg(swings.get(n - 4), swings.get(n - 3), swings.get(n - 2), last)
+    if isFirst or alterns
+        swings.push(np)
+    if swings.size() > 4
+        swings.shift()
+    if extends
+        swings.set(swings.size() - 1, np)
+    isFirst or alterns or extends
+
+// The projection math, shared by a confirmed C, the pullback window and the AB=CD preview.
+f_project(Pivot a, Pivot b, Pivot c, float tol, float pad) =>
+    bool   ordered = a.bar < b.bar and b.bar < c.bar
+    bool   shaped  = b.isHigh ? (c.price > a.price and c.price < b.price) : (c.price < a.price and c.price > b.price)
+    bool   valid   = ordered and shaped and not na(tol)
+    float  mm      = c.price + abRatio * (b.price - a.price)
+    float  lo      = mm
+    float  hi      = mm
+    int    hits    = 0
+    if valid
+        for k in extList
+            float ext = c.price + k * (b.price - c.price)
+            if math.abs(ext - mm) <= tol
+                lo    := math.min(lo, ext)
+                hi    := math.max(hi, ext)
+                hits  += 1
+    [valid, hits, mm, hi + pad, lo - pad]
+
+// OpenBar compatibility: a function's tuple there holds numbers only, so the zone's two names are
+// worked out apart from f_project, by the same test. again joins the second and later extensions.
+f_names(Pivot a, Pivot b, Pivot c, float tol, string again) =>
+    bool   ordered = a.bar < b.bar and b.bar < c.bar
+    bool   shaped  = b.isHigh ? (c.price > a.price and c.price < b.price) : (c.price < a.price and c.price > b.price)
+    bool   valid   = ordered and shaped and not na(tol)
+    float  mm      = c.price + abRatio * (b.price - a.price)
+    string names   = ''
+    int    hits    = 0
+    if valid
+        for k in extList
+            float ext = c.price + k * (b.price - c.price)
+            if math.abs(ext - mm) <= tol
+                hits  += 1
+                names += (hits == 1 ? ' + BC ' : again) + str.tostring(k, '#.###')
+    names
+
+// A pivot letter, bare and without hover text, beyond its pivot.
+f_pivLabel(Pivot p, string name) =>
+    label.new(p.bar, p.price, name, style = p.isHigh ? label.style_label_down : label.style_label_up, color = color(na), textcolor = chart.fg_color, size = size.normal)
+
+f_clearSwing() =>
+    for l in abcLabels
+        label.delete(l)
+    for ln in abcLines
+        line.delete(ln)
+    abcLabels.clear()
+    abcSide.clear()
+    abcLines.clear()
+    true
+
+f_letter(Pivot p, string name) =>
+    abcLabels.push(f_pivLabel(p, name))
+    abcSide.push(p.isHigh ? 1 : -1)
+    true
+
+// Draws the current swing: letters on the pivot bars, dashed muted legs two pixels wide.
+f_drawSwing(Pivot x, Pivot a, Pivot b, Pivot c) =>
+    f_clearSwing()
+    if showSwing and f_reach(a.bar)
+        if inLegOnly and not na(x) and f_reach(x.bar)
+            f_letter(x, 'X')
+            abcLines.push(line.new(x.bar, x.price, a.bar, a.price, color = mutedCol, style = line.style_dashed, width = 2))
+        f_letter(a, 'A')
+        f_letter(b, 'B')
+        f_letter(c, 'C')
+        abcLines.push(line.new(a.bar, a.price, b.bar, b.price, color = mutedCol, style = line.style_dashed, width = 2))
+        abcLines.push(line.new(b.bar, b.price, c.bar, c.price, color = mutedCol, style = line.style_dashed, width = 2))
+    true
+
+// An ended swing: faded letters, legs one pixel thin.
+f_fadeSwing() =>
+    for l in abcLabels
+        label.set_textcolor(l, color.new(chart.fg_color, FADE_TEXT))
+    for ln in abcLines
+        line.set_color(ln, color.new(mutedCol, FADE_LINE))
+        line.set_width(ln, 1)
+    true
+
+// Shows the drawn swing, live or faded as it is, or lets it step aside whole while the leg now
+// running carries its own letters: letters, legs, the AB=CD line and the median leg mark with
+// their notes, so no line of the ended swing stays on the chart without its words. A letter that
+// carries a note keeps its background. Lines of the ended swing come back faded.
+f_swingVisible(bool vis) =>
+    for l in abcLabels
+        bool noted = str.length(label.get_text(l)) > 1
+        label.set_textcolor(l, color.new(chart.fg_color, vis ? (swingLive ? 0 : FADE_TEXT) : 100))
+        label.set_color(l, vis and noted ? chart.bg_color : color(na))
+    for ln in abcLines
+        line.set_color(ln, color.new(mutedCol, vis ? (swingLive ? 0 : FADE_LINE) : 100))
+    if not na(mmLine)
+        line.set_color(mmLine, color.new(mutedCol, vis ? FADE_LINE : 100))
+    if not na(mmLabel)
+        label.set_textcolor(mmLabel, color.new(chart.fg_color, vis ? FADE_TEXT : 100))
+        label.set_color(mmLabel, vis ? chart.bg_color : color(na))
+    if not na(legLine)
+        line.set_color(legLine, color.new(mutedCol, vis ? FADE_LINE : 100))
+    if not na(legLabel)
+        label.set_textcolor(legLabel, color.new(chart.fg_color, vis ? FADE_TEXT : 100))
+        label.set_color(legLabel, vis ? chart.bg_color : color(na))
+    true
+
+// Writes the drawn swing's letters in lower case while it stands, finished, beside the leg now
+// running, so a, b, c read as the swing already worked through and A, B as the leg the next
+// swing will use. A letter carrying a note keeps the note; only its letter line changes case.
+f_letterCase(bool lower) =>
+    for l in abcLabels
+        string t = label.get_text(l)
+        int    n = str.length(t)
+        string s = t
+        if n == 1
+            s := lower ? str.lower(t) : str.upper(t)
+        else if str.startswith(t, 'B\n') or str.startswith(t, 'b\n')
+            s := (lower ? 'b' : 'B') + str.substring(t, 1)
+        else if str.endswith(t, '\nB') or str.endswith(t, '\nb')
+            s := str.substring(t, 0, n - 1) + (lower ? 'b' : 'B')
+        label.set_text(l, s)
+    true
+
+// True when every letter of the drawn swing stands left of bar x.
+f_lettersBefore(int x) =>
+    bool before = abcLabels.size() > 0
+    for l in abcLabels
+        if label.get_x(l) >= x
+            before := false
+    before
+
+// A letter of the leg now running.
+f_wLetter(int x, float y, bool isHigh, string name) =>
+    wLetters.push(label.new(x, y, name, style = isHigh ? label.style_label_down : label.style_label_up, color = color(na), textcolor = chart.fg_color, size = size.normal))
+    wLetSide.push(isHigh ? 1 : -1)
+    true
+
+// Writes a name on the B letter itself, under a low or over a high, on short lines and an opaque
+// background. Returns false when no letters are drawn, so the caller draws the usual tag.
+f_noteOnB(string note, bool bHigh) =>
+    bool done = abcLabels.size() >= 3
+    if done
+        label  lb  = abcLabels.get(abcLabels.size() - 2)
+        string txt = str.replace_all(note, ' - ', '\n')
+        label.set_text(lb, bHigh ? txt + '\nB' : 'B\n' + txt)
+        label.set_color(lb, chart.bg_color)
+        label.set_size(lb, size.small)
+    done
+
+// Turns the B letter back into the bare letter.
+f_clearB() =>
+    if abcLabels.size() >= 3
+        label lb = abcLabels.get(abcLabels.size() - 2)
+        label.set_text(lb, 'B')
+        label.set_color(lb, color(na))
+        label.set_size(lb, size.normal)
+        label.set_style(lb, abcSide.get(abcSide.size() - 2) == 1 ? label.style_label_down : label.style_label_up)
+        label.set_textalign(lb, text.align_center)
+    true
+
+// After a touch: 1 when price moved the test distance back, -1 when it moved that far on through
+// first, 0 while neither has happened. A bar that does both counts as -1.
+f_resolve(int dir, float ref, float dist) =>
+    bool through = dir == 1 ? high >= ref + dist : low <= ref - dist
+    bool back    = dir == 1 ? low <= ref - dist : high >= ref + dist
+    through ? -1 : back ? 1 : 0
+
+// One closed bar of the touch test, for a zone or its band, so both live by the same rules.
+f_step(int dir, float top, float bot, float cPrice, int startBar, int expiryBar, int state, int touchBar, float touchClose, float touchRange, int outcome, float atrNow) =>
+    int   s  = state
+    int   tb = touchBar
+    float tc = touchClose
+    float tr = touchRange
+    int   o  = outcome
+    if s == ACTIVE and bar_index > startBar
+        bool hit     = dir == 1 ? high >= bot : low <= top
+        bool brokeC  = dir == 1 ? close < cPrice : close > cPrice
+        bool through = dir == 1 ? close > top : close < bot
+        if hit
+            tb := bar_index
+            tc := close
+            tr := atrNow * holdMult
+            s  := REACHED
+            o  := through ? -1 : 0
+        else if brokeC
+            s := INVALID
+        else if bar_index >= expiryBar
+            s := EXPIRED
+    if s == REACHED and o == 0 and bar_index > tb
+        o := f_resolve(dir, tc, tr)
+    [s, tb, tc, tr, o]
+
+f_recordSkip() =>
+    skipBars.push(bar_index)
+    if skipBars.size() > statLookback
+        skipBars.shift()
+    true
+
+// Follows one zone on a closed bar. Returns true when its story is over.
+f_update(Projection p, float atrNow) =>
+    [s, tb, tc, tr, o] = f_step(p.dir, p.top, p.bot, p.cPrice, p.startBar, p.expiryBar, p.state, p.reachBar, p.touchClose, p.touchRange, p.outcome, atrNow)
+    p.state      := s
+    p.reachBar   := tb
+    p.touchClose := tc
+    p.touchRange := tr
+    p.outcome    := o
+    bool done = o != 0 or s == INVALID or s == EXPIRED
+    if not done and not na(p.zone)
+        box.set_right(p.zone, bar_index + AHEAD)
+    if not done and not na(p.tagLabel)
+        label.set_x(p.tagLabel, bar_index)
+    f_paint(p)
+    done
+
+// Follows a zone's random band. Returns true when the band's story is over, or there is no band.
+f_updateBand(Projection p, float atrNow) =>
+    if p.hasBand and not p.kOver
+        [s, tb, tc, tr, o] = f_step(p.dir, p.kTop, p.kBot, p.cPrice, p.startBar, p.expiryBar, p.kState, p.kTouchBar, p.kTouchClose, p.kTouchRange, p.kOutcome, atrNow)
+        p.kState      := s
+        p.kTouchBar   := tb
+        p.kTouchClose := tc
+        p.kTouchRange := tr
+        p.kOutcome    := o
+        p.kOver       := o != 0 or s == INVALID or s == EXPIRED
+    p.kOver or not p.hasBand
+
+// Writes a finished pair, a zone and its band, into the figures' record.
+f_tally(Projection p) =>
+    statStart.push(p.startBar)
+    statZBars.push(p.state == REACHED ? p.reachBar - p.startBar : -1)
+    statZOut.push(p.state == REACHED ? p.outcome : 0)
+    statKBars.push(p.kState == REACHED ? p.kTouchBar - p.startBar : -1)
+    statKOut.push(p.kState == REACHED ? p.kOutcome : 0)
+    if statStart.size() > statLookback
+        statStart.shift()
+        statZBars.shift()
+        statZOut.shift()
+        statKBars.shift()
+        statKOut.shift()
+    true
+
+// Pixels a small name takes across: its longest line, plus the tag's padding.
+f_textW(string s) =>
+    int longest = 0
+    for ln in str.split(s, '\n')
+        longest := math.max(longest, str.length(ln))
+    longest * CHAR_PX + TAG_PAD
+
+// The horizontal pixels a finished tag takes on the zoomed-out view: right from the box's start.
+f_wordSpan(Projection p, float ppb) =>
+    float x = p.startBar * ppb
+    [x, x + f_textW(f_wordText(p))]
+
+// True when another finished tag would print over this one on the zoomed-out desktop view, the
+// most crowded view the script plans for. wdSpan is the price range that view shows.
+f_wordTaken(Projection p, float wdSpan) =>
+    bool  taken = false
+    float ppb   = (WD_W - WD_M) / WD_BARS
+    float pxPer = wdSpan > 0 ? WD_H * (1 - TOP_M - BOT_M) / wdSpan : 0.0
+    float hTag  = TEXT_PX + 6
+    [pL, pR] = f_wordSpan(p, ppb)
+    for s in shown
+        if s.over and s.word and s.startBar != p.startBar and not na(s.zone)
+            [sL, sR] = f_wordSpan(s, ppb)
+            bool xMeet = sL <= pR and sR >= pL
+            bool yMeet = math.abs(s.bot - p.bot) * pxPer < hTag
+            if xMeet and yMeet
+                taken := true
+    taken
+
+// A tag held back gets it back once nothing shown would print over it; the older speaks first.
+f_giveWordsBack(float wdSpan) =>
+    for s in shown
+        if s.over and not s.word and not na(s.zone)
+            if not f_wordTaken(s, wdSpan)
+                s.word := true
+                f_paint(s)
+    true
+
+// Closes a finished zone. A kept box ends on this bar and keeps its tag; a zone the reader chose
+// not to keep, by default every zone price never reached, loses its box and its place.
+f_complete(Projection p, float wdSpan) =>
+    p.over   := true
+    p.endBar := bar_index
+    line.delete(p.path)
+    p.path := na
+    line.delete(p.level)
+    p.level := na
+    label.delete(p.tagLabel)
+    p.tagLabel := na
+    bool keep = f_keepClosed(p.state)
+    if keep and not na(p.zone)
+        box.set_right(p.zone, bar_index)
+        p.word := not f_wordTaken(p, wdSpan)
+        f_paint(p)
+    if not keep
+        box.delete(p.zone)
+        p.zone := na
+        label.delete(p.wordLabel)
+        p.wordLabel := na
+        int found = -1
+        for [j, s] in shown
+            if s.startBar == p.startBar
+                found := j
+        if found >= 0
+            shown.remove(found)
+    true
+
+f_isOlder(Projection q) =>
+    na(swingZone) ? true : swingZone.startBar != q.startBar
+
+// A live zone from an earlier swing names itself beyond its far edge only while that tag clears
+// every live box and every other name the reader can see on the zoomed-out desktop view. Names
+// of an ended swing that has stepped aside are invisible and take no room. Returns true on a
+// change.
+f_nameOlder(float wdSpan) =>
+    float        pxPer   = wdSpan > 0 ? WD_H * (1 - TOP_M - BOT_M) / wdSpan : 0.0
+    float        h       = pxPer > 0 ? (TEXT_PX + 6) / pxPer : 0.0
+    bool         changed = false
+    array<float> los     = array.new<float>()
+    array<float> his     = array.new<float>()
+    for q in live
+        if not q.over and not na(q.zone)
+            los.push(q.bot)
+            his.push(q.top)
+        if not q.over and not na(q.tagLabel) and not f_isOlder(q)
+            float far = q.dir == 1 ? q.top : q.bot
+            los.push(q.dir == 1 ? far : far - h)
+            his.push(q.dir == 1 ? far + h : far)
+    if not na(mmLabel) and not lettersHidden
+        float y  = label.get_y(mmLabel)
+        float hm = h * str.split(label.get_text(mmLabel), '\n').size()
+        los.push(mmSide == 1 ? y : y - hm)
+        his.push(mmSide == 1 ? y + hm : y)
+    if not na(legLabel) and not lettersHidden
+        float y = label.get_y(legLabel)
+        los.push(legSide == 1 ? y : y - h)
+        his.push(legSide == 1 ? y + h : y)
+    if not na(watchBox)
+        los.push(box.get_bottom(watchBox))
+        his.push(box.get_top(watchBox))
+    if not na(watchLabel)
+        float y  = label.get_y(watchLabel)
+        float hw = h * str.split(label.get_text(watchLabel), '\n').size()
+        los.push(watchSide == 1 ? y : y - hw)
+        his.push(watchSide == 1 ? y + hw : y)
+    if not na(watchMMTag)
+        float y  = label.get_y(watchMMTag)
+        float hp = h * str.split(label.get_text(watchMMTag), '\n').size()
+        los.push(watchMMSide == 1 ? y : y - hp)
+        his.push(watchMMSide == 1 ? y + hp : y)
+    if live.size() > 0
+        for i = live.size() - 1 to 0
+            Projection q = live.get(i)
+            if not q.over and not na(q.zone) and f_isOlder(q)
+                float far   = q.dir == 1 ? q.top : q.bot
+                float tLo   = q.dir == 1 ? far : far - h
+                float tHi   = q.dir == 1 ? far + h : far
+                bool  clear = showText and h > 0
+                for [j, lo] in los
+                    if tHi > lo and tLo < his.get(j)
+                        clear := false
+                if clear
+                    los.push(tLo)
+                    his.push(tHi)
+                if clear and na(q.tagLabel)
+                    q.tagLabel := f_tag(bar_index, far, q.tag, q.dir, q.dir == 1 ? bullCol : bearCol)
+                    f_paint(q)
+                    changed := true
+                if not clear and not na(q.tagLabel)
+                    label.delete(q.tagLabel)
+                    q.tagLabel := na
+                    changed := true
+    changed
+
+// A reached zone that ended early grows with the bars that follow until it is MIN_WIDTH bars wide,
+// then is marked grown and never moved again.
+f_widenClosed() =>
+    for s in shown
+        if s.over and s.state == REACHED and not s.grown and not na(s.zone)
+            int target = math.max(s.endBar, s.startBar + MIN_WIDTH)
+            box.set_right(s.zone, math.min(bar_index, target))
+            s.grown := bar_index >= target
+    true
+
+// A finished tag whose box starts left of the view moves to the view's first full bar, so the
+// part of the box still on screen keeps its words. A box wholly left of the view keeps its tag at
+// its own start, off screen with it. A tag is never moved to a bar beyond the kept history.
+f_wordsToView() =>
+    if not na(leftVis)
+        for s in shown
+            if s.over and not na(s.wordLabel) and not na(s.zone)
+                int lx = math.max(s.startBar, leftVis + 1)
+                int tx = lx <= box.get_right(s.zone) - 2 ? lx : s.startBar
+                if f_reach(tx)
+                    label.set_x(s.wordLabel, tx)
+    true
+
+f_position(string s) =>
+    s == '顶部居左' ? position.top_left : s == '右侧居中' ? position.middle_right : s == '底部居右' ? position.bottom_right : s == '顶部居右' ? position.top_right : s == '底部居中' ? position.bottom_center : s == '顶部居中' ? position.top_center : position.bottom_left
+
+// Places a note written on the B letter: centred while half of it fits before the price axis on
+// the zoomed-out view, else hanging left from B with the letter at its right end.
+f_fitB() =>
+    int hang = 0
+    if abcLabels.size() >= 3
+        label  lb    = abcLabels.get(abcLabels.size() - 2)
+        string txt   = label.get_text(lb)
+        bool   bHigh = abcSide.get(abcSide.size() - 2) == 1
+        if str.length(txt) > 1
+            float room = (bar_index - label.get_x(lb)) * (WD_W - WD_M) / WD_BARS + WD_M
+            hang := room >= f_textW(txt) / 2 + CLEAR_PX ? 0 : -1
+            label.set_style(lb, hang == 0 ? (bHigh ? label.style_label_down : label.style_label_up) : (bHigh ? label.style_label_lower_right : label.style_label_upper_right))
+            label.set_textalign(lb, hang == 0 ? text.align_center : text.align_right)
+    hang
+
+// True when line ln passes through the price span lo-hi somewhere between bars x1 and x2.
+f_lineMeets(line ln, int x1, int x2, float lo, float hi) =>
+    bool hit = false
+    if not na(ln)
+        int   lx1 = line.get_x1(ln)
+        int   lx2 = line.get_x2(ln)
+        float ly1 = line.get_y1(ln)
+        float ly2 = line.get_y2(ln)
+        int   a   = math.max(math.min(lx1, lx2), x1)
+        int   b   = math.min(math.max(lx1, lx2), x2)
+        if a <= b
+            float slope = lx2 != lx1 ? (ly2 - ly1) / (lx2 - lx1) : 0.0
+            float ya    = ly1 + slope * (a - lx1)
+            float yb    = ly1 + slope * (b - lx1)
+            hit := math.max(ya, yb) >= lo and math.min(ya, yb) <= hi
+    hit
+
+// True when a letter between bars x1 and x2 meets the price span lo-hi; h is a line's height.
+f_letterMeets(label l, int side, int x1, int x2, float lo, float hi, float h) =>
+    int  lx  = label.get_x(l)
+    bool hit = false
+    if lx >= x1 and lx <= x2
+        float py  = label.get_y(l)
+        float lh  = h * str.split(label.get_text(l), '\n').size()
+        float lLo = side == 1 ? py : py - lh
+        float lHi = side == 1 ? py + lh : py
+        hit := lHi >= lo and lLo <= hi
+    hit
+
+// True when a tag hanging left from bar x at price y, above it (side 1) or below (-1), clears the
+// letters and the running leg's lines it would stand over on the phone and desktop views, and
+// with withCandles the candles too. The anchor may lie in the right margin, past the last bar,
+// where no candle stands. spanPh and spanDt are the price ranges those views show.
+f_spanClear(int x, float y, int side, string txt, float spanPh, float spanDt, bool withCandles) =>
+    float ppb   = math.min((PH_W - PH_M) / PH_BARS, (DT_W - DT_M) / DT_BARS)
+    int   nBars = math.ceil((f_textW(txt) + CLEAR_PX) / ppb)
+    float hPx   = str.split(txt, '\n').size() * TEXT_PX + 6 + CLEAR_PX
+    float h     = math.max(hPx * spanPh / (PH_H * (1 - TOP_M - BOT_M)), hPx * spanDt / (DT_H * (1 - TOP_M - BOT_M)))
+    float lo    = side == 1 ? y : y - h
+    float hi    = side == 1 ? y + h : y
+    int   nC    = hiHist.size()
+    bool  clear = h > 0
+    if withCandles
+        for i = 0 to nBars - 1
+            int bk = bar_index - x + i
+            if bk >= 0 and bk < nC
+                int j = nC - 1 - bk
+                if hiHist.get(j) >= lo and loHist.get(j) <= hi
+                    clear := false
+    if not lettersHidden
+        for [i, l] in abcLabels
+            if f_letterMeets(l, abcSide.get(i), x - nBars, x, lo, hi, h)
+                clear := false
+    for [i, l] in wLetters
+        if f_letterMeets(l, wLetSide.get(i), x - nBars, x, lo, hi, h)
+            clear := false
+    if not swingLive
+        if f_lineMeets(watchLeg, x - nBars, x, lo, hi) or f_lineMeets(watchLeg2, x - nBars, x, lo, hi)
+            clear := false
+    clear
+
+f_tagClear(int x, float y, int side, string txt, float spanPh, float spanDt) =>
+    f_spanClear(x, y, side, txt, spanPh, spanDt, true)
+
+// True when a note hanging left from bar x clears every kept box and its tag on the zoomed-out
+// view, with CLEAR_PX to spare. Heights are in pixels from the note's anchor.
+f_noteClear(int x, float y, int side, string txt, float wdSpan) =>
+    float ppb   = (WD_W - WD_M) / WD_BARS
+    float pxPer = wdSpan > 0 ? WD_H * (1 - TOP_M - BOT_M) / wdSpan : 0.0
+    float nR    = x * ppb + CLEAR_PX
+    float nL    = x * ppb - f_textW(txt) - CLEAR_PX
+    float nH    = str.split(txt, '\n').size() * TEXT_PX + 6 + CLEAR_PX
+    float lo    = side == 1 ? -CLEAR_PX : -nH
+    float hi    = side == 1 ? nH : CLEAR_PX
+    bool  clear = pxPer > 0
+    for s in shown
+        if not na(s.zone)
+            float bL  = box.get_left(s.zone) * ppb
+            float bR  = math.max(box.get_right(s.zone) * ppb, na(s.wordLabel) ? 0.0 : bL + f_textW(f_wordText(s)))
+            float bHi = (s.top - y) * pxPer
+            float bLo = (s.bot - y) * pxPer - (na(s.wordLabel) ? 0.0 : TEXT_PX + 6)
+            if bL <= nR and bR >= nL and bHi >= lo and bLo <= hi
+                clear := false
+    clear
+
+// True when a depth tag clears the candles, the letters and the running leg on the phone and
+// desktop views, and, on the zoomed-out view, the kept boxes with their tags and the depth tags
+// already placed, whose price spans are in los and his. h is a tag's height there in price.
+f_depthFits(int x, float y, int side, string txt, float spanPh, float spanDt, float wdSpan, array<float> los, array<float> his, float h) =>
+    float lo   = side == 1 ? y : y - h
+    float hi   = side == 1 ? y + h : y
+    bool  free = h > 0
+    for [j, l] in los
+        if hi > l and lo < his.get(j)
+            free := false
+    free and f_tagClear(x, y, side, txt, spanPh, spanDt) and f_noteClear(x, y, side, txt, wdSpan)
+
+// A reached AB=CD note: the reason on a second line, or reached alone where a kept box is near.
+f_reachedNote(int x, float y, int side, float wdSpan) =>
+    string full = 'AB=CD 已到达\n' + mmWhy
+    f_noteClear(x, y, side, full, wdSpan) ? full : 'AB=CD 已到达'
+
+// The price span of the script's own lines and boxes that reach bar fromBar or later, or na. The
+// price scale takes them in, so the floor line is measured from the lowest of them: a note that
+// hangs under the lowest line then stays as clear of the strip as a letter under the lowest low.
+f_drawnSpan(int fromBar) =>
+    float       lo  = na
+    float       hi  = na
+    array<line> lns = array.from(mmLine, mmPath, legLine, watchMM, watchPath)
+    for ln in depLines
+        lns.push(ln)
+    for ln in lns
+        if not na(ln)
+            if math.max(line.get_x1(ln), line.get_x2(ln)) >= fromBar
+                float a = math.min(line.get_y1(ln), line.get_y2(ln))
+                float b = math.max(line.get_y1(ln), line.get_y2(ln))
+                lo := na(lo) ? a : math.min(lo, a)
+                hi := na(hi) ? b : math.max(hi, b)
+    for s in shown
+        if not na(s.zone)
+            if box.get_right(s.zone) >= fromBar
+                lo := na(lo) ? s.bot : math.min(lo, s.bot)
+                hi := na(hi) ? s.top : math.max(hi, s.top)
+    if not na(watchBox)
+        lo := na(lo) ? box.get_bottom(watchBox) : math.min(lo, box.get_bottom(watchBox))
+        hi := na(hi) ? box.get_top(watchBox) : math.max(hi, box.get_top(watchBox))
+    [lo, hi]
+
+f_pct(int part, int whole) =>
+    whole > 0 ? str.tostring(100.0 * part / whole, '#') + '%' : '-'
+
+f_count(int part, int whole, string what) =>
+    whole > 0 ? str.tostring(part) + ' / ' + str.tostring(whole) + ' ' + what : '尚无可计数的内容。'
+
+// Opaque cells, so no candle crosses a figure on either theme.
+f_cell(table t, int col, int row, string txt, bool strong, string tip) =>
+    color bg = strong ? f_mix(chart.bg_color, mutedCol, 0.3) : chart.bg_color
+    table.cell(t, col, row, txt, text_color = chart.fg_color, text_size = size.small, text_halign = col == 0 ? text.align_left : text.align_right, bgcolor = bg, tooltip = tip)
+    true
+
+f_spacer(table t, int row, string lines) =>
+    table.cell(t, 0, row, lines, text_color = chart.fg_color, text_size = size.small, bgcolor = color(na))
+    true
+
+// ---------------------------------------------------------------------------------------------
+// Main: everything below changes state on closed bars only
+// ---------------------------------------------------------------------------------------------
+int   candBar   = bar_index - pivRight
+int   lastLoBar = f_lastBar(false)
+int   lastHiBar = f_lastBar(true)
+int   lenH      = na(lastLoBar) ? pivLeft : math.min(pivLeft, math.max(MIN_LEFT, candBar - lastLoBar))
+int   lenL      = na(lastHiBar) ? pivLeft : math.min(pivLeft, math.max(MIN_LEFT, candBar - lastHiBar))
+float leftHi    = ta.highest(high[pivRight + 1], lenH)
+float leftLo    = ta.lowest(low[pivRight + 1], lenL)
+// The bars after the candidate up to the confirming bar: what price did before C could be known.
+float hiSinceC   = ta.highest(high, pivRight)
+float loSinceC   = ta.lowest(low, pivRight)
+int   hiSinceOff = ta.highestbars(high, pivRight)
+int   loSinceOff = ta.lowestbars(low, pivRight)
+float candHi     = high[pivRight]
+float candLo     = low[pivRight]
+float ph         = candHi > hiSinceC and candHi >= leftHi ? candHi : na
+float pl         = candLo < loSinceC and candLo <= leftLo ? candLo : na
+float atr        = ta.atr(atrLen)
+
+// Price ranges of a phone, a desktop and a zoomed-out view, for the tests that keep names apart.
+float hiPh = ta.highest(high, math.min(PH_BARS, bar_index + 1))
+float loPh = ta.lowest(low, math.min(PH_BARS, bar_index + 1))
+float hiDt = ta.highest(high, math.min(DT_BARS, bar_index + 1))
+float loDt = ta.lowest(low, math.min(DT_BARS, bar_index + 1))
+float hiWd = ta.highest(high, math.min(WD_BARS, bar_index + 1))
+float loWd = ta.lowest(low, math.min(WD_BARS, bar_index + 1))
+
+float evTop       = na
+float evBot       = na
+float evDir       = na
+float evInvalid   = na
+float evExpiry    = na
+bool  closeInZone = false
+bool  newZone     = false
+
+if barstate.isconfirmed
+    hiHist.push(high)
+    loHist.push(low)
+    if hiHist.size() > CANDLES
+        hiHist.shift()
+        loHist.shift()
+
+    for h in pivHist
+        if not h.taken and (h.isHigh ? high > h.price : low < h.price)
+            h.taken := true
+
+    bool  newTriple = false
+    float minMove   = atr * minSwing
+    if not na(ph)
+        Pivot hp = Pivot.new(candBar, ph, true)
+        if f_pushPivot(hp, minMove)
+            f_remember(hp)
+            newTriple := true
+    if not na(pl)
+        Pivot lp = Pivot.new(candBar, pl, false)
+        if f_pushPivot(lp, minMove)
+            f_remember(lp)
+            newTriple := true
+
+    // The extremes since the newest swing point, with their bars, and the pullback after each new
+    // extreme: they cut the window to what is still usable and anchor the preview.
+    if newTriple
+        sinceHi      := hiSinceC
+        sinceLo      := loSinceC
+        sinceHiBar   := bar_index + hiSinceOff
+        sinceLoBar   := bar_index + loSinceOff
+        afterHiLo    := na
+        afterHiLoBar := na
+        afterLoHi    := na
+        afterLoHiBar := na
+    else
+        bool upNew = na(sinceHi) or high > sinceHi
+        bool dnNew = na(sinceLo) or low < sinceLo
+        if upNew
+            sinceHi      := high
+            sinceHiBar   := bar_index
+            afterHiLo    := na
+            afterHiLoBar := na
+        if not upNew and (na(afterHiLo) or low < afterHiLo)
+            afterHiLo    := low
+            afterHiLoBar := bar_index
+        if dnNew
+            sinceLo      := low
+            sinceLoBar   := bar_index
+            afterLoHi    := na
+            afterLoHiBar := na
+        if not dnNew and (na(afterLoHi) or high > afterLoHi)
+            afterLoHi    := high
+            afterLoHiBar := bar_index
+
+    int ns = swings.size()
+    if newTriple and ns >= 3
+        Pivot a = swings.get(ns - 3)
+        Pivot b = swings.get(ns - 2)
+        Pivot c = swings.get(ns - 1)
+        Pivot x = na
+        if ns >= 4
+            x := swings.get(ns - 4)
+        [valid, hits, mm, zTop, zBot] = f_project(a, b, c, atr * tolMult, atr * padMult)
+        string tag    = abBase + f_names(a, b, c, atr * tolMult, ' + BC ')
+        string rulers = abBase + f_names(a, b, c, atr * tolMult, '/')
+        int   dir     = b.isHigh ? 1 : -1
+        color dirCol  = dir == 1 ? bullCol : bearCol
+        bool  inLeg   = not inLegOnly or (not na(x) and (dir == 1 ? zTop < x.price : zBot > x.price))
+        Pivot sp      = na
+        Pivot spAll   = na
+        if valid and hits > 0
+            sp    := f_structure(a.bar, zTop, zBot, dir, freshOnly, nearHalf)
+            spAll := f_structure(a.bar, zTop, zBot, dir, freshOnly, false)
+        bool  atSwing = not needSwing or not na(sp)
+        Pivot spTag   = na(sp) and not needSwing ? spAll : sp
+        // A swing whose agreement fails a rule gets the single AB=CD line, with a note saying which.
+        int   zHits   = inLeg and atSwing ? hits : 0
+        string zTag   = tag
+        if not na(spTag)
+            zTag += (spTag.taken ? ' + 旧' : ' + 未触及的') + (spTag.isHigh ? '高点' : '低点')
+        string why    = hits == 0 ? '无扩展位吻合' : not atSwing ? (not na(spAll) ? '摆动点位于远端一半' : freshOnly ? '无未被越过的摆动点' : '无更早的摆动点') : na(x) ? '尚无 X' : '超出 X 之外'
+        int    mmNearB = f_nearB(mm, b.price, dir, atr * B_ROOM)
+        string mmStyle = mmNearB == 1 ? f_nearStyle(dir) : f_farStyle(dir)
+        // Only a new pullback swing replaces the drawn one. A triple that is not a pullback leaves
+        // the last swing and its projection on the chart, to end by their own rules.
+        if valid
+            f_clearSwing()
+            f_dropPaths()
+            line.delete(mmLine)
+            label.delete(mmLabel)
+            line.delete(mmPath)
+            line.delete(legLine)
+            label.delete(legLabel)
+            mmLine      := na
+            mmLabel     := na
+            mmPath      := na
+            legLine     := na
+            legLabel    := na
+            legWanted   := false
+            mmWhy       := ''
+            mmOnB       := false
+            swingZone   := na
+            f_drawSwing(x, a, b, c)
+            lettersHidden := false
+            lettersLower  := false
+            swingCPrice := c.price
+        bool  spent   = dir == 1 ? hiSinceC >= zBot : loSinceC <= zTop
+        bool  mmSpent = dir == 1 ? hiSinceC >= mm : loSinceC <= mm
+        bool  gone    = zHits > 0 ? spent : mmSpent
+        int   life    = math.max(bar_index + MIN_LIFE, c.bar + math.round(expMult * (b.bar - a.bar)))
+        if valid
+            swingLive    := not gone
+            swingVoid    := false
+            swingReached := false
+            swingStart   := bar_index
+            swingDir     := dir
+            swingExpiry  := life
+            swingMM      := zHits == 0 ? mm : na
+        if valid and zHits > 0 and spent
+            f_recordSkip()
+        if valid and zHits > 0 and not spent
+            // The random band: same width, same side, at a distance picked from EARLIER zones only,
+            // in ATRs, fixed by the bar index so history and a reload give the same band. It is not
+            // held to the older swing rules: that is the difference the figures measure.
+            float dist    = dir == 1 ? zBot - close : close - zTop
+            float width   = zTop - zBot
+            bool  hasBand = false
+            float bandTop = na
+            float bandBot = na
+            if atr > 0 and distHist.size() > 0
+                float d = distHist.get((bar_index * 31 + 7) % distHist.size()) * atr
+                hasBand := true
+                bandBot := dir == 1 ? close + d : close - d - width
+                bandTop := bandBot + width
+            if atr > 0
+                distHist.push(dist / atr)
+                if distHist.size() > DISTS
+                    distHist.shift()
+            float farEdge  = dir == 1 ? zTop : zBot
+            float nearEdge = dir == 1 ? zBot : zTop
+            box   bx       = box.new(bar_index, zTop, bar_index + AHEAD, zBot, border_width = 1)
+            bool  onB      = false
+            if showText and f_nearB(farEdge, b.price, dir, atr * B_ROOM) == 2
+                onB := f_noteOnB(zTag, b.isHigh)
+            label tl       = showText and not onB ? f_tag(bar_index, farEdge, zTag, dir, dirCol) : na
+            line  pth      = showPath and f_reach(c.bar) ? line.new(c.bar, c.price, bar_index, nearEdge, color = color.new(dirCol, 15), style = line.style_dotted, width = 2) : na
+            line  lvl      = na
+            if showSwing and not na(spTag) and bar_index - spTag.bar <= LEVEL_BACK
+                lvl := line.new(spTag.bar, spTag.price, bar_index, spTag.price, color = mutedCol, style = line.style_dotted, width = 1)
+            Projection p = Projection.new(dir = dir, cPrice = c.price, top = zTop, bot = zBot, startBar = bar_index, expiryBar = life, tag = zTag, rulers = rulers, named = onB, hasBand = hasBand, kTop = bandTop, kBot = bandBot, zone = bx, tagLabel = tl, path = pth, level = lvl)
+            live.push(p)
+            shown.push(p)
+            if shown.size() > zonesKept
+                Projection old = shown.shift()
+                box.delete(old.zone)
+                old.zone := na
+                label.delete(old.tagLabel)
+                old.tagLabel := na
+                label.delete(old.wordLabel)
+                old.wordLabel := na
+                line.delete(old.level)
+                old.level := na
+            f_paint(p)
+            swingZone := p
+            newZone   := true
+            evTop     := zTop
+            evBot     := zBot
+            evDir     := dir
+            evInvalid := c.price
+            evExpiry  := life - bar_index
+        // The single AB=CD line starts on C's bar, where a trader draws the target from.
+        if valid and zHits == 0 and showMM and not mmSpent
+            string mmTxt = 'AB=CD - ' + why
+            bool   onB   = false
+            if mmNearB == 2
+                onB := f_noteOnB(mmTxt, b.isHigh)
+            mmWhy  := why
+            mmOnB  := onB
+            mmLine := line.new(f_reach(c.bar) ? c.bar : bar_index, mm, bar_index + AHEAD, mm, color = color.new(dirCol, 15), style = line.style_dashed, width = 1)
+            if not onB
+                mmLabel := f_name(bar_index, mm, mmTxt, mmStyle)
+                mmSide  := mmNearB == 1 ? -dir : dir
+            if showPath and f_reach(c.bar)
+                mmPath := line.new(c.bar, c.price, bar_index + AHEAD, mm, color = color.new(dirCol, 15), style = line.style_dotted, width = 2)
+        // A spent projection still says what happened, faded, and its swing fades on the same bar.
+        if valid and gone and showMM and f_reach(c.bar)
+            string goneTxt = (zHits > 0 ? 'AB=CD 目标区' : 'AB=CD') + ' - 在 C 确认前已被触及'
+            bool   onB     = false
+            if mmNearB == 2
+                onB := f_noteOnB(goneTxt, b.isHigh)
+            mmLine := line.new(c.bar, mm, bar_index, mm, color = color.new(mutedCol, FADE_LINE), style = line.style_dashed, width = 1)
+            if not onB
+                mmLabel := f_name(bar_index, mm, goneTxt, mmStyle)
+                mmSide  := mmNearB == 1 ? -dir : dir
+                label.set_textcolor(mmLabel, color.new(chart.fg_color, FADE_TEXT))
+        if valid and gone
+            f_fadeSwing()
+        // The median leg mark, left out where it would sit on the zone, the AB=CD price, B or C.
+        if valid and not gone and showLeg and legRatios.size() >= MIN_LEGS and atr > 0
+            float legMed   = legRatios.median()
+            float legPrice = c.price + legMed * (b.price - a.price)
+            float room     = atr * B_ROOM
+            bool  legSpent = dir == 1 ? hiSinceC >= legPrice : loSinceC <= legPrice
+            bool  beyondB  = dir == 1 ? legPrice > b.price : legPrice < b.price
+            bool  nearMM   = math.abs(legPrice - mm) <= math.max(atr * tolMult, room)
+            bool  nearZone = zHits > 0 and legPrice <= zTop + room and legPrice >= zBot - room
+            bool  atB      = f_nearB(legPrice, b.price, dir, room) == 2
+            bool  atC      = not beyondB and math.abs(legPrice - c.price) <= room
+            if not legSpent and not nearMM and not nearZone and not atB and not atC
+                legWanted := true
+                legX1     := bar_index
+                legY      := legPrice
+                legTxt    := '中位数段 ' + str.tostring(legMed, '0.00') + 'x'
+                legPref   := beyondB ? dir : -dir
+                legSide   := 0
+
+    // Each zone and its band take the same bar's test; the pair joins the record once both end.
+    if live.size() > 0
+        for i = live.size() - 1 to 0
+            Projection p = live.get(i)
+            if not p.over
+                if f_update(p, atr)
+                    f_complete(p, hiWd - loWd)
+            bool bandDone = f_updateBand(p, atr)
+            if p.over and bandDone
+                if p.hasBand
+                    f_tally(p)
+                live.remove(i)
+    f_nameOlder(hiWd - loWd)
+    f_widenClosed()
+    f_giveWordsBack(hiWd - loWd)
+
+    for p in live
+        if not p.over and (p.state == ACTIVE or p.state == REACHED) and close >= p.bot and close <= p.top
+            closeInZone := true
+
+    // The drawn swing ends with its projection. A reached projection keeps its lines, stopped and
+    // faded; an unreached one loses its AB=CD line and median leg mark.
+    if swingLive and bar_index > swingStart
+        bool ended   = false
+        bool reached = false
+        bool voided  = false
+        if not na(swingZone)
+            ended   := swingZone.over
+            reached := swingZone.state == REACHED
+            voided  := swingZone.state == INVALID
+        else
+            bool mmHit  = not na(swingMM) and (swingDir == 1 ? high >= swingMM : low <= swingMM)
+            bool brokeC = swingDir == 1 ? close < swingCPrice : close > swingCPrice
+            ended   := mmHit or brokeC or bar_index >= swingExpiry
+            reached := mmHit
+            voided  := brokeC and not mmHit
+        if ended
+            swingLive    := false
+            swingVoid    := voided
+            swingReached := reached
+            legWanted    := false
+            f_fadeSwing()
+            line.delete(mmPath)
+            mmPath := na
+            if reached and not na(mmLine)
+                line.set_x2(mmLine, bar_index)
+                line.set_color(mmLine, color.new(mutedCol, FADE_LINE))
+            if reached and not na(mmLabel)
+                label.set_x(mmLabel, bar_index)
+                label.set_text(mmLabel, f_reachedNote(bar_index, label.get_y(mmLabel), mmSide, hiWd - loWd))
+                label.set_textcolor(mmLabel, color.new(chart.fg_color, FADE_TEXT))
+            if reached and mmOnB
+                f_noteOnB('AB=CD 已到达', swingDir == 1)
+            if reached and not na(legLine)
+                line.set_x2(legLine, bar_index)
+                line.set_color(legLine, color.new(mutedCol, FADE_LINE))
+            if reached and not na(legLabel)
+                label.set_textcolor(legLabel, color.new(chart.fg_color, FADE_TEXT))
+            if not reached
+                f_clearB()
+                line.delete(mmLine)
+                label.delete(mmLabel)
+                line.delete(legLine)
+                label.delete(legLabel)
+                mmLine   := na
+                mmLabel  := na
+                legLine  := na
+                legLabel := na
+
+    if swingLive and not na(mmLine)
+        line.set_x2(mmLine, bar_index + AHEAD)
+    if swingLive and not na(mmLabel)
+        label.set_x(mmLabel, bar_index)
+
+    // The median leg name hangs left from the right margin. It takes the side away from the B
+    // letter when that side clears the candles and letters under it, else the other side; when
+    // neither does, the mark is off until one is clear.
+    if swingLive and legWanted
+        int    lx   = bar_index + AHEAD
+        float  spPh = hiPh - loPh
+        float  spDt = hiDt - loDt
+        int    side = f_tagClear(lx, legY, legPref, legTxt, spPh, spDt) ? legPref : f_tagClear(lx, legY, -legPref, legTxt, spPh, spDt) ? -legPref : 0
+        string sty  = side == 1 ? label.style_label_lower_right : label.style_label_upper_right
+        if side == 0 and not na(legLine)
+            line.delete(legLine)
+            label.delete(legLabel)
+            legLine  := na
+            legLabel := na
+        if side != 0 and na(legLine)
+            legLine  := line.new(f_reach(legX1) ? legX1 : bar_index, legY, lx, legY, color = mutedCol, style = line.style_dotted, width = 2)
+            legLabel := f_name(lx, legY, legTxt, sty)
+        if side != 0 and side != legSide
+            label.set_style(legLabel, sty)
+        if side != 0
+            line.set_x2(legLine, lx)
+            label.set_x(legLabel, lx)
+        legSide := side
+
+    f_fitB()
+
+    // Between swings: the leg the next swing will use, its letters, the pullback window, the
+    // AB=CD preview and the agreement depths, rebuilt on every closed bar of the last bars and
+    // never earlier. The invisible floor line is rebuilt with them, after them.
+    box.delete(watchBox)
+    label.delete(watchLabel)
+    line.delete(watchLeg)
+    line.delete(watchLeg2)
+    line.delete(watchMM)
+    line.delete(watchPath)
+    label.delete(watchMMTag)
+    line.delete(floorLine)
+    for l in wLetters
+        label.delete(l)
+    for ln in depLines
+        line.delete(ln)
+    for l in depTags
+        label.delete(l)
+    wLetters.clear()
+    wLetSide.clear()
+    depLines.clear()
+    depTags.clear()
+    watchBox   := na
+    watchLabel := na
+    watchLeg   := na
+    watchLeg2  := na
+    watchMM    := na
+    watchPath  := na
+    watchMMTag := na
+    floorLine  := na
+    int    wState   = 0
+    int    wDir     = 0
+    int    wSide    = 0
+    int    wMMSide  = 0
+    bool   wProv    = false
+    string wDepth   = ''
+    float  wTop     = na
+    float  wBot     = na
+    float  wDS      = na
+    float  wDD      = na
+    string wRulers  = ''
+    int    wFrom    = na
+    int    wQBar    = na
+    float  wQ       = na
+    float  wP       = na
+    float  wPb      = na
+    float  wLim     = na
+    bool   wPrev    = false
+    int    wPrevBar = na
+    float  wPrevC   = na
+    float  wPrevMM  = na
+    int    nw       = swings.size()
+    if showWatch and not swingLive and nw >= 2 and bar_index >= last_bar_index - 1 and atr > 0
+        Pivot q  = swings.get(nw - 2)
+        Pivot pv = swings.get(nw - 1)
+        Pivot xw = na
+        Pivot xx = na
+        if nw >= 3
+            xw := swings.get(nw - 3)
+        if nw >= 4
+            xx := swings.get(nw - 4)
+        // A new extreme beyond pv inside the leg xw-q will confirm as that leg's C (asC); beyond it,
+        // as the next B, so the leg runs from q to it. A pullback past q retraced the last leg, and
+        // the leg runs from pv to its extreme. In the last two cases the leg ends unconfirmed.
+        float newExt    = pv.isHigh ? sinceHi : sinceLo
+        int   newExtBar = pv.isHigh ? sinceHiBar : sinceLoBar
+        float pbOld     = pv.isHigh ? sinceLo : sinceHi
+        int   pbOldBar  = pv.isHigh ? sinceLoBar : sinceHiBar
+        bool  beyond    = not na(newExt) and (pv.isHigh ? newExt > pv.price : newExt < pv.price)
+        bool  retraced  = not beyond and not na(pbOld) and (pv.isHigh ? pbOld <= q.price : pbOld >= q.price)
+        bool  asC       = beyond and not na(xw) and (pv.isHigh ? newExt < xw.price : newExt > xw.price)
+        Pivot lA        = q
+        Pivot lB        = pv
+        Pivot lX        = xw
+        float pbExt     = pbOld
+        int   pbBar     = pbOldBar
+        if asC
+            lA    := xw
+            lB    := q
+            lX    := xx
+            pbExt := newExt
+            pbBar := newExtBar
+        if beyond and not asC
+            lB    := Pivot.new(newExtBar, newExt, pv.isHigh)
+            pbExt := pv.isHigh ? afterHiLo : afterLoHi
+            pbBar := pv.isHigh ? afterHiLoBar : afterLoHiBar
+        if retraced
+            lA    := pv
+            lB    := Pivot.new(pbOldBar, pbOld, not pv.isHigh)
+            lX    := q
+            pbExt := pv.isHigh ? afterLoHi : afterHiLo
+            pbBar := pv.isHigh ? afterLoHiBar : afterHiLoBar
+        wProv := (beyond and not asC) or retraced
+        wDir  := lB.isHigh ? 1 : -1
+        wFrom := lB.bar
+        wQBar := lA.bar
+        wQ    := lA.price
+        wP    := lB.price
+        float legL   = lB.price - lA.price
+        float limit  = lB.price - wDir * minSwing * atr
+        bool  inside = not na(pbExt) and (wDir == 1 ? pbExt > lA.price : pbExt < lA.price)
+        wPb  := pbExt
+        wLim := limit
+        if wProv
+            wState := 5
+        if not na(pbExt) and not inside
+            wState := 4
+        if inside and legL != 0
+            float         wUse    = wDir == 1 ? math.min(pbExt, limit) : math.max(pbExt, limit)
+            float         wStep   = math.max(math.abs(legL) / WATCH_STEPS, atr * WATCH_MIN)
+            int           nStep   = math.floor(math.abs(legL) / wStep)
+            float         runS    = na
+            float         runD    = na
+            bool          passed  = false
+            bool          runDone = false
+            array<string> names   = array.new<string>()
+            if nStep >= 1
+                for i = 1 to nStep
+                    float cP     = lB.price - wDir * i * wStep
+                    bool  inLegC = wDir == 1 ? cP > lA.price : cP < lA.price
+                    bool  farB   = wDir == 1 ? cP <= limit : cP >= limit
+                    if inLegC and farB and not runDone
+                        Pivot cp = Pivot.new(bar_index, cP, not lB.isHigh)
+                        [wOk, wHits, wMm, wZT, wZB] = f_project(lA, lB, cp, atr * tolMult, atr * padMult)
+                        string wRl = abBase + f_names(lA, lB, cp, atr * tolMult, '/')
+                        bool okSwing = wOk and wHits > 0 and (not needSwing or not na(f_structure(lA.bar, wZT, wZB, wDir, freshOnly, nearHalf)))
+                        bool okLeg   = not inLegOnly or (not na(lX) and (wDir == 1 ? wZT < lX.price : wZB > lX.price))
+                        bool pass    = okSwing and okLeg
+                        bool usable  = wDir == 1 ? cP <= wUse : cP >= wUse
+                        if pass and not usable
+                            passed := true
+                        if pass and usable
+                            if na(runS)
+                                runS := cP
+                            runD := cP
+                            names.push(wRl)
+                        if not pass and not na(runS)
+                            runDone := true
+            if not na(runS)
+                float half  = wStep / 2
+                float sEdge = wDir == 1 ? math.min(runS + half, wUse) : math.max(runS - half, wUse)
+                float dEdge = wDir == 1 ? math.max(runD - half, lA.price) : math.min(runD + half, lA.price)
+                wTop    := wDir == 1 ? sEdge : dEdge
+                wBot    := wDir == 1 ? dEdge : sEdge
+                wDS     := (lB.price - sEdge) / legL
+                wDD     := (lB.price - dEdge) / legL
+                wRulers := names.get(math.floor(names.size() / 2))
+                // A run of a step or two is drawn WIN_MIN ATR tall around its middle, never past the
+                // part price already passed and never past A; the depths stay the run's own.
+                float need = WIN_MIN * atr
+                if wTop - wBot < need
+                    float capHi = wDir == 1 ? wUse : lA.price
+                    float capLo = wDir == 1 ? lA.price : wUse
+                    float mid   = (wTop + wBot) / 2
+                    float hiW   = math.min(mid + need / 2, capHi)
+                    float loW   = math.max(hiW - need, capLo)
+                    wTop := math.max(wTop, math.min(loW + need, capHi))
+                    wBot := math.min(wBot, loW)
+            wState := not na(runS) ? 1 : passed ? 2 : 3
+            // The preview: the AB=CD price if the pullback turned at its extreme so far. It needs a
+            // confirmed B: a target from two unconfirmed ends is not drawn.
+            bool pbFar = wDir == 1 ? pbExt <= limit : pbExt >= limit
+            if na(runS) and pbFar and not na(pbBar) and not wProv
+                Pivot pc = Pivot.new(pbBar, pbExt, not lB.isHigh)
+                [pOk, pHits, pMm, pZT, pZB] = f_project(lA, lB, pc, atr * tolMult, atr * padMult)
+                if pOk
+                    wPrev    := true
+                    wPrevBar := pbBar
+                    wPrevC   := pbExt
+                    wPrevMM  := pMm
+            if wProv and wState != 1
+                wState := 5
+    if wState == 1 and not f_reach(wFrom)
+        wState := 0
+    if wPrev and not f_reach(wPrevBar)
+        wPrev := false
+    // The letters of the leg now running: A, B, and C? where the preview starts. An end that has not
+    // confirmed carries a question mark.
+    bool wLegOk = (wState == 1 or wState == 2 or wState == 3 or wState == 5) and not na(wFrom) and not na(wQBar) and f_reach(wQBar) and f_reach(wFrom)
+    if wLegOk
+        f_wLetter(wQBar, wQ, wDir == -1, 'A')
+        f_wLetter(wFrom, wP, wDir == 1, wProv ? 'B?' : 'B')
+        watchLeg := line.new(wQBar, wQ, wFrom, wP, color = mutedCol, style = line.style_dashed, width = 2)
+    if wLegOk and wPrev
+        f_wLetter(wPrevBar, wPrevC, wDir == -1, 'C?')
+        watchLeg2 := line.new(wFrom, wP, wPrevBar, wPrevC, color = mutedCol, style = line.style_dashed, width = 1)
+    // An ended swing that reached its projection stays, faded, with its outcome while all its
+    // letters stand left of the running leg's A: one swing worked through, then the leg now
+    // running. Its letters turn lower case meanwhile, so the two never read as two starts. Any
+    // other ended swing steps aside meanwhile.
+    bool keepOld = wLegOk and swingReached and not swingLive and f_lettersBefore(wQBar)
+    bool hideOld = wLegOk and not keepOld
+    if hideOld != lettersHidden
+        f_swingVisible(not hideOld)
+        lettersHidden := hideOld
+    if keepOld != lettersLower
+        f_letterCase(keepOld)
+        lettersLower := keepOld
+    // The window's tag starts with the words of the status cell. It hangs left from the right
+    // margin, beyond the window's edge away from price or beyond the other edge, full or on one
+    // line, then left from the window's start at B. Where nothing clears, the short tag is written
+    // on the B letter, which stands beyond the newest extreme, clear of the candles; with no
+    // letters it stays on its usual side. The short tag keeps the unconfirmed warning.
+    if wState == 1
+        color  wCol   = wDir == 1 ? bullCol : bearCol
+        string sS     = str.tostring(wDS, '0.00')
+        string sD     = str.tostring(wDD, '0.00')
+        string dTxt   = sS == sD ? sS : sS + '-' + sD
+        string wHead  = '若 C 位于 ' + dTxt
+        string wWarn  = wProv ? '\n' + (wDir == 1 ? '高点' : '低点') + '未确认' : ''
+        string wShort = wHead + wWarn
+        string wFull  = wHead + '（占该段比例）\n' + str.replace_all(wRulers, ' + ', ' 吻合 ') + wWarn
+        int    pref   = -wDir
+        float  yPref  = pref == 1 ? wTop : wBot
+        float  yAlt   = pref == 1 ? wBot : wTop
+        float  tPh    = hiPh - loPh
+        float  tDt    = hiDt - loDt
+        int    xEnd   = bar_index + AHEAD
+        string wTxt   = wShort
+        int    tX     = xEnd
+        int    tSide  = 0
+        if f_tagClear(xEnd, yPref, pref, wFull, tPh, tDt)
+            tSide := pref
+            wTxt  := wFull
+        if tSide == 0 and f_tagClear(xEnd, yAlt, -pref, wFull, tPh, tDt)
+            tSide := -pref
+            wTxt  := wFull
+        if tSide == 0 and f_tagClear(xEnd, yPref, pref, wShort, tPh, tDt)
+            tSide := pref
+        if tSide == 0 and f_tagClear(xEnd, yAlt, -pref, wShort, tPh, tDt)
+            tSide := -pref
+        if tSide == 0 and wFrom < bar_index and f_tagClear(wFrom, yPref, pref, wShort, tPh, tDt)
+            tSide := pref
+            tX    := wFrom
+        if tSide == 0 and wFrom < bar_index and f_tagClear(wFrom, yAlt, -pref, wShort, tPh, tDt)
+            tSide := -pref
+            tX    := wFrom
+        bool wOnB = tSide == 0 and wLegOk and wLetters.size() >= 2
+        if wOnB
+            label  lb    = wLetters.get(1)
+            string bName = wProv ? 'B?' : 'B'
+            label.set_text(lb, wDir == 1 ? wShort + '\n' + bName : bName + '\n' + wShort)
+            label.set_color(lb, f_mix(chart.bg_color, wCol, 0.22))
+            label.set_size(lb, size.small)
+        if tSide == 0
+            tSide := pref
+        wSide      := tSide
+        wDepth     := dTxt
+        watchBox   := box.new(wFrom, wTop, xEnd, wBot, border_color = color.new(wCol, 25), border_width = 1, border_style = line.style_dashed, bgcolor = color.new(wCol, 84))
+        if not wOnB
+            watchLabel := label.new(tX, tSide == 1 ? wTop : wBot, wTxt, style = tSide == 1 ? label.style_label_lower_right : label.style_label_upper_right, color = f_mix(chart.bg_color, wCol, 0.22), textcolor = chart.fg_color, size = size.small, textalign = text.align_right)
+    // The preview: a dashed line at the AB=CD price from C?, a dotted path to it, and a tag. The
+    // tag takes the side of its line that clears every letter on the phone and desktop views;
+    // where neither side does, the note is written on the B letter, so no letter is covered.
+    if wPrev
+        color  pCol  = wDir == 1 ? bullCol : bearCol
+        string pTxt  = '若 C? 确认则为 AB=CD'
+        int    pX    = bar_index + AHEAD
+        float  pPh   = hiPh - loPh
+        float  pDt   = hiDt - loDt
+        int    pSide = f_spanClear(pX, wPrevMM, wDir, pTxt, pPh, pDt, false) ? wDir : f_spanClear(pX, wPrevMM, -wDir, pTxt, pPh, pDt, false) ? -wDir : 0
+        bool   onB   = pSide == 0 and wLetters.size() >= 2
+        watchMM    := line.new(wPrevBar, wPrevMM, pX, wPrevMM, color = color.new(pCol, 35), style = line.style_dashed, width = 1)
+        watchPath  := line.new(wPrevBar, wPrevC, pX, wPrevMM, color = color.new(pCol, 35), style = line.style_dotted, width = 1)
+        if onB
+            label lb = wLetters.get(1)
+            label.set_text(lb, wDir == 1 ? '若 C? 确认\n则为 AB=CD\nB' : 'B\n若 C? 确认\n则为 AB=CD')
+            label.set_color(lb, f_mix(chart.bg_color, pCol, 0.12))
+            label.set_size(lb, size.small)
+        if not onB
+            wMMSide    := pSide != 0 ? pSide : wDir
+            watchMMTag := label.new(pX, wPrevMM, pTxt, style = wMMSide == 1 ? label.style_label_lower_right : label.style_label_upper_right, color = f_mix(chart.bg_color, pCol, 0.12), textcolor = chart.fg_color, size = size.small, textalign = text.align_right)
+    // The agreement depths: with the lettered leg and neither a window nor a preview, one dotted
+    // line from B per BC extension at r / k of the leg, where a turn would land that extension on
+    // the AB=CD price. Only depths the pullback can still reach, the minimum swing from B, are
+    // drawn. Every tag reads C at the depth and the extension it meets, with 'meets AB=CD' added
+    // where there is room, so all of them read as one kind of mark. A tag hangs left from the
+    // right margin on the side that clears the candles, the letters and the running leg, and on
+    // the zoomed-out view the kept boxes, their tags and the depth tags placed before it. A depth
+    // whose tag finds no such place is left out with its line, so no line stands unnamed.
+    bool dOn = false
+    if wLegOk and showDepths and wState != 1 and not wPrev
+        float        legW   = wP - wQ
+        color        dCol   = wDir == 1 ? bullCol : bearCol
+        float        dPh    = hiPh - loPh
+        float        dDt    = hiDt - loDt
+        float        dWd    = hiWd - loWd
+        float        pxW    = dWd > 0 ? WD_H * (1 - TOP_M - BOT_M) / dWd : 0.0
+        float        hW     = pxW > 0 ? (TEXT_PX + 6 + CLEAR_PX) / pxW : 0.0
+        int          dX     = bar_index + AHEAD
+        int          pref   = -wDir
+        array<float> usedLo = array.new<float>()
+        array<float> usedHi = array.new<float>()
+        for k in extList
+            float dep   = abRatio / k
+            float cP    = wP - dep * legW
+            bool  farB  = na(wLim) or (wDir == 1 ? cP <= wLim : cP >= wLim)
+            bool  ahead = na(wPb) or (wDir == 1 ? cP < wPb : cP > wPb)
+            if dep > WATCH_MIN and dep < 1 and farB and ahead
+                string head  = 'C ' + str.tostring(dep, '0.000') + ': BC ' + str.tostring(k, '#.###')
+                string dTxt  = ''
+                int    dSide = 0
+                for t in array.from(head + ' 吻合 ' + abBase, head)
+                    for sd in array.from(pref, -pref)
+                        if dSide == 0 and f_depthFits(dX, cP, sd, t, dPh, dDt, dWd, usedLo, usedHi, hW)
+                            dSide := sd
+                            dTxt  := t
+                if dSide != 0
+                    usedLo.push(dSide == 1 ? cP : cP - hW)
+                    usedHi.push(dSide == 1 ? cP + hW : cP)
+                    depLines.push(line.new(wFrom, cP, dX, cP, color = color.new(dCol, 30), style = line.style_dotted, width = 1))
+                    depTags.push(label.new(dX, cP, dTxt, style = dSide == 1 ? label.style_label_lower_right : label.style_label_upper_right, color = f_mix(chart.bg_color, dCol, 0.12), textcolor = chart.fg_color, size = size.small, textalign = text.align_right))
+                    dOn := true
+    // While a table sits at the bottom, an invisible line under the lowest low or drawing of the
+    // phone view widens the band the price scale leaves there, so a letter under that low, or a
+    // note hanging under the lowest line, clears the strip.
+    if stripBot and bar_index >= last_bar_index - 1 and hiPh > loPh
+        [dLo, dHi] = f_drawnSpan(bar_index - PH_BARS)
+        float fLo = na(dLo) ? loPh : math.min(loPh, dLo)
+        float fHi = na(dHi) ? hiPh : math.max(hiPh, dHi)
+        float fy  = fLo - FLOOR * (fHi - fLo)
+        floorLine := line.new(bar_index - 1, fy, bar_index, fy, color = color.new(chart.bg_color, 100), width = 1)
+    watchState  := wState
+    watchDir    := wDir
+    watchSide   := wSide
+    watchMMSide := wMMSide
+    watchDepth  := wDepth
+    depthsOn    := dOn
+
+if barstate.islast
+    f_wordsToView()
+
+// ---------------------------------------------------------------------------------------------
+// The figures: what the chart shows now, the legs, and the zones next to their random bands
+// ---------------------------------------------------------------------------------------------
+var table  stats  = na
+var bool   tblTop = false
+var bool   tblBot = false
+var string tblPos = ''
+
+if showTable and na(stats) and (barstate.islastconfirmedhistory or barstate.islast)
+    tblPos := tablePosIn == '自动' ? (fullTable ? '底部居左' : '底部居中') : tablePosIn
+    stats  := table.new(f_position(tblPos), 3, fullTable ? 11 : 4, bgcolor = color(na), frame_width = 0, border_width = 0)
+    if fullTable
+        table.merge_cells(stats, 0, 1, 2, 1)
+    tblTop := str.startswith(tblPos, '顶部')
+    tblBot := str.startswith(tblPos, '底部')
+
+if showTable and barstate.islast and not na(stats)
+    int        n       = statStart.size()
+    int        zReach  = 0
+    int        kReach  = 0
+    int        zTurned = 0
+    int        kTurned = 0
+    int        oldest  = n > 0 ? statStart.first() : 0
+    array<int> zBars   = array.new<int>()
+    array<int> kBars   = array.new<int>()
+    for [i, zb] in statZBars
+        int kb = statKBars.get(i)
+        oldest := math.min(oldest, statStart.get(i))
+        if zb >= 0
+            zReach  += 1
+            zTurned += statZOut.get(i) == 1 ? 1 : 0
+            zBars.push(zb)
+        if kb >= 0
+            kReach  += 1
+            kTurned += statKOut.get(i) == 1 ? 1 : 0
+            kBars.push(kb)
+    int skipped = 0
+    for sb in skipBars
+        skipped += sb >= oldest ? 1 : 0
+    int nLegs   = legRatios.size()
+    int legFull = 0
+    for r in legRatios
+        legFull += r >= abRatio ? 1 : 0
+    bool anyOld = false
+    for p in live
+        if not p.over
+            anyOld := true
+    bool zoneNow = swingLive and not na(swingZone)
+    int  zState  = -1
+    if zoneNow
+        zState := swingZone.state
+    // A new pivot forming on the last leg is named as a swing forming, never as a new high or low
+    // of the chart, so the words stay true beside a more extreme price further back.
+    string extTxt = watchDir == 1 ? '摆动高点形成中' : '摆动低点形成中'
+    string nowTxt = zoneNow ? (zState == REACHED ? '目标区已触及' : '前方目标区') : swingLive and not na(mmLine) ? '前方 AB=CD 线' : swingLive ? '摆动进行中' : watchState == 1 ? '若 C 位于 ' + watchDepth : anyOld ? '更早的目标区仍进行中' : depthsOn ? '段上的回调深度' : watchState == 5 ? extTxt : watchState == 2 ? '回调过深，无目标区' : watchState == 3 ? '回调无法形成目标区' : watchState == 4 ? '上一段已被回撤' : swingVoid ? 'C 已被突破，等待中' : '等待回调'
+    color  nowCol = swingLive ? (swingDir == 1 ? bullCol : bearCol) : watchState == 1 or depthsOn ? (watchDir == 1 ? bullCol : bearCol) : mutedCol
+    color  nowBg  = f_mix(chart.bg_color, nowCol, 0.22)
+    string nowTip = '图表当前显示的内容。前方目标区或目标区已触及：最新的摆动有一个进行中的目标区。前方 AB=CD 线：它有一条进行中的 AB=CD 线而没有目标区。若 C 位于：没有任何进行中的内容，标注字母的段上的虚线窗口标出当前正在运行的回调需要在该段的什么比例处转折，下一个摆动才能绘制出目标区。更早的目标区仍进行中：一个来自更早摆动的目标区仍在被跟踪。段上的回调深度：没有任何进行中的内容，从 B 引出的每条点线标出一个深度（占标注字母的段的比例），在该处转折会使该 BC 扩展位落在 AB=CD 价位上；是否绘制目标区或 AB=CD 线仍由更早摆动点规则决定。摆动高点或摆动低点形成中：价格越过了最新的摆动点，或回撤越过了上一段的起点，因此那里正在形成新的枢轴点；在它确认之前带问号标注。回调过深，无目标区：回调已经越过了所有能形成目标区的转折位置。回调无法形成目标区：在已启用的规则下，该段的任何位置转折都无法形成目标区。在这两种情况下，一旦 B 已确认且回调的极值点与 B 相距最小摆动幅度，该点被标注为 C?，并从它引出一条虚线 AB=CD 预览。上一段已被回撤：需要先形成新的摆动。C 已被突破：价格在到达投影之前收盘越过了 C。等待回调：当某个枢轴点完成一个 A-B-C 摆动时，会出现下一个目标区或 AB=CD 线。'
+    string sMedZ   = zBars.size() > 0 ? str.tostring(zBars.median(), '#') : '-'
+    string sMedK   = kBars.size() > 0 ? str.tostring(kBars.median(), '#') : '-'
+    string sLegMed = nLegs > 0 ? str.tostring(legRatios.median(), '0.00') + 'x' : '-'
+    if tblTop
+        f_spacer(stats, 0, tblPos == '顶部居左' ? SPACE_TL : SPACE_TR)
+    else
+        table.clear(stats, 0, 0)
+    if not fullTable
+        string tipL = nLegs > 0 ? str.tostring(legFull) + ' / 最近 ' + str.tostring(nLegs) + ' 个已完成的回调摆动中，其下一段从 C 起至少走出了 AB=CD 的距离。它描述的是本图过去的摆动，而不是下一段。' : '本图尚无已完成的段。'
+        string tipM = nLegs > 0 ? '在最近 ' + str.tostring(nLegs) + ' 个已完成的回调摆动中，C-D 段的中位数为 ' + sLegMed + '（相对于其前的 A-B 段）。1.00x 表示典型的下一段与推动段等长。进行中摆动上的中位数段标记使用的就是该数值。它描述的是过去的摆动，而不是下一段。' : '本图尚无已完成的段。'
+        string tipT = '自触及K线的收盘价起，价格先向回移动了 ' + str.tostring(holdMult) + ' ATR，然后才继续向前移动同样距离。收盘价越过远端的触及K线计为继续运行。两列数值接近，说明目标区的反转频率与随机带大致相同。'
+        string tipZ = n > 0 ? '在最近的 ' + str.tostring(n) + ' 个已完成的目标区中，' + str.tostring(zReach) + ' 个被触及，其中 ' + str.tostring(zTurned) + ' 个发生反转。触及所需K线数的中位数: ' + sMedZ + '。因价格在 C 确认前已触及而跳过的目标区: ' + str.tostring(skipped) + '.' : '本图尚无带随机带的已完成目标区。'
+        string tipK = n > 0 ? '每个被计数的目标区都配有一条随机带：宽度相同、位于价格同侧，距离取自本图更早的目标区，到期规则与失效规则相同。' + str.tostring(kReach) + ' / ' + str.tostring(n) + ' 条随机带被触及，其中 ' + str.tostring(kTurned) + ' 条发生反转（同一检验）。触及所需K线数的中位数: ' + sMedK + '.' : '本图尚无已完成的随机带。'
+        table.cell(stats, 0, 1, nowTxt, text_color = chart.fg_color, text_size = size.small, text_halign = text.align_left, bgcolor = nowBg, tooltip = nowTip)
+        f_cell(stats, 1, 1, '达到 AB=CD 的段占比 ' + f_pct(legFull, nLegs), false, tipL)
+        f_cell(stats, 2, 1, '中位数段 ' + sLegMed, false, tipM)
+        f_cell(stats, 0, 2, '触及后反转占比', false, tipT)
+        f_cell(stats, 1, 2, '目标区 ' + f_pct(zTurned, zReach), false, tipZ)
+        f_cell(stats, 2, 2, '随机带 ' + f_pct(kTurned, kReach), false, tipK)
+        if tblBot
+            f_spacer(stats, 3, SPACE_BOT)
+        else
+            table.clear(stats, 0, 3)
+    if fullTable
+        table.cell(stats, 0, 1, nowTxt, text_color = chart.fg_color, text_size = size.small, text_halign = text.align_left, bgcolor = nowBg, tooltip = nowTip)
+        f_cell(stats, 0, 2, '最近 ' + str.tostring(n), true, '本图最近的已绘制目标区，每一目标区在其自身与随机带的过程都结束后连同其随机带一起计数，最多计至“统计目标区数”。图上的第一个目标区没有更早的目标区可供取距离，因此没有随机带，不计入。')
+        f_cell(stats, 1, 2, '目标区', true, '在已启用的目标区规则下，等幅测量与扩展位相吻合的目标区。')
+        f_cell(stats, 2, 2, '随机带', true, '每个目标区一条随机带：宽度相同、位于价格同侧，距离取自本图更早的目标区，到期与失效规则相同。随机带不受更早摆动点规则的约束。')
+        f_cell(stats, 0, 3, '触及率', false, '结束前被后续K线的最高价或最低价进入的比例。')
+        f_cell(stats, 1, 3, f_pct(zReach, n), false, f_count(zReach, n, '个目标区被触及。'))
+        f_cell(stats, 2, 3, f_pct(kReach, n), false, f_count(kReach, n, '条随机带被触及。'))
+        f_cell(stats, 0, 4, '反转率', false, '在被触及者中：自触及K线的收盘价起，价格向回移动了 ' + str.tostring(holdMult) + ' ATR，然后才继续向前移动同样距离。两列数值接近，说明目标区的表现与随机带相近。')
+        f_cell(stats, 1, 4, f_pct(zTurned, zReach), false, f_count(zTurned, zReach, '个被触及的目标区发生反转。'))
+        f_cell(stats, 2, 4, f_pct(kTurned, kReach), false, f_count(kTurned, kReach, '条被触及的随机带发生反转。'))
+        f_cell(stats, 0, 5, '触及K线数中位数', false, '从绘制到首次进入目标区的K线数的中位数。')
+        f_cell(stats, 1, 5, sMedZ, false, '')
+        f_cell(stats, 2, 5, sMedK, false, '')
+        f_cell(stats, 0, 6, '已跳过', false, '价格在 C 确认前已经触及的目标区。它们从未被绘制，也不计入其他各行。')
+        f_cell(stats, 1, 6, str.tostring(skipped), false, '')
+        f_cell(stats, 2, 6, '', false, '')
+        f_cell(stats, 0, 7, '最近 ' + str.tostring(nLegs) + ' 段', true, '本图最近已完成的回调摆动。一段从 C 延伸到下一个相反的摆动点 D，D 在其后的摆动点确认后才计入。')
+        f_cell(stats, 1, 7, '', true, '')
+        f_cell(stats, 2, 7, '', true, '')
+        f_cell(stats, 0, 8, '走完 AB=CD', false, '这些段中从 C 起至少走出 AB=CD 距离的比例。')
+        f_cell(stats, 1, 8, f_pct(legFull, nLegs), false, f_count(legFull, nLegs, '段走完了完整的 AB=CD 距离。'))
+        f_cell(stats, 2, 8, '', false, '')
+        f_cell(stats, 0, 9, '段中位数', false, 'C-D 段相对于其前 A-B 段的中位数倍数。中位数段标记使用的就是该数值。')
+        f_cell(stats, 1, 9, sLegMed, false, '即 A-B 段的倍数。')
+        f_cell(stats, 2, 9, '', false, '')
+        if tblBot
+            f_spacer(stats, 10, SPACE_BOT)
+        else
+            table.clear(stats, 0, 10)
+
+// ---------------------------------------------------------------------------------------------
+// Data for the zone-statistics harness (hidden) and the alerts
+// ---------------------------------------------------------------------------------------------
+plot(evTop, '区间顶部', color = bullCol, display = display.none)
+plot(evBot, '区间底部', color = bearCol, display = display.none)
+plot(evDir, '区间方向', color = mutedCol, display = display.none)
+plot(evInvalid, '区间失效位', color = mutedCol, display = display.none)
+plot(evExpiry, '区间到期K线数', color = mutedCol, display = display.none)
+
+alertcondition(newZone, '已绘制投影目标区', '{{ticker}} {{interval}}：在价格前方绘制了一个新的等幅测量目标区。目标区是两种标尺的算术结果，不是预测。')
+alertcondition(closeInZone, '收盘价位于投影目标区内', '{{ticker}} {{interval}}：一根K线收于等幅测量目标区之内。')

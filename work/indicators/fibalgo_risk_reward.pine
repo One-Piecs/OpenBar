@@ -1,0 +1,123 @@
+//@version=6
+indicator('风险收益·交易护栏 [FibAlgo]', shorttitle='FibAlgo · 风险收益护栏', overlay=true, max_lines_count=100, max_labels_count=100, behind_chart=false)
+
+// A hypothetical daily loss budget and position size calculator.
+// It does not track real trades and gives no buy/sell signals. No request.* calls.
+
+// === INPUTS ===
+gAcc = '账户'
+acct      = input.float(10000.0, '账户规模', minval=1.0, group=gAcc)
+dailyPct  = input.float(4.0, '单日亏损预算 %', minval=0.1, maxval=100.0, step=0.1, group=gAcc)
+riskPct   = input.float(0.5, '单笔风险 %', minval=0.01, maxval=100.0, step=0.05, group=gAcc)
+accToUsd  = input.float(1.0, '账户货币兑美元汇率（手动）', minval=0.000001, group=gAcc, tooltip='1 单位账户货币的美元价值。美元账户填 1.0。')
+quoteUsd  = input.float(1.0, '品种计价货币兑美元汇率（手动）', minval=0.000001, group=gAcc, tooltip='1 单位品种计价货币的美元价值。品种以美元计价时填 1.0。')
+
+usedUnits = input.float(0.0, '今日已用风险单位（假设值，0 = 新的一天）', minval=0.0, step=0.5, group=gAcc, tooltip='手动填写你假设今日已用掉的风险单位数。脚本不读取真实交易。')
+
+gSes = '每日重置'
+sesStr = input.session("0000-0000", '交易日起点/终点', group=gSes, tooltip='示例：UTC+0 时区填 0000-0000，或 America/New_York 时区填 1700-1700。重置发生在图表K线边界上；与所选时区不对齐的K线（如 4 小时的外汇/差价合约）可能与 1 小时周期不同。')
+tzStr  = input.string("UTC+0", '时区', group=gSes, tooltip='UTC+0、America/New_York、Europe/London 等')
+
+gCon = '合约规模'
+conOverride = input.float(0.0, '合约规模覆盖值（0 = 自动）', minval=0.0, group=gCon, tooltip='自动：外汇 100000，加密货币 1，其余为品种每点价值（syminfo.pointvalue）。')
+
+gR = '已收盘K线 ATR 阶梯'
+atrLen  = input.int(14, 'ATR 周期', minval=1, group=gR)
+atrMult = input.float(1.5, '止损距离 = ATR ×', minval=0.1, step=0.1, group=gR)
+dirSel  = input.string('多头', '方向', options=['多头', '空头'], group=gR)
+showLad = input.bool(true, '在图表上显示阶梯', group=gR)
+stopOvr = input.float(0.0, '止损距离覆盖值，价格单位（0 = 按 ATR）', minval=0.0, group=gR)
+
+gDisp = '显示'
+tblPos = input.string('左下', '表格位置', options=['左下', '左上', '右下', '右上'], group=gDisp, tooltip='默认在左侧，表格不会遮挡右侧的阶梯价位。')
+
+// === CONTRACT SIZE ===
+isFx     = syminfo.type == "forex"
+isCrypto = syminfo.type == "crypto"
+contract = conOverride > 0 ? conOverride : isFx ? 100000.0 : isCrypto ? 1.0 : syminfo.pointvalue
+classTxt = conOverride > 0 ? '手动' : isFx ? '外汇现货' : isCrypto ? '加密货币' : '每点价值'
+
+// === DAILY WINDOW (hypothetical, closed bars only) ===
+// Everything is read from the PREVIOUS bar ([1]) so no value changes while a bar is forming.
+// On Daily and higher timeframes one bar already is one day/period, so no session logic is used.
+isHtf    = timeframe.in_seconds() >= 86400
+dayKeyRaw = time("D", sesStr, tzStr)
+dayKey   = isHtf ? time : dayKeyRaw
+pKey     = dayKey[1]
+newDay   = isHtf or (not na(pKey) and (na(pKey[1]) or pKey != pKey[1]))
+var float dayHi = na
+var float dayLo = na
+var bool  sawReset = false
+if newDay
+    if not na(pKey[1]) and not isHtf
+        sawReset := true
+    dayHi := high[1]
+    dayLo := low[1]
+else if not na(pKey)
+    dayHi := math.max(nz(dayHi, high[1]), high[1])
+    dayLo := math.min(nz(dayLo, low[1]), low[1])
+partial = not isHtf and not sawReset
+
+dailyBudgetAcc = acct * dailyPct / 100.0
+riskAcc        = acct * riskPct / 100.0
+tradesToLimit  = riskAcc > 0 ? dailyBudgetAcc / riskAcc : na
+usedAcc        = usedUnits * riskAcc
+remainingAcc   = dailyBudgetAcc - usedAcc
+unitsLeft      = tradesToLimit - usedUnits
+
+// === CLOSED-BAR ATR ===
+atrClosed = ta.atr(atrLen)[1]
+refClose  = close[1]
+stopDist  = stopOvr > 0 ? stopOvr : atrClosed * atrMult
+riskUsd   = riskAcc * accToUsd
+lossPerUnitUsd = stopDist * contract * quoteUsd
+lots = (lossPerUnitUsd > 0 and not na(lossPerUnitUsd)) ? riskUsd / lossPerUnitUsd : na
+isLong = dirSel == '多头'
+sgn = isLong ? 1.0 : -1.0
+
+// === LADDER (last bar only, from the last closed bar) ===
+var line[]  lns = array.new<line>()
+var label[] lbs = array.new<label>()
+f_clear() =>
+    while array.size(lns) > 0
+        line.delete(array.pop(lns))
+    while array.size(lbs) > 0
+        label.delete(array.pop(lbs))
+f_level(float px, string txt, color c, string tip = "") =>
+    // Label sits at the LEFT end of the line (body extends left) so it never clips at the right price axis.
+    array.push(lns, line.new(bar_index - 20, px, bar_index + 1, px, color=c, style=line.style_dashed))
+    lb = label.new(bar_index - 20, px, txt + " " + str.tostring(px, format.mintick), style=label.style_label_right, color=color.new(c, 15), textcolor=color.white, size=size.small, tooltip=tip)
+    array.push(lbs, lb)
+
+if barstate.islast
+    f_clear()
+    if showLad and not na(stopDist) and stopDist > 0
+        f_level(refClose, '参考', color.rgb(90, 94, 107), '参考价：上一根已收盘K线')
+        f_level(refClose - sgn * stopDist, '止损 -1R', color.rgb(198, 40, 40))
+        f_level(refClose + sgn * stopDist, "1R", color.rgb(0, 128, 118))
+        f_level(refClose + sgn * 2 * stopDist, "2R", color.rgb(0, 128, 118))
+        f_level(refClose + sgn * 3 * stopDist, "3R", color.rgb(0, 128, 118))
+
+// === TABLE ===
+posSel = tblPos == '左上' ? position.top_left : tblPos == '右下' ? position.bottom_right : tblPos == '右上' ? position.top_right : position.bottom_left
+// OpenBar: the chart's own colours, so the table reads on a dark theme and on a light one.
+var table t = table.new(posSel, 2, 11, bgcolor=chart.bg_color, border_width=1, frame_color=color.new(chart.fg_color, 55), frame_width=1)
+f_row(int r, string k, string v) =>
+    table.cell(t, 0, r, k, text_color=chart.fg_color, bgcolor=color.new(chart.fg_color, 88), text_halign=text.align_left, text_size=size.small)
+    table.cell(t, 1, r, v, text_color=chart.fg_color, bgcolor=color.new(chart.fg_color, 97), text_halign=text.align_right, text_size=size.small)
+
+sizeLbl = conOverride > 0 ? '仓位（覆盖值单位）' : isFx ? '仓位（手）' : contract == 1.0 ? '仓位（单位）' : '仓位（合约）'
+rangeLbl = isHtf ? '上一根K线振幅（已收盘）' : partial ? '交易日振幅（自图表起点）' : '交易日振幅（已收盘K线）'
+if barstate.islast
+    table.cell(t, 0, 0, 'FibAlgo · 风险收益护栏', text_color=chart.fg_color, bgcolor=color.new(chart.fg_color, 80), text_size=size.small)
+    table.cell(t, 1, 0, '假设值', text_color=chart.fg_color, bgcolor=color.new(chart.fg_color, 80), text_size=size.small)
+    f_row(1, '单日亏损预算', str.tostring(dailyBudgetAcc, "#,###.##"))
+    f_row(2, '单笔风险', str.tostring(riskAcc, "#,###.##"))
+    f_row(3, '已用（手动假设）', str.tostring(usedAcc, "#,###.##"))
+    f_row(4, '剩余预算', remainingAcc >= 0 ? str.tostring(remainingAcc, "#,###.##") : '0（预算已超）')
+    f_row(5, '剩余风险单位', na(unitsLeft) ? '不适用' : unitsLeft >= 0 ? str.tostring(unitsLeft, "#.##") : "0")
+    f_row(6, rangeLbl, na(dayHi) ? '不适用' : str.tostring(dayHi - dayLo, format.mintick))
+    f_row(7, '合约规模（' + classTxt + ")", str.tostring(contract, "#.####"))
+    f_row(8, '止损距离', na(stopDist) ? '不适用' : str.tostring(stopDist, format.mintick))
+    f_row(9, sizeLbl, na(lots) ? '不适用' : str.tostring(lots, "#.####"))
+    f_row(10, '模式', '仅为计算器，不产生信号')

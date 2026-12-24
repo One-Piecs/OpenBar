@@ -732,15 +732,15 @@ func (a *application) alertTargets(sym string) []option {
 		}
 		if kind.script != nil {
 			for j, ac := range kind.script.Alerts {
-				opts = append(opts, option{fmt.Sprintf("cond:%d:%d", ind.ID, j), kind.short + " · " + lang.T(ac.Title)})
+				opts = append(opts, option{fmt.Sprintf("cond:%d:%d", ind.ID, j), kindDisplayName(kind) + " · " + lang.T(ac.Title)})
 			}
 			if kind.script.HasAlertCall {
-				opts = append(opts, option{fmt.Sprintf("call:%d", ind.ID), kind.short + " · " + lang.T("脚本警报")})
+				opts = append(opts, option{fmt.Sprintf("call:%d", ind.ID), kindDisplayName(kind) + " · " + lang.T("脚本警报")})
 			}
 		}
 		for j, pl := range kind.plots {
 			if !pl.hidden {
-				opts = append(opts, option{fmt.Sprintf("plot:%d:%d", ind.ID, j), kind.short + " · " + lang.T(pl.name)})
+				opts = append(opts, option{fmt.Sprintf("plot:%d:%d", ind.ID, j), kindDisplayName(kind) + " · " + lang.T(pl.name)})
 			}
 		}
 	}

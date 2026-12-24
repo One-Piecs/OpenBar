@@ -237,7 +237,7 @@ func (a *application) templateRows(t *ui.Theme, k palette) {
 			var parts []string
 			for _, ind := range tp.Indicators {
 				if kind, ok := kindOf(ind.Kind); ok {
-					parts = append(parts, kind.short)
+					parts = append(parts, kindDisplayName(kind))
 				}
 			}
 			ui.Text(strings.Join(parts, " · ")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))

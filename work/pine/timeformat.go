@@ -5,8 +5,11 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+var locationCache sync.Map
 
 // compileFormatTime is str.format_time(time, format, timezone): time, in
 // the exchange's zone where timezone is not given or empty, written by a
@@ -62,8 +65,17 @@ func formatTimeLocation(zone string) (*time.Location, bool) {
 	if zone == "Local" { // the machine's zone: a script's text would differ by who runs it
 		return nil, false
 	}
+	if cached, ok := locationCache.Load(zone); ok {
+		loc, _ := cached.(*time.Location)
+		return loc, loc != nil
+	}
 	loc, err := time.LoadLocation(zone)
-	return loc, err == nil
+	if err != nil {
+		locationCache.Store(zone, (*time.Location)(nil))
+		return nil, false
+	}
+	locationCache.Store(zone, loc)
+	return loc, true
 }
 
 // offsetZone is the zone of offset, a sign and H, HH, H:mm, HH:mm or HHmm.

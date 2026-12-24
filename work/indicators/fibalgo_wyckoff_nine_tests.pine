@@ -1,0 +1,319 @@
+// This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © FibAlgo
+
+//@version=6
+indicator('威科夫·九项测试 [FibAlgo]', '威科夫·九项测试 [FibAlgo]', overlay = true, behind_chart = false, max_labels_count = 500)
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── INPUTS — TEST PARAMETERS ────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+grpTest      = '测试参数'
+lookback     = input.int(100, '结构回看K线数', minval = 40, maxval = 500, group = grpTest, tooltip = '用于衡量前期趋势（第 1 项）、高潮位置（第 2 项）、成交量活跃度（第 5 项）和风险收益比区间（第 9 项）的窗口。')
+pivLen       = input.int(5, '摆动枢轴点长度', minval = 2, maxval = 20, group = grpTest, tooltip = '确认摆动高点/低点时，左右两侧各需满足的K线数。枢轴点只有在收盘K线上得到确认后才会参与评估。')
+atrLen       = input.int(14, 'ATR 周期', minval = 5, maxval = 50, group = grpTest)
+volLen       = input.int(20, '成交量均线周期', minval = 5, maxval = 100, group = grpTest)
+minMoveAtr   = input.float(8.0, '第 1 项：最小前期波动（× ATR）', minval = 3.0, maxval = 40.0, step = 0.5, group = grpTest, tooltip = '前期的下跌（买入测试）或上涨（卖出测试）至少应达到该 ATR 倍数，且极值出现在相反极值之后。')
+climaxVol    = input.float(2.0, '第 2 项：高潮成交量（× 均值）', minval = 1.2, maxval = 5.0, step = 0.1, group = grpTest, tooltip = '卖出/买入高潮K线的成交量必须超过平均成交量的该倍数。')
+climaxSpread = input.float(1.5, '第 2 项：高潮振幅（× ATR）', minval = 0.8, maxval = 4.0, step = 0.1, group = grpTest, tooltip = '高潮K线的振幅必须超过 ATR 的该倍数，并且创出回看区间内的最低低点（SC）或最高高点（BC）。')
+stBand       = input.float(1.0, '第 2 项：二次测试容差（× ATR）', minval = 0.3, maxval = 3.0, step = 0.1, group = grpTest, tooltip = '二次测试必须在该距离内回测高潮极值。突破该距离则高潮失效。')
+stVolRatio   = input.float(0.7, '第 2 项：二次测试成交量（× 高潮量）', minval = 0.2, maxval = 1.0, step = 0.05, group = grpTest, tooltip = '二次测试出现时的成交量必须低于高潮成交量的该比例。')
+volMargin    = input.float(1.1, '第 5 项：活跃度比值', minval = 1.0, maxval = 2.0, step = 0.05, group = grpTest, tooltip = '上涨K线的成交量必须超过下跌K线成交量的该倍数（买入测试），或相反（卖出测试）。')
+minCause     = input.int(20, '第 7 项：最小因（高潮后K线数）', minval = 5, maxval = 200, group = grpTest, tooltip = '威科夫因果定律：自高潮起，交易区间至少要持续该K线数，才足以积累有价值的“因”。')
+rsLen        = input.int(50, '第 6 项：相对强度周期', minval = 10, maxval = 250, group = grpTest)
+compSym      = input.symbol("", '第 6 项：对比品种', group = grpTest, tooltip = '相对强度（第 6 项）的市场基准，按 OpenBar 行情命名填写（如 SPY.US、QQQ.US）。仪表盘会显示当前使用的基准。留空时该项显示“数据不足”且不计分，脚本也不会请求其他品种的K线。')
+climaxCool   = input.int(10, '第 2 项：高潮冷却期（K线数）', minval = 1, maxval = 100, group = grpTest, tooltip = '只有经过该数量的平静K线后，才会绘制新的 SC / BC 标记（以及新的 9T 标签）。持续的下跌或上涨只在起点绘制一个标记，而不是每根K线一个。')
+rrMin        = input.float(3.0, '第 9 项：最小风险收益比', minval = 1.0, maxval = 10.0, step = 0.5, group = grpTest, tooltip = '目标 = 回看区间的另一端，止损 = 相反的极值。威科夫要求至少 3:1。')
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── INPUTS — SCORING ────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+grpScore     = '评分'
+highThresh   = input.int(7, '高度契合评分（≥）', minval = 4, maxval = 9, group = grpScore, tooltip = '评分达到或超过该值评为 A（高度契合），并触发形态警报。')
+devThresh    = input.int(5, '发展中评分（≥）', minval = 2, maxval = 8, group = grpScore, tooltip = '评分达到或超过该值（且低于高度契合阈值）评为 B（发展中）。')
+showBuy      = input.bool(true, '评估买入测试', group = grpScore)
+showSell     = input.bool(true, '评估卖出测试', group = grpScore)
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── INPUTS — DISPLAY ────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+grpDisp      = '显示设置'
+showTable    = input.bool(true, '显示九项测试仪表盘', group = grpDisp)
+tblPos       = input.string('右上', '表格位置', options = ['左上', '右上', '左下', '右下'], group = grpDisp)
+tblTextSz    = input.string('标准', '表格文字大小', options = ['极小', '小', '标准'], group = grpDisp)
+showClimax   = input.bool(true, '标记高潮K线（SC / BC）', group = grpDisp)
+showGrade    = input.bool(true, '标记高度契合形态', group = grpDisp)
+bullCol      = input.color(#26a69a, '买入颜色', group = grpDisp)
+bearCol      = input.color(#ef5350, '卖出颜色', group = grpDisp)
+neutCol      = input.color(#787b86, '中性颜色', group = grpDisp)
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── INPUTS — ALERTS ─────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// Alerts are defined with alertcondition() at the bottom; create them from the Alerts dialog.
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+// OpenBar: the chart's own colours, solid, so the dashboard reads on a dark theme and on a light one.
+color tblBg   = chart.bg_color
+color tblHead = color.new(chart.fg_color, 86)
+color tblSub  = color.new(chart.fg_color, 93)
+
+getSz(string s) =>
+    switch s
+        '极小'  => size.tiny
+        '小' => size.small
+        => size.normal
+
+getPos(string s) =>
+    switch s
+        '左上'     => position.top_left
+        '左下'  => position.bottom_left
+        '右下' => position.bottom_right
+        => position.top_right
+
+gradeText(int sc) =>
+    sc >= highThresh ? 'A · 高度契合' : sc >= devThresh ? 'B · 发展中' : sc >= 3 ? 'C · 初期' : 'D · 尚未就绪'
+
+mark(bool b) => b ? "✓" : "✗"
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── CORE SERIES ─────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+float atrV     = ta.atr(atrLen)
+float volMa    = ta.sma(volume, volLen)
+float hh       = ta.highest(high, lookback)
+float ll       = ta.lowest(low, lookback)
+int   hhBars   = ta.highestbars(high, lookback)   // 0 = current bar, negative = older
+int   llBars   = ta.lowestbars(low, lookback)
+bool  hasVol   = nz(volMa) > 0
+bool  hasData  = not na(atrV) and hasVol and bar_index >= lookback
+
+// Confirmed swing pivots (available only pivLen bars after they form -> no repaint)
+float phNew = ta.pivothigh(high, pivLen, pivLen)
+float plNew = ta.pivotlow(low, pivLen, pivLen)
+
+var float ph1 = na
+var int   ph1i = na
+var float ph2 = na
+var int   ph2i = na
+var float pl1 = na
+var int   pl1i = na
+var float pl2 = na
+var int   pl2i = na
+
+if not na(phNew)
+    ph2  := ph1
+    ph2i := ph1i
+    ph1  := phNew
+    ph1i := bar_index - pivLen
+if not na(plNew)
+    pl2  := pl1
+    pl2i := pl1i
+    pl1  := plNew
+    pl1i := bar_index - pivLen
+
+// Relative strength vs benchmark (same timeframe, no lookahead)
+float stockRoc = close / close[rsLen] - 1.0
+// OpenBar compatibility: its request.security fails the whole script when the benchmark's bars
+// cannot be had, and it asks for them only inside the branch that calls it. So the benchmark is
+// asked for only when one is named; with none, Test 6 reads 'insufficient data' and is not met,
+// as it is on TradingView when the benchmark has no data.
+bool useComp = compSym != ""
+string compShort = array.get(str.split(compSym, ":"), array.size(str.split(compSym, ":")) - 1)
+float compRoc = na
+if useComp
+    compRoc := request.security(compSym, timeframe.period, close / close[rsLen] - 1.0, gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_off)
+
+// Up / down bar volume over the lookback (Test 5)
+float upVol = math.sum(close > open ? volume : 0.0, lookback)
+float dnVol = math.sum(close < open ? volume : 0.0, lookback)
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── CLIMAX + SECONDARY TEST STATE (Test 2 / Test 7) ─────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+float barRange = high - low
+bool  volHeavy = volume > nz(volMa) * climaxVol
+bool  wideBar  = barRange > nz(atrV) * climaxSpread
+
+bool isSC = hasData and volHeavy and wideBar and low <= ll
+bool isBC = hasData and volHeavy and wideBar and high >= hh
+
+// Edge trigger: a run of consecutive climax-qualifying bars is ONE climax event.
+// The structure state still follows the run's extreme; only the marker/alert is debounced.
+var int lastSCBar = na
+var int lastBCBar = na
+bool scEdge = isSC and (na(lastSCBar) or bar_index - lastSCBar > climaxCool)
+bool bcEdge = isBC and (na(lastBCBar) or bar_index - lastBCBar > climaxCool)
+if isSC
+    lastSCBar := bar_index
+if isBC
+    lastBCBar := bar_index
+var int lastBuyLbl  = na
+var int lastSellLbl = na
+
+var int   scIdx = na
+var float scLow = na
+var float scVol = na
+var bool  scST  = false
+var int   bcIdx = na
+var float bcHigh = na
+var float bcVol = na
+var bool  bcST  = false
+
+// Update existing structures first (so a fresh climax on this bar takes priority)
+if not na(scIdx) and hasData
+    if low < scLow - stBand * atrV or bar_index - scIdx > lookback * 2
+        scIdx := na
+        scST  := false
+    else if not scST and bar_index - scIdx >= 3 and low <= scLow + stBand * atrV and close > low and volume < scVol * stVolRatio
+        scST := true
+if not na(bcIdx) and hasData
+    if high > bcHigh + stBand * atrV or bar_index - bcIdx > lookback * 2
+        bcIdx := na
+        bcST  := false
+    else if not bcST and bar_index - bcIdx >= 3 and high >= bcHigh - stBand * atrV and close < high and volume < bcVol * stVolRatio
+        bcST := true
+
+if isSC
+    scIdx := bar_index
+    scLow := low
+    scVol := volume
+    scST  := false
+if isBC
+    bcIdx := bar_index
+    bcHigh := high
+    bcVol := volume
+    bcST  := false
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── THE NINE BUYING TESTS ───────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Trend line through the two latest swing highs (descending) — broken when close is above it
+float dtSlope = (not na(ph1i) and not na(ph2i) and ph1i != ph2i) ? (ph1 - ph2) / (ph1i - ph2i) : na
+float dtLine  = not na(dtSlope) ? ph1 + dtSlope * (bar_index - ph1i) : na
+
+bool b1 = hasData and (hh - ll) / atrV >= minMoveAtr and llBars > hhBars
+bool b2 = hasData and not na(scIdx) and scST
+bool b3 = hasData and not na(ph1) and not na(ph2) and (ph1 >= ph2 or (not na(dtLine) and close > dtLine))
+bool b4 = hasData and not na(pl1) and not na(pl2) and pl1 > pl2
+bool b5 = hasData and upVol > dnVol * volMargin
+bool b6 = hasData and not na(compRoc) and stockRoc > compRoc
+bool b7 = hasData and not na(scIdx) and bar_index - scIdx >= minCause
+bool b8 = hasData and not na(ph1) and close > ph1
+float buyRisk = close - ll
+float buyRR   = buyRisk > 0.1 * nz(atrV, 1.0) ? (hh - close) / buyRisk : na
+bool b9 = hasData and not na(buyRR) and buyRR >= rrMin
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── THE NINE SELLING TESTS (mirror) ─────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+float utSlope = (not na(pl1i) and not na(pl2i) and pl1i != pl2i) ? (pl1 - pl2) / (pl1i - pl2i) : na
+float utLine  = not na(utSlope) ? pl1 + utSlope * (bar_index - pl1i) : na
+
+bool s1 = hasData and (hh - ll) / atrV >= minMoveAtr and hhBars > llBars
+bool s2 = hasData and not na(bcIdx) and bcST
+bool s3 = hasData and not na(pl1) and not na(pl2) and (pl1 <= pl2 or (not na(utLine) and close < utLine))
+bool s4 = hasData and not na(ph1) and not na(ph2) and ph1 < ph2
+bool s5 = hasData and dnVol > upVol * volMargin
+bool s6 = hasData and not na(compRoc) and stockRoc < compRoc
+bool s7 = hasData and not na(bcIdx) and bar_index - bcIdx >= minCause
+bool s8 = hasData and not na(pl1) and close < pl1
+float sellRisk = hh - close
+float sellRR   = sellRisk > 0.1 * nz(atrV, 1.0) ? (close - ll) / sellRisk : na
+bool s9 = hasData and not na(sellRR) and sellRR >= rrMin
+
+int buyScore  = showBuy  ? (b1 ? 1 : 0) + (b2 ? 1 : 0) + (b3 ? 1 : 0) + (b4 ? 1 : 0) + (b5 ? 1 : 0) + (b6 ? 1 : 0) + (b7 ? 1 : 0) + (b8 ? 1 : 0) + (b9 ? 1 : 0) : 0
+int sellScore = showSell ? (s1 ? 1 : 0) + (s2 ? 1 : 0) + (s3 ? 1 : 0) + (s4 ? 1 : 0) + (s5 ? 1 : 0) + (s6 ? 1 : 0) + (s7 ? 1 : 0) + (s8 ? 1 : 0) + (s9 ? 1 : 0) : 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── EVENTS (bar-close only → non-repainting) ────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+bool buyHighNow  = barstate.isconfirmed and buyScore >= highThresh and nz(buyScore[1]) < highThresh
+bool sellHighNow = barstate.isconfirmed and sellScore >= highThresh and nz(sellScore[1]) < highThresh
+bool buyLost     = barstate.isconfirmed and buyScore < highThresh and nz(buyScore[1]) >= highThresh
+bool sellLost    = barstate.isconfirmed and sellScore < highThresh and nz(sellScore[1]) >= highThresh
+bool scNow       = barstate.isconfirmed and scEdge and showClimax
+bool bcNow       = barstate.isconfirmed and bcEdge and showClimax
+
+if scNow
+    label.new(bar_index, low, "SC", style = label.style_label_up, color = color.new(bullCol, 15), textcolor = color.white, size = size.small, tooltip = '卖出高潮候选：成交量大、振幅宽，并创出回看区间最低低点。仅为量价特征，不代表已证实的主力吸筹。')
+if bcNow
+    label.new(bar_index, high, "BC", style = label.style_label_down, color = color.new(bearCol, 15), textcolor = color.white, size = size.small, tooltip = '买入高潮候选：成交量大、振幅宽，并创出回看区间最高高点。仅为量价特征，不代表已证实的主力派发。')
+if showGrade and buyHighNow and (na(lastBuyLbl) or bar_index - lastBuyLbl > climaxCool)
+    lastBuyLbl := bar_index
+    label.new(bar_index, low, "9T " + str.tostring(buyScore) + "/9", style = label.style_label_up, color = bullCol, textcolor = color.white, size = size.normal, tooltip = '威科夫买入测试：吸筹特征评分达到高度契合阈值。仅为量价评分，不代表已证实的主力吸筹。')
+if showGrade and sellHighNow and (na(lastSellLbl) or bar_index - lastSellLbl > climaxCool)
+    lastSellLbl := bar_index
+    label.new(bar_index, high, "9T " + str.tostring(sellScore) + "/9", style = label.style_label_down, color = bearCol, textcolor = color.white, size = size.normal, tooltip = '威科夫卖出测试：派发特征评分达到高度契合阈值。仅为量价评分，不代表已证实的主力派发。')
+
+plot(buyScore, '买入评分（0-9）', display = display.data_window)
+plot(sellScore, '卖出评分（0-9）', display = display.data_window)
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── DASHBOARD ───────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+var table tbl = table.new(position.top_right, 3, 12, bgcolor = chart.bg_color, border_width = 1, border_color = color.new(neutCol, 60), frame_width = 1, frame_color = color.new(neutCol, 40))
+
+if showTable and barstate.islast
+    table.set_position(tbl, getPos(tblPos))
+    sz = getSz(tblTextSz)
+    table.cell(tbl, 0, 0, '威科夫九项测试', text_color = chart.fg_color, text_size = sz, bgcolor = tblHead)
+    table.cell(tbl, 1, 0, '买入', text_color = bullCol, text_size = sz, bgcolor = tblHead)
+    table.cell(tbl, 2, 0, '卖出', text_color = bearCol, text_size = sz, bgcolor = tblHead)
+
+    string[] names = array.from(
+         '1 前期波动 / 目标空间',
+         '2 高潮 + 二次测试',
+         '3 趋势线被突破',
+         '4 低点抬高 / 高点降低',
+         '5 反弹与回落中的活跃度',
+         '6 相对强度 vs ' + compShort,
+         '7 因足够（时间）',
+         '8 摆动点被突破（SOS/SOW）',
+         '9 风险收益比 ≥ ' + str.tostring(rrMin, "#.#") + ":1")
+    bool[] bv = array.from(b1, b2, b3, b4, b5, b6, b7, b8, b9)
+    bool[] sv = array.from(s1, s2, s3, s4, s5, s6, s7, s8, s9)
+    for i = 0 to 8
+        table.cell(tbl, 0, i + 1, array.get(names, i), text_color = color.new(chart.fg_color, 10), text_size = sz, text_halign = text.align_left, bgcolor = tblBg)
+        bool bp = array.get(bv, i)
+        bool sp = array.get(sv, i)
+        string bTxt = showBuy ? ((i == 5 and na(compRoc)) ? '数据不足' : mark(bp)) : "–"
+        string sTxt = showSell ? ((i == 5 and na(compRoc)) ? '数据不足' : mark(sp)) : "–"
+        table.cell(tbl, 1, i + 1, bTxt, text_color = showBuy and bp ? bullCol : neutCol, text_size = sz, bgcolor = tblBg)
+        table.cell(tbl, 2, i + 1, sTxt, text_color = showSell and sp ? bearCol : neutCol, text_size = sz, bgcolor = tblBg)
+
+    table.cell(tbl, 0, 10, '评分' + (barstate.isconfirmed ? "" : '（K线未收盘，待确认）'), text_color = chart.fg_color, text_size = sz, text_halign = text.align_left, bgcolor = tblSub)
+    table.cell(tbl, 1, 10, str.tostring(buyScore) + " / 9", text_color = bullCol, text_size = sz, bgcolor = tblSub)
+    table.cell(tbl, 2, 10, str.tostring(sellScore) + " / 9", text_color = bearCol, text_size = sz, bgcolor = tblSub)
+    if not hasVol
+        table.cell(tbl, 0, 11, '该品种没有成交量数据——测试需要成交量', text_color = color.orange, text_size = sz, text_halign = text.align_left, bgcolor = tblSub)
+        table.cell(tbl, 1, 11, "–", text_color = neutCol, text_size = sz, bgcolor = tblSub)
+        table.cell(tbl, 2, 11, "–", text_color = neutCol, text_size = sz, bgcolor = tblSub)
+    int top = math.max(buyScore, sellScore)
+    if hasVol
+        string lead = buyScore > sellScore ? '偏向吸筹特征' : sellScore > buyScore ? '偏向派发特征' : '无明显倾向'
+        color leadCol = buyScore > sellScore ? bullCol : sellScore > buyScore ? bearCol : neutCol
+        table.cell(tbl, 0, 11, '评级', text_color = chart.fg_color, text_size = sz, text_halign = text.align_left, bgcolor = tblSub)
+        table.cell(tbl, 1, 11, gradeText(top), text_color = leadCol, text_size = sz, bgcolor = tblSub)
+        table.cell(tbl, 2, 11, lead, text_color = leadCol, text_size = sz, bgcolor = tblSub)
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ─── ALERTS ──────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+alertcondition(buyHighNow,  '高度契合的买入形态',  '威科夫九项测试：{{ticker}}（{{interval}}）买入评分达到高度契合阈值。')
+alertcondition(sellHighNow, '高度契合的卖出形态', '威科夫九项测试：{{ticker}}（{{interval}}）卖出评分达到高度契合阈值。')
+alertcondition(buyLost or sellLost, '高度契合形态失效', '威科夫九项测试：{{ticker}}（{{interval}}）高度契合评分跌破阈值。')
+alertcondition(scNow, '卖出高潮候选', '威科夫九项测试：{{ticker}}（{{interval}}）出现卖出高潮候选。')
+alertcondition(bcNow, '买入高潮候选',  '威科夫九项测试：{{ticker}}（{{interval}}）出现买入高潮候选。')

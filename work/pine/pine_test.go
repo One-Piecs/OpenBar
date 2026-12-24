@@ -18,7 +18,7 @@ func run(t *testing.T, src string, bars []market.Bar) (*Script, *Machine) {
 		e := err.(*Error)
 		t.Fatalf("line %d: %v", Line(src, e.Start), err)
 	}
-	m := s.Run(nil, bars, nil, 0, Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 }})
+	m := s.Run(nil, bars, nil, 0, Env{IntervalMs: 3_600_000, Period: "60", DayOf: func(t int64) int64 { return t / 86_400_000 * 86_400_000 }})
 	if m.Err != nil {
 		t.Fatal(m.Err)
 	}
@@ -561,6 +561,37 @@ func TestEndlessLoop(t *testing.T) {
 	m := s.Run(nil, closes(1, 2), nil, 0, Env{})
 	if m.Err == nil || !strings.Contains(m.Err.Error(), "循环") {
 		t.Fatalf("error %v", m.Err)
+	}
+}
+
+// A numeric for loop defaults to a positive step and never runs when its end
+// is below its start, as with `for i = 0 to array.size() - 1` on an empty
+// array. Only an explicit negative `by` counts down.
+func TestForLoopEmptyRangeAndExplicitStep(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+a = array.new_float()
+touched = 0
+for i = 0 to a.size() - 1
+    touched := i + 1
+up = 0
+for i = 0 to 3
+    up += 1
+down = 0
+for i = 3 to 0 by -1
+    down += 1
+plot(touched)
+plot(up)
+plot(down)
+`, closes(1))
+	if m.Plots[0][0] != 0 {
+		t.Fatalf("empty range ran %g times", m.Plots[0][0])
+	}
+	if m.Plots[1][0] != 4 {
+		t.Fatalf("0 to 3 ran %g times, want 4", m.Plots[1][0])
+	}
+	if m.Plots[2][0] != 4 {
+		t.Fatalf("3 to 0 by -1 ran %g times, want 4", m.Plots[2][0])
 	}
 }
 
