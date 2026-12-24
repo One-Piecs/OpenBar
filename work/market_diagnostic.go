@@ -11,70 +11,96 @@ import (
 
 // marketSourceTooltip is intentionally limited to the provider and selected
 // route. Detailed data quality evidence is available via the chart menu.
-func(a *application)marketSourceTooltip()string{
-	name:=a.marketSourceLabel(true)
-	if name==""{return ""}
-	return lang.T("行情源")+": "+name
+func (a *application) marketSourceTooltip() string {
+	name := a.marketSourceLabel(true)
+	switch name {
+	case "", lang.T("行情源待确认"), lang.T("行情源切换中"):
+		return name
+	default:
+		return lang.T("行情源") + ": " + name
+	}
 }
 
-func(a *application)marketSourceLabel(includeRoute bool)string{
-	if a.share==nil{return ""}
-	e:=a.share.marketSource.Load()
-	name:=""
-	if e==nil{
-		if market.IsYahoo(a.symbol){name="Yahoo Finance"}
-		if market.IsEastmoney(a.symbol){name=lang.T("东方财富")+" / "+lang.T("腾讯")}
-	}else{
-		if a.cell.marketSource!=e||!e.endpointCurrent(){return lang.T("行情源切换中")}
-		switch e.source{
-		case market.ChartHub:
-			name="Longbridge Hub"
-			route:=""
-			switch a.hubResolver.SelectedSource(){
-			case market.LongbridgeSourceLocal:route=lang.T("本地服务")
-			case market.LongbridgeSourceManual:route=lang.T("手工配置")
-			case market.LongbridgeSourceEmbedded:route=lang.T("内嵌服务")
+func (a *application) marketSourceLabel(includeRoute bool) string {
+	if a.share == nil {
+		return ""
+	}
+	e := a.share.marketSource.Load()
+	if e == nil {
+		if !market.IsYahoo(a.symbol) && !market.IsEastmoney(a.symbol) {
+			return ""
+		}
+		switch feed := a.barFeedOf(a.symbol).(type) {
+		case market.ChartFeed:
+			return lang.T("行情源待确认")
+		case market.Yahoo:
+			return "Yahoo Finance"
+		case market.Eastmoney:
+			if market.IsAShare(a.symbol) {
+				return lang.T(feed.AShareSource.Label())
 			}
-			if includeRoute&&route!=""{name+=" ("+route+")"}
-		case market.ChartFallback:
-			name=lang.T("备用行情")
-			if market.IsYahoo(a.symbol){name="Yahoo Finance"}else if market.IsEastmoney(a.symbol){name=lang.T("东方财富")}
-		case market.ChartSecondary:
-			name=lang.T("备用行情")
-			if market.IsEastmoney(a.symbol){name=lang.T("腾讯")}
+			return lang.T("自动")
+		}
+		return ""
+	}
+	if a.cell.marketSource != e || !e.endpointCurrent() {
+		return lang.T("行情源切换中")
+	}
+	return a.appliedMarketSourceLabel(e, includeRoute)
+}
+
+func (a *application) appliedMarketSourceLabel(e *marketSourceEpoch, includeRoute bool) string {
+	switch e.source {
+	case market.ChartHub:
+		if includeRoute {
+			switch a.hubResolver.SelectedSource() {
+			case market.LongbridgeSourceLocal:
+				return "Longbridge Hub (" + lang.T("本地服务") + ")"
+			case market.LongbridgeSourceManual:
+				return "Longbridge Hub (" + lang.T("手工配置") + ")"
+			case market.LongbridgeSourceEmbedded:
+				return "Longbridge Hub (" + lang.T("内嵌服务") + ")"
+			}
+		}
+		return "Longbridge Hub"
+	case market.ChartFallback:
+		switch {
+		case market.IsYahoo(a.symbol):
+			return "Yahoo Finance"
+		case market.IsEastmoney(a.symbol):
+			return lang.T("东方财富")
+		}
+	case market.ChartSecondary:
+		if market.IsEastmoney(a.symbol) {
+			return lang.T("腾讯")
+		}
+		if market.IsYahoo(a.symbol) {
+			if backup, ok := a.yahoo.Backup.(interface{ Provider(string) string }); ok {
+				if provider := backup.Provider(a.symbol); provider != "" {
+					return lang.T(provider)
+				}
+			}
 		}
 	}
-	return name
+	return lang.T("备用行情")
 }
 
 func(a *application)marketDataDiagnostic()string{
 	if a.share==nil{return ""}
 	e:=a.share.marketSource.Load()
 	if e==nil{
-		if market.IsYahoo(a.symbol){return lang.T("行情源")+": Yahoo Finance"}
-		if market.IsEastmoney(a.symbol){return lang.T("行情源")+": "+lang.T("东方财富")+" / "+lang.T("腾讯")}
-		return ""
+		return a.marketSourceTooltip()
 	}
 	if a.cell.marketSource!=e||!e.endpointCurrent(){return lang.T("行情源切换中")}
 	session:="RTH"
 	if a.eth(){session="ETH"}
-	parts:=[]string{a.symbol+" "+a.interval+" "+session}
-	switch e.source{
-	case market.ChartHub:
-		parts=append(parts,lang.T("行情源")+": Longbridge Hub")
+	parts:=[]string{a.symbol+" "+a.interval+" "+session, lang.T("行情源")+": "+a.appliedMarketSourceLabel(e, false)}
+	if e.source == market.ChartHub {
 		switch a.hubResolver.SelectedSource(){
 		case market.LongbridgeSourceLocal:parts=append(parts,lang.T("当前路由")+": "+lang.T("本地服务"))
 		case market.LongbridgeSourceManual:parts=append(parts,lang.T("当前路由")+": "+lang.T("手工配置"))
 		case market.LongbridgeSourceEmbedded:parts=append(parts,lang.T("当前路由")+": OAuth "+lang.T("内嵌服务"))
 		}
-	case market.ChartFallback:
-		name:=lang.T("备用行情")
-		if market.IsYahoo(a.symbol){name="Yahoo Finance"}else if market.IsEastmoney(a.symbol){name=lang.T("东方财富")}
-		parts=append(parts,lang.T("行情源")+": "+name)
-	case market.ChartSecondary:
-		name:=lang.T("备用行情")
-		if market.IsEastmoney(a.symbol){name=lang.T("腾讯")}
-		parts=append(parts,lang.T("行情源")+": "+name)
 	}
 	if e.vendorOHLCV{
 		parts=append(parts,lang.T("K线更新")+": "+lang.T("权威K线轮询")+" + "+lang.T("Hub 暂定蜡烛推送"))

@@ -58,6 +58,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **股票盘口深度**：现有「工具 → 盘口深度」侧栏支持长桥 Hub 的美股、港股和沪深 A 股盘口。打开侧栏后读取 `GET /v1/depth`，再订阅 `/v1/stream` 的 `depth`；断线后重新获取快照。买卖档位按实际返回显示，每侧最多十档。单档盘口也绘制深度图，买卖量极不平衡时保留非零挂单占比。明确标注快照、推送及 Hub 已知的延迟权限。切换标的、关闭面板或停用 Hub 时停止原订阅。见 `work/orderbook_longbridge.go`、`work/market/longbridge_depth.go` 和 `work/orderbook_depth_curve.go`。
 - **逐笔成交**：股票盘口侧栏上方显示买卖盘，下方同时显示逐笔成交。两个区域独立滚动，拖动分隔条调整高度，比例记入设置。逐笔成交先读取 `GET /v1/trades`，再订阅 `trades` 推送，保留最近最多 50 笔，展示成交时间、价格、成交量、每笔成交额及所显示的笔数。切换标的或图表标签时，两种订阅一起切换并清除旧数据。见 `work/orderbook_stock_panes.go`、`work/orderbook_trades.go`、`work/market/longbridge_trades.go`、`work/tabs.go`。
 - **macOS 桌面通知签名**：签名中的应用标识与 `CFBundleIdentifier` 保持一致。Linux 发布构建使用 `rcodesign`，并在打包前校验主程序签名标识；macOS 本机构建使用系统 `codesign`。见 `work/sign-macos.sh`、`tools/ci-build-platforms.sh` 和 `.github/workflows/release.yml`。
+- **主界面行情状态提示**：显示主图已应用的长桥、降级供应商或显式选择的 A 股数据源。切换来源时，即使状态文字相同，提示也随之刷新。来源未确认时显示等待状态。见 `work/market_diagnostic.go`、`work/market_status.go` 和 `work/market_source_tooltip_test.go`。
 - **「设置 › 数据源」面板扩展**：支持 Longbridge Hub 总开关（`HubOff`）、手工地址与 Token、内嵌开关（`HubEmbeddedOff`）与上游区域选择（Global / CN，`HubRegion`）、一键 OAuth 2.0 网页授权/退出登录、连通性测试及实时市场权限/行情包展示卡片。
 - **美股扩展时段与夜盘**：
   - 默认启用美股延长时段（`StocksETH: true`），RTH 盘前/盘后/夜盘参考价与详情优先走 Longbridge Hub（Yahoo 回落无夜盘），并在实时报价推送时同步更新详情区扩展时段价格。

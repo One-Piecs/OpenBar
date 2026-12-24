@@ -324,18 +324,9 @@ func (a *application) toolbar(t *ui.Theme, k palette) {
 			a.snapshotButton(t, k)
 			ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Watchlist }).Get, func(string) { a.watchButton(t, k) })
 			a.gearButton(t, k)
-			type streamStatus struct {
-				state  int
-				replay bool
-				err    string
-				sym    string
-				feed   market.FeedMeta
-			}
-			ui.DynamicOn(modelValue(a, func() streamStatus {
-				return streamStatus{a.stream, a.replay.active, a.err, a.symbol, a.feedMeta(a.symbol)}
-			}).Get, func(streamStatus) {
-				a.status(t, k)
-			})
+			ui.DynamicOn(modelValue(a, func() marketStatus {
+				return a.marketStatus(t, k)
+			}).Get, func(status marketStatus) { a.status(t, status) })
 		})
 	})
 	fold := a.bar.fold
@@ -583,11 +574,8 @@ func (a *application) pairButtons(t *ui.Theme, k palette, cur bool, opts [2]pair
 	})
 }
 
-func (a *application) status(t *ui.Theme, k palette) {
-	text, col := a.streamState(t, k)
-	if a.replay.active { // the chart is not the market as it is: never to be taken for it
-		text, col = lang.T("回放中"), k.amber
-	}
+func (a *application) status(t *ui.Theme, status marketStatus) {
+	text, col := status.text, status.color
 	// Folded, its dot only, its word told on hover and to a screen reader.
 	folded := a.bar.fold >= foldMore
 	row := ui.Row().Key("feed-status").Style(mygostyle.NoShrink(true), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End), mygostyle.Padding(0, 14, 0, 0))
@@ -597,21 +585,13 @@ func (a *application) status(t *ui.Theme, k palette) {
 	} else {
 		row.Style(mygostyle.Height(28), mygostyle.Padding(0, 14, 0, 8)).Label(text)
 	}
-	row.Tooltip(text + " · " + a.feedTip(a.symbol))
+	row.Tooltip(status.tip)
 	row.Children(func() {
 		ui.Box().Style(mygostyle.Width(7), mygostyle.Height(7), mygostyle.Radius(3.5), mygostyle.Background(col))
 		if !folded {
 			ui.Text(text).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 		}
 	})
-	if source := a.marketSourceTooltip(); source != "" && !a.replay.active {
-		if folded {
-			source = text + "\n" + source
-		}
-		row.Tooltip(source)
-	} else {
-		row.Tooltip(text + " · " + a.feedTip(a.symbol))
-	}
 }
 
 // feedTip says where sym's prices come from and, for a market late, why,
