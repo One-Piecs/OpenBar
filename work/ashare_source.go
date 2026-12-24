@@ -10,6 +10,8 @@ import (
 	"candle/market"
 )
 
+const ashareSourcePriorityTip = "自动模式且启用长桥时，依次尝试长桥、通达信、东方财富和腾讯行情。复权 K 线跳过通达信。"
+
 var ashareSourceOptions = []option{
 	{string(market.AShareAuto), "自动"},
 	{string(market.AShareEastmoney), "东方财富"},

@@ -55,26 +55,43 @@ func (a *application) sqliteStore() *sqliteKlineStore {
 	return a.sqliteKlines
 }
 
-func chartSQLiteIdentity(feed market.Feed, symbol, interval string, source market.ChartSource) (sqliteSeriesIdentity, bool) {
-	h, ok := feed.(market.Longbridge)
-	if !ok {
-		if hp, okp := feed.(*market.Longbridge); okp && hp != nil {
-			h, ok = *hp, true
+func chartLongbridge(feed market.Feed) (market.Longbridge, bool) {
+	switch h := feed.(type) {
+	case market.Longbridge:
+		return h, true
+	case *market.Longbridge:
+		if h != nil {
+			return *h, true
 		}
 	}
+	return market.Longbridge{}, false
+}
+
+func chartSQLiteIdentity(feed market.Feed, symbol, interval string, source market.ChartSource) (sqliteSeriesIdentity, bool) {
+	h, ok := chartLongbridge(feed)
 	if !ok {
 		return sqliteSeriesIdentity{}, false
 	}
+	schema := "bar-v1"
+	adjustment := h.ChartAdjustment(symbol, interval)
 	provider := ""
 	switch source {
 	case market.ChartHub:
 		provider = "LongbridgeHub"
+	case market.ChartTDX:
+		if !slices.Contains(h.ChartSourceOrder(symbol, interval), market.ChartTDX) {
+			return sqliteSeriesIdentity{}, false
+		}
+		provider, adjustment = "TDX", "none"
 	case market.ChartFallback:
 		switch h.Fallback.(type) {
 		case market.Yahoo:
 			provider = "Yahoo"
 		case market.Eastmoney:
 			provider = "Eastmoney"
+			if market.IsAShare(symbol) {
+				schema = "bar-v2" // Earlier versions could include older TDX bars.
+			}
 		default:
 			provider = "LongbridgeFallback"
 		}
@@ -103,13 +120,17 @@ func chartSQLiteIdentity(feed market.Feed, symbol, interval string, source marke
 	}
 	return sqliteSeriesIdentity{
 		Provider: provider, Market: marketName, Symbol: symbol, Interval: interval,
-		Adjustment: h.ChartAdjustment(symbol, interval), Session: h.Session, Schema: "bar-v1",
+		Adjustment: adjustment, Session: h.Session, Schema: schema,
 	}, true
 }
 
 func chartSQLiteCandidates(feed market.Feed, symbol, interval string) []sqliteSeriesIdentity {
+	h, ok := chartLongbridge(feed)
+	if !ok {
+		return nil
+	}
 	var out []sqliteSeriesIdentity
-	for _, source := range []market.ChartSource{market.ChartHub, market.ChartFallback, market.ChartSecondary} {
+	for _, source := range h.ChartSourceOrder(symbol, interval) {
 		if id, ok := chartSQLiteIdentity(feed, symbol, interval, source); ok {
 			out = append(out, id)
 		}

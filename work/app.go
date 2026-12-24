@@ -1947,6 +1947,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "hub-us"
 		case market.IsYahoo(n):
 			return "yahoo"
+		case market.IsAShare(n):
+			return "ashare"
 		case market.IsEastmoney(n):
 			return "east"
 		case market.IsCnFuture(n):
@@ -1980,7 +1982,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "hub-us", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul") {
+	for _, s := range append(order, "yahoo", "hub-us", "ashare", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}

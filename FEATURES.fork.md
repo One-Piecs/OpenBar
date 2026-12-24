@@ -17,7 +17,7 @@
 
 回放跨周期保留持仓与多仓位拖拽止盈止损、欧洲交易所、Twelve Data 与 Exness、自选 K 线本地缓存、自选「盘前/后」列、工具菜单品种新闻/财经日历/分享图表、系统钥匙串密钥存储与 Pine 兼容升级来自上游 v0.20.1。Fork 将长桥个股详情资讯独立到 `work/longbridge_news.go` 与上游品种新闻弹窗并存，缠论主图价位避让适配多仓位模拟标牌，Longbridge Hub `ChartFeed` 保留独立 seed/对账路径并支持回放跨周期续接。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.1)
 
-A 股使用自动数据源时保留 Longbridge 优先。显式选择东方财富、腾讯行情或通达信后，按选择路由 A 股。A 股和港股的后复权图表使用东方财富适配器，避免向 Hub v2.3.7 请求它不支持的口径。见 `work/ashare_source.go`、`work/market_route.go` 和 `work/kline_cache.go`。
+A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权 K 线按 Longbridge、通达信、东方财富、腾讯行情的顺序尝试。前复权 K 线跳过通达信。A 股和港股的后复权图表沿用东方财富适配器。显式选择继续固定到对应供应商。主图切源时替换整段历史，SQLite 将通达信数据与其他来源分开保存。新版本的 A 股东方财富备用缓存采用独立口径标识，避开旧版可能混入通达信补数的历史。见 `work/market/longbridge_chart_source.go`、`work/market/longbridge_ashare_quotes.go` 和 `work/kline_sqlite.go`。
 
 本次 Fork 增加 SQLite K 线持久缓存。`work/kline_sqlite.go` 提供 WAL 数据库、来源与口径隔离、verified/pending 状态、覆盖校验、旧 JSON 指纹迁移、统计和清理。普通 Feed、Longbridge ChartFeed seed、source epoch 历史分页及实际 Yahoo fallback provider 共用该持久层。forming bar 仍只在内存中更新，SQLite 关闭或故障时继续使用原有网络和 JSON 路径。缓存管理页显示 SQLite 诊断并提供全部清理确认。指标设置的线条粗细选择状态在点击后立即刷新，与主图样式保持一致（`work/indicator_view.go`）。关键接入位于 `work/kline_cache.go`、`work/market_feed.go`、`work/market_route.go`、`work/kline_cache_view.go`。
 

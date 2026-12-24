@@ -77,6 +77,7 @@ func TestMarketStatusTipUpdatesAcrossFallbacks(t *testing.T) {
 		status, provider string
 	}{
 		{market.ChartHub, "实时", "Longbridge Hub"},
+		{market.ChartTDX, "备用行情", "通达信"},
 		{market.ChartFallback, "备用行情", "东方财富"},
 		{market.ChartSecondary, "备用行情", "腾讯"},
 		{market.ChartHub, "实时", "Longbridge Hub"},

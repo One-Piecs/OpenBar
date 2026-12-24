@@ -35,9 +35,14 @@ func TestListedMarkets(t *testing.T) {
 			t.Errorf("%s from %s, want %s", sym, got, want)
 		}
 	}
-	if g := byFeed([]string{"SSE:600795", "BTCUSDT", "KRX:000660", "HKEX:HSI", "US:AAPL"}); len(g) != 4 ||
-		!slices.Equal(g[0], []string{"BTCUSDT"}) || !slices.Equal(g[1], []string{"KRX:000660"}) || !slices.Equal(g[2], []string{"US:AAPL"}) || !slices.Equal(g[3], []string{"SSE:600795", "HKEX:HSI"}) {
-		t.Fatalf("by feed: %v", g)
+	groups := [][]string{{"BTCUSDT"}, {"KRX:000660"}, {"US:AAPL"}, {"SSE:600795"}, {"HKEX:HSI"}}
+	for _, symbols := range [][]string{
+		{"SSE:600795", "BTCUSDT", "KRX:000660", "HKEX:HSI", "US:AAPL"},
+		{"HKEX:HSI", "BTCUSDT", "KRX:000660", "SSE:600795", "US:AAPL"},
+	} {
+		if got := byFeed(symbols); !slices.EqualFunc(got, groups, slices.Equal[[]string]) {
+			t.Fatalf("by feed: %v, want %v", got, groups)
+		}
 	}
 	for _, c := range []struct{ sym, section, venue, unit, after string }{
 		{"SSE:600795", "cn", "上交所", "股", ""},

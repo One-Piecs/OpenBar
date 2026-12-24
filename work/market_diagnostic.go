@@ -63,6 +63,8 @@ func (a *application) appliedMarketSourceLabel(e *marketSourceEpoch, includeRout
 			}
 		}
 		return "Longbridge Hub"
+	case market.ChartTDX:
+		return lang.T("通达信")
 	case market.ChartFallback:
 		switch {
 		case market.IsYahoo(a.symbol):
