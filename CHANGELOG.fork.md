@@ -2,7 +2,7 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
-## 未发布（`feat/fibalgo-indicators`，基于上游 v0.20.6）
+## 0.20.6.202612241820 (基于上游 v0.20.6)
 
 - 新增内置 FibAlgo 开源指标套件（MPL-2.0）：事件统计·上涨概率、风险收益护栏、前日/前周高低点、威科夫九项测试、斐波那契区间、等幅测量目标区、ICT 时段扫单统计、威科夫因果计数，共 8 个；指标选择器新增「FibAlgo」分类，支持中文搜索别名与中英文界面切换。
 - Pine 兼容补齐：`str.startswith`、`str.endswith`、`str.substring`、`str.repeat`、`str.replace_all`，`time()`/`time_close()` 的 `bars_back` 参数与 `chart.is_standard`。
