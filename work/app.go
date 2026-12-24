@@ -1087,6 +1087,7 @@ func (a *application) addBars(got []market.Bar) {
 	}
 	var added int
 	a.bars, added = merge(a.bars, got)
+	a.clearStaleReconnect()
 	a.finishAnalysisInput(stamp)
 	a.scrollAfterMerge(added, beforeN)
 }

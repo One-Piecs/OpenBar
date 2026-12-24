@@ -18,6 +18,35 @@ func (a *application) chanDataFresh() bool {
 	return a.err == "" && !a.loading && a.stream != reconnecting
 }
 
+// clearStaleReconnect drops the websocket-disconnect latch once merged bars
+// show the canonical feed is current. Hub 1m data keeps flowing via HTTP/vendor
+// recovery while the socket is down; without this the forecast stays paused
+// forever because the smallest period expires its grace window first.
+func (a *application) clearStaleReconnect() {
+	if a.stream != reconnecting || a.replay.active || a.err != "" || a.loading ||
+		len(a.bars) == 0 || a.marketHistoryUncertain() || !a.marketLastBarCurrent() {
+		return
+	}
+	a.stream = subscribed
+}
+
+func (a *application) marketLastBarCurrent() bool {
+	iv, ok := intervalOf(a.interval)
+	if !ok || iv.ms >= 86_400_000 {
+		return true
+	}
+	last := a.bars[len(a.bars)-1]
+	closeAt, closeOK := chanListedClose(a.symbol, analysisSessionTag(a, a.symbol), a.interval, last.T)
+	if !closeOK {
+		closeAt = barClose(last.T, iv)
+	}
+	now := time.Now().UnixMilli() + a.clock
+	if now < closeAt {
+		return now >= last.T
+	}
+	return now-closeAt <= 2*iv.ms
+}
+
 func (a *application) activeChanForecastSide(f chanForecast) (chanForecastSide, bool) {
 	if f.Status != "ready" || f.Direction == "neutral" {
 		return chanForecastSide{}, false
