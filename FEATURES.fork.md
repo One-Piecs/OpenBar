@@ -59,6 +59,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **逐笔成交**：股票盘口侧栏上方显示买卖盘，下方同时显示逐笔成交。两个区域独立滚动，拖动分隔条调整高度，比例记入设置。逐笔成交先读取 `GET /v1/trades`，再订阅 `trades` 推送，保留最近最多 50 笔，展示成交时间、价格、成交量、每笔成交额及所显示的笔数。切换标的或图表标签时，两种订阅一起切换并清除旧数据。见 `work/orderbook_stock_panes.go`、`work/orderbook_trades.go`、`work/market/longbridge_trades.go`、`work/tabs.go`。
 - **macOS 桌面通知签名**：签名中的应用标识与 `CFBundleIdentifier` 保持一致。Linux 发布构建使用 `rcodesign`，并在打包前校验主程序签名标识；macOS 本机构建使用系统 `codesign`。见 `work/sign-macos.sh`、`tools/ci-build-platforms.sh` 和 `.github/workflows/release.yml`。
 - **主界面行情状态提示**：显示主图已应用的长桥、降级供应商或显式选择的 A 股数据源。切换来源时，即使状态文字相同，提示也随之刷新。来源未确认时显示等待状态。见 `work/market_diagnostic.go`、`work/market_status.go` 和 `work/market_source_tooltip_test.go`。
+- **切换 Hub 开关后全量换源**：确认设置时若 Longbridge Hub 开关发生变化，先停止美股、A 股、港股图表原有的共享行情源，再重新加载所有标签页的相关图表。同周期的多个图表或未显示的标签页不会再沿用旧开关下的数据源。见 `work/hub_route.go`（`dropHubFeeds`）与 `work/hub_toggle_test.go`。
 - **「设置 › 数据源」面板扩展**：支持 Longbridge Hub 总开关（`HubOff`）、手工地址与 Token、内嵌开关（`HubEmbeddedOff`）与上游区域选择（Global / CN，`HubRegion`）、一键 OAuth 2.0 网页授权/退出登录、连通性测试及实时市场权限/行情包展示卡片。
 - **美股扩展时段与夜盘**：
   - 默认启用美股延长时段（`StocksETH: true`），RTH 盘前/盘后/夜盘参考价与详情优先走 Longbridge Hub（Yahoo 回落无夜盘），并在实时报价推送时同步更新详情区扩展时段价格。
@@ -182,7 +183,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/market/yahoo.go` | Hub/夜盘 | 导出 `SessionOvernight`、美股 23/5 时间辅助函数并在 `groupBars` 复用 `joinBar` |
 | `work/pane.go`、`work/chan_chart_controls.go`、`work/chan_plan_draw.go` | 主图与缠论 | 绘图使用 `chartSeriesFor` 保留 Fork 行情预览，使用 `indShown` 统一处理上游周期可见性与缠论标注、避让 |
 | `work/settings.go` | Hub/夜盘 | `StocksETH` 默认 `true`；新增 `HubOff`/`URL`/`Token`/`EmbeddedOff`/`Region` |
-| `work/settings_view.go` | Hub | 「设置 › 数据源」Hub 配置项、OAuth 授权按钮与账户权限卡片 |
+| `work/settings_view.go` | Hub | 「设置 › 数据源」Hub 配置项、OAuth 授权按钮与账户权限卡片；`closeSettings` 在 Hub 开关变化时调用 `dropHubFeeds` 并重载所有标签页的相关图表 |
 | `work/view.go` | 缠论 + 捏合 + 基准 | 接入缠论图表按钮、独立分析面板及捏合处理，合并时保留按钮点击回归 |
 | `work/vpvr.go` | 缠论 | 保留可见 K 线取样和柱宽上限，复用上游固定范围成交量分布的绘制逻辑 |
 | `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域及行情、资讯页签，接入独立个股详情内容 |

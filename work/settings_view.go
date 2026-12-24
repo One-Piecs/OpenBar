@@ -186,8 +186,9 @@ func (a *application) closeSettings(keep bool) {
 			if a.waveData != nil {
 				a.waveData.invalidateAll()
 			}
-			for _, cl := range a.cells {
-				if strings.HasPrefix(cl.symbol, "US:") || market.IsEastmoney(cl.symbol) {
+			a.dropHubFeeds()
+			for _, cl := range a.allCells() {
+				if market.HubSupportsSymbol(cl.symbol) {
 					a.on(cl, func() { a.open(cl.symbol, cl.interval) })
 				}
 			}
