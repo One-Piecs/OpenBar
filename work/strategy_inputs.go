@@ -283,35 +283,53 @@ func (a *application) importStrategyInputs(kind *indKind, ind *indicator) string
 }
 
 // strategyFiguresH is how high strategyLive is.
-const strategyFiguresH = 66
+const strategyFiguresH = 86
 
-// strategyLive is the backtest's figures on the chart's bars as the
-// indicator is set now: those of the chart's own run, not another.
+// strategyLive is the backtest's figures as the indicator is set now, over
+// the report's range: those the report shows.
 func (a *application) strategyLive(t *ui.Theme, k palette, ind *indicator) {
 	owner := a.cell
-	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(strategyFiguresH), mygostyle.NoShrink(true), mygostyle.Padding(0, 24), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Label(lang.T("实时绩效")).Tooltip(lang.T("按图表上已加载的全部 K 线回测")).Children(func() {
+	kind, _ := kindOf(ind.Kind)
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(strategyFiguresH), mygostyle.NoShrink(true), mygostyle.Padding(8, 24), mygostyle.Gap(3), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Label(lang.T("实时绩效")).Children(func() {
 		ui.Dynamic(func() {
 			owner.dataRevision.Get()
-			var vm *pine.Machine
-			a.on(owner, func() { vm = a.seriesFor(ind).vm })
-			if vm != nil && vm.Err != nil {
-				ui.Text(lang.F("运行出错：%s", vm.Err)).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down))
+			var err error
+			var res *pine.StrategyResult
+			var span string
+			a.on(owner, func() {
+				vm := a.seriesFor(ind).vm
+				if vm == nil {
+					return
+				}
+				if err = vm.Err; err != nil || vm.Strategy == nil {
+					return
+				}
+				var ok bool
+				res, ok = a.strategyReportResult(strategyEntry{ind: ind, kind: kind}, strategyReportRange{result: vm.Strategy})
+				if ok {
+					span = lang.F("回测区间 %s 至 %s", a.stratRange.From, a.stratRange.To)
+				}
+			})
+			if err != nil {
+				ui.Text(lang.F("运行出错：%s", err)).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down))
 				return
 			}
-			if vm == nil || vm.Strategy == nil {
+			if res == nil {
 				return
 			}
-			res := vm.Strategy
-			figures := append(strategyFigures(t, k, res), strategyFigure{title: lang.T("交易次数"), value: strconv.Itoa(res.TotalTrades), ink: t.Text})
-			for _, f := range figures {
-				ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Height(50), mygostyle.Gap(1)).Children(func() {
-					ui.Text(f.title).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
-					ui.Text(f.value).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(f.ink), mygostyle.SingleLine(true))
-					if f.note != "" {
-						ui.Text(f.note).Style(mygostyle.FontSize(11), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(f.noteInk), mygostyle.SingleLine(true))
-					}
-				})
-			}
+			ui.Text(span).Style(mygostyle.FontSize(11), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
+				figures := append(strategyFigures(t, k, res), strategyFigure{title: lang.T("交易次数"), value: strconv.Itoa(res.TotalTrades), ink: t.Text})
+				for _, f := range figures {
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Height(50), mygostyle.Gap(1)).Children(func() {
+						ui.Text(f.title).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+						ui.Text(f.value).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(f.ink), mygostyle.SingleLine(true))
+						if f.note != "" {
+							ui.Text(f.note).Style(mygostyle.FontSize(11), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(f.noteInk), mygostyle.SingleLine(true))
+						}
+					})
+				}
+			})
 		})
 	})
 }

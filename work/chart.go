@@ -841,9 +841,17 @@ func searchAll(query string, pairs []market.Ticker, futures, stocks, found []mar
 		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.from, b.from), cmp.Compare(b.usd, a.usd),
 			strings.Compare(a.pair, b.pair), cmp.Compare(a.ex, b.ex), cmp.Compare(a.pop, b.pop), cmp.Compare(a.at, b.at), strings.Compare(a.t.Symbol, b.t.Symbol))
 	})
+	// One OpenBar knows that Yahoo found as well is one row, where it ranks best.
 	out := make([]market.Ticker, 0, min(len(hits), limit))
-	for _, h := range hits[:min(len(hits), limit)] {
-		out = append(out, h.t)
+	seen := make(map[string]bool, len(hits))
+	for _, h := range hits {
+		if len(out) == limit {
+			break
+		}
+		if !seen[h.t.Symbol] {
+			seen[h.t.Symbol] = true
+			out = append(out, h.t)
+		}
 	}
 	return out
 }

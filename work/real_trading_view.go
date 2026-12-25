@@ -233,7 +233,7 @@ func floorText(v float64) string {
 
 func (a *application) realVisibleHere() bool {
 	s := &a.realTrade
-	if !s.On || a.cell != a.activeCell() || a.replay.active || a.replay.picking || s.MappingErr != "" {
+	if !s.On || !a.trades() || a.replay.active || a.replay.picking || s.MappingErr != "" {
 		return false
 	}
 	id, err := a.realIdentity()
@@ -344,9 +344,9 @@ func (a *application) realBalance() (float64, float64, float64) {
 func (a *application) realTradingBar(t *ui.Theme, k palette) {
 	tradeCellRegion(a, func() realBarState {
 		s := &a.realTrade
-		return realBarState{s.On && a.cell == a.activeCell(), s.Config, s.Symbol, s.Kind, s.SizeMode, s.SizePct, s.MarginMode, s.Writing, s.PositionMode, a.realHere(), a.realHasPosition(), len(a.realOpenOrders()), a.set.RealTagsHidden}
+		return realBarState{s.On && a.trades(), s.Config, s.Symbol, s.Kind, s.SizeMode, s.SizePct, s.MarginMode, s.Writing, s.PositionMode, a.realHere(), a.realHasPosition(), len(a.realOpenOrders()), a.set.RealTagsHidden}
 	}, func() {
-		if a.realTrade.On && a.cell == a.activeCell() {
+		if a.realTrade.On && a.trades() {
 			owner := a.cell
 			ui.DynamicOn(owner.chartEl.Size().Get, func(size ui.Size) {
 				a.on(owner, func() { a.buildRealTradingBar(t, k, size) })
@@ -910,7 +910,7 @@ func sortedRealHistoryDesc(orders []trading.Order) []trading.Order {
 func (a *application) drawRealTrading(p *ui.Painter, plot ui.Rect, y func(float64) float32, k palette) {
 	s := &a.realTrade
 	if !a.realVisibleHere() {
-		if a.cell == a.activeCell() {
+		if a.trades() {
 			s.Levels = nil
 		}
 		return

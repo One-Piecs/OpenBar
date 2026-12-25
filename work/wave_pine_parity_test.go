@@ -306,7 +306,7 @@ func TestWavePineHistoricalStateParity(t *testing.T) {
 
 	// Alert evaluation on intraday symbol with NO cached MTF bars must fail-closed ("unavailable", never Local).
 	al := &priceAlert{ID: 1, Symbol: "US:MSFT", Interval: "1h", IndKind: kind.key, Active: true}
-	alertSeries := a.evalIndAlertSeries(al, kind, bars, true)
+	alertSeries := a.evalIndAlertSeries(al, 0, kind, bars, true)
 	if alertSeries.vm.Plots[0][len(bars)-1] != 0 || !math.IsNaN(alertSeries.vm.Plots[1][len(bars)-1]) {
 		t.Fatalf("alert with missing 1h MTF data fell back to Local: plots=(%v,%v)", alertSeries.vm.Plots[0][len(bars)-1], alertSeries.vm.Plots[1][len(bars)-1])
 	}

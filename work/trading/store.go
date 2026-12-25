@@ -21,6 +21,7 @@ type storedConfig struct {
 	AuthMode                   string `json:",omitempty"`
 	Region                     string `json:",omitempty"`
 	OAuthClientID              string `json:",omitempty"`
+	Site                       string `json:",omitempty"`
 	APIKey, Secret, Passphrase string `json:",omitempty"`
 	Vault                      string `json:",omitempty"`
 	Demo                       bool
@@ -72,7 +73,7 @@ func LoadConfigs(path string, vault secret.Store) ([]Config, error) {
 	for _, r := range records {
 		cfg := Config{
 			ID: r.ID, Name: r.Name, Default: r.Default,
-			Exchange: r.Exchange, Market: r.Market, AccountMode: r.AccountMode,
+			Exchange: r.Exchange, Market: r.Market, AccountMode: r.AccountMode, Site: r.Site,
 			AuthMode: r.AuthMode, Region: r.Region, OAuthClientID: r.OAuthClientID,
 			APIKey: r.APIKey, Secret: r.Secret, Passphrase: r.Passphrase, Demo: r.Demo,
 			Gateway: r.Gateway, AccountID: r.AccountID,
@@ -144,7 +145,7 @@ func SaveConfigs(path string, configs []Config, vault secret.Store) error {
 		}
 		r := storedConfig{
 			ID: c.ID, Name: c.Name, Default: c.Default,
-			Exchange: c.Exchange, Market: c.Market, AccountMode: c.AccountMode,
+			Exchange: c.Exchange, Market: c.Market, AccountMode: c.AccountMode, Site: c.Site,
 			AuthMode: c.AuthMode, Region: c.Region, OAuthClientID: c.OAuthClientID,
 			APIKey: c.APIKey, Secret: c.Secret, Passphrase: c.Passphrase, Demo: c.Demo,
 			Gateway: c.Gateway, AccountID: c.AccountID,
@@ -166,7 +167,7 @@ func SaveConfigs(path string, configs []Config, vault secret.Store) error {
 		return e
 	}
 	for _, r := range previous {
-		key := vaultKey(Config{ID: r.ID, Exchange: r.Exchange, Market: r.Market, AccountMode: r.AccountMode, Demo: r.Demo})
+		key := vaultKey(Config{ID: r.ID, Exchange: r.Exchange, Market: r.Market, AccountMode: r.AccountMode, Site: r.Site, Demo: r.Demo})
 		if r.Vault != "" && vault != nil && !vaulted[key] {
 			vault.Delete(key)
 		}

@@ -1,61 +1,9 @@
 package pine
 
-import (
-	"math"
-	"strings"
-)
+import "math"
 
-// TradingView's str.startswith, str.endswith, str.substring, str.replace_all
-// and str.repeat, and time's and time_close's bars_back, which OpenBar's
-// own scripts never called. They are registered here, apart from
-// builtinFuncs's own table, so that table stays as upstream has it.
-
+// Register the Fork’s additional time and chart built-ins alongside upstream.
 func init() {
-	builtinFuncs["str.startswith"] = strPairFunc(func(s, p string) bool { return strings.HasPrefix(s, p) })
-	builtinFuncs["str.endswith"] = strPairFunc(func(s, p string) bool { return strings.HasSuffix(s, p) })
-	builtinFuncs["str.replace_all"] = &bfn{params: []string{"source", "target", "replacement"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-		if !allStrings(a) {
-			return cx{}, errAt(x.t, "str.replace_all 要三段文字")
-		}
-		return cx{k: kStr, simple: true, s: func(m *Machine) string {
-			return strings.ReplaceAll(a[0].s(m), a[1].s(m), a[2].s(m))
-		}}, nil
-	}}
-	builtinFuncs["str.substring"] = &bfn{params: []string{"source", "begin_pos", "end_pos"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-		if !given(a[0]) || a[0].k != kStr || !given(a[1]) {
-			return cx{}, errAt(x.t, "str.substring 要一段文字和开始位置")
-		}
-		return cx{k: kStr, simple: true, s: func(m *Machine) string {
-			r := []rune(a[0].s(m))
-			from, to := int(a[1].f(m)), len(r)
-			if given(a[2]) {
-				if to = int(a[2].f(m)); to < 0 {
-					to += len(r)
-				}
-			}
-			if from < 0 {
-				from += len(r)
-			}
-			from, to = max(from, 0), min(to, len(r))
-			if from >= to {
-				return ""
-			}
-			return string(r[from:to])
-		}}, nil
-	}}
-	builtinFuncs["str.repeat"] = &bfn{params: []string{"str", "repeat"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-		if !given(a[0]) || a[0].k != kStr || !given(a[1]) {
-			return cx{}, errAt(x.t, "str.repeat 要一段文字和次数")
-		}
-		return cx{k: kStr, simple: true, s: func(m *Machine) string {
-			n := max(int(a[1].f(m)), 0)
-			if n > 1_000_000 {
-				n = 1_000_000
-			}
-			return strings.Repeat(a[0].s(m), n)
-		}}, nil
-	}}
-
 	// time(timeframe, bars_back) and time_close(timeframe, bars_back): the
 	// open or close of the bar bars_back bars away on timeframe, counted on
 	// the chart's bars, na when that bar is not loaded (a negative count on
@@ -115,24 +63,4 @@ func init() {
 	builtinVars["chart.is_standard"] = func(*compiler) cx {
 		return numX(func(m *Machine) float64 { return boolF(!m.env.ChartTransformed) })
 	}
-}
-
-// allStrings is whether every argument of a is a string.
-func allStrings(a []cx) bool {
-	for _, v := range a {
-		if !given(v) || v.k != kStr {
-			return false
-		}
-	}
-	return true
-}
-
-// strPairFunc is str.startswith or str.endswith of test on two strings.
-func strPairFunc(test func(s, p string) bool) *bfn {
-	return &bfn{params: []string{"source", "str"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-		if !allStrings(a) {
-			return cx{}, errAt(x.t, "这个 str 函数要两段文字")
-		}
-		return numX(func(m *Machine) float64 { return boolF(test(a[0].s(m), a[1].s(m))) }), nil
-	}}
 }

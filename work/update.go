@@ -35,8 +35,8 @@ const (
 
 // release is a newer version, and how to install it.
 type release struct {
-	Version, Notes string
-	install        func(ctx context.Context, progress func(done, total int64)) error
+	Version string
+	install func(ctx context.Context, progress func(done, total int64)) error
 }
 
 // updates is where updating is at. Like the rest of application it belongs
@@ -65,7 +65,7 @@ func myGoUpdates() updates {
 			if err != nil || u == nil {
 				return nil, err
 			}
-			return &release{Version: u.Version, Notes: u.Notes, install: u.Install}, nil
+			return &release{Version: u.Version, install: u.Install}, nil
 		},
 		relaunch: func() { mygo.App.Relaunch() },
 	}
@@ -198,28 +198,6 @@ func updateError(err error) string {
 	return lang.T("连不上 GitHub，看看网络或系统代理")
 }
 
-// noteLines puts the Markdown release notes in a few lines of plain text:
-// no headings or emphasis, items as bullets, the rest cut.
-func noteLines(md string, max int) []string {
-	var out []string
-	for _, line := range strings.Split(md, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		for _, bullet := range []string{"- ", "* "} {
-			if rest, ok := strings.CutPrefix(line, bullet); ok {
-				line = "· " + rest
-			}
-		}
-		out = append(out, strings.NewReplacer("**", "", "`", "").Replace(line))
-	}
-	if max > 0 && len(out) > max {
-		out = append(out[:max-1], "…")
-	}
-	return out
-}
-
 // appVersion is the version of mygo.json, which go build leaves out.
 func appVersion() string {
 	if v := mygo.App.Version(); v != "" {
@@ -248,7 +226,7 @@ func (a *application) openAbout() {
 func (a *application) aboutPage(t *ui.Theme, k palette) {
 	u := &a.upd
 	section(t, "OpenBar")
-	infoRow(t, lang.F("版本 %s", appVersion()), lang.T("照着 TradingView 做的 K 线图，行情来自 Binance、Bybit、MEXC、Bitget、Hyperliquid、Bitstamp、Gate、Yahoo，以及 Yahoo 不可用时的新浪 / Naver / Cboe 备用源。和 TradingView、Binance、Bybit、MEXC、Bitget、Hyperliquid、Bitstamp、Gate、Yahoo 都没有关系，也不构成任何投资建议"), func() {
+	infoRow(t, lang.F("版本 %s", appVersion()), lang.T("照着 TradingView 做的 K 线图。和 TradingView、各交易所、各数据源都没有关系，也不构成任何投资建议"), func() {
 		ui.Link("GitHub", "https://github.com/One-Piecs/OpenBar")
 	})
 	section(t, "更新")
@@ -271,13 +249,6 @@ func (a *application) aboutPage(t *ui.Theme, k palette) {
 					a.installUpdate()
 				})
 			})
-			if lines := noteLines(u.found.Notes, 8); len(lines) > 0 {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(0, 0, 8, 0)).Children(func() {
-					for _, line := range lines {
-						ui.Text(line).Style(s.FontSize(12), s.TextColor(t.TextMuted))
-					}
-				})
-			}
 		case u.stage == updateDownloading:
 			infoRow(t, lang.F("正在下载 %s", u.found.Version), lang.F("%d%%，装好会自己重新打开", int(u.progress*100)), func() {
 				ui.ProgressBar(u.progress).Style(s.Width(160))

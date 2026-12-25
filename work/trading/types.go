@@ -34,6 +34,10 @@ const (
 	Stock         Market   = "stock"
 )
 
+// SiteEU is Bybit's site for the European Economic Area, bybit.eu: accounts,
+// keys and markets of its own, spot only, priced in USDC, EUR and PLN.
+const SiteEU = "eu"
+
 func (m Market) HasPositions() bool { return m == Perpetual || m == Stock }
 func (m Market) IsPerpetual() bool  { return m == Perpetual }
 func (m Market) IsStock() bool      { return m == Stock }
@@ -45,6 +49,7 @@ type Config struct {
 	Exchange      Exchange
 	Market        Market
 	AccountMode   string
+	Site          string `json:",omitempty"` // Bybit site
 	AuthMode      string // Longbridge: "" / "apikey" or "oauth"
 	Region        string // Longbridge: "" / "global" or "cn"
 	OAuthClientID string `json:"-"` // Longbridge OAuth public client_id
@@ -256,7 +261,19 @@ func DefaultMarket(ex Exchange, market Market) Market {
 	return markets[0]
 }
 
+// Markets are the markets c's account can trade: its exchange's, on the site
+// it is on.
+func (c Config) Markets() []Market {
+	if c.Site == SiteEU {
+		return []Market{Spot}
+	}
+	return SupportedMarkets(c.Exchange)
+}
+
 func (c Config) Validate() error {
+	if c.Site != "" && (c.Exchange != Bybit || c.Site != SiteEU) {
+		return errors.New("Unsupported exchange site")
+	}
 	if c.Exchange == Longbridge {
 		return validateLongbridgeConfig(c)
 	}
@@ -270,7 +287,7 @@ func (c Config) Validate() error {
 	} else if c.AccountMode != "" {
 		return errors.New("Account mode is only applicable to Bitget")
 	}
-	markets := SupportedMarkets(c.Exchange)
+	markets := c.Markets()
 	if len(markets) == 0 {
 		return errors.New("Unsupported exchange")
 	}
@@ -282,6 +299,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if !validMarket {
+		if c.Site == SiteEU {
+			return errors.New("Bybit EU supports spot accounts only")
+		}
 		if c.Exchange == Hyperliquid {
 			return errors.New("Hyperliquid supports perpetual accounts only")
 		}
@@ -404,6 +424,9 @@ func (c *Client) validateSymbol(symbol string) error {
 			return errors.New("Use a Hyperliquid perpetual symbol such as BTCUSDT")
 		}
 	default:
+		if c.cfg.Site == SiteEU && strings.HasSuffix(symbol, "USDT") {
+			return errors.New("Bybit EU has no USDT pairs; use a USDC or EUR pair such as BTCUSDC")
+		}
 		if strings.Contains(symbol, "-") || (c.cfg.Market == Perpetual && !strings.HasSuffix(symbol, "USDT")) {
 			return errors.New("Use a native symbol such as BTCUSDT; perpetuals must settle in USDT")
 		}

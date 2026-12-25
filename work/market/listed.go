@@ -37,6 +37,9 @@ var (
 	kolkata   = zone("Asia/Kolkata", 5.5)
 	london    = zone("Europe/London", 0)
 	bucharest = zone("Europe/Bucharest", 2)
+	dublin    = zone("Europe/Dublin", 0)
+	oslo      = zone("Europe/Oslo", 1)
+	athens    = zone("Europe/Athens", 2)
 	saoPaulo  = zone("America/Sao_Paulo", -3)
 	chicago   = zone("America/Chicago", -6)
 )
@@ -90,6 +93,12 @@ var Indices = []Instrument{
 	tadawulIndex("TASI", ".TASI", "沙特 TASI 指数", "Tadawul All Share Index"),
 	{ID: "BVB:BET", Code: "BET", Name: "布加勒斯特 BET 指数", Alias: "Bucharest BET Index", Pinyin: "bu jia le si te", Ticker: "^BET.RO", Tick: 0.01, Index: true,
 		HoursOnly: true, Loc: bucharest, Opens: hm(10, 0), Closes: hm(18, 0), Delay: 15 * time.Minute, Venue: "布加勒斯特证券交易所", Currency: "RON"},
+	{ID: "XDUB:ISEQ", Code: "ISEQ", Name: "爱尔兰 ISEQ 全股指数", Alias: "ISEQ All Share", Pinyin: "ai er lan", Ticker: "^ISEQ", Tick: 0.01, Index: true,
+		Loc: dublin, Opens: hm(8, 0), Closes: hm(16, 30), Delay: 15 * time.Minute, Venue: "泛欧交易所都柏林", Currency: "EUR"},
+	{ID: "XOSL:OSEBX", Code: "OSEBX", Name: "挪威 OSEBX 指数", Alias: "Oslo Bors Benchmark", Pinyin: "nuo wei", Ticker: "OSEBX.OL", Tick: 0.01, Index: true,
+		Loc: oslo, Opens: hm(9, 0), Closes: hm(16, 20), Delay: 15 * time.Minute, Venue: "泛欧交易所奥斯陆", Currency: "NOK"},
+	{ID: "ATHEX:GD", Code: "GD", Name: "希腊雅典综合指数", Alias: "ATHEX Composite Athens General", Pinyin: "xi la ya dian", Ticker: "GD.AT", Tick: 0.01, Index: true,
+		Loc: athens, Opens: hm(10, 30), Closes: hm(17, 20), Delay: 15 * time.Minute, Venue: "雅典证券交易所", Currency: "EUR"},
 }
 
 // Forex are the currency pairs OpenBar offers, from Yahoo (EURUSD=X): the

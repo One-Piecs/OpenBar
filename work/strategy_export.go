@@ -166,7 +166,7 @@ func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, barCount in
 		{lang.T("K 线序号"), lang.T("权益")},
 	}}
 	for i, v := range res.EquityCurve {
-		equity.Rows = append(equity.Rows, []any{i, v})
+		equity.Rows = append(equity.Rows, []any{res.FirstBar + i, v})
 	}
 
 	return []xlsxSheet{summary, trades, signals, equity}

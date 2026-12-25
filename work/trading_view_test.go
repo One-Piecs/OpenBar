@@ -379,7 +379,7 @@ func TestExchangeTradingKrakenGroupSharesTabButKeepsBothMarkets(t *testing.T) {
 		trading.Kraken:        "https://pro.kraken.com/app/settings/api",
 		trading.KrakenFutures: "https://pro.kraken.com/app/settings/api",
 	} {
-		label, url := apiApplyLink(ex)
+		label, url := apiApplyLink(trading.Config{Exchange: ex})
 		if label == "" || url != want {
 			t.Fatalf("API link for %s: got %q %q, want %q", ex, label, url, want)
 		}
@@ -1022,5 +1022,49 @@ func TestTradePanelNamesGateUnits(t *testing.T) {
 	text := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(text, "基础币 ETH，计价币 GUSD") {
 		t.Fatalf("trade panel units wrong: %s", text)
+	}
+}
+
+// A Bybit account's 站点 (#211): bybit.com to start with; on bybit.eu there is
+// spot alone, whatever was chosen, its own key page and a USDC example, and
+// saved, the account says so. The chart's own trading takes a USDC chart and
+// refuses a USDT one rather than trade another pair.
+func TestBybitEUAccount(t *testing.T) {
+	a, _ := tradingTestApp()
+	a.chooseTradingProfileByTab(trading.Bybit, trading.Perpetual, false)
+	tt := newTester(a, true)
+	if a.trading.Config.Site != "" || !tt.HasText("USDT 永续") {
+		t.Fatalf("a Bybit account begins as %+v", a.trading.Config)
+	}
+	click(t, tt, "欧洲站 bybit.eu")
+	cfg := a.trading.Config
+	if cfg.Site != trading.SiteEU || cfg.Market != trading.Spot || a.trading.Symbol != "BTCUSDC" || tt.HasText("USDT 永续") {
+		t.Fatalf("on bybit.eu: %+v, symbol %s", cfg, a.trading.Symbol)
+	}
+	shot(t, tt, "bybit-eu")
+	if _, url := apiApplyLink(cfg); url != "https://www.bybit.eu/app/user/api-management" {
+		t.Fatalf("its keys are made at %s", url)
+	}
+	click(t, tt, "模拟盘")
+	click(t, tt, "实盘")
+	if a.trading.Config.Site != trading.SiteEU {
+		t.Fatal("changing the environment left bybit.eu")
+	}
+	a.trading.Config.APIKey, a.trading.Config.Secret = "k", "s"
+	a.saveTradingProfile()
+	if len(a.trading.Profiles) != 1 || a.trading.Profiles[0].Site != trading.SiteEU || !strings.Contains(tradingProfileLabel(a.trading.Profiles[0]), "欧洲站") {
+		t.Fatalf("saved %+v", a.trading.Profiles)
+	}
+	saved := a.trading.Profiles[0]
+	for chart, want := range map[string]string{"BYBIT:BTCUSDC": "BTCUSDC", "BTCEUR": "BTCEUR", "BYBIT:BTCUSDT": "", "BTCUSDT": "", "BYBIT:BTCUSDT.P": ""} {
+		if got, err := realChartSymbol(saved, chart); got != want || (err == nil) != (want != "") {
+			t.Errorf("a bybit.eu account on %s: %q %v, want %q", chart, got, err, want)
+		}
+	}
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "国际站 bybit.com")
+	if a.trading.Config.Site != "" || a.trading.Config.APIKey != "" || !tt.HasText("USDT 永续") {
+		t.Fatalf("back on bybit.com: site %q, the European key kept: %v", a.trading.Config.Site, a.trading.Config.APIKey != "")
 	}
 }

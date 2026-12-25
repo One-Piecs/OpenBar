@@ -121,7 +121,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			}
 			a.resumeReplay()
 			a.historyChanged()
-			if a.cell == a.activeCell() {
+			if a.trades() {
 				a.strategySignalHook()
 			}
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
@@ -221,7 +221,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						a.feedPage = nil
 						a.addBars([]market.Bar{bar})
 					}
-					if a.cell == a.activeCell() {
+					if a.trades() {
 						a.strategySignalHook()
 					}
 					liveBars = a.live()
@@ -411,7 +411,7 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 					if disjoint {
 						if isHub && len(live) > 0 {
 							f.requireMarketAnchorAt(sourceEpoch, live[len(live)-1].T)
-							if a.cell == a.activeCell() {
+							if a.trades() {
 								a.resetTradingChartContext()
 							}
 							return

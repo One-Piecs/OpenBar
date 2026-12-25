@@ -597,15 +597,17 @@ func (a *application) navShortcuts() {
 		}
 
 		a.commandShortcuts()
-		// ⌘/Ctrl and a digit show a tab, as in a browser: 1 to 8 that one, 9 the last.
-		for i, k := range keyShowTab.keys {
-			ui.Shortcut(k.Mods, k.Key, func() {
-				if i == len(keyShowTab.keys)-1 {
-					a.showTab(len(a.tabs) - 1)
-				} else {
-					a.showTab(i)
-				}
-			})
+		if a.chartWindow == a.mainWindow() { // the tabs are its
+			// ⌘/Ctrl and a digit show a tab, as in a browser: 1 to 8 that one, 9 the last.
+			for i, k := range keyShowTab.keys {
+				ui.Shortcut(k.Mods, k.Key, func() {
+					if i == len(keyShowTab.keys)-1 {
+						a.showTab(len(a.tabs) - 1)
+					} else {
+						a.showTab(i)
+					}
+				})
+			}
 		}
 		if block[1] {
 			return

@@ -26,7 +26,7 @@ indicator("Live")
 plot(close)
 if barstate.islast
     log.info(str.tostring(close, "#.00"))
-`, bars, 5)
+`, bars, 5, nil)
 	if r.compileErr != nil || r.runErr != nil || len(r.updateDurs) != 5 {
 		t.Fatalf("live updates failed: %+v", r)
 	}
@@ -50,7 +50,7 @@ if barstate.islast and close > %.10f
     runtime.error("live update failed")
 plot(close)
 `, bars[len(bars)-1].C+0.005)
-	r := checkSnippet(src, bars, 5)
+	r := checkSnippet(src, bars, 5, nil)
 	if r.compileErr != nil || r.runErr == nil || len(r.updateDurs) != 1 {
 		t.Fatalf("expected failure on first live update: %+v", r)
 	}
@@ -61,11 +61,11 @@ plot(close)
 
 func TestCheckSnippetOKAndError(t *testing.T) {
 	bars := syntheticBars(100)
-	okRes := checkSnippet("//@version=5\nindicator(\"SMA\", overlay=true)\nplot(ta.sma(close, 14))\n", bars, 0)
+	okRes := checkSnippet("//@version=5\nindicator(\"SMA\", overlay=true)\nplot(ta.sma(close, 14))\n", bars, 0, nil)
 	if okRes.compileErr != nil || okRes.runErr != nil || okRes.plots != 1 {
 		t.Fatalf("expected OK with 1 plot, got: %+v", okRes)
 	}
-	badRes := checkSnippet("//@version=5\nindicator(\"Bad\")\nplot(nonexistent_fn(close))\n", bars, 0)
+	badRes := checkSnippet("//@version=5\nindicator(\"Bad\")\nplot(nonexistent_fn(close))\n", bars, 0, nil)
 	if badRes.compileErr == nil {
 		t.Fatalf("expected compile error, got: %+v", badRes)
 	}

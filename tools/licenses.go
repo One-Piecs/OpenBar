@@ -4,7 +4,7 @@
 // Candle besides its own, in the Windows and the macOS build, with a list of
 // it in README.txt: the Go modules', and those of the projects code was
 // ported from by hand, each a folder of tools/ported with its LICENSE and a
-// SOURCE line, "URL commit", that the ported files' "// Ported from URL"
+// SOURCE line, "URL commit note", that the ported files' "// Ported from URL"
 // names (licenses_test.go checks they agree). Run it from the repository's
 // root after go.mod or tools/ported changes:
 //
@@ -122,11 +122,12 @@ func main() {
 		dir := filepath.Join("tools", "ported", e.Name())
 		src, err := os.ReadFile(filepath.Join(dir, "SOURCE"))
 		check(err)
-		url, commit, _ := strings.Cut(strings.TrimSpace(string(src)), " ")
+		url, rest, _ := strings.Cut(strings.TrimSpace(string(src)), " ")
+		commit, note, _ := strings.Cut(rest, " ")
 		if copyLicenses(dir, dir, filepath.Join("ported", e.Name())) == 0 {
 			check(fmt.Errorf("no license in %s", dir))
 		}
-		fmt.Fprintf(&list, "%-32s %-10s ported/%s/（移植的代码，由 TypeScript 改写为 Go 并有修改）\n", url, commit, e.Name())
+		fmt.Fprintf(&list, "%-32s %-10s ported/%s/（%s）\n", url, commit, e.Name(), note)
 	}
 	check(os.WriteFile(filepath.Join("licenses", "README.txt"), []byte(list.String()), 0o644))
 	fmt.Printf("licenses/: Go, %d modules and %d ported projects\n", len(paths), len(ported))

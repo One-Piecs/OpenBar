@@ -70,7 +70,7 @@ func TestPortedCodeIsLicensed(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".pine") {
 			return err
 		}
 		data, err := os.ReadFile(path)

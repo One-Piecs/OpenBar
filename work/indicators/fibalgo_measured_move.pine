@@ -847,7 +847,7 @@ f_nameOlder(float wdSpan) =>
         los.push(watchMMSide == 1 ? y : y - hp)
         his.push(watchMMSide == 1 ? y + hp : y)
     if live.size() > 0
-        for i = live.size() - 1 to 0
+        for i = live.size() - 1 to 0 by -1
             Projection q = live.get(i)
             if not q.over and not na(q.zone) and f_isOlder(q)
                 float far   = q.dir == 1 ? q.top : q.bot
@@ -1311,7 +1311,7 @@ if barstate.isconfirmed
 
     // Each zone and its band take the same bar's test; the pair joins the record once both end.
     if live.size() > 0
-        for i = live.size() - 1 to 0
+        for i = live.size() - 1 to 0 by -1
             Projection p = live.get(i)
             if not p.over
                 if f_update(p, atr)

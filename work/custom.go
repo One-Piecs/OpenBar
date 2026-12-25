@@ -202,7 +202,7 @@ func (a *application) takeScripts(files map[string]scriptFile, first bool) {
 func (a *application) scriptsChanged() {
 	a.writeStatus()
 	a.searchGen++
-	for _, cl := range a.cells {
+	for _, cl := range a.windowCells() {
 		cl.repaintData()
 		if cl.legendRevision != nil {
 			cl.legendRevision.Set(cl.legendRevision.Peek() + 1)

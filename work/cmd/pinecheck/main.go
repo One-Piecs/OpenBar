@@ -4,6 +4,7 @@
 // Usage:
 //
 //	go run ./cmd/pinecheck script.pine
+//	go run ./cmd/pinecheck -security-bars bars.json script.pine
 //	go run ./cmd/pinecheck -markdown < issue.md
 //	go run ./cmd/pinecheck - < script.pine
 package main
@@ -26,9 +27,15 @@ func main() {
 	barsN := flag.Int("bars", 600, "number of synthetic 1h bars to run on")
 	updates := flag.Int("updates", 0, "number of live price updates after the initial run")
 	markdown := flag.Bool("markdown", false, "extract fenced ```pine / ```pinescript code blocks from input")
+	securityFile := flag.String("security-bars", "", "offline JSON bars by symbol and Pine interval, e.g. {\"BTCUSDT 15\":[{\"T\":0,\"O\":1,\"H\":2,\"L\":1,\"C\":2,\"V\":10}]}")
 	flag.Parse()
 
 	src, err := readInput(flag.Args())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pinecheck: %v\n", err)
+		os.Exit(2)
+	}
+	security, err := readSecurityBars(*securityFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pinecheck: %v\n", err)
 		os.Exit(2)
@@ -51,7 +58,7 @@ func main() {
 		if len(snippets) > 1 {
 			fmt.Printf("### Snippet %d\n\n", i+1)
 		}
-		res := checkSnippet(code, bars, *updates)
+		res := checkSnippet(code, bars, *updates, security)
 		fmt.Print(res.format())
 		if len(snippets) > 1 && i < len(snippets)-1 {
 			fmt.Println()
@@ -82,7 +89,7 @@ type result struct {
 	updateDurs []time.Duration
 }
 
-func checkSnippet(src string, bars []market.Bar, updates int) result {
+func checkSnippet(src string, bars []market.Bar, updates int, security func(string, string) ([]market.Bar, error)) result {
 	t0 := time.Now()
 	s, err := pine.Compile(src)
 	res := result{compileDur: time.Since(t0), bars: len(bars)}
@@ -105,6 +112,7 @@ func checkSnippet(src string, bars []market.Bar, updates int) result {
 		Period:     "60",
 		Loc:        time.UTC,
 		LastClosed: updates <= 0,
+		Security:   security,
 	}
 	if updates > 0 {
 		bars = slices.Clone(bars)

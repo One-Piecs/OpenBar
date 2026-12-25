@@ -21,7 +21,7 @@ plot(str.substring("abcdef", 1, 3) == "bc" ? 1 : 0)
 plot(str.substring("abcdef", -2) == "ef" ? 1 : 0)
 plot(str.repeat("0", 3) == "000" ? 1 : 0)
 plot(str.length(str.repeat("ab", 0)))
-plot(str.length(str.contains(a, "x") ? "" : str.repeat("ab", 1000001)) <= 2000002 ? 1 : 0)
+plot(str.length(str.contains(a, "x") ? "" : str.repeat("ab", 20480)) == 40960 ? 1 : 0)
 `, testBars(5))
 	for i, want := range []float64{1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1} {
 		if got := m.Plots[i][4]; got != want {

@@ -67,6 +67,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **韩股与 VIX** | `KRX:000660`、`CBOE:VIX` | Yahoo Finance | KOSPI 主板晚 20 分钟，Cboe VIX 晚 15 分钟 |
 | **日股与日经 225** | `TSE:7203`、`TSE:130A`、`TVC:NI225` | Yahoo Finance + 东方财富搜索 | 东京证券交易所晚 20 分钟，日经 225 晚 30 分钟；可用中文名（`丰田`）或代码（`7203`）搜索 |
 | **欧股与 UCITS ETF** | `EURONEXT:MC`、`XAMS:ASML`、`XETR:SAP`、`XETR:VWCE`、`LSE:CSPX`、`SIX:NESN`、`MIL:RACE`、`BME:SAN` | Yahoo Finance | 泛欧交易所（巴黎 `EURONEXT:` ↔ `.PA`、阿姆斯特丹 `XAMS:` ↔ `.AS`、布鲁塞尔 `XBRU:` ↔ `.BR`、里斯本 `XLIS:` ↔ `.LS`）、Xetra `XETR:` ↔ `.DE`、伦敦证券交易所 `LSE:` ↔ `.L`、瑞士证券交易所 `SIX:` ↔ `.SW`、意大利证券交易所 `MIL:` ↔ `.MI`、马德里证券交易所 `BME:` ↔ `.MC`；晚 15 分钟，按各自当地时间切日（9:00–17:30，伦敦与里斯本 8:00–16:30），图例标出计价货币（EUR、GBX/GBP/USD、CHF）；可用名称（`nestle`、`vwce`、`雀巢`）或 Yahoo 代码（`SAP.DE`、`CSPX.L`）搜索 |
+| **都柏林、奥斯陆、雅典** | `XDUB:RYA`、`XDUB:ISEQ`、`XOSL:EQNR`、`XOSL:OSEBX`、`ATHEX:ETE`、`ATHEX:GD` | Yahoo Finance | 泛欧交易所都柏林 `XDUB:` ↔ `.IR`（8:00–16:30，EUR）、奥斯陆 `XOSL:` ↔ `.OL`（9:00–16:20，NOK）、雅典证券交易所 `ATHEX:` ↔ `.AT`（10:30–17:20，EUR），都是当地时间，晚 15 分钟；内置 70 只常用股票和 ISEQ 全股、OSEBX、雅典综合三个指数，其他股票按名称或 Yahoo 代码（`RYA.IR`）搜索。OPAP 已更名 Allwyn，代码 `ATHEX:ALWN` |
 | **布加勒斯特证券交易所（BVB）** | `BVB:TLV`、`BVB:SNP`、`BVB:H2O`、`BVB:BET` | Yahoo Finance | Yahoo 有行情的 276 只罗马尼亚股票（另有基金）和 BET 指数，代码 `BVB:` ↔ `.RO`（如 `TLV.RO`、指数 `^BET.RO`）；晚 15 分钟，按布加勒斯特时间 10:00–18:00 切日，计价货币 RON；可用名称（`banca transilvania`、`hidroelectrica`）或 Yahoo 代码（`TLV.RO`）搜索 |
 | **Exness 差价合约** | `EXNESS:XAUUSD`、`EXNESS:EURUSD`、`EXNESS:BTCUSD` | 你自己的 Exness 账户（Exness Trader API 1.0.2） | K 线最小 1 秒（`S1`/`S5`/`S15`），签名 WebSocket 实时 bid 报价；在「交易所 API」里配置账户 |
 | **MetaTrader 5** | `MT5:EURUSD`、`MT5:US30.cash`、`MT5:#AAPL` | 你自己的券商，经同一台 Windows 电脑上的 MT5 终端 | 券商的全部品种，MT5 自己的 K 线和实时 bid 报价；[要运行一个小的桥接程序](#metatrader-5) |
@@ -76,13 +77,14 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 - **Binance 现货**：`data-api.binance.vision` 与 `data-stream.binance.vision`，无需 API Key，币种图标来自 `www.binance.com` / `bin.bnbstatic.com` 并本地缓存。
 - **币安永续、Bybit、MEXC、Yahoo（期货/外汇/美股/韩股/日股/VIX）**：在中国大陆访问需开启系统代理（Windows「设置 › 网络和 Internet › 代理」、macOS「系统设置 › 网络 › 代理」或 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量）。OpenBar 会自动重读系统代理，无需重启。
+- **应用内代理**：「设置 › 网络」可以给 OpenBar 单独设 HTTP、HTTPS 或 SOCKS5 代理（支持用户名密码），确认后马上生效，REST 和 WebSocket 都走它；默认跟随系统。密码存在系统凭据库（Linux 存在设置文件），不进导出和同步。本机地址和通达信行情不走代理。
 - **美股与中文名**：美股代码清单每周从 `www.nasdaqtrader.com` 缓存到本机；其他美股、A 股与港股中文名按需查询 `searchapi.eastmoney.com`（国内直连）；美股图标来自 Financial Modeling Prep 公开 logo 并缓存一次。
 - **A 股自动模式与港股双源机制**：东方财富的 `push2` 报价与 `push2his` K 线独立冷却。东财报错或进入冷却期时，腾讯行情（`web.ifzq.gtimg.cn`、`ifzq.gtimg.cn`、`qt.gtimg.cn`）提供 K 线、实时轮询、报价和品种信息。冷却结束后重新尝试东财。
 - **A 股数据源**：在「设置 › 数据源」的单个下拉框中选择自动、东方财富、腾讯行情或通达信。点击「确认」后应用并保存，所有 A 股图表、实时 K 线与报价一起切换；「取消」保留原选择。手动模式只使用所选源，失败时显示错误。自动模式优先东财、腾讯兜底，可选通达信补充分钟历史。港股始终使用东财与腾讯的自动路由。
 - **A 股复权**：顶栏只有一个复权下拉框，选择后立即生效并保存。东方财富与腾讯的股票日、周、月线支持前复权、后复权和不复权，默认前复权。分钟、小时、指数与通达信显示不复权并禁用下拉框，保留已选复权偏好。报价、涨跌幅与交易价格仍使用不复权行情。切换复权不会换算已有画线。
 - **通达信**：分钟、小时、日、周、月及自定义周期均不复权。自动模式的可选历史补充共用 5 秒总预算，失败时保留已有 HTTP K 线，无 K 线才报错；调用方取消仍返回取消错误。通达信使用裸 TCP，不支持 HTTP 代理，调用间不复用连接。手动通达信默认每 15 秒轮询，HTTP 与自动模式仍为 5 秒；休市间隔乘以 12。仅含港股的自选轮询保持 HTTP 默认间隔。
 - **国内期货**：OpenBar 像天勤 TqSdk 一样，用你自己的免费[快期账号](https://www.shinnytech.com/register-intro/)登录信易科技的行情（「设置 › 数据源」）。`SHFE:au` 跟着主力合约换月（`KQ.m@SHFE.au`），`SHFE:au2606` 是具体合约；郑商所合约写 `SR605` 或 `SR2605` 都行。账号和密码原样存在 `settings.json` 里。
-- **实时 / 延迟角标**：顶栏状态处，按成交即时到达的市场显示绿点「实时」，免费源晚到的市场显示琥珀色「延迟 X 分钟」（CME 10 分钟；Cboe VIX、伦敦、B3、泛欧交易所、Xetra、瑞士、意大利、马德里、布加勒斯特 15 分钟；韩股、日股 20 分钟；日经 225、美元指数 30 分钟），鼠标悬停可看到行情来源与延迟原因。
+- **实时 / 延迟角标**：顶栏状态处，按成交即时到达的市场显示绿点「实时」，免费源晚到的市场显示琥珀色「延迟 X 分钟」（CME 10 分钟；Cboe VIX、伦敦、B3、泛欧交易所、Xetra、瑞士、意大利、马德里、布加勒斯特、雅典 15 分钟；韩股、日股 20 分钟；日经 225、美元指数 30 分钟），鼠标悬停可看到行情来源与延迟原因。
 - **自带 Twelve Data API Key**：在「设置 › 数据源」填上 [Twelve Data](https://twelvedata.com) 的 API Key（掩码输入），点「测试连接」查看套餐与今日已用额度，再勾选「优先用于外汇与延迟市场」。外汇以及晚到的欧股、日股、韩股、巴西股就改从 Twelve Data 的 REST 接口（`/time_series`、`/quote`、`/symbol_search`）取，历史更长，角标变为「实时」。免费套餐含外汇实时行情（每天 800 次额度），其他交易所需要 Twelve Data 付费套餐；不填 Key 时一切照旧。Key 只存在这台电脑的 `settings.json` 里，导出和同步都不会带走，Twelve Data 的 K 线缓存也与 Yahoo 的分开存放。
 - **配置与缓存位置**：
   - 设置、自选、画线、警报与布局：Windows `%APPDATA%\OpenBar\settings.json`，macOS `~/Library/Application Support/OpenBar/settings.json`，Linux `~/.config/OpenBar/settings.json`。
@@ -101,7 +103,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **多品种归一化百分比对比叠加**：在主图上叠加一个或多个来自全部 10 类市场的品种，从当前可见第一根 K 线归一化为百分比涨跌幅；支持实时推送、向左翻页自动回补历史，清空对比后自动恢复原价格坐标。
 - **小窗口不挤**：窗口变窄时顶栏按实际宽度依次收起按钮文字、「实时」字样、撤销重做、期货 ETH/RTH 中未选的那个和品种名后半截，中间始终留出能拖动窗口的空白。
 - **界面整体缩放、CSV 导出与快捷底栏**：支持 <kbd>⌘=</kbd>、<kbd>⌘-</kbd>、<kbd>⌘0</kbd>、「显示」菜单与设置弹窗实时缩放整窗；底栏提供 `1天 5天 1个月 3个月 6个月 YTD 1年 全部` 区间预设、转到日期（<kbd>Alt+G</kbd>）与快捷时区时钟；顶栏支持画线撤销/重做、一键 **2 倍清晰度 PNG 截图**（复制到剪贴板或另存）与一键导出 **OHLCV CSV**。
-- **同花顺风格多日分时图**：日线上双击 K 线所在列（设置里可改为单击）弹出当天分时图，带十字光标、均价线、昨收基准、左右价格/涨跌幅双轴，<kbd>PageUp</kbd>/<kbd>PageDown</kbd> 切日期，滚轮可拼接最多 10 天分时。可见范围高低点默认直接标注在对应 K 线旁。
+- **同花顺风格多日分时图**：日线上右键 K 线所在列，选择「打开当天分时图」（设置里可启用单击），带十字光标、均价线、昨收基准、左右价格/涨跌幅双轴，<kbd>PageUp</kbd>/<kbd>PageDown</kbd> 切日期，滚轮可拼接最多 10 天分时。可见范围高低点默认直接标注在对应 K 线旁。
 
 ### 2. 自选栏、技术扫描器、实时 L2 盘口深度与全局搜索
 - **可调宽自选栏与底部详情卡片**：默认宽度 380px 并支持拖拽拉宽（280–640px），也可切换至图表下方多列铺排或一键隐藏；支持 4 列点击排序（自选/最新价/涨跌/涨跌%）、千分位报价、点选一行按 <kbd>Delete</kbd> 或右键移出自选（悬停不遮挡数字）、22px 大图标、CME/沪深/港股角标与延迟 `D` 标识；A 股/港股中文名两行排布不截断；底部集成可折叠、可调高的标的详情卡片。
@@ -118,18 +120,19 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **艾略特波浪（`EW`）与自动斐波那契（`AutoFib`）**：内置纯 Go 零未来函数波浪内核（`wave-v5-unified-causal`），支持因果自动/线性/对数尺度切换、权威离线交易所日历（`openbar-calendar-v4-authoritative`）、`3M → 1M → 1W → 1D → 4H → 1H` 六周期级联与父浪失效传导、黄金分割标尺、三条条件走势推演、实盘/回放隔离快照、独立缠波结构共振及统一核心的 Pine `wave.*` 扩展，详见 [使用指南](docs/elliott-wave/USER_GUIDE.md) 与 [V1.1 整改验收报告](docs/elliott-wave/remediation/REPORT.html)。
 - **内置指标与策略**：包含 8 个原生 Go 指标（MA、EMA、BOLL、MACD、RSI、KDJ、VOL 与可视范围成交量分布 **VPVR**，标出 POC、70% 价值区 VAH/VAL、涨跌量拆分与价格轴标签）和内置 Pine 脚本（覆盖均线、通道、趋势、震荡、波动、成交量，新增**聪明钱结构 SMC**、**K 线形态识别**、**RSI 背离**、**线性回归通道**含 R² 读数，以及 3 个内置策略）。支持叠加多个同类型指标与模板保存/追加。
 - **缠论（上游 Pine 指标）**：在「指标 → 形态」中添加，显示已确认的笔、中枢及三类买卖点，并提供 Pine 警报条件。原有图表中的「缠论结构」保留各自的参数和分析工作区。
-- **Pine Script v5/v6 与 `strategy()` 回测引擎**：支持从剪贴板导入、在自带高亮编辑器中编写，或将 `.pine` 文件放入本机 `indicators/` 文件夹实现每 1.5 秒热重载。按 <kbd>Alt+B</kbd> 打开**策略回测报告**：无未来函数（下根开盘成交）、O(1) 增量实时 tick 快照、按加仓 ID 独立平仓、双区权益与回撤曲线、点击成交明细跳转对应 K 线，内置双均线交叉策略与超级趋势策略。
+- **Pine Script v5/v6 与 `strategy()` 回测引擎**：支持从剪贴板导入、在自带高亮编辑器中编写，或将 `.pine` 文件放入本机 `indicators/` 文件夹实现每 1.5 秒热重载。按 <kbd>Alt+B</kbd> 打开**策略回测报告**：无未来函数（下根开盘成交）、O(1) 增量实时 tick 快照、按加仓 ID 独立平仓、双区权益与回撤曲线、点击成交明细跳转到对应 K 线并在图上圈出这笔交易，选定的回测区间在报告、参数弹窗和图表标记里一致，内置双均线交叉策略与超级趋势策略。
 
 ### 4. 17 种画线工具、锚定 VWAP、测量尺与对象树
-- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
+- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤与三点的趋势扩展（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
 - **测量尺与对象树**：左栏尺子图标或光标模式下 <kbd>Shift</kbd>+点击/拖拽即刻测量涨跌幅、K 线数、时长与累计成交量；左栏集成「保持绘图模式」「锁定全部画线」与**对象树**（<kbd>Alt+O</kbd> 或右键打开，在一个弹窗里集中控制当前图表的指标、画线顺序/显隐/锁定与警报）。
 
 ### 5. 后台桌面价格警报与 41 种多图布局
-- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签，即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。
+- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签，即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。
 - **41 种多图布局**：支持 2 到 8 图自由网格、拖拽分屏、单图最大化、十字线/时间/品种/周期同步，以及多套命名布局一键保存与覆盖，同品种同周期多窗共享数据不重复请求。
+- **多窗口与多显示器**：右键图表选「在新窗口打开这个图表」，或右键标签选「移到新窗口」，就能拖到另一个显示器；自选列表和技术扫描器也能单独开窗。窗口可以和主窗口联动品种，也能放回主窗口成为标签；重启后窗口和位置都会恢复。下单只在主窗口。
 
 ### 6. K 线回放模拟下单、交易笔记与本机 AI/Agent HTTP 接口
-- **交互式 K 线回放与模拟下单**：点击顶栏「回放」进入蓝线选点预览（未来 K 线半透明淡化），点击任意历史 K 线切入复盘。底部浮动控制条支持「切到此处」、退一步、播放/暂停、步进（<kbd>Shift+→</kbd>）、`0.5x`–`10x` 倍速，以及买入/卖出/平仓模拟下单，图上同步绘制持仓线与成交标记，并可查看权益曲线与成交明细报告。回放期间实时到达的新 K 线静默并入隐藏全量历史且不误触发警报。
+- **交互式 K 线回放与模拟下单**：点击顶栏「回放」进入蓝线选点预览（未来 K 线半透明淡化），点击任意历史 K 线切入复盘。底部浮动控制条支持「切到此处」、退一步（<kbd>Shift+←</kbd>）、播放/暂停、步进（<kbd>Shift+→</kbd>）、`0.5x`–`10x` 倍速，以及买入/卖出/平仓模拟下单，图上同步绘制持仓线与成交标记，并可查看权益曲线与成交明细报告。回放期间实时到达的新 K 线静默并入隐藏全量历史且不误触发警报。
 - **按品种保存的交易笔记**（<kbd>Alt+N</kbd> 或「工具」菜单）：记录带时间戳、当前价格与周期的交易笔记，按品种持久保存。
 - **本机 AI/Agent HTTP JSON 接口**：默认关闭，在「设置 › 数据源」按需开启，仅监听 `127.0.0.1` 本机回环（默认端口 `19836`，拒绝带跨站 `Origin` 与非回环 `Host` 头的请求）。本地脚本或 AI 助手可调用 `GET /api/state`、`GET /api/bars`、`GET /api/export.csv`、`GET /api/snapshot.png`，以及 `POST /api/chart`、`POST /api/alert`、`POST /api/drawing` 和 `GET`/`POST /api/notes`。
 
@@ -156,7 +159,7 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.20.6） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.20.8） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，看图免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -188,12 +191,12 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.6`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.8`）：
 
-- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.6-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.6-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.6-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
-- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.6-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.6-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
-- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 版面 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
+- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.8-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.8-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.8-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.8-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.8-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
+- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### MetaTrader 5
 
@@ -235,14 +238,16 @@ macOS 去掉 `-skip-dmg` 会一并打包 DMG；未配 Apple 开发者证书时�
 |---|---|---|
 | **图表导航** | 拖动图表 / 滚轮 | 平移时间 / 以鼠标所在 K 线为中心缩放全部窗格 |
 | **坐标缩放** | 价格轴滚轮或上下拖 / 双击价格轴 | 手动缩放价格轴 / 恢复自动缩放 |
-| **回最新与分时** | 双击空白处 / 日线上双击 K 线列 | 回到最新 K 线 / 打开当天分时图（分时图内 <kbd>PageUp</kbd>/<kbd>PageDown</kbd> 换日期、滚轮最多连看 10 天） |
+| **窗格最大化** | 双击主图或副图 | 最大化当前窗格；再双击还原原有副图布局，保留缩放与指标设置；「设置 › K线 › 双击图表」可改成重置图表（日线上打开当天分时） |
+| **图表复位** | <kbd>Ctrl+R</kbd>（macOS 为 <kbd>⌘R</kbd>） / 右键「重置图表」 | 回到最新 K 线、恢复默认缩放与各窗格自动价格缩放；快捷键可在设置中修改 |
+| **日线分时** | 日线上右键 K 线列，选择「打开当天分时图」 | 打开当天分时图（分时图内 <kbd>PageUp</kbd>/<kbd>PageDown</kbd> 换日期、滚轮最多连看 10 天）；设置里可启用单击打开 |
 | **周期与日期** | 数字键 <kbd>1</kbd>–<kbd>9</kbd> / <kbd>Alt+G</kbd> | 快速切换 K 线周期，菜单里没有的（如 `6`、`90`、`2D`）回车后加进周期菜单；0 开头、5 位以上或超过 1440 的数字转品种搜索 / 转到指定日期；底栏支持区间预设与时区切换 |
 | **界面缩放** | <kbd>⌘=</kbd> / <kbd>⌘-</kbd> / <kbd>⌘0</kbd> | 放大、缩小、重置整个应用界面缩放（Windows / macOS 均支持，也可在设置里调整） |
 | **搜索与自选** | <kbd>⌘K</kbd> / 点品种名 / 直接打字 | 打开全局品种搜索弹窗；<kbd>Space</kbd>/<kbd>↓</kbd>/<kbd>↑</kbd> 在自选里顺序切标 |
 | **自选栏布局** | 拖自选栏左沿 / 顶栏自选按钮 | 调整自选栏宽度 / 切换右侧、图表下方多列或隐藏；点行左侧彩旗丝带打标并筛选 |
-| **画线与编辑** | 顶栏「画图」/ 双击画线 / <kbd>Esc</kbd> | 展开或收起左栏 / 打开画线设置 / 退出工具与取消选中；支持 <kbd>⌘Z</kbd>/<kbd>⇧⌘Z</kbd>、<kbd>⌘C</kbd>/<kbd>⌘V</kbd>、<kbd>Delete</kbd> |
+| **画线与编辑** | 顶栏「画图」/ 双击画线 / <kbd>Esc</kbd> 或画图时右键 | 展开或收起左栏 / 打开画线设置 / 退出工具与取消选中；支持 <kbd>⌘Z</kbd>/<kbd>⇧⌘Z</kbd>、<kbd>⌘C</kbd>/<kbd>⌘V</kbd>、<kbd>Delete</kbd> |
 | **测量与对象树** | <kbd>Shift</kbd>+点击或拖拽 / <kbd>Alt+O</kbd> | 临时测量涨跌幅、K 线数、时长与成交量 / 打开对象树统一管理指标、画线与警报 |
-| **警报与回放** | <kbd>Alt+A</kbd> / 价格轴悬浮 `⊕` / 顶栏「回放」 | 添加与管理价格警报 / 选点切入 K 线回放与模拟下单（<kbd>Shift+→</kbd> 步进） |
+| **警报与回放** | <kbd>Alt+A</kbd> / 价格轴悬浮 `⊕` / 顶栏「回放」 | 添加与管理价格警报 / 选点切入 K 线回放与模拟下单（<kbd>Shift+→</kbd> 步进、<kbd>Shift+←</kbd> 退一步） |
 | **回测与扫描** | <kbd>Alt+B</kbd> / <kbd>Alt+S</kbd> | 打开策略回测报告（权益、回撤、成交明细）/ 打开自选技术扫描器 |
 | **盘口与笔记** | <kbd>Alt+D</kbd> / <kbd>Alt+N</kbd> | 展开或收起实时 L2 盘口深度（币安与 Bybit，点价设警报）/ 打开按品种保存的交易笔记 |
 | **多图与期货** | 顶栏布局按钮 / 顶栏 `ETH` `RTH` / <kbd>⌘,</kbd> | 切换 1–8 图布局与同步、保存布局 / 切换期货全时段与常规时段 / 打开设置 |
@@ -275,11 +280,11 @@ MA、EMA、BOLL、MACD、RSI 支持换源（开、高、低、收、hl2、hlc3�
 |---|---|
 | 均线 | WMA（9）、HMA（9）、VWMA（20） |
 | 通道 | 肯特纳通道 KC（20, 2, ATR 10）、唐奇安通道 DC（20）、线性回归通道 LinReg（100, 2σ，含 R² 读数） |
-| 趋势 | 一目均衡表（9, 26, 52, 26）、SAR（0.02, 0.02, 0.2）、SuperTrend（10, 3）、波动止损 VStop（20, 2）、DMI（14, 14）、Aroon（14）、Pivots HL 枢轴高低点（10, 10，标价格） |
+| 趋势 | 一目均衡表（9, 26, 52, 26）、SAR（0.02, 0.02, 0.2）、SuperTrend（10, 3）、波动止损 VStop（20, 2）、DMI（14, 14）、Aroon（14）、Pivots HL 枢轴高低点（10, 10，标价格）、自动趋势线 Trendlines（10，连接最近两个同类分形） |
 | 震荡 | StochRSI（3, 3, 14, 14）、CCI（20）、WR（14）、ROC（9）、TRIX（18）、BIAS（6, 12, 24）、RSI 背离（14, 5/5 枢轴，常规与可选隐藏背离） |
 | 波动 | ATR（14，RMA） |
 | 成交量 | VWAP（按交易日重算，可开标准差带）、OBV、MFI（14）、CMF（20） |
-| 形态 | 聪明钱结构 SMC（摆动 5，BOS/CHoCH、FVG、订单块 OB）、K 线形态识别（吞没、锤子/流星、启明星/黄昏星、十字星）、缠论（K 线包含处理、分型、笔（合并后至少隔 4 根）、简化线段、中枢、三类买卖点，7 个警报条件） |
+| 形态 | 聪明钱结构 SMC（内部与大级别 BOS/CHoCH、会失效的订单块 OB、随回补变窄的 FVG、等高等低 EQH/EQL、流动性扫单、前日/前周高低、溢价折价区）、K 线形态识别（吞没、锤子/流星、启明星/黄昏星、十字星）、缠论（K 线包含处理、分型、笔（合并后至少隔 4 根）、简化线段、中枢、三类买卖点，7 个警报条件） |
 | 策略 | 双均线交叉策略（9/21）、超级趋势策略（10, 3） |
 
 VWAP、`timeframe.change("D")` 等按交易日计算的规则：加密货币按 UTC 0 点切日（与 TradingView 一致），美股/A 股/港股按开盘时间，CME 期货按纽约 18:00。
@@ -291,7 +296,7 @@ VWAP、`timeframe.change("D")` 等按交易日计算的规则：加密货币按 
 指标文件夹位于设置旁（Windows `%APPDATA%\OpenBar\indicators`，macOS `~/Library/Application Support/OpenBar/indicators`，Linux `~/.config/OpenBar/indicators`），一个 `.pine` 文件即一个独立指标或策略：
 
 - **热加载与 AI 友好**：OpenBar 每 1.5 秒监听一次指标文件夹，新增或修改 `.pine` 自动生效并带语法检查；目录内附带 `README.md` 与 `_status.json`，方便让 Coding Agent 直接生成并校验自定义指标与策略。
-- **已支持语法**：`indicator` / `study`、`strategy()`（`strategy.entry`、`strategy.close`、`strategy.close_all`、`strategy.exit`、`strategy.cancel`、`strategy.cancel_all`、仓位/手续费/滑点/按加仓 ID 独立平仓及 `strategy.*` 绩效变量）、`input.*`、`var`、`:=`、`if` / `for` / `while` / `switch`、自定义函数、自定义类型（`type`）与方法（`method`）、`enum` 与 `input.enum`、`x[n]`、`ta.*`、`math.*`、`color.*`、`plot`、`hline`、`fill`、`bgcolor`、`plotshape`、`plotchar`、`plotarrow`、数组（`array.*`，含字符串数组、`str.split`、`array.join`）、`map.*`、`matrix.*`、`label`、`line`、`box`（`new`、`delete`、`copy`、`get_*`、`set_*`、延伸、箭头、对齐、`max_*_count`）、`linefill`、`chart.point`，以及任意周期、跨品种的 `request.security`（`BINANCE:ETHUSDT`、`TVC:DXY`、`US:SPY`…，后台拉取并按 K 线收盘时间对齐，历史不重绘；支持 lookahead、gaps、多值元组与平均 K 线）。脚本可从剪贴板或 raw URL / GitHub Gist 链接导入，编辑器里一键复制代码分享。
+- **已支持语法**：`indicator` / `study`、`strategy()`（`strategy.entry`、`strategy.close`、`strategy.close_all`、`strategy.exit`、`strategy.cancel`、`strategy.cancel_all`、仓位/手续费/滑点/按加仓 ID 独立平仓及 `strategy.*` 绩效变量）、`input.*`、`var`、`:=`、`if` / `for` / `while` / `switch`、自定义函数、自定义类型（`type`）与方法（`method`）、`enum` 与 `input.enum`、`x[n]`、`ta.*`、`math.*`、`color.*`、`plot`、`hline`、`fill`、`bgcolor`、`plotshape`、`plotchar`、`plotarrow`、数组（`array.*`，含字符串数组、`array.join`）、全部 `str.*` 函数、`map.*`、`matrix.*`、`label`、`line`、`box`（`new`、`delete`、`copy`、`get_*`、`set_*`、延伸、箭头、对齐、`max_*_count`）、`linefill`、`chart.point`，以及任意周期、跨品种的 `request.security`（`BINANCE:ETHUSDT`、`TVC:DXY`、`US:SPY`…，后台拉取并按 K 线收盘时间对齐，历史不重绘；支持 lookahead、gaps、多值元组与平均 K 线）。脚本可从剪贴板或 raw URL / GitHub Gist 链接导入，编辑器里一键复制代码分享。
 - **暂不支持**：`import` / 库。由编译器生成的完整清单见 [docs/pine-compatibility.md](docs/pine-compatibility.md)。
 
 ---
@@ -317,7 +322,7 @@ EMA、RSI、MACD 均为递推计算，开头几十根受起点影响，往左多
 <details>
 <summary><b>K 线一直加载不出来怎么办？</b></summary>
 
-先确认浏览器能访问 `https://data-api.binance.vision/api/v3/ping`。若访问受限，请开启代理软件的「系统代理」后重试；OpenBar 会自动重读系统代理（Windows 每次连接都读，macOS 最多隔 3 秒），无需重启。当前不支持 PAC 脚本；SOCKS 代理仅 macOS 支持。A 股与港股国内直连且自带腾讯兜底。
+先确认浏览器能访问 `https://data-api.binance.vision/api/v3/ping`。若访问受限，请开启代理软件的「系统代理」后重试；OpenBar 会自动重读系统代理（Windows 每次连接都读，macOS 最多隔 3 秒），无需重启。也可以在「设置 › 网络」里直接填代理（三个平台都支持 SOCKS5）并测试连接。不支持 PAC 脚本；跟随系统时，SOCKS 代理仅 macOS 支持。A 股与港股国内直连且自带腾讯兜底。
 
 </details>
 
@@ -345,7 +350,7 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 <details>
 <summary><b>交易日分隔线与「一天的起点」怎么设置？</b></summary>
 
-在「设置 › 版面 › 交易日分隔线」可开关并调整颜色、线型与线宽。期货（纽约 18:00）、美股（纽约 9:30）、外汇（伦敦 0:00）按各自交易时段画线；OANDA 和 biquote 的贵金属、指数 CFD、美油和天然气（以及 OANDA 的铜）按纽约 18:00 的交易时段画线（冬令时即东八区早上 7 点），布伦特原油（UKOIL、BCOUSD）和 biquote 的 LME 工业金属（铜、铝、锌、铅、镍）按伦敦 01:00 开盘画线（冬令时即东八区 09:00），货币对按各自日线开盘切日（OANDA 伦敦 0:00、biquote UTC 0:00）；加密货币可在「设置 › 坐标 › 一天的起点」选择按图表时区 0 点或 UTC 0 点切日。
+在「设置 › 图表 › 交易日分隔线」可开关并调整颜色、线型与线宽。期货（纽约 18:00）、美股（纽约 9:30）、外汇（伦敦 0:00）按各自交易时段画线；OANDA 和 biquote 的贵金属、指数 CFD、美油和天然气（以及 OANDA 的铜）按纽约 18:00 的交易时段画线（冬令时即东八区早上 7 点），布伦特原油（UKOIL、BCOUSD）和 biquote 的 LME 工业金属（铜、铝、锌、铅、镍）按伦敦 01:00 开盘画线（冬令时即东八区 09:00），货币对按各自日线开盘切日（OANDA 伦敦 0:00、biquote UTC 0:00）；加密货币可在「设置 › 坐标 › 一天的起点」选择按图表时区 0 点或 UTC 0 点切日。
 
 </details>
 
@@ -397,9 +402,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.6 --file-version 0.20.6 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.8 --file-version 0.20.8 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.6 --file-version 0.20.6 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.8 --file-version 0.20.8 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：

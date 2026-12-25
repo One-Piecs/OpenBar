@@ -136,6 +136,7 @@ func TestTwelveSymbol(t *testing.T) {
 		"FX:EURUSD": {"EUR/USD", ""}, "FX:USDJPY": {"USD/JPY", ""},
 		"XETR:SAP": {"SAP", "XETR"}, "EURONEXT:MC": {"MC", "XPAR"}, "LSE:BT-A": {"BT.A", "XLON"}, "SIX:NESN": {"NESN", "XSWX"},
 		"MIL:RACE": {"RACE", "XMIL"}, "BME:SAN": {"SAN", "XMAD"}, "XAMS:ASML": {"ASML", "XAMS"}, "BVB:TLV": {"TLV", "XBSE"},
+		"XDUB:RYA": {"RYA", "XDUB"}, "XOSL:EQNR": {"EQNR", "XOSL"}, "ATHEX:ETE": {"ETE", "ASEX"},
 		"TSE:7203": {"7203", "XJPX"}, "KRX:000660": {"000660", "XKRX"}, "BMFBOVESPA:PETR4": {"PETR4", "BVMF"},
 	} {
 		if sym, mic, ok := TwelveSymbol(id); !ok || sym != want[0] || mic != want[1] {

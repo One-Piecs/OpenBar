@@ -18,7 +18,11 @@ func ProfileID(c Config) string {
 	if c.Exchange == Longbridge {
 		mode = c.LongbridgeAuthMode() + "-" + c.Region
 	}
-	return fmt.Sprintf("legacy-%s-%s-%s-%t", c.Exchange, c.Market, mode, c.Demo)
+	id := fmt.Sprintf("legacy-%s-%s-%s-%t", c.Exchange, c.Market, mode, c.Demo)
+	if c.Site != "" {
+		id += "-" + c.Site
+	}
+	return id
 }
 
 func NewProfileID() (string, error) {

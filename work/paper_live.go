@@ -259,9 +259,9 @@ func (a *application) resetPaper() {
 func (a *application) paperBar(t *ui.Theme, k palette) {
 	tradeCellRegion(a, func() paperBarState {
 		acct, f := &a.set.Paper.Acct, &a.paper
-		return paperBarState{a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking, acct.holding(), acct.Leverage, a.orderSize(), f.kind, len(acct.Orders), f.err, a.symbol}
+		return paperBarState{a.set.Paper.On && a.trades() && !a.replay.active && !a.replay.picking, acct.holding(), acct.Leverage, a.orderSize(), f.kind, len(acct.Orders), f.err, a.symbol}
 	}, func() {
-		if a.set.Paper.On && a.cell == a.activeCell() && !a.replay.active && !a.replay.picking {
+		if a.set.Paper.On && a.trades() && !a.replay.active && !a.replay.picking {
 			owner := a.cell
 			ui.DynamicOn(func() bool { return owner.chartEl.Size().Get().Width-axisW < 820 }, func(compact bool) {
 				a.on(owner, func() { a.buildPaperBar(t, k, compact) })

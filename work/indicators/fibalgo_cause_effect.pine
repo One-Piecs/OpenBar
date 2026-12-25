@@ -318,7 +318,7 @@ bool bandFailed  = false
 
 // ---------------------------------------------------------------- end live bands (closed bars only)
 if barstate.isconfirmed and live.size() > 0
-    for i = live.size() - 1 to 0
+    for i = live.size() - 1 to 0 by -1
         CauseCount rec = live.get(i)
         bool reached = rec.dir == 1 ? high >= rec.bandNear : low <= rec.bandNear
         bool failed  = rec.dir == 1 ? close < rec.mid : close > rec.mid
@@ -342,7 +342,7 @@ if barstate.isconfirmed and live.size() > 0
 // The mirror of each count: the same distances on the other side of the exit close, the same
 // touch-versus-close rule and the same expiry. It is the record's reference on this chart.
 if barstate.isconfirmed and mLive.size() > 0
-    for i = mLive.size() - 1 to 0
+    for i = mLive.size() - 1 to 0 by -1
         CauseCount rec = mLive.get(i)
         bool mHit  = rec.dir == 1 ? low <= rec.mirrorTarget : high >= rec.mirrorTarget
         bool mBack = rec.dir == 1 ? close > rec.mirrorFail : close < rec.mirrorFail
@@ -377,7 +377,7 @@ if barstate.isconfirmed and not na(atr) and not na(atrPrev)
             array<float> cs = array.new<float>()
             array<float> hs = array.new<float>()
             array<float> ls = array.new<float>()
-            for i = nPrior to 1
+            for i = nPrior to 1 by -1
                 cs.push(close[i])
                 hs.push(useHL ? high[i] : close[i])
                 ls.push(useHL ? low[i] : close[i])

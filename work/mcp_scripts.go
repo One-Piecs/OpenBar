@@ -321,7 +321,7 @@ func (a *application) scriptLock(key string, strategy bool) string {
 		}
 	}
 	for _, al := range a.set.Alerts {
-		if al.Active && al.IndKind == key && al.Webhook != "" {
+		if al.Active && al.Webhook != "" && slices.ContainsFunc(al.parts(), func(p alertPart) bool { return p.IndKind == key }) {
 			return fmt.Sprintf("An active alert on %s sends its signals to a webhook.", al.Symbol)
 		}
 	}

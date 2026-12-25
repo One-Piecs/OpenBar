@@ -9,9 +9,9 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.6`（`fc078f0`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.8`（`88b7310`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.4.202612222058](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.4.202612222058)（`ccf118f`） |
+| 上一版 Fork | [v0.20.6.202612250139](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.6.202612250139)（`33bbb7e2`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
 | 最后校准日期 | 2026-12-24 |
 
@@ -42,7 +42,7 @@ A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权
 
 脚本内文案为中文，英文翻译集中在 `work/lang/en_fibalgo.go`（约 470 条），通过 `kindDisplayName` 与 `fibalgoLabelText`/`fibalgoBoxText` 仅对 FibAlgo 指标做 `lang.T` 本地化，其他内置指标的标签路径保持原样。翻译由 `tools/fibalgo/translate.py` 配合 `tools/fibalgo/zh_CN.json` 对 Pine 字符串字面量可重复应用，便于后续同步上游 FibAlgo 更新。
 
-为运行该套件，Pine 兼容层新增 `str.startswith`/`str.endswith`/`str.substring`/`str.repeat`/`str.replace_all` 与 `time()`/`time_close()` 的 `bars_back` 参数、`chart.is_standard`（`work/pine/compat_builtins.go`），并修正三处引擎语义（均有回归测试）：数值 `for` 循环默认步长为 +1，`end < start` 的空区间不再自动反向执行（`work/pine/compile.go`，`TestForLoopEmptyRangeAndExplicitStep`）；`time(timeframe, ..., timezone)` 的时区参数真正生效，`D/W/M` 分桶按显式时区对齐（`work/pine/builtins.go` 的 `periodOfIn`）；`"0000-0000"` 会话按 TradingView 全天会话处理。时区解析增加 `sync.Map` 缓存（`work/pine/timeformat.go`），消除 killzones 每次更新重复 `LoadLocation("America/New_York")` 的系统调用（该指标冷更新约 172ms 降至约 5ms）。`pine.Env` 新增 `ChartTransformed`（`work/pine/run.go`），由 `work/scripts.go` 按图表是否为 Heikin Ashi/砖形注入，供 `chart.is_standard` 使用。指标全量性能测试预算改为随指标数量线性增长（`work/indicator_test.go`），避免新增脚本导致固定阈值误报。
+为运行该套件，字符串函数采用上游 v0.20.8 的实现，保留 Fork 的 `str.substring` 负偏移兼容。Fork 兼容层提供 `time()`/`time_close()` 的 `bars_back` 参数、`chart.is_standard`（`work/pine/compat_builtins.go`），并修正三处引擎语义（均有回归测试）：数值 `for` 循环默认步长为 +1，`end < start` 的空区间不再自动反向执行，SMC 和 FibAlgo 的反向循环显式使用 `by -1`（`work/pine/compile.go`，`TestForLoopEmptyRangeAndExplicitStep`）；`time(timeframe, ..., timezone)` 的时区参数真正生效，`D/W/M` 分桶按显式时区对齐（`work/pine/builtins.go` 的 `periodOfIn`）；`"0000-0000"` 会话按 TradingView 全天会话处理。时区解析增加 `sync.Map` 缓存（`work/pine/timeformat.go`），消除 killzones 每次更新重复 `LoadLocation("America/New_York")` 的系统调用（该指标冷更新约 172ms 降至约 5ms）。`pine.Env` 新增 `ChartTransformed`（`work/pine/run.go`），由 `work/scripts.go` 按图表是否为 Heikin Ashi/砖形注入，供 `chart.is_standard` 使用。指标全量性能测试预算改为随指标数量线性增长（`work/indicator_test.go`），避免新增脚本导致固定阈值误报。
 
 ---
 
@@ -51,7 +51,7 @@ A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.6
+upstream_version=v0.20.8
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
@@ -186,7 +186,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 
 | 文件 | 归属功能域 | 改动摘要 |
 | :--- | :--- | :--- |
-| `work/alerts.go` | Hub/行情与告警 | 自动包含当前活跃图表标的。即时刷新告警方向、频率，并在切换策略条件时保留自定义消息 |
+| `work/alerts.go` | Hub/行情与告警 | 自动包含当前活跃图表标的。即时刷新告警方向、频率，并在切换策略条件时保留自定义消息。多条件警报的每个指标使用独立序列，Wave 脚本仍注入 Full 环境 |
 | `work/indicators/strat_ma_cross.pine` | 双均线交叉告警 | 保留金叉、死叉条件的顺序与收盘确认 |
 | `work/orderbook.go`、`work/market/depth.go`、`work/settings.go`、`work/tabs.go` | 长桥股票盘口 | 复用盘口绘制和累计量计算，保存上下分栏比例，与当前图表及图表标签切换同步 |
 | `work/app.go` | Hub + 资讯 + 缠论 | Hub 配置同步、数据源路由优先、关闭清理、`news` 状态、实时扩展行情同步、图元联动 |
@@ -194,7 +194,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/cell.go` | 缠论 | 图表单元状态（`chanShort`、`chanShowPlan`、`chanForecastPick`/`Gen`） |
 | `work/charttypes.go` | Hub/夜盘 | `heikinAshiBars`、`renkoBars` 保留 `Session` 字段 |
 | `work/dayopen.go` | Hub/基准 | `change` 增加 `q.Open > 0 && q.Last > 0` 有效判断 |
-| `work/draw.go` | Hub/夜盘 | 启用显式 `Session` 分段时调用 `drawSessionBands` |
+| `work/draw.go` | Hub/夜盘 | 启用显式 `Session` 分段时调用 `drawSessionBands`。上游副图最大化时跳过主图绘制，保留权威与临时行情的分离及动态高低点标签 |
 | `work/extended.go` | Hub/夜盘 | 新增 `SessionOvernight` 夜盘颜色/文案，扩展时段优先走 `feedOf` |
 | `work/indicator.go` | 缠论 | 注册 Fork 指标 `chan_pine`，`series` 按需挂载结构、预判、计划及校准缓存 |
 | `work/lang/en.go` | 双语 | 全量新增功能的英文翻译词条 |
@@ -211,7 +211,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域及行情、资讯页签，接入独立个股详情内容 |
 | `work/wave/calendar.go` | Hub/夜盘 + 波浪 | 美股 23/5（`2026-12-06` 起 `20:00–21:00 ET` 休市、`21:00–04:00 ET` 夜盘）日历收盘与未来时段适配 |
 | `work/scripts.go`、`work/script_draw.go`、`work/indicator_view.go`、`work/alerts.go`、`work/strategy_view.go`、`work/workspace.go`、`work/objtree.go`、`work/hidden_pane.go`、`work/ma_system_translation.go` | FibAlgo 套件 | `shippedScripts` 追加 8 个 FibAlgo 条目与 `ChartTransformed` 注入；显示名/图元文本经 `kindDisplayName` 与 `fibalgo*Text` 路由（仅 `fibalgo_` 前缀生效，其他指标原样返回）。合并上游相邻改动时保留这些小钩子 |
-| `work/pine/compile.go`、`work/pine/builtins.go`、`work/pine/run.go`、`work/pine/timeformat.go` | FibAlgo + Pine 兼容 | `for` 循环步长语义、`time()` 时区与 `periodOfIn` 分桶、`Env.ChartTransformed`、时区 `sync.Map` 缓存；新增内置函数集中在独立文件 `work/pine/compat_builtins.go` |
+| `work/pine/compile.go`、`work/pine/builtins.go`、`work/pine/run.go`、`work/pine/timeformat.go` | FibAlgo + Pine 兼容 | `for` 循环步长语义、`time()` 时区与 `periodOfIn` 分桶、`Env.ChartTransformed`、时区 `sync.Map` 缓存；`bars_back` 和 `chart.is_standard` 集中在 `work/pine/compat_builtins.go`，字符串函数使用上游注册并保留负下标兼容 |
 
 ### C. 可随上游修复收敛的局部补丁与配套测试
 

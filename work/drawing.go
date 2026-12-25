@@ -39,6 +39,7 @@ type drawing struct {
 	Account float64 `json:",omitempty"`
 	Risk    float64 `json:",omitempty"`
 	RiskAmt bool    `json:",omitzero"`
+	Points  bool    `json:",omitzero"` // position labels end in points from the entry, not money gain
 
 	// How it looks, as its settings dialog sets it (drawing_style.go); a
 	// zero is the kind's default.
@@ -61,10 +62,10 @@ type drawing struct {
 	TextH     int      `json:",omitzero"` // textLeft…
 	TextV     int      `json:",omitzero"` // textAbove…
 
-	// A Fibonacci retracement's levels, nil for those before they could be
-	// set; their colors or its own; reversed; the levels' text (0 the
-	// values, 1 percent, 2 none) and which side it is on (0 left, 1 right);
-	// the line between its points.
+	// A Fibonacci retracement's or extension's levels, nil for those before
+	// they could be set; their colors or its own; reversed; the levels' text
+	// (0 the values, 1 percent, 2 none) and which side it is on (0 left, 1
+	// right); the line between its points.
 	Levels    []fibLevel `json:",omitzero"`
 	OneColor  bool       `json:",omitzero"`
 	Reverse   bool       `json:",omitzero"`
@@ -115,6 +116,7 @@ var drawTools = []drawTool{
 	{"curve", "曲线", 3, svg("<path d='M2.5 12Q8 2 13.5 12'/>")},
 	{"double_curve", "双曲线", 4, svg("<path d='M2 12C5 2 11 14 14 4'/>")},
 	{"fib", "斐波那契回撤", 2, svg("<path d='M2 3h12M2 6h12M2 8.5h12M2 13h12'/>")},
+	{"fib_ext", "斐波那契趋势扩展", 3, svg("<path d='M2 13.5 5 8l2.5 3.5' stroke-dasharray='1.4 1.6'/><path d='M7.5 11.5H14M7.5 8.5H14M7.5 5.5H14M7.5 2.5H14'/>")},
 	{"fib_channel", "斐波那契通道", 3, svg("<path d='M2 7.5 7.5 2M2 11 11 2M2 14.5 14.5 2M5.5 14.5 14.5 5.5'/>")},
 	{"gann_box", "江恩箱", 2, svg("<rect x='2.5' y='2.5' width='11' height='11'/><path d='M2.5 13.5 13.5 2.5M2.5 2.5l11 11M8 2.5v11M2.5 8h11' stroke-width='.8'/>")},
 	{"avwap", "锚定 VWAP", 1, svg("<circle cx='3' cy='11.5' r='1.7' fill='currentColor'/><path d='M4.5 10.6C7 9.6 10 8 14 5.5'/><path d='M5 8.2C7.8 6.8 10.8 5 14 2.5' stroke-dasharray='1.6 1.8' stroke-width='1.1'/><path d='M5 13C7.8 12.2 10.8 10.8 14 8.6' stroke-dasharray='1.6 1.8' stroke-width='1.1'/>")},
@@ -163,13 +165,17 @@ func findTool(tools []drawTool, kind string) (drawTool, bool) {
 }
 
 // fibPrice is the price of the level v of retracement d: 0 at its second
-// point, 1 at its first, or the other way reversed.
+// point, 1 at its first, or the other way reversed. An extension's 0 is its
+// third point, and its 1 the move from its first to its second on from there.
 func fibPrice(d *drawing, v float64) float64 {
-	p0, p1 := d.Pts[0].P, d.Pts[1].P
-	if d.Reverse {
-		p0, p1 = p1, p0
+	one, zero := d.Pts[0].P, d.Pts[1].P
+	if d.Kind == "fib_ext" {
+		one, zero = d.Pts[2].P+(d.Pts[1].P-d.Pts[0].P), d.Pts[2].P
 	}
-	return p1 + (p0-p1)*v
+	if d.Reverse {
+		one, zero = zero, one
+	}
+	return zero + (one-zero)*v
 }
 
 // spanX is how far across a box or a retracement from x0 to x1 runs: to
@@ -420,11 +426,15 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		_, ys := m.xy(d.Pts[2])
 		x3, _ := m.xy(d.Pts[3])
 		return inside(x0, y1, x3, ys)
-	case "fib":
-		if fibTrendOn(d) && near(x0, y0, x1, y1) {
-			return true
+	case "fib", "fib_ext":
+		for _, pt := range d.Pts[1:] {
+			x1, y1 = m.xy(pt)
+			if fibTrendOn(d) && near(x0, y0, x1, y1) {
+				return true
+			}
+			x0, y0 = x1, y1
 		}
-		l, r := spanX(d, 0, m.w, x0, x1)
+		l, r := fibSpan(m, d, 0, m.w)
 		if x < l-hitTolerance || x > r+hitTolerance {
 			return false
 		}
@@ -499,8 +509,21 @@ const handleRadius = 5
 
 // grip is a handle that moves a drawing's points: it sets the time of
 // Pts[T] and the price of Pts[P], -1 for neither, and stands midway between
-// the first two points along the axis it leaves.
+// the first two points along the axis it leaves. A position's mid-line grip
+// has both T and P at gripMid: it moves only the entry line's price, the
+// box's edges and the take-profit and stop-loss kept where they are.
 type grip struct{ T, P int }
+
+const (
+	gripMid = -2
+	// entryReach is how near, in DIPs, the pointer must be to a position's
+	// entry line for its mid-line grip to show.
+	entryReach = 5
+)
+
+// positionGrips are a position's: its entry, take-profit, stop-loss and
+// right edge, and the grip midway along its entry line.
+var positionGrips = []grip{{0, 0}, {1, 1}, {2, 2}, {3, 3}, {gripMid, gripMid}}
 
 // rectGrips are a rectangle's, as TradingView's: its corners, and its
 // edges' middles, which move one edge.
@@ -527,6 +550,8 @@ func grips(d *drawing) []grip {
 		return rectGrips
 	case "brush":
 		return brushGrips(d)
+	case "long", "short":
+		return positionGrips
 	}
 	return pointGrips(len(d.Pts))
 }
@@ -541,6 +566,10 @@ func (g grip) xy(m mapper, d *drawing) (float32, float32) {
 		}
 	}
 	x0, y0 := m.xy(d.Pts[0])
+	if g.T == gripMid && g.P == gripMid { // the middle of a position's entry line
+		x1, _ := m.xy(d.Pts[3])
+		return (x0 + x1) / 2, y0
+	}
 	x, y := x0, y0
 	if g.T >= 0 {
 		x = m.x(d.Pts[g.T].T)
@@ -557,12 +586,46 @@ func (g grip) xy(m mapper, d *drawing) (float32, float32) {
 
 // set moves what g holds of d to pt.
 func (g grip) set(d *drawing, pt point) {
+	if g.T == gripMid && g.P == gripMid {
+		// The entry line moves inside the box; the take-profit, the
+		// stop-loss and the edges keep their places.
+		lo, hi := d.Pts[1].P, d.Pts[2].P
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.Pts[0].P = min(max(pt.P, lo), hi)
+		return
+	}
+	if isPosition(d.Kind) {
+		// Each grip moves on one axis only: the entry line's two ends
+		// (0 and 3) change the box's width in time, while the take-profit
+		// and stop-loss (1 and 2) move up and down in price. The entry's
+		// height is controlled solely by the mid-line grip above.
+		switch g.T {
+		case 0, 3:
+			d.Pts[g.T].T = pt.T
+		case 1, 2:
+			d.Pts[g.T].P = pt.P
+		}
+		return
+	}
 	if g.T >= 0 {
 		d.Pts[g.T].T = pt.T
 	}
 	if g.P >= 0 {
 		d.Pts[g.P].P = pt.P
 	}
+}
+
+// onEntryLine reports whether x, y lies on d's entry line: within the box
+// across and near the line's price up and down.
+func onEntryLine(m mapper, d *drawing, x, y float32) bool {
+	if !isPosition(d.Kind) {
+		return false
+	}
+	x0, y0 := m.xy(d.Pts[0])
+	x1, _ := m.xy(d.Pts[3])
+	return x >= min(x0, x1) && x <= max(x0, x1) && math.Abs(float64(y-y0)) <= entryReach
 }
 
 // gripAt is d's grip nearest x, y within reach, -1 for none: a locked
@@ -576,11 +639,22 @@ func (a *application) gripAt(m mapper, d *drawing, x, y float32) int {
 			return -1
 		}
 	}
+	gs := grips(d)
 	at, best := -1, float64(handleRadius+3)
-	for i, g := range grips(d) {
+	for i, g := range gs {
+		if g.T == gripMid {
+			continue
+		}
 		gx, gy := g.xy(m, d)
 		if r := math.Hypot(float64(x-gx), float64(y-gy)); r <= best {
 			at, best = i, r
+		}
+	}
+	if at < 0 && onEntryLine(m, d, x, y) { // a position's mid-line grip shows on its entry line only
+		for i, g := range gs {
+			if g.T == gripMid {
+				return i
+			}
 		}
 	}
 	return at
@@ -641,7 +715,7 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 	if d := a.creating; d != nil {
 		a.drawOne(p, plot, m, k, d)
 		if d.Kind != "brush" {
-			a.drawGrips(p, plot, m, k, d, pointGrips(len(d.Pts)), -1)
+			a.drawGrips(p, plot, m, k, d, pointGrips(len(d.Pts)), -1, false)
 		}
 		return false
 	}
@@ -655,10 +729,12 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 	}
 	sel := a.selected()
 	if sel != nil && sel != hov && !a.drawingLocked(sel) && a.visible(sel) {
-		a.drawGrips(p, plot, m, k, sel, grips(sel), -1)
+		a.drawGrips(p, plot, m, k, sel, grips(sel), -1, false)
 	}
 	if hov != nil && !a.drawingLocked(hov) { // a locked drawing shows no grips
-		a.drawGrips(p, plot, m, k, hov, grips(hov), lit)
+		// The entry-line grip appears only while the pointer is on that line.
+		midOn := over && onEntryLine(m, hov, hx, hy)
+		a.drawGrips(p, plot, m, k, hov, grips(hov), lit, midOn)
 	}
 	return lit >= 0 && over && hx <= plot.W && hy < plot.H
 }
@@ -677,8 +753,9 @@ func (a *application) drawBehind(p *ui.Painter, plot ui.Rect, m mapper, k palett
 	}
 }
 
-// drawGrips draws gs of d, the grip lit filled.
-func (a *application) drawGrips(p *ui.Painter, plot ui.Rect, m mapper, k palette, d *drawing, gs []grip, lit int) {
+// drawGrips draws gs of d, the grip lit filled. midOn shows the entry-line
+// grip, which otherwise stays hidden until the pointer hovers that line.
+func (a *application) drawGrips(p *ui.Painter, plot ui.Rect, m mapper, k palette, d *drawing, gs []grip, lit int, midOn bool) {
 	if d.Kind == "avwap" {
 		if _, _, ok := avwapAnchorXY(m, d); !ok {
 			return
@@ -686,15 +763,33 @@ func (a *application) drawGrips(p *ui.Painter, plot ui.Rect, m mapper, k palette
 	}
 	col := drawColor(d, k)
 	for i, g := range gs {
+		if g.T == gripMid && !midOn && i != lit {
+			continue
+		}
 		x, y := g.xy(m, d)
+		fill := k.bg
+		if i == lit {
+			fill = col
+		}
+		if g.T == gripMid {
+			// A pill on the entry line: drag it up or down to move the entry.
+			cx, cy := plot.X+x, plot.Y+y
+			r := ui.Rect{X: cx - positionMidW, Y: cy - positionMidH, W: 2 * positionMidW, H: 2 * positionMidH}
+			p.Fill(r, fill, positionMidH)
+			p.Border(r, col, 1.5, positionMidH)
+			ink := col
+			if i == lit {
+				ink = k.bg
+			}
+			var path ui.Path
+			p.FillPath(path.MoveTo(cx-3.5, cy-1.5).LineTo(cx+3.5, cy-1.5).LineTo(cx, cy-5).Close(), ink)
+			p.FillPath(path.MoveTo(cx-3.5, cy+1.5).LineTo(cx+3.5, cy+1.5).LineTo(cx, cy+5).Close(), ink)
+			continue
+		}
 		c := ui.Rect{X: plot.X + x - handleRadius, Y: plot.Y + y - handleRadius, W: 2 * handleRadius, H: 2 * handleRadius}
 		radius := float32(handleRadius)
 		if g.edge() {
 			radius = 1.5
-		}
-		fill := k.bg
-		if i == lit {
-			fill = col
 		}
 		p.Fill(c, fill, radius)
 		p.Border(c, col, 1.5, radius)
@@ -819,8 +914,8 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 			l.lineTo(q[0], q[1])
 		}
 		l.flush()
-	case "fib":
-		a.drawFib(p, plot, m, d, x0, y0, x1, y1, col, w)
+	case "fib", "fib_ext":
+		a.drawFib(p, plot, m, d, col, w)
 	case "fib_channel":
 		a.drawFibChannel(p, plot, m, d, x0, y0, x1, y1, col, w)
 	case "gann_box":
@@ -885,12 +980,23 @@ func fibSize(d *drawing) float32 {
 	return 11
 }
 
-// drawFib draws a retracement: its levels across from one point to the
-// other, or on as it extends, the bands between them, their labels, and
-// the line between the points.
-func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing, x0, y0, x1, y1 float32, col mygostyle.Color, w float32) {
-	l, r := spanX(d, plot.X, plot.X+plot.W, x0, x1)
+// fibSpan is how far across the levels of a retracement or an extension run:
+// between its last two points, or on to left or right where it extends.
+func fibSpan(m mapper, d *drawing, left, right float32) (float32, float32) {
+	n := len(d.Pts)
+	return spanX(d, left, right, m.x(d.Pts[n-2].T), m.x(d.Pts[n-1].T))
+}
+
+// drawFib draws a retracement or an extension: its levels across, the bands
+// between them, their labels, and the line through its points, which is all
+// there is until its last point is being placed.
+func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing, col mygostyle.Color, w float32) {
+	l, r := fibSpan(m, d, 0, plot.W)
+	l, r = plot.X+l, plot.X+r
 	on := shownLevels(d)
+	if d == a.creating && a.stage < len(d.Pts)-1 {
+		on = nil
+	}
 	colOf := func(lv fibLevel) mygostyle.Color { return levelColor(d, lv, col) }
 	yOf := func(lv fibLevel) float32 { return plot.Y + m.y(fibPrice(d, lv.V)) }
 	if backOn(d) {
@@ -900,7 +1006,11 @@ func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing,
 		}
 	}
 	if fibTrendOn(d) {
-		strokeLine(p, x0, y0, x1, y1, 1, col.Alpha(0.6), lineDashed)
+		for i := range d.Pts[1:] {
+			x0, y0 := m.xy(d.Pts[i])
+			x1, y1 := m.xy(d.Pts[i+1])
+			strokeLine(p, plot.X+x0, plot.Y+y0, plot.X+x1, plot.Y+y1, 1, col.Alpha(0.6), lineDashed)
+		}
 	}
 	dec := a.chartDecimals(d.Pts[0].P)
 	for _, lv := range on {

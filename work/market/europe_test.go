@@ -41,6 +41,12 @@ func TestEuropeTickers(t *testing.T) {
 		{"BVB:TEL", "TEL.RO", "RON"},
 		{"BVB:M", "M.RO", "RON"},
 		{"BVB:WINE", "WINE.RO", "RON"},
+		{"XDUB:RYA", "RYA.IR", "EUR"},
+		{"XDUB:ISEQ", "^ISEQ", "EUR"},
+		{"XOSL:EQNR", "EQNR.OL", "NOK"},
+		{"XOSL:OSEBX", "OSEBX.OL", "NOK"},
+		{"ATHEX:ETE", "ETE.AT", "EUR"},
+		{"ATHEX:GD", "GD.AT", "EUR"},
 	} {
 		in, ok := InstrumentOf(c.id)
 		if !ok || in.Ticker != c.ticker || in.Delay != 15*time.Minute || in.Currency != c.currency || !IsYahoo(c.id) || !IsListed(c.id) {
@@ -67,24 +73,32 @@ func TestEuropeTickers(t *testing.T) {
 
 // Each trades straight from its open to its close on its own clock: Paris,
 // Frankfurt, Zurich, Milan and Madrid 9:00 to 17:30, London 8:00 to 16:30,
-// Lisbon an hour behind Paris, Bucharest 10:00 to 18:00; the day lines fall on
-// the open, summer and winter alike.
+// Lisbon an hour behind Paris, Bucharest 10:00 to 18:00, Dublin 8:00 to
+// 16:30, Oslo 9:00 to 16:20 and Athens 10:30 to 17:20 (#211); the day lines
+// fall on the open, summer and winter alike.
 func TestEuropeSessions(t *testing.T) {
 	for _, c := range []struct {
 		id, zone       string
 		opens, minutes int
 		four           int
+		half           int // minutes past the hour it opens at
 	}{
-		{"EURONEXT:MC", "Europe/Paris", 9, 510, 3},
-		{"XAMS:ASML", "Europe/Amsterdam", 9, 510, 3},
-		{"XETR:SAP", "Europe/Berlin", 9, 510, 3},
-		{"LSE:AZN", "Europe/London", 8, 510, 3},
-		{"XLIS:EDP", "Europe/Lisbon", 8, 510, 3},
-		{"SIX:NESN", "Europe/Zurich", 9, 510, 3},
-		{"MIL:ENI", "Europe/Rome", 9, 510, 3},
-		{"BME:ITX", "Europe/Madrid", 9, 510, 3},
-		{"BVB:TLV", "Europe/Bucharest", 10, 480, 2},
-		{"BVB:BET", "Europe/Bucharest", 10, 480, 2},
+		{"EURONEXT:MC", "Europe/Paris", 9, 510, 3, 0},
+		{"XAMS:ASML", "Europe/Amsterdam", 9, 510, 3, 0},
+		{"XETR:SAP", "Europe/Berlin", 9, 510, 3, 0},
+		{"LSE:AZN", "Europe/London", 8, 510, 3, 0},
+		{"XLIS:EDP", "Europe/Lisbon", 8, 510, 3, 0},
+		{"SIX:NESN", "Europe/Zurich", 9, 510, 3, 0},
+		{"MIL:ENI", "Europe/Rome", 9, 510, 3, 0},
+		{"BME:ITX", "Europe/Madrid", 9, 510, 3, 0},
+		{"BVB:TLV", "Europe/Bucharest", 10, 480, 2, 0},
+		{"BVB:BET", "Europe/Bucharest", 10, 480, 2, 0},
+		{"XDUB:RYA", "Europe/Dublin", 8, 510, 3, 0},
+		{"XDUB:ISEQ", "Europe/Dublin", 8, 510, 3, 0},
+		{"XOSL:EQNR", "Europe/Oslo", 9, 440, 2, 0},
+		{"XOSL:OSEBX", "Europe/Oslo", 9, 440, 2, 0},
+		{"ATHEX:ETE", "Europe/Athens", 10, 410, 2, 30},
+		{"ATHEX:GD", "Europe/Athens", 10, 410, 2, 30},
 	} {
 		in, _ := InstrumentOf(c.id)
 		if in.Minutes() != c.minutes {
@@ -92,12 +106,12 @@ func TestEuropeSessions(t *testing.T) {
 		}
 		loc, _ := time.LoadLocation(c.zone)
 		for _, day := range []time.Time{time.Date(2026, 1, 14, 15, 0, 0, 0, loc), time.Date(2026, 7, 14, 15, 0, 0, 0, loc)} {
-			want := time.Date(day.Year(), day.Month(), day.Day(), c.opens, 0, 0, 0, loc)
+			want := time.Date(day.Year(), day.Month(), day.Day(), c.opens, c.half, 0, 0, loc)
 			if got := in.SessionStart(day.UnixMilli()); got != want.UnixMilli() {
 				t.Errorf("%s on %s opens %s, want %s", c.id, day.Format("Jan 2"), time.UnixMilli(got).In(loc), want)
 			}
 		}
-		if starts := in.starts(4*time.Hour, 1); len(starts) != c.four || starts[0] != hm(c.opens, 0) {
+		if starts := in.starts(4*time.Hour, 1); len(starts) != c.four || starts[0] != hm(c.opens, c.half) {
 			t.Errorf("%s's 4-hour bars open at %v", c.id, starts)
 		}
 	}

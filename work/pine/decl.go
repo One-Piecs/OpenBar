@@ -1053,7 +1053,7 @@ func preludeFuncs() map[string]*funcS { return preludeOnce() }
 // Names are the functions and variables scripts can use, for completions:
 // a function's name ends with "(".
 func Names() []string {
-	var out []string
+	out := []string{"request.security(", "request.security_lower_tf("}
 	for n := range builtinFuncs {
 		out = append(out, n+"(")
 	}
