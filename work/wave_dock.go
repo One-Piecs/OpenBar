@@ -51,27 +51,42 @@ func (a *application) waveDockWidth() float32 {
 }
 
 func (a *application) toggleWavePane() {
-	a.set.WavePane = !a.set.WavePane
+	a.setWavePane(!a.set.WavePane)
 	a.save()
+}
+
+func (a *application) setWavePane(open bool) {
+	a.set.WavePane = open
+	if !open {
+		a.set.WavePaneWindow = false
+	}
 }
 
 // The dock is only a view of the active cell's existing series. Opening or
 // closing it never changes indicator visibility, parameters or analysis.
 func (a *application) waveDockPanel(t *ui.Theme, k palette) {
-	w := modelValue(a, a.waveDockWidth)
-	bottom := a.set.WavePaneBottom
+	separate, bottom := a.set.WavePaneWindow, a.set.WavePaneBottom
+	var w *ui.Signal[float32]
 	panel := ui.Column().Key("wave-dock").Style(s.NoShrink(true), s.Background(k.bg), s.BorderColor(k.line))
-	if bottom {
+	if separate {
+		panel.Style(s.Width(s.Fill), s.Height(s.Fill))
+	} else if bottom {
 		panel.Style(s.Width(s.Fill), s.Height(modelValue(a, func() float32 { return a.analysisDockHeight("wave") })), s.BorderWidth(1, 0, 0, 0))
 	} else {
+		w = modelValue(a, a.waveDockWidth)
 		panel.Style(s.Width(w), s.Height(s.Fill), s.BorderWidth(0, 0, 0, 1))
 	}
 	panel.
 		Label(lang.T("波浪面板")).Children(func() {
 		ui.Row().Key("wave-dock-header").Style(s.Width(s.Fill), s.Height(36), s.NoShrink(true), s.Padding(0, 8, 0, 12), s.Gap(6), s.Align(s.Center), s.BorderColor(k.line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(lang.T("波浪面板")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.SingleLine(true))
+			if !separate {
+				ui.Text(lang.T("波浪面板")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.SingleLine(true))
+			}
 			ui.Text(modelValue(a, func() string { return a.orderBookSymbolName(a.symbol) })).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			a.analysisDockPositionButton(t, k, "wave", bottom)
+			if !separate {
+				a.analysisDockPositionButton(t, k, "wave", bottom)
+			}
+			a.analysisPanelWindowButton(t, k, "wave", separate, &a.set.WavePaneWindow)
 			cls := ui.ButtonBase().Key("wave-dock-close").Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T("关闭波浪面板")).Tooltip(lang.T("关闭波浪面板"))
 			cls.Style(s.Hover(s.Background(k.hover)))
 			cls.Children(func() {
@@ -90,21 +105,25 @@ func (a *application) waveDockPanel(t *ui.Theme, k palette) {
 			return content{a.activeCell(), a.activeWaveIndicator() != nil, a.waveWorkspacePage.key()}
 		})
 		ui.DynamicOn(state.Get, func(current content) {
-
-			if a.activeWaveIndicator() == nil {
-				ui.Column().Key("wave-dock-empty").Style(s.Grow(1), s.Width(s.Fill), s.Padding(24, 18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Text(lang.T("请为当前图表启用波浪指标")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.TextAlign(s.Center))
-				})
-			} else {
-				a.watchWaveWorkspaceTabs(t, k)
-				ui.ScrollView().Key("wave-dock-scroll-"+a.waveWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-					a.liveAnalysisBody(current.cell, func(onPress func(bool)) {
-						a.watchWaveDetail(t, k, false, onPress)
+			a.on(current.cell, func() {
+				if !current.show {
+					ui.Column().Key("wave-dock-empty").Style(s.Grow(1), s.Width(s.Fill), s.Padding(24, 18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text(lang.T("请为当前图表启用波浪指标")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.TextAlign(s.Center))
 					})
-				})
-			}
+				} else {
+					a.watchWaveWorkspaceTabs(t, k)
+					ui.ScrollView().Key("wave-dock-scroll-"+a.waveWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+						a.liveAnalysisBody(current.cell, func(onPress func(bool)) {
+							a.on(current.cell, func() { a.watchWaveDetail(t, k, false, onPress) })
+						})
+					})
+				}
+			})
 		})
 
+		if separate {
+			return
+		}
 		if bottom {
 			a.analysisDockSplitter(k, "wave")
 		} else {

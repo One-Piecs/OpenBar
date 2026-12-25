@@ -115,6 +115,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **图表控制、价位标注与独立面板**：
   - 图表右上角提供「价位」标注开关、缠论「预判 | 计划」及「做多 | 做空」快捷切换。
   - 缠论价位面板可独立停靠在右侧或底部，包含总览、结构、跟踪和研究。预判及计划价位锚定生成 K 线，状态标签与右侧价签对齐，空间不足时避让图表控件。与其他 Pine 指标重叠时并排错开，VPVR 按配置宽度绘制。
+  - 缠论价位面板与波浪面板可分别移到独立窗口，跟随最近使用的图表窗口及其活动图表。应用重开后恢复独立窗口；放回主窗口或关闭后重新打开时沿用原来的右侧或底部停靠位置。窗口接入见 `work/analysis_window.go` 与 `work/windows.go`。
   - 行情刷新保留图表按钮，缠论及波浪面板在按钮按住期间延后重建控件。
   - WebSocket 断开后，长桥 Hub 权威 K 线仍由 HTTP/权威轮询补偿写入；合并到新鲜且连续的最新 K 线（含当前正在形成的分钟）时，`clearStaleReconnect`（`work/chan_runtime.go`，经 `work/app.go` 的 `addBars` 挂接）清除残留的「重连中」闩锁，恢复 `chanDataFresh` 与缠论预判面板，避免 1m 周期长期误显示「数据待更新 · 历史K线断档」；存在恢复锚点/完整性异常、错误、加载中或最后 K 线陈旧时保持暂停。回归测试：`work/chan_reconnect_recovery_test.go`。
 - **新增文件**：

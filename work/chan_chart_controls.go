@@ -82,7 +82,7 @@ func (a *application) chanChartControls(k palette, cl *cell, state chanChartCont
 			} else {
 				ind.Params[7] = 1
 			}
-			a.set.ChanPricePane = !state.levels
+			a.setChanPricePane(!state.levels)
 			a.save()
 			a.chanSelectionChanged()
 		}))

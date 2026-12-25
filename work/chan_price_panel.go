@@ -56,28 +56,41 @@ func (a *application) chanPriceWidth() float32 {
 }
 
 func (a *application) toggleChanPricePane() {
-	a.set.ChanPricePane = !a.set.ChanPricePane
-	if !a.set.ChanPricePane {
-		a.stopChanMonitor()
-	}
+	a.setChanPricePane(!a.set.ChanPricePane)
 	a.save()
 }
 
+func (a *application) setChanPricePane(open bool) {
+	a.set.ChanPricePane = open
+	if !open {
+		a.set.ChanPriceWindow = false
+		a.stopChanMonitor()
+	}
+}
+
 func (a *application) chanPricePanel(t *ui.Theme, k palette) {
-	w := modelValue(a, a.chanPriceWidth)
-	bottom := a.set.ChanPriceBottom
+	separate, bottom := a.set.ChanPriceWindow, a.set.ChanPriceBottom
+	var w *ui.Signal[float32]
 	panel := ui.Column().Key("chan-price-panel").Style(s.NoShrink(true), s.Background(k.bg), s.BorderColor(k.line))
-	if bottom {
+	if separate {
+		panel.Style(s.Width(s.Fill), s.Height(s.Fill))
+	} else if bottom {
 		panel.Style(s.Width(s.Fill), s.Height(modelValue(a, func() float32 { return a.analysisDockHeight("chan") })), s.BorderWidth(1, 0, 0, 0))
 	} else {
+		w = modelValue(a, a.chanPriceWidth)
 		panel.Style(s.Width(w), s.Height(s.Fill), s.BorderWidth(0, 0, 0, 1))
 	}
 	panel.
 		Label(lang.T("缠论价位面板")).Children(func() {
 		ui.Row().Key("chan-price-header").Style(s.Width(s.Fill), s.Height(36), s.NoShrink(true), s.Padding(0, 8, 0, 12), s.Gap(6), s.Align(s.Center), s.BorderColor(k.line), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text(lang.T("缠论价位面板")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.SingleLine(true))
+			if !separate {
+				ui.Text(lang.T("缠论价位面板")).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.NoShrink(true), s.SingleLine(true))
+			}
 			ui.Text(modelValue(a, func() string { return a.orderBookSymbolName(a.symbol) })).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			a.analysisDockPositionButton(t, k, "chan", bottom)
+			if !separate {
+				a.analysisDockPositionButton(t, k, "chan", bottom)
+			}
+			a.analysisPanelWindowButton(t, k, "chan", separate, &a.set.ChanPriceWindow)
 			cls := ui.ButtonBase().Key("chan-price-close").Style(s.Width(24), s.Height(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T("关闭缠论价位面板")).Tooltip(lang.T("关闭缠论价位面板"))
 			cls.Style(s.Hover(s.Background(k.hover)))
 			cls.Children(func() {
@@ -94,23 +107,27 @@ func (a *application) chanPricePanel(t *ui.Theme, k palette) {
 		}
 		state := modelValue(a, func() content { return content{a.activeCell(), a.hasVisibleChanIndicator(), a.chanWorkspacePage.key()} })
 		ui.DynamicOn(state.Get, func(current content) {
-
-			if !a.hasVisibleChanIndicator() {
-				ui.Column().Key("chan-price-empty").Style(s.Grow(1), s.Width(s.Fill), s.Padding(24, 18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Text(lang.T("请为当前图表启用缠论指标")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.TextAlign(s.Center))
-				})
-			} else {
-				a.watchChanWorkspaceTabs(t, k)
-				// Per-page scroll identity avoids carrying a deep scroll offset into
-				// another page. The selected tab never owns the analysis state.
-				ui.ScrollView().Key("chan-price-scroll-"+a.chanWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-					a.liveAnalysisBody(current.cell, func(onPress func(bool)) {
-						a.watchChanDetail(t, k, false, onPress)
+			a.on(current.cell, func() {
+				if !current.show {
+					ui.Column().Key("chan-price-empty").Style(s.Grow(1), s.Width(s.Fill), s.Padding(24, 18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text(lang.T("请为当前图表启用缠论指标")).Style(s.FontSize(12.5), s.TextColor(t.TextMuted), s.TextAlign(s.Center))
 					})
-				})
-			}
+				} else {
+					a.watchChanWorkspaceTabs(t, k)
+					// Per-page scroll identity avoids carrying a deep scroll offset into
+					// another page. The selected tab never owns the analysis state.
+					ui.ScrollView().Key("chan-price-scroll-"+a.chanWorkspacePage.key()).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+						a.liveAnalysisBody(current.cell, func(onPress func(bool)) {
+							a.on(current.cell, func() { a.watchChanDetail(t, k, false, onPress) })
+						})
+					})
+				}
+			})
 		})
 
+		if separate {
+			return
+		}
 		if bottom {
 			a.analysisDockSplitter(k, "chan")
 		} else {

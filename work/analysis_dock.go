@@ -13,10 +13,18 @@ const (
 	analysisDockMaxH     = 640
 )
 
-func (a *application) chanRightDock() bool  { return a.set.ChanPricePane && !a.set.ChanPriceBottom }
-func (a *application) waveRightDock() bool  { return a.set.WavePane && !a.set.WavePaneBottom }
-func (a *application) chanBottomDock() bool { return a.set.ChanPricePane && a.set.ChanPriceBottom }
-func (a *application) waveBottomDock() bool { return a.set.WavePane && a.set.WavePaneBottom }
+func (a *application) chanRightDock() bool {
+	return a.set.ChanPricePane && !a.set.ChanPriceWindow && !a.set.ChanPriceBottom
+}
+func (a *application) waveRightDock() bool {
+	return a.set.WavePane && !a.set.WavePaneWindow && !a.set.WavePaneBottom
+}
+func (a *application) chanBottomDock() bool {
+	return a.set.ChanPricePane && !a.set.ChanPriceWindow && a.set.ChanPriceBottom
+}
+func (a *application) waveBottomDock() bool {
+	return a.set.WavePane && !a.set.WavePaneWindow && a.set.WavePaneBottom
+}
 
 func (a *application) analysisBottomCount() int {
 	n := 0

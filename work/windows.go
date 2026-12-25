@@ -467,6 +467,7 @@ func (a *application) syncPanels() {
 		a.set.Screener.Window = false
 		a.closeScreener()
 	})
+	a.syncAnalysisPanelWindows()
 }
 
 func (a *application) syncPanel(kind, title string, width, height int, want bool, closed func()) {
@@ -528,6 +529,8 @@ func (a *application) renderPanel(p *panelWindow) {
 					title := "自选列表"
 					if p.kind == "screener" {
 						title = "技术扫描器"
+					} else if analysisTitle := analysisPanelWindowTitle(p.kind); analysisTitle != "" {
+						title = analysisTitle
 					}
 					ui.Text(lang.T(title)).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600))
 				})
@@ -535,6 +538,9 @@ func (a *application) renderPanel(p *panelWindow) {
 		})
 		sk.region(func(t *ui.Theme, k palette) {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
+				if a.renderAnalysisPanelWindow(p.kind, t, k) {
+					return
+				}
 				if p.kind == "screener" {
 					a.screenerBody(t, k)
 					return

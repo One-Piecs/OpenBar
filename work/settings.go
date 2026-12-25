@@ -114,6 +114,8 @@ type settings struct {
 	ChanPriceH      float64 `json:",omitempty"` // preferred bottom height in DIPs
 	WavePaneBottom  bool    `json:",omitempty"`
 	WavePaneH       float64 `json:",omitempty"`
+	ChanPriceWindow bool    `json:",omitempty"`
+	WavePaneWindow  bool    `json:",omitempty"`
 	GEX             bool    `json:",omitempty"` // the options gamma panel open
 	NotesAll        bool    `json:",omitempty"`
 	AlertsEvery     bool    `json:",omitempty"`
