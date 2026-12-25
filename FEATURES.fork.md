@@ -141,7 +141,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **主力真吸货 ACCUM PRO OB 1.0.4**：内置量价特征指标与回测脚本，包含评分、多周期过滤、信号和脚本告警。见 `work/indicators/accum_pro.pine`。
 - **高低点标签避让稳定性**：左上角指标图例尺寸变化时，高低点价格标签在动态层重新定位，避免 `45.65` 等标签在缓存图层与图例避让之间闪烁（`work/draw.go`、`work/indicator_view.go`、`work/highlow_test.go`）。
 - **窄屏工具栏与回放控制栏紧凑适配**：调小顶部对比按钮边距与窄屏回放控件字号/内边距，适配 Linux/英文界面下 960px 宽度的显示边界（`work/topbar.go`、`work/replay.go`、`work/replay_steps.go`、`work/replay_trade.go`）。
-- **标签移动到新窗口**：主窗口按图表实例更新，在后继标签复用原索引和布局时也会卸载旧图表，避免跨窗口重复挂载。见 `work/view.go` 和 `work/tab_window_ownership_test.go`。
+- **标签移动到新窗口**：主窗口按图表实例更新，在后继标签复用原索引和布局时也会卸载旧图表，避免跨窗口重复挂载。嵌套切换期间收到的窗口焦点会在结束时同步到前台窗口，分离窗口的首次周期点击不会落到原窗口。见 `work/view.go`、`work/windows.go` 和 `work/tab_window_ownership_test.go`、`work/windows_test.go`。
 - **应用生命周期与外链**：在 `main.go` 注册 `mygo.App.OnQuit(func() { a.close() })` 优雅关闭 Hub 资源，并注入 `mygo.Shell.OpenExternal`（`work/main.go`）。
 
 ### 7. Fork 发布流水线、更新源与第三方许可证

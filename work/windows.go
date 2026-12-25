@@ -115,7 +115,7 @@ func (a *application) in(w *chartWindow, fn func()) {
 	a.enter(w)
 	defer func() {
 		a.nested--
-		if !slices.Contains(a.windows, was) {
+		if !slices.Contains(a.windows, was) || (a.nested == 0 && a.front != was) {
 			was, onActive = a.front, true
 		}
 		a.enter(was)
