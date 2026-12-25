@@ -157,9 +157,16 @@ func (a *application) render() {
 		return panels{a.set.DrawTools, a.set.OrderBook, a.set.GEX, a.set.Chart.WatchFolded, a.chanRightDock(), a.waveRightDock(), a.chanBottomDock(), a.waveBottomDock(), a.set.Chart.Watchlist}
 	})
 	layoutState := modelValue(a, func() tabSelection {
-		return tabSelection{a.set.Tab, a.maxed, a.set.Layout}
+		return tabSelection{tab: a.set.Tab, zoom: a.maxed, layout: a.set.Layout, first: a.cells[0]}
 	})
-	symbol := modelValue(a, func() [2]string { cl := a.activeCell(); return [2]string{cl.symbol, cl.interval} })
+	type marketSelection struct {
+		cell             *cell
+		symbol, interval string
+	}
+	marketState := modelValue(a, func() marketSelection {
+		cl := a.activeCell()
+		return marketSelection{cl, cl.symbol, cl.interval}
+	})
 	tabCount := modelValue(a, func() int { return len(a.tabs) })
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(func() mygostyle.Color { return paletteState.Get().bg })).Children(func() {
 		region(func(t *ui.Theme, k palette) {
@@ -168,15 +175,17 @@ func (a *application) render() {
 				market     string
 				bar        ui.TitleBar
 			}
-			ui.DynamicOn(func() strip { return strip{tabCount.Get(), layoutState.Get().tab, symbol.Get()[0], c.TitleBar().Get()} }, func(state strip) { a.tabBar(t, k, state.bar) })
+			ui.DynamicOn(func() strip {
+				return strip{tabCount.Get(), layoutState.Get().tab, marketState.Get().symbol, c.TitleBar().Get()}
+			}, func(state strip) { a.tabBar(t, k, state.bar) })
 		})
 		region(func(t *ui.Theme, k palette) {
 			type toolbarSelection struct {
-				symbol [2]string
+				market marketSelection
 				fold   int
 			}
 			ui.DynamicOn(func() toolbarSelection {
-				return toolbarSelection{symbol.Get(), a.foldSignal.Get()}
+				return toolbarSelection{marketState.Get(), a.foldSignal.Get()}
 			}, func(_ toolbarSelection) {
 				a.toolbar(t, k)
 			})
@@ -223,6 +232,7 @@ func (a *application) render() {
 type tabSelection struct {
 	tab, zoom int
 	layout    string
+	first     *cell // a successor tab may reuse the selected index and layout
 }
 
 // skin is a window's colors, language and zoom as the settings have them.

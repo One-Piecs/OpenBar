@@ -141,6 +141,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **主力真吸货 ACCUM PRO OB 1.0.4**：内置量价特征指标与回测脚本，包含评分、多周期过滤、信号和脚本告警。见 `work/indicators/accum_pro.pine`。
 - **高低点标签避让稳定性**：左上角指标图例尺寸变化时，高低点价格标签在动态层重新定位，避免 `45.65` 等标签在缓存图层与图例避让之间闪烁（`work/draw.go`、`work/indicator_view.go`、`work/highlow_test.go`）。
 - **窄屏工具栏与回放控制栏紧凑适配**：调小顶部对比按钮边距与窄屏回放控件字号/内边距，适配 Linux/英文界面下 960px 宽度的显示边界（`work/topbar.go`、`work/replay.go`、`work/replay_steps.go`、`work/replay_trade.go`）。
+- **标签移动到新窗口**：主窗口按图表实例更新，在后继标签复用原索引和布局时也会卸载旧图表，避免跨窗口重复挂载。见 `work/view.go` 和 `work/tab_window_ownership_test.go`。
 - **应用生命周期与外链**：在 `main.go` 注册 `mygo.App.OnQuit(func() { a.close() })` 优雅关闭 Hub 资源，并注入 `mygo.Shell.OpenExternal`（`work/main.go`）。
 
 ### 7. Fork 发布流水线、更新源与第三方许可证
@@ -207,7 +208,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/pane.go`、`work/chan_chart_controls.go`、`work/chan_plan_draw.go` | 主图与缠论 | 绘图使用 `chartSeriesFor` 保留 Fork 行情预览，使用 `indShown` 统一处理上游周期可见性与缠论标注、避让 |
 | `work/settings.go` | Hub/夜盘 | `StocksETH` 默认 `true`；新增 `HubOff`/`URL`/`Token`/`EmbeddedOff`/`Region` |
 | `work/settings_view.go` | Hub | 「设置 › 数据源」Hub 配置项、OAuth 授权按钮与账户权限卡片；`closeSettings` 在 Hub 开关变化时调用 `dropHubFeeds` 并重载所有标签页的相关图表 |
-| `work/view.go` | 缠论 + 捏合 + 基准 | 接入缠论图表按钮、独立分析面板及捏合处理，合并时保留按钮点击回归 |
+| `work/view.go` | 缠论 + 捏合 + 基准 | 接入缠论图表按钮、独立分析面板及捏合处理；主窗口图表区按首个图表实例识别标签变更 |
 | `work/vpvr.go` | 缠论 | 保留可见 K 线取样和柱宽上限，复用上游固定范围成交量分布的绘制逻辑 |
 | `work/watchlist.go` | 资讯 + 缠论 | 详情滚动区域及行情、资讯页签，接入独立个股详情内容 |
 | `work/wave/calendar.go` | Hub/夜盘 + 波浪 | 美股 23/5（`2026-12-06` 起 `20:00–21:00 ET` 休市、`21:00–04:00 ET` 夜盘）日历收盘与未来时段适配 |
