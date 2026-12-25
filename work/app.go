@@ -497,6 +497,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		}, bin.Icon),
 		lang: ownLanguage(),
 	}
+	a.analysisRevision = ui.NewSignal(uint64(0))
 	a.hubResolver = market.NewLongbridgeResolver(a.hubResolverConfig(), a.embeddedHub)
 	// Read the clients at call time: tests and proxies can replace them after
 	// the application is built.

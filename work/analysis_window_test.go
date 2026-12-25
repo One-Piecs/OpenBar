@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"candle/lang"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestAnalysisPanelsMoveBetweenDockAndWindow(t *testing.T) {
@@ -132,5 +134,19 @@ func TestAnalysisPanelWindowsFollowFrontChart(t *testing.T) {
 		if !win.HasText(a.orderBookSymbolName("BTCUSDT")) || win.HasText(a.orderBookSymbolName("ETHUSDT")) {
 			t.Fatalf("%s did not return to the main chart", win.title)
 		}
+	}
+}
+
+func TestAnalysisPanelsRenderBeforeMainWindow(t *testing.T) {
+	a := withIndicators(forkChanKind, "wave")
+	a.set.ChanPricePane, a.set.ChanPriceWindow, a.set.WavePane, a.set.WavePaneWindow = true, true, true, true
+	a.panels = []*panelWindow{{kind: "chan"}, {kind: "wave"}}
+	for _, panel := range a.panels {
+		tt := ui.NewTester(func() { a.renderPanel(panel) }, 400, 640)
+		tt.Frame()
+		if _, ok := tt.Find("结构"); !ok {
+			t.Fatalf("%s analysis did not render before the main window", panel.kind)
+		}
+		tt.Close()
 	}
 }

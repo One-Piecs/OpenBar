@@ -132,7 +132,6 @@ func (a *application) publishUI() {
 func (a *application) render() {
 	c := ui.Current()
 	a.chartContext = c
-	a.analysisRevision = ui.NewSignal(uint64(0))
 	sk := a.skin(c)
 	region, paletteState := sk.region, sk.palette
 	a.foldSignal = ui.NewSignal(a.bar.fold)
