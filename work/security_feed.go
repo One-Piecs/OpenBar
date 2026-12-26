@@ -35,7 +35,11 @@ func (a *application) securityBars(sym, tf string) ([]market.Bar, error) {
 	if !ok {
 		return nil, errors.New(lang.F("认不出周期 %s", tf))
 	}
-	if secondsKey(iv) && !a.hasSeconds(sym) {
+	switch {
+	case a.hasBarsOf(sym, iv):
+	case market.DaysOnly(sym):
+		return nil, errors.New(lang.F("%s 只有日线和更长的周期", sym))
+	default:
 		return nil, errors.New(lang.F("%s 没有秒级 K 线", sym))
 	}
 	key := sym + " " + iv

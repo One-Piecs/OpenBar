@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // intervalBar is the chart's bar size on the top bar: the starred ones as
@@ -21,7 +23,7 @@ func (a *application) intervalBar(t *ui.Theme, k palette) {
 	c := ui.Current()
 	iv, _ := intervalOf(a.interval)
 	choices := modelValue(a, func() [3]string {
-		return [3]string{strings.Join(a.set.FavIntervals, "|"), strings.Join(a.set.CustomIntervals, "|"), strconv.FormatBool(a.hasSeconds(a.symbol))}
+		return [3]string{strings.Join(a.set.FavIntervals, "|"), strings.Join(a.set.CustomIntervals, "|"), fmt.Sprint(a.hasSeconds(a.symbol), market.DaysOnly(a.symbol))}
 	})
 	row := a.bar.fold < foldStarred
 	if row {
@@ -258,14 +260,14 @@ func (a *application) starInterval(key string, on bool) {
 func (a *application) allIntervals() []interval { return intervalsWith(a.set.CustomIntervals) }
 
 // chartIntervals are the bar sizes the chart's market has bars of: all of
-// them, but seconds where its feed has none (hasSeconds).
+// them, but those its feed has none of (hasBarsOf).
 func (a *application) chartIntervals() []interval {
 	ivs := a.allIntervals()
 	return slices.DeleteFunc(ivs, func(iv interval) bool { return !a.hasBars(iv.key) })
 }
 
 // hasBars is whether the chart's market has bars of key.
-func (a *application) hasBars(key string) bool { return !secondsKey(key) || a.hasSeconds(a.symbol) }
+func (a *application) hasBars(key string) bool { return a.hasBarsOf(a.symbol, key) }
 
 // addInterval keeps key, a bar size typed over the chart or made at the
 // menu's foot that the menu lacks, among the user's own, and saves.
@@ -356,7 +358,11 @@ func (a *application) intervalQuick(t *ui.Theme, k palette) {
 					iv, ok := parseInterval(text)
 					switch {
 					case ok && !a.hasBars(iv.key):
-						ui.Text(lang.T("这个品种没有秒级 K 线")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+						none := lang.T("这个品种没有秒级 K 线")
+						if market.DaysOnly(a.symbol) {
+							none = lang.T("这个品种只有日线和更长的周期")
+						}
+						ui.Text(none).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
 					case ok:
 						ui.Row().Style(mygostyle.Height(24), mygostyle.Padding(0, 8, 0, 8), mygostyle.Radius(4), mygostyle.Align(mygostyle.Center), mygostyle.Background(k.chosen)).Children(func() {
 							ui.Text(iv.name()).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.TextColor(k.accent), mygostyle.SingleLine(true))

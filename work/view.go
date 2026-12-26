@@ -642,6 +642,8 @@ func (a *application) feedTip(sym string) string {
 		return lang.F("行情来自 %s，延迟 %d 分钟：%s的免费行情都晚到，价格是交易所的真实成交。在「设置 › 数据源」填上 Twelve Data API Key 可以换成实时行情", src, mins, lateWhat(sym))
 	case m.Delay > 0:
 		return lang.F("行情来自 %s，延迟 %d 分钟：%s的免费行情都晚到，价格是交易所的真实成交", src, mins, lateWhat(sym))
+	case m.Days:
+		return lang.F("行情来自 %s，只有日线和更长的周期，更新可能比交易所晚几小时到一天", src)
 	case a.twelveServes(sym):
 		return lang.F("实时行情，来自 %s（你的 API Key）", src)
 	}
@@ -655,6 +657,8 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Col
 	switch {
 	case a.err != "" && len(a.bars) == 0:
 		text, col = lang.T("加载失败"), k.down
+	case a.stream == live && a.feedMeta(a.symbol).Days:
+		text, col = lang.T("日线行情"), k.amber
 	case a.stream == live && a.delay() > 0:
 		text, col = lang.F("延迟 %d 分钟", int(a.delay().Minutes())), k.amber
 	case a.stream == live:

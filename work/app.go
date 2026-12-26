@@ -55,6 +55,7 @@ type application struct {
 	dps       market.PSX        // Pakistan's shares and indices, from the PSX's Data Portal
 	iss       market.MOEX       // Russia's shares and indices, from the Moscow Exchange's ISS
 	tdw       market.Tadawul    // the Saudi Exchange's shares and TASI, from CNBC
+	dse       market.DSE        // Dhaka's shares and indices, from DSE Intelligence
 	postModel func(func())      // dispatch on the main thread without requesting a window frame
 	post      func(func())      // runs fn on the main thread
 	spawn     func(func())      // starts background work; the tests drop it
@@ -396,6 +397,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		bq:     market.Biquote{HTTP: bin.HTTP},
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
 		dps:    market.PSX{HTTP: bin.HTTP},
+		dse:    market.DSE{HTTP: bin.HTTP},
 		iss:    market.MOEX{HTTP: bin.HTTP},
 		tdw:    market.Tadawul{HTTP: bin.HTTP},
 		tq:     tq, post: post, file: file, set: set,
@@ -764,7 +766,11 @@ func (a *application) chartsBeforeEdit(charts []chartSettings, active int) []cha
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
-	if secondsKey(iv) && !a.hasSeconds(sym) { // a market without seconds' bars shows minutes'
+	switch {
+	case a.hasBarsOf(sym, iv):
+	case market.DaysOnly(sym):
+		iv = "1d"
+	default: // a market without seconds' bars shows minutes'
 		iv = "1m"
 	}
 	// A replay of the market left, or come to, is followed or let go of.
@@ -1394,7 +1400,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1837,7 +1843,7 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, the PSX's Data Portal
 // for Pakistan's, the Moscow Exchange's ISS for Russia's, CNBC for Saudi
-// Arabia's, its exchange for a coin's.
+// Arabia's, DSE Intelligence for Bangladesh's, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
 	switch {
 	case a.twelveServes(sym):
@@ -1862,6 +1868,8 @@ func (a *application) feedOf(sym string) market.Feed {
 		return a.iss
 	case market.IsTadawul(sym):
 		return a.tdw
+	case market.IsDSE(sym):
+		return a.dse
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
@@ -1882,6 +1890,15 @@ func (a *application) hasSeconds(sym string) bool {
 		return f.HasLogin()
 	}
 	return false
+}
+
+// hasBarsOf is whether sym's feed has bars of key: of seconds not every one
+// has, and one of days alone has none shorter.
+func (a *application) hasBarsOf(sym, key string) bool {
+	if iv, ok := market.ParseInterval(key); market.DaysOnly(sym) && (key == intradayKey || ok && iv.Intraday()) {
+		return false
+	}
+	return !secondsKey(key) || a.hasSeconds(sym)
 }
 
 // secondsKey is whether key is a bar size of seconds.
@@ -1958,6 +1975,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "moex"
 		case market.IsTadawul(n):
 			return "tadawul"
+		case market.IsDSE(n):
+			return "dse"
 		}
 		ex, _ := market.ExchangeOf(n)
 		if market.IsPerp(n) {
@@ -1973,7 +1992,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul") {
+	for _, s := range append(order, "yahoo", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}

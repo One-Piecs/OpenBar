@@ -120,6 +120,7 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"PSX", "巴基斯坦证券交易所"}, "pk"},
 	{option{"MOEX", "莫斯科交易所"}, "ru"},
 	{option{"TADAWUL", "沙特交易所"}, "sa"},
+	{option{"DSEBD", "达卡证券交易所"}, "bd"},
 }, europeVenues(), []searchVenue{
 	{option{"Oanda", "Oanda"}, "oanda"},
 	{option{"Biquote", "Biquote"}, "bq"},

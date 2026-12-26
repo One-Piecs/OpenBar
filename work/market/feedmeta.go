@@ -7,6 +7,7 @@ import "time"
 type FeedMeta struct {
 	Source string        // the data source's name, "东方财富" read in the language shown
 	Delay  time.Duration // 0: as they trade
+	Days   bool          // of days alone, the newest hours old or a day
 }
 
 // TwelveMeta is a market's from Twelve Data with the user's key: as it
@@ -45,6 +46,8 @@ func FeedMetaOf(id string) FeedMeta {
 	case IsTadawul(id):
 		in, _ := InstrumentOf(id)
 		return FeedMeta{Source: "CNBC", Delay: in.Delay}
+	case IsDSE(id):
+		return FeedMeta{Source: "DSE Intelligence (dsebd.org)", Days: true}
 	}
 	ex, _ := ExchangeOf(id)
 	return FeedMeta{Source: ex.Name}

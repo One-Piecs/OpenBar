@@ -56,7 +56,7 @@ const maxIntraDays = 10
 
 func (a *application) intradayDayAt(x, y float32) (int, bool) {
 	n := len(a.bars)
-	if a.interval != "1d" || y < 0 || y >= a.plotH || x < 0 || x >= a.plotW || !a.mapReady() {
+	if a.interval != "1d" || market.DaysOnly(a.symbol) || y < 0 || y >= a.plotH || x < 0 || x >= a.plotW || !a.mapReady() {
 		return 0, false
 	}
 	v := a.view
