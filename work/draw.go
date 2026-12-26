@@ -550,23 +550,23 @@ func (c barCountdown) paint(p *ui.Painter, axis ui.Rect, left int64) {
 // Chart render state belongs to the UI thread. Bound retained histories and
 // textures across closed windows and chart layouts.
 type chartBaseKey struct {
-	box                     ui.Rect
-	style                   style
-	palette                 palette
-	view                    view
-	scale                   prices
-	paneFocus               *paneTarget
-	bars                    barStamp
-	model                   uint64
-	dpi                     float32
-	gen                     int
-	sym, interval           string
-	legend                  ui.Rect
-	english, hidden, replay bool
-	selection               int64
-	active                  int
-	ext                     extState
-	gex                     time.Time
+	box                 ui.Rect
+	style               style
+	palette             palette
+	view                view
+	scale               prices
+	paneFocus           *paneTarget
+	bars                barStamp
+	model               uint64
+	dpi                 float32
+	gen                 int
+	sym, interval, lang string
+	legend              ui.Rect
+	hidden, replay      bool
+	selection           int64
+	active              int
+	ext                 extState
+	gex                 time.Time
 }
 
 type chartOverlay struct {
@@ -697,7 +697,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			key := chartBaseKey{
 				box: r, dpi: p.Scale(), model: state.model, style: a.set.Chart, palette: k,
 				view: a.view, scale: a.scale, paneFocus: a.paneFocus, bars: a.barStamp(a.bars), gen: a.gen,
-				sym: a.symbol, interval: a.interval, english: lang.English(),
+				sym: a.symbol, interval: a.interval, lang: lang.Shown(),
 				hidden: a.set.HideDrawings, replay: a.replay.active, selection: a.sel, active: a.active,
 				ext: a.ext[a.symbol], gex: a.gex.report.at,
 			}

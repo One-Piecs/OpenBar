@@ -830,7 +830,7 @@ func pill(text string, col mygostyle.Color, h float32) {
 // width so the fields line up.
 func formLabel(t *ui.Theme, text string) {
 	w := float32(32)
-	if lang.English() {
+	if !lang.Chinese() {
 		w = 64
 	}
 	ui.Text(lang.T(text)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Width(w), mygostyle.NoShrink(true), mygostyle.SingleLine(true))

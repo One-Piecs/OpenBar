@@ -217,7 +217,7 @@ type tabSelection struct {
 type skin struct {
 	theme   ui.Reader[*ui.Theme]
 	palette ui.Reader[palette]
-	english ui.Reader[bool]
+	lang    ui.Reader[string]
 	// region builds a part again as they change.
 	region func(build func(*ui.Theme, palette))
 }
@@ -238,14 +238,14 @@ func (a *application) skin(c *ui.Context) skin {
 	})
 	themeState := ui.NewMemo(c.Theme)
 	paletteState := ui.NewMemo(func() palette { return makePalette(themeState.Get().Dark) })
-	english := modelValue(a, lang.English)
+	shown := modelValue(a, lang.Shown)
 	region := func(build func(*ui.Theme, palette)) {
 		type appearance struct {
-			t       *ui.Theme
-			k       palette
-			english bool
+			t    *ui.Theme
+			k    palette
+			lang string
 		}
-		ui.DynamicOn(func() appearance { return appearance{c.Theme(), paletteState.Get(), english.Get()} }, func(theme appearance) {
+		ui.DynamicOn(func() appearance { return appearance{c.Theme(), paletteState.Get(), shown.Get()} }, func(theme appearance) {
 			w := home
 			if w == nil {
 				w = a.front
@@ -253,7 +253,7 @@ func (a *application) skin(c *ui.Context) skin {
 			a.in(w, func() { a.pal = theme.k; build(theme.t, theme.k) })
 		})
 	}
-	return skin{themeState, paletteState, english, region}
+	return skin{themeState, paletteState, shown, region}
 }
 
 // shortcuts are a window's keys.
@@ -301,7 +301,11 @@ func (a *application) dialogs(sk skin) {
 	}
 	for _, dialog := range list {
 		open := modelValue(a, func() bool { return a.chartWindow == a.front && dialog.open() })
-		ui.DynamicOn(func() [2]bool { return [2]bool{sk.theme.Get().Dark, sk.english.Get()} }, func([2]bool) {
+		type look struct {
+			dark bool
+			lang string
+		}
+		ui.DynamicOn(func() look { return look{sk.theme.Get().Dark, sk.lang.Get()} }, func(look) {
 			ui.DynamicOn(open.Get, func(bool) { dialog.build(sk.theme.Peek(), sk.palette.Peek()) })
 		})
 	}

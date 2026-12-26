@@ -478,7 +478,7 @@ func countdown(ms int64) string {
 
 // monthText is a month as the time axis names it: 3月, Mar.
 func monthText(m time.Month) string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return m.String()[:3]
 	}
 	return fmt.Sprintf("%d月", m)

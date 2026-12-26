@@ -173,7 +173,7 @@ func (a *application) closeSettings(keep bool) {
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
-// the system's, else "zh-Hans" or "en". The app's is MyGo's, which keeps
+// the system's, else "zh-Hans", "en" or "es". The app's is MyGo's, which keeps
 // the choice for the next launches; ownLanguage stands in for it in tests.
 type language struct {
 	chosen func() string
@@ -189,7 +189,7 @@ func ownLanguage() language {
 }
 
 // languages are those OpenBar speaks, each named in itself.
-var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}}
+var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}, {"es", "Español (beta)"}}
 
 // gearButton opens the settings.
 func (a *application) gearButton(t *ui.Theme, k palette) {

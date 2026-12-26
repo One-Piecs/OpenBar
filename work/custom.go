@@ -419,7 +419,7 @@ func (a *application) writeStatus() {
 // a new first line.
 func readmeText() string {
 	text := readme
-	if lang.English() {
+	if !lang.Chinese() {
 		text = readmeEn
 	}
 	sum := sha256.Sum256([]byte(text))

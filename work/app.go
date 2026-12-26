@@ -2339,10 +2339,10 @@ func (a *application) after(sym string) string {
 			in = d.list[i]
 		}
 	}
-	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && !lang.English() { // 英伟达, as the futures read in Chinese
+	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && lang.Chinese() { // 英伟达, as the futures read in Chinese
 		return " " + zh
 	}
-	if zh := a.zhNames[sym]; zh != "" && !lang.English() { // 闪迪, as Eastmoney calls it
+	if zh := a.zhNames[sym]; zh != "" && lang.Chinese() { // 闪迪, as Eastmoney calls it
 		return " " + zh
 	}
 	if s, ok := a.infos[sym]; ok && s.Desc != "" {
