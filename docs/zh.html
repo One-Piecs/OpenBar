@@ -350,7 +350,7 @@
           </li>
           <li class="feature-card">
             <h3>交易笔记、CSV 导出与本机 AI/Agent 接口</h3>
-            <p><strong>按 <kbd>Alt+N</kbd> 记录按品种持久保存的交易笔记</strong>（附时间戳、价格与周期），并支持一键导出当前图表的 OHLCV CSV。在「设置 › 数据源」按需开启仅监听 <code>127.0.0.1</code> 本机回环的 HTTP JSON 接口（默认端口 <code>19836</code>），供本地脚本与 AI 助手查询状态、K 线、CSV、2 倍 PNG 截图，或切换图表并添加警报、画线与笔记。</p>
+            <p><strong>按 <kbd>Alt+N</kbd> 记录按品种持久保存的交易笔记</strong>（附时间戳、价格与周期），并支持一键导出当前图表的 OHLCV CSV。在「设置 › 数据源」按需开启仅监听 <code>127.0.0.1</code> 本机回环的 HTTP JSON 接口（默认端口 <code>19836</code>），供本地脚本与 AI 助手查询状态、K 线、CSV、2 倍 PNG 截图，或切换图表并添加警报、画线与笔记。使用 <code>/api/history</code> 或 MCP <code>history_bars</code> 按时间分页获取更早的 K 线，复用图表配置的数据源和缓存；上游失败时保留部分数据、错误原因和重试等待时间。</p>
           </li>
         </ul>
 

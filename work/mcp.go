@@ -72,7 +72,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "chart_bars",
-		Description: "The active chart's newest bars (candles): open time in Unix ms, open, high, low, close and volume, oldest first.",
+		Description: "The active chart's newest already-loaded bars (candles), respecting replay: open time in Unix ms, open, high, low, close and volume, oldest first. Does not fetch history; use history_bars for older or other market data.",
 		Schema:      mcpObject(map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 5000, "default": 200, "description": "how many of the newest bars"}}),
 		Call: func(ctx context.Context, a *application, raw json.RawMessage) (any, error) {
 			var args struct{ Limit int }
@@ -235,8 +235,8 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "openbar", "title": "OpenBar", "version": cmp.Or(mygo.App.Version(), "dev")},
-			"instructions": "OpenBar is a desktop charting app. Its tools read the active chart (state, bars, footprint) " +
-				"and a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
+			"instructions": "OpenBar is a desktop charting app. Its tools read the active chart (state, loaded bars, footprint); history_bars fetches market history independently of the chart and replay. " +
+				"Other tools read a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
 				"pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it.",
 		}
 	case "ping":
@@ -260,15 +260,19 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			return fail(-32602, "unknown tool: "+p.Name)
 		}
 		out, err := mcpTools[i].Call(ctx, a, p.Arguments)
+		callErr := err
 		if err != nil {
-			rep.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}
-			break
+			if history, ok := out.(apiHistoryResult); !ok || history.Error == nil {
+				rep.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}
+				break
+			}
 		}
 		text, err := json.MarshalIndent(out, "", "  ")
 		if err != nil {
 			return fail(-32603, err.Error())
 		}
-		res := map[string]any{"content": []map[string]any{{"type": "text", "text": string(text)}}, "isError": false}
+		content := []map[string]any{{"type": "text", "text": string(text)}}
+		res := map[string]any{"content": content, "isError": callErr != nil}
 		if bytes.HasPrefix(text, []byte("{")) {
 			res["structuredContent"] = json.RawMessage(text)
 		}

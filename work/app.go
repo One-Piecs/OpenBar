@@ -923,7 +923,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			a.each(f, func() { a.stream = reconnecting })
 			return
 		}
-		if initialErr != nil && a.feeds[f.key] == f {
+		if initialErr != nil && len(initialBars) == 0 && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
 		if previewed {
@@ -935,12 +935,14 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			a.loading = false
 			if initialErr != nil {
 				a.err = shorten(errText(initialErr), 160)
-				return
+				if len(initialBars) == 0 {
+					return
+				}
 			}
-			a.feedPage, a.bars, a.atStart = page, page.bars, len(initialBars) < firstPageBars
+			a.feedPage, a.bars, a.atStart = page, page.bars, initialErr == nil && len(initialBars) < firstPageBars
 			a.resumeReplay()
 			a.historyChanged()
-			if a.trades() {
+			if initialErr == nil && a.trades() {
 				a.strategySignalHook()
 			}
 		})
@@ -948,7 +950,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			a.seedIndicatorAlerts(sym, iv, initialBars)
 		}
 	})
-	if err != nil && !previewed {
+	if err != nil && !previewed && len(bars) == 0 {
 		return
 	}
 	for wait := time.Second; previewed && (err != nil || len(bars) == 0); wait = min(wait*2, 30*time.Second) {
@@ -1212,7 +1214,7 @@ func (a *application) loadOlder() {
 // olderCame puts the page before the first bar in front of it.
 func (a *application) olderCame(got []market.Bar, err error) {
 	a.older = false
-	if err == nil {
+	if err == nil || len(got) > 0 {
 		defer a.historyChanged()
 	}
 	if a.replay.active { // asked before the cut: asked again after the replay
@@ -1222,10 +1224,13 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFailed = time.Now()
 		a.olderFails++
 		a.retryStrategyFill()
-		return
+		if len(got) == 0 {
+			return
+		}
+	} else {
+		a.olderFails = 0
 	}
-	a.olderFails = 0
-	a.atStart = len(got) < fullPageBars
+	a.atStart = err == nil && len(got) < fullPageBars
 	if len(a.bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
 	}
@@ -1876,6 +1881,10 @@ func secondsKey(key string) bool {
 // barFeed is where sym's bars come from, asking for minutes in place of
 // 分时: its own bar size, and the feed as it is, for every other.
 func (a *application) barFeed(sym string) market.Feed {
+	return a.barFeedFor(sym, a.interval)
+}
+
+func (a *application) barFeedFor(sym, iv string) market.Feed {
 	f := a.barFeedOf(sym)
 	// MT5's are on this computer already, and what is kept of them would
 	// outlive a change of broker or of its server time.
@@ -1886,7 +1895,7 @@ func (a *application) barFeed(sym string) market.Feed {
 		key := klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}
 		f = &cachedBarFeed{Feed: f, cache: &a.klines, root: filepath.Join(a.icons.dir, "klines"), identity: key, ticket: a.klines.ticket(key.group())}
 	}
-	return intradayFeedOf(f, a.interval)
+	return intradayFeedOf(f, iv)
 }
 
 // barFeedOf is where sym's bars come from, as the chart shows them: a
