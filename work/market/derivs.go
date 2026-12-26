@@ -14,7 +14,7 @@ import (
 type OpenInterest struct {
 	T             int64
 	OI, Value     float64
-	TakerBuyShare *float64 // nil when the source does not provide a ratio
+	TakerBuyShare *float64 // takers' buys of the period ending at T, 0 to 1; nil where the source has none
 }
 
 // OpenInterest asks for a perpetual's open interest now (weight 1).

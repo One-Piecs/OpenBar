@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"path"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -42,6 +46,33 @@ func TestGateIndicatorAvailability(t *testing.T) {
 		}
 	}
 	newTester(a, true)
+}
+
+// Open interest that came in during a bar is entered at that bar's price, as
+// that bar's takers' side.
+func TestGateLiquidationMapAlignment(t *testing.T) {
+	const at = 1_790_000_100 // a multiple of 5 minutes
+	client := &http.Client{Transport: tradingViewTransport(func(r *http.Request) (*http.Response, error) {
+		body := `{"quanto_multiplier":"1"}`
+		switch path.Base(r.URL.Path) {
+		case "candlesticks":
+			body = fmt.Sprintf(`[{"t":%d,"o":"100","h":"100.1","l":"99.9","c":"100","sum":"1000"},{"t":%d,"o":"100","h":"100.1","l":"99.9","c":"100","sum":"1000"},{"t":%d,"o":"100","h":"100.1","l":"99.9","c":"100","sum":"1000"}]`, at, at+300, at+600)
+		case "contract_stats":
+			body = fmt.Sprintf(`[{"time":%d,"open_interest":"100","long_taker_size":1,"short_taker_size":1},{"time":%d,"open_interest":"300","long_taker_size":10,"short_taker_size":0},{"time":%d,"open_interest":"300","long_taker_size":0,"short_taker_size":10}]`, at, at+300, at+600)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+	})}
+	m, err := loadLiqMap(context.Background(), market.Gate{HTTP: client, Perp: true}, "GATE:ALIGN_USDT.P", liqMapWindows[0])
+	if err != nil || len(m.Times) == 0 {
+		t.Fatalf("map %+v, %v", m, err)
+	}
+	var long, short float32
+	for i := range m.Long {
+		long, short = long+m.Long[i], short+m.Short[i]
+	}
+	if long <= 0 || short != 0 {
+		t.Fatalf("the buyers' bar left longs %v and shorts %v, want longs only", long, short)
+	}
 }
 
 func TestGateLiquidationProfileToggle(t *testing.T) {

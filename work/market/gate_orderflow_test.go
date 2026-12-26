@@ -3,6 +3,7 @@ package market
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -26,7 +27,7 @@ func TestGateOrderFlowFields(t *testing.T) {
 			}
 			body = `[{"cur_time":1798267200000,"total_size":"501.5","quanto_multiplier":"0.01","mark_price":"100"}]`
 		case "/api/v4/futures/usdt/contract_stats":
-			if got := r.URL.Query().Get("to"); got != "1798267199" {
+			if got := r.URL.Query().Get("to"); got != "1798266900" {
 				t.Errorf("history end = %s", got)
 			}
 			body = `[{"time":1798267200,"open_interest":"500"},{"time":1798266900,"open_interest":400,"open_interest_usd":"400","long_taker_size":"30","short_taker_size":10}]`
@@ -42,8 +43,9 @@ func TestGateOrderFlowFields(t *testing.T) {
 	if err != nil || math.Abs(oi.OI-5.015) > 1e-9 || oi.T != 1798267200000 {
 		t.Fatalf("ticker OI: %+v, %v", oi, err)
 	}
-	hist, err := g.OpenInterestHist(ctx, symbol, "5m", 1798267199999, 2)
-	if err != nil || len(hist) != 1 || hist[0].OI != 4 || hist[0].TakerBuyShare == nil || *hist[0].TakerBuyShare != 0.75 {
+	// The period opening at 1798266900 ends, its open interest taken, at 1798267200.
+	hist, err := g.OpenInterestHist(ctx, symbol, "5m", 1798267200000, 2)
+	if err != nil || len(hist) != 1 || hist[0].T != 1798267200000 || hist[0].OI != 4 || hist[0].TakerBuyShare == nil || *hist[0].TakerBuyShare != 0.75 {
 		t.Fatalf("history: %+v, %v", hist, err)
 	}
 
@@ -61,6 +63,23 @@ func TestGateOrderFlowFields(t *testing.T) {
 	liq, err := gateForceOrders([]byte(orders), symbol, 0.01)
 	if err != nil || len(liq) != 3 || !liq[0].Sell || liq[0].Qty != 0.20 || liq[0].ID == liq[1].ID || liq[2].Sell {
 		t.Fatalf("liquidations: %+v, %v", liq, err)
+	}
+}
+
+// The newest row may be of the period still open: its open interest is not the
+// one the period will end with.
+func TestGateOpenInterestLeavesTheOpenPeriodOut(t *testing.T) {
+	open := time.Now().Unix() / 86400 * 86400
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		body := `{"quanto_multiplier":"1"}`
+		if strings.HasSuffix(r.URL.Path, "/contract_stats") {
+			body = fmt.Sprintf(`[{"time":%d,"open_interest":"5"},{"time":%d,"open_interest":"6"},{"time":%d,"open_interest":"7"}]`, open-2*86400, open-86400, open)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+	})}
+	hist, err := (Gate{HTTP: client, Perp: true}).OpenInterestHist(context.Background(), "GATE:OPEN_USDT.P", "1d", 0, 1)
+	if err != nil || len(hist) != 1 || hist[0].OI != 6 || hist[0].T != open*1000 {
+		t.Fatalf("history %+v, %v", hist, err)
 	}
 }
 

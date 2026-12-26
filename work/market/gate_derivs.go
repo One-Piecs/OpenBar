@@ -59,16 +59,28 @@ func (g Gate) OpenInterest(ctx context.Context, symbol string) (OpenInterest, er
 	return OpenInterest{T: r.T, OI: oi, Value: oi * float64(r.Mark)}, nil
 }
 
+// OpenInterestHist is Perp.OpenInterestHist. Gate names a period by its open
+// and gives the open interest of its last minute, so each is stamped with its
+// end, as Binance's are; the taker share is that of the period ending there.
 func (g Gate) OpenInterestHist(ctx context.Context, symbol, period string, end int64, limit int) ([]OpenInterest, error) {
+	iv, ok := ParseInterval(period)
+	if !ok {
+		return nil, fmt.Errorf("gate open interest: no period %q", period)
+	}
 	code := Code(symbol)
 	mult, err := gateQuantoMultiplier(ctx, g.HTTP, code)
 	if err != nil {
 		return nil, err
 	}
 	limit = min(max(limit, 1), 500)
-	q := url.Values{"contract": {code}, "interval": {period}, "limit": {strconv.Itoa(limit)}}
-	if end > 0 {
-		q.Set("to", strconv.FormatInt(end/1000, 10))
+	// Two more: Gate often answers one short, and the newest may be of the
+	// period still open.
+	q := url.Values{"contract": {code}, "interval": {period}, "limit": {strconv.Itoa(limit + 2)}}
+	now := time.Now().UnixMilli()
+	if end <= 0 || end > now {
+		end = now
+	} else {
+		q.Set("to", strconv.FormatInt((end-iv.Ms())/1000, 10))
 	}
 	body, err := g.derivRequest(ctx, "/contract_stats?"+q.Encode())
 	if err != nil {
@@ -86,8 +98,8 @@ func (g Gate) OpenInterestHist(ctx context.Context, symbol, period string, end i
 	}
 	out := make([]OpenInterest, 0, len(rows))
 	for _, r := range rows {
-		t := r.T * 1000
-		if t <= 0 || r.Size <= 0 || end > 0 && t > end {
+		t := r.T*1000 + iv.Ms()
+		if r.T <= 0 || r.Size <= 0 || t > end {
 			continue
 		}
 		oi := OpenInterest{T: t, OI: float64(r.Size) * mult, Value: float64(r.Value)}

@@ -198,7 +198,7 @@ func loadLiqMap(ctx context.Context, src derivSource, sym string, w liqMapWindow
 	for i, h := range hist {
 		samples[i] = deriv.OISample{T: h.T, OI: h.OI}
 		if h.TakerBuyShare != nil {
-			buyShare[h.T] = *h.TakerBuyShare
+			buyShare[h.T-w.periodMs] = *h.TakerBuyShare
 		}
 	}
 	for i := range bars {
