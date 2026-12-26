@@ -56,6 +56,7 @@ type apiDrawingRequest struct {
 type apiDrawing struct {
 	ID     int64             `json:"id"`
 	Kind   string            `json:"kind"`
+	Pane   string            `json:"pane,omitempty"` // the kind of the indicator whose pane it is in, its prices that one's values
 	Points []apiDrawingPoint `json:"points"`
 	Style  map[string]any    `json:"style"`
 }
@@ -119,12 +120,14 @@ func (a *application) apiDrawingTools(ctx context.Context) (apiDrawingTools, err
 
 func lowerDrawingKey(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
+// drawingStyleFields are a drawing's fields but for what it is and where: one
+// made here goes on the candles.
 func drawingStyleFields() []reflect.StructField {
 	t := reflect.TypeFor[drawing]()
 	var out []reflect.StructField
 	for i := range t.NumField() {
 		f := t.Field(i)
-		if f.IsExported() && f.Name != "ID" && f.Name != "Kind" && f.Name != "Pts" {
+		if f.IsExported() && f.Name != "ID" && f.Name != "Kind" && f.Name != "Pts" && f.Name != "Pane" {
 			out = append(out, f)
 		}
 	}
@@ -281,7 +284,7 @@ func drawingStyleValue(v reflect.Value) any {
 }
 
 func canonicalDrawing(d drawing) apiDrawing {
-	out := apiDrawing{ID: d.ID, Kind: d.Kind, Points: make([]apiDrawingPoint, len(d.Pts)), Style: map[string]any{}}
+	out := apiDrawing{ID: d.ID, Kind: d.Kind, Pane: d.Pane.Kind, Points: make([]apiDrawingPoint, len(d.Pts)), Style: map[string]any{}}
 	for i, p := range d.Pts {
 		out.Points[i] = apiDrawingPoint{Time: &p.T, Price: &p.P}
 	}

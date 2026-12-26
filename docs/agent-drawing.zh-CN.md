@@ -10,7 +10,7 @@ OpenBar 的本地 HTTP API 和 MCP 服务开放界面注册的绘图工具。界
 | --- | --- | --- |
 | `drawing_tools` | `GET /api/drawing/tools` | 当前工具、锚点数量、坐标要求和 `styleSchema` |
 | `drawing_create` | `POST /api/drawing` | 新建画线及其 ID |
-| `drawing_list` | `GET /api/drawing` | 活动图表品种已保存的画线 |
+| `drawing_list` | `GET /api/drawing` | 活动图表品种已保存的画线。带 `pane`（如 `rsi`）的画在该指标窗格里，价格是指标值；新建的都画在 K 线上 |
 
 创建操作作用于活动图表。画线使用正常的图表渲染、持久保存、编辑与撤销。切换周期后，锚点仍然按时间戳对齐。
 

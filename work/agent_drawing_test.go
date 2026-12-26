@@ -198,7 +198,7 @@ func TestAPIDrawingStyleSchemaAndRoundtrip(t *testing.T) {
 	wantFields := 0
 	for i := range typ.NumField() {
 		f := typ.Field(i)
-		if f.Name == "ID" || f.Name == "Kind" || f.Name == "Pts" {
+		if f.Name == "ID" || f.Name == "Kind" || f.Name == "Pts" || f.Name == "Pane" {
 			if _, ok := props[lowerDrawingKey(f.Name)]; ok {
 				t.Errorf("identity/geometry field exposed: %s", f.Name)
 			}
@@ -762,5 +762,19 @@ func TestAPIDrawingSettingsTransaction(t *testing.T) {
 				t.Fatal("general settings cancel lost persisted drawing")
 			}
 		})
+	}
+}
+
+// A drawing in an indicator's pane is listed as there, its prices being the
+// indicator's values; one is made on the candles only.
+func TestDrawingListTellsThePane(t *testing.T) {
+	d := builtinDrawing("hline")
+	d.Pts, d.Pane = []point{{T: 1, P: 65}}, paneRef{"rsi", 3}
+	got := canonicalDrawing(d)
+	if _, ok := got.Style["pane"]; ok || got.Pane != "rsi" {
+		t.Fatalf("listed %+v", got)
+	}
+	if _, ok := drawingStyleSchema()["properties"].(map[string]any)["pane"]; ok {
+		t.Fatal("pane offered as a style")
 	}
 }

@@ -10,7 +10,7 @@ Enable the local API in **Settings > Local API**. The default address is `http:/
 | --- | --- | --- |
 | `drawing_tools` | `GET /api/drawing/tools` | Current tools, point counts, anchor requirements, and `styleSchema` |
 | `drawing_create` | `POST /api/drawing` | The created drawing and its ID |
-| `drawing_list` | `GET /api/drawing` | Drawings saved for the active chart's symbol |
+| `drawing_list` | `GET /api/drawing` | Drawings saved for the active chart's symbol. One with a `pane` (`rsi`) is in that indicator's pane, its prices the indicator's values; new ones go on the candles |
 
 Creation applies to the active chart. The resulting drawing uses normal chart rendering, persistence, editing, and undo. Switching intervals preserves its timestamp anchors.
 

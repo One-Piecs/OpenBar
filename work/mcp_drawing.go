@@ -34,7 +34,7 @@ func init() {
 		},
 		mcpTool{
 			Name:        "drawing_list",
-			Description: "List the active chart's symbol and persisted drawings with IDs, kinds, canonical points and every style field.",
+			Description: "List the active chart's symbol and persisted drawings with IDs, kinds, canonical points and every style field. One with a pane is in that indicator's pane: its prices are the indicator's values, not the market's.",
 			Schema:      mcpObject(map[string]any{}),
 			Call: func(ctx context.Context, a *application, raw json.RawMessage) (any, error) {
 				return a.apiListDrawings(ctx)
