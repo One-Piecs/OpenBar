@@ -884,7 +884,11 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 				ui.Text(lang.T("满足警报条件")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.NoShrink(true))
 				ui.Box().Style(mygostyle.Grow(1))
 			case liq:
-				ui.Text(lang.T("单笔爆仓金额不小于阈值（币安每秒只推一笔）")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0))
+				text := lang.T("单笔爆仓金额不小于阈值（币安每秒只推一笔）")
+				if strings.HasPrefix(f.symbol, "GATE:") {
+					text = lang.T("单笔爆仓金额不小于阈值")
+				}
+				ui.Text(text).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0))
 				ui.Box().Style(mygostyle.Grow(1))
 			case len(f.ands) > 0: // five to choose from, too wide for segments in English
 				a.dropdown("alert-cond", slices.Concat(alertConds[:3], alertStates), f.cond, func(v string) { f.cond = v }).

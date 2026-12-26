@@ -520,11 +520,15 @@ func mcpLiquidations(ctx context.Context, a *application, raw json.RawMessage) (
 		for _, w := range liqWindows {
 			pace[w.name] = []string{"quiet", "active", "cascade"}[liqPace(f, w.ms, now)]
 		}
+		note := "Binance sends at most one liquidation a second for a market: a sample, not every one."
+		if strings.HasPrefix(sym, "GATE:") {
+			note = "Gate's public liquidation history, asked for every 5 seconds."
+		}
 		out = map[string]any{
 			"symbol": sym, "followingSince": f.since, "count": len(f.list),
 			"windowMinutes": args.Minutes, "longsUsdt": longs, "shortsUsdt": shorts,
 			"pace": pace, "recent": recent,
-			"note": "Binance sends at most one liquidation a second for a market: a sample, not every one. A cascade: the newest bucket at least 5 times the median of the non-empty ones before it and over $250K a minute.",
+			"note": note + " A cascade: the newest bucket at least 5 times the median of the non-empty ones before it and over $250K a minute.",
 		}
 	})
 	return out, cmp.Or(err, fail)
