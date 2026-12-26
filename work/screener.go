@@ -370,7 +370,7 @@ func (a *application) runScreener() {
 					return
 				}
 				var row screenerRow
-				if err != nil {
+				if err != nil && len(bars) == 0 {
 					row = screenerRow{
 						Symbol:    job.sym,
 						Last:      math.NaN(),

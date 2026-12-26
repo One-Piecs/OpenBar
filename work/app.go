@@ -917,9 +917,16 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if ctx.Err() != nil {
 		return
 	}
+	// more has the older bars asked for again after a page that came in part:
+	// its fewer bars are not the market's first.
+	more := func(err error) {
+		if err != nil {
+			a.each(f, func() { a.atStart = false })
+		}
+	}
 	initialBars, initialErr := bars, err
 	a.postStream(sym, nil, func() {
-		if previewed && initialErr != nil {
+		if previewed && initialErr != nil && len(initialBars) == 0 {
 			a.each(f, func() { a.stream = reconnecting })
 			return
 		}
@@ -928,6 +935,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		}
 		if previewed {
 			a.refreshPreview(f, initialBars, sym, iv)
+			more(initialErr)
 			return
 		}
 		page := &feedPage{bars: slices.Clone(initialBars)}
@@ -953,7 +961,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if err != nil && !previewed && len(bars) == 0 {
 		return
 	}
-	for wait := time.Second; previewed && (err != nil || len(bars) == 0); wait = min(wait*2, 30*time.Second) {
+	for wait := time.Second; previewed && len(bars) == 0; wait = min(wait*2, 30*time.Second) {
 		select {
 		case <-ctx.Done():
 			return
@@ -963,9 +971,12 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		if ctx.Err() != nil {
 			return
 		}
-		if err == nil && len(bars) > 0 {
-			got := bars
-			a.postStream(sym, nil, func() { a.refreshPreview(f, got, sym, iv) })
+		if len(bars) > 0 {
+			got, err := bars, err
+			a.postStream(sym, nil, func() {
+				a.refreshPreview(f, got, sym, iv)
+				more(err)
+			})
 		}
 	}
 	pause := time.Second
@@ -1013,9 +1024,10 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		}
 		pause = min(pause*2, 30*time.Second)
 		got, err := initialKlines(ctx, feed, sym, iv, fullPageBars, nil)
-		if err == nil && len(got) > 0 {
+		if len(got) > 0 {
 			a.postStream(sym, nil, func() {
 				a.receiveBars(f, got, true)
+				more(err)
 			})
 		}
 	}

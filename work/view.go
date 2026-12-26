@@ -649,7 +649,7 @@ func (a *application) feedTip(sym string) string {
 func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Color) {
 	text, col := lang.T("连接中"), k.muted
 	switch {
-	case a.err != "":
+	case a.err != "" && len(a.bars) == 0:
 		text, col = lang.T("加载失败"), k.down
 	case a.stream == live && a.delay() > 0:
 		text, col = lang.F("延迟 %d 分钟", int(a.delay().Minutes())), k.amber
