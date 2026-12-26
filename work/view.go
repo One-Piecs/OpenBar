@@ -791,8 +791,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				if tagPart == partSL || tagPart == partTP {
 					cursor = mygostyle.CursorResizeNS
 				}
-			case a.tool == "" && a.creating == nil && over && hy < a.plotH && a.mapReady():
-				if d, h := a.hitDrawing(a.mapper(), hx, hy); h >= 0 {
+			case a.tool == "" && a.creating == nil && over:
+				if d, h := a.drawingAt(hx, hy); h >= 0 {
 					dot = true
 				} else if d != nil {
 					cursor = mygostyle.CursorPointer
@@ -840,7 +840,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		r := box.Bounds()
 		hx, hy, over = x, y, x >= 0 && y >= 0 && x < r.W && y < r.H
 		a.on(cl, func() {
-			a.drawInput(ui.PointerEvent{Kind: ui.PointerMove, X: x, Y: y, Button: -1, Mods: a.chartContext.Modifiers()}, x < a.plotW && y < a.plotH)
+			a.drawInput(ui.PointerEvent{Kind: ui.PointerMove, X: x, Y: y, Button: -1, Mods: a.chartContext.Modifiers()}, x < a.plotW)
 		})
 		refreshPointer()
 	}).OnPointer(func(ev ui.PointerEvent) {
@@ -850,8 +850,8 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		a.on(cl, func() {
 			if ev.Kind == ui.PointerPress {
 				a.menuDrawing = 0
-				if ev.Button != 0 && a.tool == "" && a.creating == nil && ev.X < a.plotW && ev.Y < a.plotH {
-					if d, _ := a.hitDrawing(a.mapper(), ev.X, ev.Y); d != nil {
+				if ev.Button != 0 && a.tool == "" && a.creating == nil {
+					if d, _ := a.drawingAt(ev.X, ev.Y); d != nil {
 						a.menuDrawing, a.sel = d.ID, d.ID // selected, as TradingView's
 					}
 				}
@@ -898,9 +898,9 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				a.menuDrawing = 0
 				if hx >= 0 && hy >= 0 && hx < a.plotW && hy < a.plotH && a.shown.hi > a.shown.lo {
 					price = a.roundPrice(a.symbol, a.shown.at(hy, a.axis))
-					if d, _ := a.hitDrawing(a.mapper(), hx, hy); d != nil {
-						a.menuDrawing, a.sel = d.ID, d.ID
-					}
+				}
+				if d, _ := a.drawingAt(hx, hy); d != nil {
+					a.menuDrawing, a.sel = d.ID, d.ID
 				}
 				a.chartMenu(m, price, hx, hy)
 			})
@@ -1358,7 +1358,7 @@ func (a *application) chartInput(ev ui.PointerEvent) bool {
 		a.cutAt(a.rawBarIndex(a.hoverBar(ev.X, ev.Y, true)))
 		return true
 	}
-	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis && inMain) {
+	if a.paperInput(ev) || a.paneInput(ev) || a.drawInput(ev, !onAxis) {
 		return true
 	}
 

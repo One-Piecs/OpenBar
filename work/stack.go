@@ -12,7 +12,8 @@ import (
 // they are kept, the candles among them. Those kept Behind are under the
 // candles, the others over them; 视觉顺序 in a drawing's menu moves it a
 // step up or down that stack, crossing the candles too, or to its top or
-// bottom.
+// bottom. Each indicator's pane is a stack of its own, the indicator in the
+// candles' place.
 
 // stackMove is a move of 视觉顺序's.
 type stackMove int
@@ -72,17 +73,17 @@ func restacked(stack []int64, id int64, move stackMove) ([]int64, bool) {
 
 // restack moves drawing id of the market shown as move says.
 func (a *application) restack(id int64, move stackMove) {
-	ds := a.set.Drawings[a.symbol]
-	stack, ok := restacked(stackOf(ds), id, move)
+	ds, peers := a.set.Drawings[a.symbol], a.stackPeers(id)
+	stack, ok := restacked(stackOf(peers), id, move)
 	if !ok {
 		return
 	}
 	a.remember("")
-	byID := make(map[int64]drawing, len(ds))
-	for _, d := range ds {
+	byID := make(map[int64]drawing, len(peers))
+	for _, d := range peers {
 		byID[d.ID] = d
 	}
-	out := make([]drawing, 0, len(ds))
+	moved := make([]drawing, 0, len(peers))
 	behind := true
 	for _, sid := range stack {
 		if sid == candlesID {
@@ -91,16 +92,37 @@ func (a *application) restack(id int64, move stackMove) {
 		}
 		d := byID[sid]
 		d.Behind = behind
-		out = append(out, d)
+		moved = append(moved, d)
+	}
+	out := slices.Clone(ds) // the other panes' keep their places
+	for i := range out {
+		if _, ok := byID[out[i].ID]; ok {
+			out[i], moved = moved[0], moved[1:]
+		}
 	}
 	a.set.Drawings[a.symbol] = out
 	a.save()
 }
 
+// stackPeers are the drawings in the pane of drawing id, bottom up.
+func (a *application) stackPeers(id int64) (peers []drawing) {
+	d := a.drawingByID(id)
+	if d == nil {
+		return nil
+	}
+	pane, shown := a.paneOf(d)
+	for _, x := range a.set.Drawings[a.symbol] {
+		if p, ok := a.paneOf(&x); p == pane && ok == shown {
+			peers = append(peers, x)
+		}
+	}
+	return peers
+}
+
 // stackMenu is 视觉顺序 for drawing id: the moves it can make.
 func (a *application) stackMenu(m *ui.Menu, id int64) {
 	owner := a.cell
-	stack := stackOf(a.set.Drawings[a.symbol])
+	stack := stackOf(a.stackPeers(id))
 	m.Submenu(lang.T("视觉顺序"), func(m *ui.Menu) {
 		for _, mv := range stackMoves {
 			_, moves := restacked(stack, id, mv.move)
