@@ -132,6 +132,7 @@ type footprint struct {
 	since, hole    int64
 	holes          int
 	historyLimited bool
+	short          bool // tradesNeed's
 	// islands are the stretches whose bars came whole. since reaches over
 	// one once it reaches into it; trades in one are counted already.
 	islands []fpIsland
@@ -446,7 +447,8 @@ func (a *application) syncFootprint() {
 		a.startFootprint(tf)
 	}
 	fp := a.fp
-	need := a.tradesNeed()
+	need, short := a.tradesNeed()
+	fp.short = short
 	first := need
 	// Cumulative indicators also read the complete candles left of the viewport.
 	if a.flowNeed() != math.MaxInt64 {
@@ -501,7 +503,9 @@ func (a *application) startFootprint(tf tradeFeed) {
 			a.sp.add(trades, market.IsPerp(a.symbol))
 		}
 	}
-	fp.need.Store(a.tradesNeed())
+	need, short := a.tradesNeed()
+	fp.need.Store(need)
+	fp.short = short
 	a.fp = fp
 	c, sym := a.cell, a.symbol
 	pace := tradePace(sym)
@@ -1003,7 +1007,7 @@ func (a *application) fpHint() string {
 		}
 		return lang.T("足迹图载入成交中…")
 	}
-	return ""
+	return a.fp.shortHint()
 }
 
 // fpQty is a quantity in four characters or so: 1.2K, 57, 3.25, .25.
