@@ -1562,6 +1562,8 @@ var en = map[string]string{
 	"在 %s 添加警报":               "Add alert at %s",
 	"在 %s 画水平线":               "Draw horizontal line at %s",
 	"在 %s 添加警报…":              "Add alert at %s…",
+	"编辑警报 %s…":                "Edit alert %s…",
+	"删除警报 %s":                 "Delete alert %s",
 	"复制价格 %s":                 "Copy price %s",
 	"图表截图":                    "Chart snapshot",
 	"复制图表图片":                  "Copy chart image",

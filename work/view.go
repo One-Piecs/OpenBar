@@ -1229,6 +1229,7 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 		a.stackMenu(m, d.ID)
 		m.Separator()
 	}
+	a.alertItems(m, x, y)
 	if !math.IsNaN(price) {
 		m.Item(lang.F("复制价格 %s", a.commaPrice(a.symbol, price))).ID("copy-price").OnClick(func() {
 			a.copyText(a.priceText(a.symbol, price))
