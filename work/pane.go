@@ -372,36 +372,47 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 // Indicators in a pane of their own are on another scale, and are left out.
 func (a *application) overlayValues(i int) []float64 {
 	var out []float64
+	a.overlays(func(ind *indicator, k *indKind, s *series) {
+		out = append(out, a.valuesAt(ind, k, s, i, true)...)
+	})
+	return out
+}
+
+// valuesAt are the values ind's lines shown have on bar i: of those over the
+// candles, main, or of those in its pane.
+func (a *application) valuesAt(ind *indicator, k *indKind, s *series, i int, main bool) []float64 {
+	var out []float64
 	add := func(vals []float64, at int) {
 		if at >= 0 && at < len(vals) && !math.IsNaN(vals[at]) && !math.IsInf(vals[at], 0) {
 			out = append(out, vals[at])
 		}
 	}
-	a.overlays(func(ind *indicator, k *indKind, s *series) {
-		if k.key == "vpvr" {
-			return
+	if k.key == "vpvr" {
+		return nil
+	}
+	if k.script != nil {
+		if s == nil || s.vm == nil || s.vm.Err != nil {
+			return nil
 		}
-		if k.script != nil {
-			if s == nil || s.vm == nil || s.vm.Err != nil {
-				return
+		for j, pl := range k.script.Plots {
+			if plotOff(ind, k, s, j) || j >= len(s.out) || onCandles(k.pane, pl.ForceOverlay) != main {
+				continue
 			}
-			for j, pl := range k.script.Plots {
-				if plotOff(ind, k, s, j) || j >= len(s.out) || !onCandles(k.pane, pl.ForceOverlay) {
-					continue
-				}
-				if at := i - plotShift(s, j); at >= firstShown(s.vm, fmt.Sprintf("plot:%d", j)) {
-					add(s.out[j], at)
-				}
-			}
-			return
-		}
-		off := ind.shift()
-		for j := range k.plots {
-			if !ind.plotHidden(k, j) && !k.plots[j].free {
-				add(s.out[j], i-off)
+			if at := i - plotShift(s, j); at >= firstShown(s.vm, fmt.Sprintf("plot:%d", j)) {
+				add(s.out[j], at)
 			}
 		}
-	})
+		return out
+	}
+	off := 0 // a pane's lines are drawn on their own bars
+	if main {
+		off = ind.shift()
+	}
+	for j := range k.plots {
+		if !ind.plotHidden(k, j) && !k.plots[j].free {
+			add(s.out[j], i-off)
+		}
+	}
 	return out
 }
 
@@ -658,13 +669,15 @@ type paneScale struct {
 	k    *indKind
 	sc   prices
 	ax   axis
-	prec int // the indicator's precision, -1 its kind's
+	prec int    // the indicator's precision, -1 its kind's
+	m    mapper // its drawings', noPane with nothing shown to draw on
 }
 
 // drawPane draws ind in pane r: its bars, levels and lines, and on the price
 // axis beside it a scale fitted to the values in sight and the levels, or
-// as scaled by hand, and the newest values.
-func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(int) float32, from, to int, k palette, bw, px float32, mid func(float32) float32) paneScale {
+// as scaled by hand, the newest values, and its drawings, whose times go on
+// the time axis, its top at bottom.
+func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(int) float32, from, to int, k palette, bw, px, bottom float32, mid func(float32) float32) paneScale {
 	st := &a.set.Chart
 	kind, _ := kindOf(ind.Kind)
 	ax := axis{h: r.H, top: 0.1, bottom: 0.92}
@@ -751,14 +764,21 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		label(p, r.X+r.W+8, yy, span(text, size, textCol, 0), alignStart)
 	}
 	if s == nil {
-		return paneScale{pv, kind, sc, ax, ind.precision(kind)}
+		return paneScale{pv, kind, sc, ax, ind.precision(kind), mapper{pane: noPane}}
+	}
+	m, _ := a.mapperIn(ind.ID)
+	labels := func() {
+		drawTags(p, r.X+r.W, tags, size+0.5)
+		a.drawDrawingLabels(p, r, m, k, func(v float64) string { return a.valueTextPrec(kind, v, ind.precision(kind)) }, size, bottom)
 	}
 	if kind.script != nil {
 		p.Clip(r, 0, func() {
+			a.drawBehind(p, r, m, k)
 			a.drawScript(canvas{p: p, r: r, x: x, y: y, from: from, to: to, bw: bw, px: px, sp: a.view.spacing, mid: mid, k: k}, ind, kind, s)
+			a.drawDrawings(p, r, m, k)
 		})
-		drawTags(p, r.X+r.W, tags, size+0.5)
-		return paneScale{pv, kind, sc, ax, ind.precision(kind)}
+		labels()
+		return paneScale{pv, kind, sc, ax, ind.precision(kind), m}
 	}
 	levels := ind.levels(kind)
 	p.Clip(r, 0, func() {
@@ -769,6 +789,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 		for _, l := range levels {
 			dash(p, r.X, mid(y(l)), r.X+r.W, mid(y(l)), px, k.muted.Alpha(0.6), "")
 		}
+		a.drawBehind(p, r, m, k)
 		// The bars first, behind the lines, which they would cut.
 		for plIdx, pl := range kind.plots {
 			if ind.plotHidden(kind, plIdx) {
@@ -830,9 +851,10 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 				}
 			}
 		}
+		a.drawDrawings(p, r, m, k)
 	})
-	drawTags(p, r.X+r.W, tags, size+0.5)
-	return paneScale{pv, kind, sc, ax, ind.precision(kind)}
+	labels()
+	return paneScale{pv, kind, sc, ax, ind.precision(kind), m}
 }
 
 // hoverBar is the bar under the pointer at x, y in the chart, in any pane;

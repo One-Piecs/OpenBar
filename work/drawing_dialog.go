@@ -591,7 +591,7 @@ func (a *application) pointText(key, now string) *string {
 // NumberInput, whose field is too narrow for prices of eight digits.
 func (a *application) priceInput(d *drawing, i int, name string) {
 	key := "画线坐标 价格 " + strconv.FormatInt(d.ID, 10) + " " + strconv.Itoa(i)
-	now := formatPrice(d.Pts[i].P, a.chartDecimals(d.Pts[i].P))
+	now := formatPrice(d.Pts[i].P, a.drawingDecimals(d, d.Pts[i].P))
 	text := a.pointText(key, now)
 	textValue := ui.NewSignal(*text)
 	ui.TextInput(textValue).OnChange(func() {
@@ -626,8 +626,7 @@ func (a *application) timeInput(d *drawing, i int, name string) {
 			return
 		}
 		ms := tm.UnixMilli()
-		if a.mapReady() {
-			m := a.mapper()
+		if m, ok := a.mapperOf(d); ok {
 			ms = m.timeAt(math.Round(m.idx(ms)))
 		}
 		d.Pts[i].T = ms

@@ -665,9 +665,11 @@ func (a *application) installChartLayer(c *cell, state *chartRenderState) {
 			a.on(c, func() {
 				m, k := state.overlay.mapper, state.key.palette
 				dot := false
-				if m.h > 0 && (a.creating != nil || len(a.set.Drawings[a.symbol]) > 0) {
-					plot := ui.Rect{X: r.X, Y: r.Y, W: m.w, H: m.h}
-					p.Clip(plot, 0, func() { dot = a.drawDrawingInteraction(p, plot, m, k, state.hx, state.hy, state.over) })
+				if a.creating != nil || len(a.set.Drawings[a.symbol]) > 0 {
+					dot = a.drawInteraction(p, r, m, k, state.hx, state.hy, state.over)
+					for _, ps := range state.overlay.scales {
+						dot = a.drawInteraction(p, r, ps.m, k, state.hx, state.hy, state.over) || dot
+					}
 				}
 				a.drawCrosshair(p, r, k, state.hx, state.hy, state.over, &timer, state.overlay)
 				if dot {
@@ -849,6 +851,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			}
 		}
 	}
+	clear(a.textBox)
 	bw := max(px, float32(math.Floor(float64(v.spacing*0.72*s)))/s)
 	if w := int(math.Round(float64(bw * s))); w > 1 && w%2 == 0 {
 		bw -= px // odd, so the wick runs down its middle
@@ -1074,7 +1077,10 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	}
 	scales := make([]paneScale, len(panes))
 	for i, pn := range panes {
-		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, to, k, bw, px, mid)
+		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, to, k, bw, px, bottom, mid)
+		if !retained {
+			a.drawInteraction(p, r, scales[i].m, k, hx, hy, over)
+		}
 	}
 
 	return chartOverlay{panes, scales, dm, ref, d}

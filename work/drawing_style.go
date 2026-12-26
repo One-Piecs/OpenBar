@@ -248,7 +248,7 @@ func hiddenOn(d *drawing, iv string) bool { return slices.Contains(d.HideOn, iv)
 // The parts of a drawing that are its look, which a tool's default keeps.
 func styleOf(d drawing) drawing {
 	d.ID, d.Pts, d.Locked, d.Text = 0, nil, false, ""
-	d.Hidden, d.Behind = false, false
+	d.Hidden, d.Behind, d.Pane = false, false, paneRef{}
 	d.Levels = slices.Clone(d.Levels)
 	d.HideOn = slices.Clone(d.HideOn)
 	return d
@@ -515,7 +515,7 @@ func fibText(d *drawing, l fibLevel, pr float64, dec int) string {
 func trendStats(m mapper, p0, p1 point, dec int, angle float64) []string {
 	move, pct := p1.P-p0.P, 0.0
 	if p0.P != 0 {
-		pct = move / p0.P * 100
+		pct = move / math.Abs(p0.P) * 100
 	}
 	bars := int(math.Round(m.idx(p1.T) - m.idx(p0.T)))
 	return []string{

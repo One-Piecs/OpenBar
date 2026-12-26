@@ -137,8 +137,18 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 }
 
 // drawingSummary is what the tree says of d beside its name: its text, or
-// where it is.
+// where it is, after its indicator's name in that one's pane.
 func (a *application) drawingSummary(d *drawing) string {
+	ind, k := a.drawingIndicator(d)
+	if k == nil {
+		return a.drawingPlace(d, a.commaPrice(a.symbol, d.Pts[0].P))
+	}
+	return k.short + " · " + a.drawingPlace(d, a.valueTextPrec(k, d.Pts[0].P, ind.precision(k)))
+}
+
+// drawingPlace is d's text, or where it is: at its first point's value,
+// unless its kind is told by something else.
+func (a *application) drawingPlace(d *drawing, value string) string {
 	switch {
 	case d.Text != "" && hasText(d.Kind):
 		return "“" + shorten(strings.ReplaceAll(d.Text, "\n", " "), 28) + "”"
@@ -153,7 +163,7 @@ func (a *application) drawingSummary(d *drawing) string {
 		}
 		return a.set.Chart.crossTime(d.Pts[0].T, a.intervalMs())
 	}
-	return a.commaPrice(a.symbol, d.Pts[0].P)
+	return value
 }
 
 func (a *application) treeDrawings(t *ui.Theme, k palette, changed func()) {

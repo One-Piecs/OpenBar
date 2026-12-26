@@ -231,14 +231,15 @@ func (a *application) clearDrawings() {
 // duplicate adds a copy of src, unlocked, three bars right of it and 16
 // DIPs lower, and selects it.
 func (a *application) duplicate(src drawing) (drawing, bool) {
-	if !a.mapReady() {
+	m, ok := a.mapperOf(&src)
+	if !ok {
 		return drawing{}, false
 	}
 	d := cloneDrawing(src)
 	d.ID, d.Locked = a.newID(), false
-	d.Pts = a.mapper().move(src.Pts, 3, 16)
+	d.Pts = m.move(src.Pts, 3, 16)
 	if d.Kind == "avwap" {
-		clampAVWAPAnchor(&d, a.mapper().bars)
+		clampAVWAPAnchor(&d, m.bars)
 	}
 	a.add(d)
 	return d, true
@@ -270,13 +271,17 @@ func (a *application) pasteClip() {
 // zooms: with a tool in hand a press places the next point (a drag places
 // two), and with the cursor a press on a drawing selects it and drags it, or
 // one of its points; a locked one stays put and the press pans the chart.
-// It reports whether it took the event.
+// A drawing goes in the pane its first press is in and stays there. inPlot
+// is whether the pointer is over the panes, off their axes. It reports
+// whether it took the event.
 func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
-	if !a.mapReady() {
+	m, ok := a.inputMapper(ev.Y)
+	if !ok {
 		return false
 	}
-	m := a.mapper()
-	if a.measureInput(ev, inPlot, m) {
+	ev.Y -= m.top
+	inPlot = inPlot && ev.Y >= 0 && ev.Y < m.h
+	if a.measureInput(ev, inPlot && m.pane == 0, m) {
 		return true
 	}
 	mg, shift := a.magnet(ev.Mods&ui.Cmd != 0), ev.Mods&ui.Shift != 0
@@ -290,13 +295,19 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 		return snap()
 	}
 
+	fresh := func(n int) drawing {
+		d := a.newDrawing(a.tool, a.newID(), n)
+		d.Pane = a.paneRefOf(m.pane)
+		return d
+	}
+
 	switch ev.Kind {
 	case ui.PointerPress:
-		if ev.Button != 0 || !inPlot {
+		if ev.Button != 0 || !inPlot || m.pane != 0 && candleTool(a.tool) {
 			return false
 		}
 		if a.tool == "brush" { // a stroke from the press, where the pointer goes
-			d := a.newDrawing("brush", a.newID(), 0)
+			d := fresh(0)
 			d.Pts = []point{m.free(ev.X, ev.Y)}
 			a.creating, a.sel = &d, 0
 			a.drag, a.pressX, a.pressY, a.dragged = dragCreate, ev.X, ev.Y, false
@@ -308,7 +319,7 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			return true
 		}
 		if isPosition(a.tool) { // one click places the whole box
-			a.finish(position(a.newDrawing(a.tool, a.newID(), 4), snap(), m))
+			a.finish(position(fresh(4), snap(), m))
 			return true
 		}
 		if a.tool != "" {
@@ -317,7 +328,7 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			if n == manyPoints { // its first point, and the next following the pointer
 				n = 2
 			}
-			d := a.newDrawing(a.tool, a.newID(), n)
+			d := fresh(n)
 			for i := range d.Pts {
 				d.Pts[i] = snap()
 			}
@@ -333,7 +344,7 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			return true
 		}
 		d, h := a.hitDrawing(m, ev.X, ev.Y)
-		fresh := d != nil && d.ID == a.justDrawn
+		justDrawn := d != nil && d.ID == a.justDrawn
 		a.justDrawn = 0
 		if d == nil {
 			a.sel = 0
@@ -342,7 +353,7 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 		a.sel = d.ID
 		// Its settings, as TradingView opens them; not for the press that
 		// comes on the click that just drew it, to drag it.
-		if ev.Clicks >= 2 && !fresh {
+		if ev.Clicks >= 2 && !justDrawn {
 			a.openDrawing(d.ID)
 			return true
 		}
@@ -407,7 +418,7 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 // stroke.
 func (a *application) endStroke() {
 	d := a.creating
-	if m := a.mapper(); len(d.Pts) >= 2 {
+	if m, ok := a.mapperOf(d); ok && len(d.Pts) >= 2 {
 		x0, y0 := m.xy(d.Pts[0])
 		x1, y1 := m.xy(d.Pts[len(d.Pts)-1])
 		if len(d.Pts) == 2 && math.Hypot(float64(x1-x0), float64(y1-y0)) < 4 {
@@ -957,7 +968,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			}
 		}
 		if d.Kind == "hline" || d.Kind == "hray" {
-			step := math.Pow(10, -float64(a.chartDecimals(d.Pts[0].P)))
+			step := math.Pow(10, -float64(a.drawingDecimals(d, d.Pts[0].P)))
 			pValue := ui.NewSignal(d.Pts[0].P)
 			ui.NumberInput(pValue, -1e15, 1e15, step).OnChange(func() {
 				if !a.drawingLocked(d) {

@@ -33,6 +33,7 @@ type drawing struct {
 	Locked bool    // kept from being moved
 	Hidden bool    `json:",omitzero"` // hidden from the chart by the object tree's eye
 	Behind bool    `json:",omitzero"` // drawn under the candles, sent there by 视觉顺序 (stack.go)
+	Pane   paneRef `json:",omitzero"` // the indicator's pane it is in (drawing_pane.go)
 
 	// A position's account and what the stop-loss loses of it: in percent,
 	// or with RiskAmt in money; 0 for the defaults.
@@ -192,7 +193,7 @@ func spanX(d *drawing, left, right, x0, x1 float32) (float32, float32) {
 }
 
 // mapper turns anchors into places on a plot and back, as a frame lays the
-// chart out. x and y are relative to the plot's top left.
+// chart out. x and y are relative to the top left of its pane's plot.
 type mapper struct {
 	v    view
 	w, h float32
@@ -200,6 +201,12 @@ type mapper struct {
 	iv   int64 // the bar size, ms
 	sc   prices
 	ax   axis
+
+	// An indicator's pane: its ID, its top in the chart, and what it shows
+	// on a bar; zero for the candles'.
+	pane   int64
+	top    float32
+	values func(i int) []float64
 }
 
 // idx is the bar at time t, fractional: between bars it is where t falls
@@ -247,7 +254,7 @@ const magnetRange = 20
 // (to a price within magnetRange) or strong (to the nearest price however
 // far). The prices are the bar's open, high, low and close, and, when more
 // is set, the values it gives for the bar: the overlays', to snap to
-// indicators.
+// indicators. In an indicator's pane they are its own values there.
 type magnet struct {
 	strength magnetStrength
 	more     func(i int) []float64
@@ -270,10 +277,15 @@ func (m mapper) snap(x, y float32, mg magnet) point {
 	if mg.strength == magnetOff || i < 0 || i >= n {
 		return pt
 	}
-	b := m.bars[i]
-	prices := []float64{b.O, b.H, b.L, b.C}
-	if mg.more != nil {
-		prices = append(prices, mg.more(i)...)
+	var prices []float64
+	if m.values != nil {
+		prices = m.values(i)
+	} else {
+		b := m.bars[i]
+		prices = []float64{b.O, b.H, b.L, b.C}
+		if mg.more != nil {
+			prices = append(prices, mg.more(i)...)
+		}
 	}
 	best := float32(magnetRange)
 	if mg.strength == magnetStrong {
@@ -660,14 +672,15 @@ func (a *application) gripAt(m mapper, d *drawing, x, y float32) int {
 	return at
 }
 
-// hitDrawing is the drawing at x, y, the topmost, and which of its grips is
-// there (-1 for none): the selected one's, or, as TradingView shows them on
-// hover, those of the one under the pointer, which take a drag unselected.
+// hitDrawing is the drawing at x, y of m's pane, the topmost, and which of
+// its grips is there (-1 for none): the selected one's, or, as TradingView
+// shows them on hover, those of the one under the pointer, which take a drag
+// unselected.
 func (a *application) hitDrawing(m mapper, x, y float32) (*drawing, int) {
 	if a.set.HideDrawings {
 		return nil, -1
 	}
-	if d := a.selected(); d != nil && a.visible(d) {
+	if d := a.selected(); d != nil && a.inPane(d, m) {
 		if g := a.gripAt(m, d, x, y); g >= 0 {
 			return d, g
 		}
@@ -676,7 +689,7 @@ func (a *application) hitDrawing(m mapper, x, y float32) (*drawing, int) {
 	ds := a.set.Drawings[a.symbol]
 	for _, behind := range []bool{false, true} {
 		for i := len(ds) - 1; i >= 0; i-- {
-			if d := &ds[i]; d.Behind == behind && a.visible(d) && a.hits(m, d, x, y) {
+			if d := &ds[i]; d.Behind == behind && a.inPane(d, m) && a.hits(m, d, x, y) {
 				return d, a.gripAt(m, d, x, y)
 			}
 		}
@@ -685,8 +698,11 @@ func (a *application) hitDrawing(m mapper, x, y float32) (*drawing, int) {
 }
 
 // visible reports whether d shows on the chart's bars: not hidden by the
-// object tree's eye, nor on this bar size.
-func (a *application) visible(d *drawing) bool { return !d.Hidden && !hiddenOn(d, a.interval) }
+// object tree's eye, nor on this bar size, nor in a pane the chart lacks.
+func (a *application) visible(d *drawing) bool {
+	_, ok := a.paneOf(d)
+	return ok && !d.Hidden && !hiddenOn(d, a.interval)
+}
 
 // drawingLocked reports whether d stays put: locked itself, or all of them
 // by the column's padlock, which leaves each one's own lock as it was.
@@ -694,13 +710,12 @@ func (a *application) drawingLocked(d *drawing) bool { return a.set.LockDrawings
 
 // drawDrawings paints completed foreground drawings and records their hit boxes.
 func (a *application) drawDrawings(p *ui.Painter, plot ui.Rect, m mapper, k palette) {
-	clear(a.textBox)
 	if a.set.HideDrawings {
 		return
 	}
 	ds := a.set.Drawings[a.symbol]
 	for i := range ds {
-		if !ds[i].Behind && a.visible(&ds[i]) {
+		if !ds[i].Behind && a.inPane(&ds[i], m) {
 			a.drawOne(p, plot, m, k, &ds[i])
 		}
 	}
@@ -712,7 +727,11 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 	if a.set.HideDrawings {
 		return false
 	}
+	over = over && hy >= 0 && hy < plot.H
 	if d := a.creating; d != nil {
+		if pane, ok := a.paneOf(d); !ok || pane != m.pane {
+			return false
+		}
 		a.drawOne(p, plot, m, k, d)
 		if d.Kind != "brush" {
 			a.drawGrips(p, plot, m, k, d, pointGrips(len(d.Pts)), -1, false)
@@ -723,12 +742,14 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 	lit := -1 // the grip under the pointer, or being dragged
 	switch {
 	case a.drag == dragDrawing:
-		hov, lit = a.selected(), a.handle
+		if d := a.selected(); d != nil && a.inPane(d, m) {
+			hov, lit = d, a.handle
+		}
 	case over && a.tool == "" && a.drag == dragNone:
 		hov, lit = a.hitDrawing(m, hx, hy)
 	}
 	sel := a.selected()
-	if sel != nil && sel != hov && !a.drawingLocked(sel) && a.visible(sel) {
+	if sel != nil && sel != hov && !a.drawingLocked(sel) && a.inPane(sel, m) {
 		a.drawGrips(p, plot, m, k, sel, grips(sel), -1, false)
 	}
 	if hov != nil && !a.drawingLocked(hov) { // a locked drawing shows no grips
@@ -736,7 +757,7 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 		midOn := over && onEntryLine(m, hov, hx, hy)
 		a.drawGrips(p, plot, m, k, hov, grips(hov), lit, midOn)
 	}
-	return lit >= 0 && over && hx <= plot.W && hy < plot.H
+	return lit >= 0 && over && hx <= plot.W
 }
 
 // drawBehind draws the drawings sent under the candles, before them; their
@@ -747,7 +768,7 @@ func (a *application) drawBehind(p *ui.Painter, plot ui.Rect, m mapper, k palett
 	}
 	ds := a.set.Drawings[a.symbol]
 	for i := range ds {
-		if ds[i].Behind && a.visible(&ds[i]) {
+		if ds[i].Behind && a.inPane(&ds[i], m) {
 			a.drawOne(p, plot, m, k, &ds[i])
 		}
 	}
@@ -872,7 +893,7 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 		lineText(p, d, x0, y0, x1, y1, textColor(d, col))
 		if statsOn(d) {
 			angle := -math.Atan2(float64(y1-y0), float64(x1-x0)) * 180 / math.Pi
-			a.statsBox(p, plot, k, trendStats(m, d.Pts[0], d.Pts[1], a.chartDecimals(d.Pts[0].P), angle), x1, y1, col)
+			a.statsBox(p, plot, k, trendStats(m, d.Pts[0], d.Pts[1], a.drawingDecimals(d, d.Pts[0].P), angle), x1, y1, col)
 		}
 	case "channel":
 		off := channelOffset(m, d)
@@ -1012,7 +1033,7 @@ func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing,
 			strokeLine(p, plot.X+x0, plot.Y+y0, plot.X+x1, plot.Y+y1, 1, col.Alpha(0.6), lineDashed)
 		}
 	}
-	dec := a.chartDecimals(d.Pts[0].P)
+	dec := a.drawingDecimals(d, d.Pts[0].P)
 	for _, lv := range on {
 		ly, c := yOf(lv), colOf(lv)
 		strokeLine(p, l, ly, r, ly, w, c, d.Style)
@@ -1074,7 +1095,7 @@ func (a *application) drawFibChannel(p *ui.Painter, plot ui.Rect, m mapper, d *d
 	if d.LabelSide == 1 {
 		align, dx = alignEnd, -4
 	}
-	dec := a.chartDecimals(d.Pts[0].P)
+	dec := a.drawingDecimals(d, d.Pts[0].P)
 	for _, lv := range on {
 		o, c := levelShare(d, lv.V)*off, levelColor(d, lv, col)
 		strokeLine(p, ax0, ay0+o, ax1, ay1+o, w, c, d.Style)
@@ -1107,7 +1128,7 @@ func (a *application) drawGannBox(p *ui.Painter, plot ui.Rect, m mapper, d *draw
 	if d.LabelSide == 1 {
 		lx, align, dx = box.X+box.W, alignStart, 4
 	}
-	dec, size := a.chartDecimals(d.Pts[0].P), fibSize(d)
+	dec, size := a.drawingDecimals(d, d.Pts[0].P), fibSize(d)
 	type timeLabel struct {
 		x  float32
 		sp ui.Span
@@ -1207,10 +1228,10 @@ func (a *application) drawRange(p *ui.Painter, plot ui.Rect, m mapper, k palette
 	if !statsOn(d) {
 		return
 	}
-	dec := a.chartDecimals(from.P)
+	dec := a.drawingDecimals(d, from.P)
 	move, pct := to.P-from.P, 0.0
 	if from.P != 0 {
-		pct = move / from.P * 100
+		pct = move / math.Abs(from.P) * 100 // an indicator's may be below zero
 	}
 	bars := int(math.Round(m.idx(to.T) - m.idx(from.T)))
 	size := float32(12)
@@ -1273,7 +1294,7 @@ func (a *application) drawDrawingLabels(p *ui.Painter, plot ui.Rect, m mapper, k
 	st, iv := &a.set.Chart, a.intervalMs()
 	for i := range a.set.Drawings[a.symbol] {
 		d := &a.set.Drawings[a.symbol][i]
-		if !labelsOn(d) || !a.visible(d) || !hasLabels(d.Kind) {
+		if !labelsOn(d) || !a.inPane(d, m) || !hasLabels(d.Kind) {
 			continue
 		}
 		col := drawColor(d, k)
