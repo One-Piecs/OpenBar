@@ -237,6 +237,7 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			"serverInfo":      map[string]any{"name": "openbar", "title": "OpenBar", "version": cmp.Or(mygo.App.Version(), "dev")},
 			"instructions": "OpenBar is a desktop charting app. Its tools read the active chart (state, loaded bars, footprint); history_bars fetches market history independently of the chart and replay. " +
 				"Other tools read a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
+				"drawing_tools discovers all current UI drawing tools and styles; call it before drawing_create to add a drawing, and drawing_list to read the active chart's drawings. " +
 				"pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it.",
 		}
 	case "ping":
