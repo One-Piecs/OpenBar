@@ -44,6 +44,7 @@
 - Background desktop price alerts (Alt+A / price-axis hover ⊕ / order book click) with native OS notifications
 - Interactive K-line Bar Replay (0.5x–10x speed, Shift+→ step) isolated from live streams and alerts, with simulated Buy/Sell/Close paper trading, on-chart position lines and markers, equity curve, and trade report
 - Per-symbol Chart Notes (Alt+N) and opt-in loopback-only local AI/Agent HTTP JSON API (127.0.0.1, default port 19836, enabled under Settings › Data source): GET /api/state, /api/bars, /api/export.csv, /api/snapshot.png; POST /api/chart, /api/alert, /api/drawing; GET/POST /api/notes
+- AI drawing access matches the UI drawing registry. MCP drawing_tools discovers current tool kinds, point counts, anchor requirements, and the style schema; drawing_create creates a drawing on the active chart; drawing_list reads its saved drawings. HTTP equivalents are GET /api/drawing/tools, POST /api/drawing, and GET /api/drawing. Requests use kind, points [{time: Unix milliseconds, price: number}], and optional style. New UI drawing tools are exposed automatically. See agent-drawing.md for the reference.
 
 ## Explicit Boundaries
 - Visualization and technical analysis only; no live broker integration, real-money order execution, or investment advice (Bar Replay paper trading and Pine strategy() backtests run strictly as local offline simulations)

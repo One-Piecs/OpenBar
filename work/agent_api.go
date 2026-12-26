@@ -151,6 +151,7 @@ func (a *application) startLocalAPIOn(addr string) error {
 	mux.HandleFunc("/api/chart", a.handleAPIChart)
 	mux.HandleFunc("/api/alert", a.handleAPIAlert)
 	mux.HandleFunc("/api/drawing", a.handleAPIDrawing)
+	mux.HandleFunc("/api/drawing/tools", a.handleAPIDrawingTools)
 	mux.HandleFunc("/api/notes", a.handleAPINotes)
 	mux.HandleFunc("/mcp", a.handleMCP)
 	s := &localAPIServer{
@@ -539,105 +540,6 @@ func (a *application) handleAPIAlert(w http.ResponseWriter, r *http.Request) {
 		"symbol": sym,
 		"price":  req.Price,
 		"cond":   cond,
-	})
-}
-
-func (a *application) handleAPIDrawing(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	var req struct {
-		Kind   string  `json:"kind"`
-		Price  float64 `json:"price"`
-		Price2 float64 `json:"price2"`
-		Time   int64   `json:"time"`
-		Time2  int64   `json:"time2"`
-		Text   string  `json:"text"`
-		Color  string  `json:"color"`
-	}
-	if !decodeAPIJSON(w, r, &req) {
-		return
-	}
-	kind := strings.TrimSpace(req.Kind)
-	switch kind {
-	case "hline", "text", "trend":
-	default:
-		writeAPIError(w, http.StatusBadRequest, "unsupported drawing kind: must be hline, text, or trend")
-		return
-	}
-	if req.Price <= 0 || math.IsNaN(req.Price) || math.IsInf(req.Price, 0) {
-		writeAPIError(w, http.StatusBadRequest, "price must be a positive number")
-		return
-	}
-	if kind == "trend" && (req.Price2 <= 0 || math.IsNaN(req.Price2) || math.IsInf(req.Price2, 0)) {
-		writeAPIError(w, http.StatusBadRequest, "price2 must be a positive number for trend")
-		return
-	}
-	var col hexColor
-	if c := strings.TrimSpace(req.Color); c != "" {
-		if err := col.UnmarshalText([]byte(c)); err != nil {
-			writeAPIError(w, http.StatusBadRequest, "invalid color")
-			return
-		}
-	}
-	var id int64
-	if err := a.callMain(r.Context(), func() {
-		cl := a.activeCell()
-		a.on(cl, func() {
-			tLatest := time.Now().UnixMilli()
-			if len(a.bars) > 0 {
-				tLatest = a.bars[len(a.bars)-1].T
-			}
-			a.remember("")
-			nPts := 1
-			if kind == "trend" {
-				nPts = 2
-			}
-			d := a.newDrawing(kind, a.newID(), nPts)
-			if nPts == 1 {
-				t1 := req.Time
-				if t1 == 0 {
-					t1 = tLatest
-				}
-				d.Pts[0] = point{T: t1, P: req.Price}
-			} else {
-				t2 := req.Time2
-				if t2 == 0 {
-					t2 = tLatest
-				}
-				t1 := req.Time
-				if t1 == 0 {
-					switch {
-					case len(a.bars) >= 20:
-						t1 = a.bars[len(a.bars)-20].T
-					case len(a.bars) > 0:
-						t1 = a.bars[0].T
-					default:
-						t1 = t2 - a.intervalMs()*10
-					}
-				}
-				d.Pts[0] = point{T: t1, P: req.Price}
-				d.Pts[1] = point{T: t2, P: req.Price2}
-			}
-			if txt := strings.TrimSpace(req.Text); txt != "" {
-				d.Text = txt
-			}
-			if col.set() {
-				d.Color = col
-			}
-			a.setDrawings(append(cloneDrawings(a.set.Drawings[a.symbol]), d))
-			a.save()
-			id = d.ID
-		})
-	}); err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	writeAPIJSON(w, http.StatusOK, map[string]any{
-		"ok":   true,
-		"id":   id,
-		"kind": kind,
 	})
 }
 
