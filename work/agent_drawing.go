@@ -424,9 +424,13 @@ func (a *application) apiCreateDrawing(ctx context.Context, req apiDrawingReques
 			if a.drag == dragDrawing {
 				a.endDrag()
 			}
-			a.putDown()
+			// Beside what the user is at: their tool, half-drawn drawing and
+			// selection stay as they are.
 			d.ID = a.newID()
-			a.add(d)
+			a.remember("")
+			a.setDrawings(append(a.set.Drawings[a.symbol], d))
+			a.save()
+			a.publishUI()
 			out = apiDrawingResult{true, d.ID, d.Kind, a.symbol, canonicalDrawing(d)}
 		})
 	})

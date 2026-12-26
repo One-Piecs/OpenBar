@@ -606,8 +606,8 @@ func TestAPIDrawingCreationEndsOldDrag(t *testing.T) {
 				t.Fatal(err)
 			}
 			onMain(func() {
-				if a.drag != dragNone || a.sel != line.ID || a.creating != nil || a.tool != "" {
-					t.Error("new drawing retained old interaction")
+				if a.drag != dragNone || a.sel != rect.ID || a.drawingByID(line.ID) == nil {
+					t.Error("the new drawing did not end the drag, or took the selection")
 				}
 				tt.MoveTo(testPoint(wx-55, wy+45))
 				tt.Release(testPoint(wx-55, wy+45))
@@ -631,7 +631,9 @@ func TestAPIDrawingCreationEndsOldDrag(t *testing.T) {
 	}
 }
 
-func TestAPIDrawingCreationEndsDraft(t *testing.T) {
+// An agent draws beside the user: the tool in hand and what is half drawn
+// with it stay, to be finished.
+func TestAPIDrawingCreationKeepsDraft(t *testing.T) {
 	for _, transport := range []string{"HTTP", "MCP"} {
 		for _, kind := range []string{"trend", "path", "brush"} {
 			t.Run(transport+"/"+kind, func(t *testing.T) {
@@ -652,41 +654,50 @@ func TestAPIDrawingCreationEndsDraft(t *testing.T) {
 						t.Error("did not create pending UI draft")
 					}
 				})
-				out, err := drawingTestCreate(t, base, transport, `{"kind":"hline","points":[{"price":80000}]}`)
-				if err != "" {
+				if _, err := drawingTestCreate(t, base, transport, `{"kind":"hline","points":[{"price":80000}]}`); err != "" {
 					t.Fatal(err)
 				}
 				onMain(func() {
-					if a.creating != nil || a.tool != "" || a.drag != dragNone || a.sel != out.ID {
-						t.Error("API creation retained pending draft")
+					if a.creating == nil || a.tool != kind {
+						t.Fatal("API creation took the user's draft away")
 					}
-					tt.MoveTo(testPoint(500, 500))
-					tt.Release(testPoint(500, 500))
+					switch kind {
+					case "brush":
+						wx, wy := win(a, 300, 300)
+						tt.MoveTo(testPoint(wx, wy))
+						tt.Release(testPoint(wx, wy))
+					case "path":
+						press(tt, 0, ui.KeyEnter)
+					default:
+						clickPlot(tt, a, 400, 320)
+					}
 					tt.Frame()
-					want := 1
-					if kind == "path" {
-						want = 2
-					}
-					if len(drawings(a)) != want {
-						t.Errorf("%s draft lifecycle left %d drawings, want %d", kind, len(drawings(a)), want)
-					}
-					if kind == "path" && (drawings(a)[0].Kind != "path" || len(drawings(a)[0].Pts) != 2) {
-						t.Error("placed path points were not kept as UI putDown does")
+					if ds := drawings(a); len(ds) != 2 || ds[0].Kind != "hline" || ds[1].Kind != kind {
+						t.Fatalf("after finishing the %s: %+v", kind, ds)
 					}
 					press(tt, ui.Cmd, ui.KeyZ)
-					if len(drawings(a)) != want-1 {
-						t.Error("creation did not undo separately from pending path")
-					}
-					if kind == "path" {
-						press(tt, ui.Cmd, ui.KeyZ)
-						if len(drawings(a)) != 0 {
-							t.Error("finished pending path did not undo")
-						}
+					if ds := drawings(a); len(ds) != 1 || ds[0].Kind != "hline" {
+						t.Errorf("undoing the %s left %+v", kind, ds)
 					}
 				})
 			})
 		}
 	}
+}
+
+// Microseconds sent as milliseconds anchor a drawing some 50,000 years off:
+// its dashes are drawn only where they show, and the chart goes on.
+func TestAPIDrawingFarOffDashedLine(t *testing.T) {
+	a, tt, onMain, base := drawingTestApp(t)
+	if _, err := drawingTestCreate(t, base, "MCP", `{"kind":"hray","points":[{"time":1700000000000000,"price":80000}],"style":{"style":1}}`); err != "" {
+		t.Fatal(err)
+	}
+	onMain(func() {
+		tt.Frame()
+		if len(drawings(a)) != 1 {
+			t.Errorf("drawings %+v", drawings(a))
+		}
+	})
 }
 
 func TestAPIDrawingSettingsTransaction(t *testing.T) {
@@ -697,7 +708,14 @@ func TestAPIDrawingSettingsTransaction(t *testing.T) {
 			if err != "" {
 				t.Fatal(err)
 			}
-			onMain(func() { tt.Frame(); tt.Frame(); click(t, tt, "画线设置"); click(t, tt, "线宽 3") })
+			onMain(func() {
+				a.sel = first.ID
+				a.publishUI()
+				tt.Frame()
+				tt.Frame()
+				click(t, tt, "画线设置")
+				click(t, tt, "线宽 3")
+			})
 			var before string
 			onMain(func() { before = drawingMutationSnapshot(a) })
 			disk, _ := os.ReadFile(a.file)
