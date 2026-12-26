@@ -785,3 +785,40 @@ func TestParseChartCloseOnlyRows(t *testing.T) {
 		t.Fatalf("weeks: %+v", weeks.Bars)
 	}
 }
+
+// A day nobody traded, Yahoo now and then has at another currency's price:
+// EXUS on Xetra at 43.119 between 39.71 and 40.54, VGLA at its issue price
+// before its first trade (#211). A quiet fund's untraded days, near the
+// trades around them, stay, and so does the newest, the latest quote.
+func TestParseChartLeavesOutStrayUntradedDays(t *testing.T) {
+	days := func(n int) (ts []int64) {
+		for i := range n {
+			ts = append(ts, time.Date(2026, 12, 14+i, 9, 0, 0, 0, newYork).Unix())
+		}
+		return ts
+	}
+	for _, c := range []struct {
+		name       string
+		close, vol []float64
+		want       []float64
+	}{
+		{"EXUS", []float64{39.05, 39.71, 43.119, 40.54, 40.85}, []float64{157434, 97685, 0, 90155, 111902}, []float64{39.05, 39.71, 40.54, 40.85}},
+		{"VGLA's first", []float64{5, 4.999, 4.3, 4.31}, []float64{0, 0, 900, 800}, []float64{4.3, 4.31}},
+		{"the newest", []float64{39.05, 39.71, 43.119}, []float64{157434, 97685, 0}, []float64{39.05, 39.71, 43.119}},
+		{"a quiet fund", []float64{93.86, 91.45, 91.6, 93.37}, []float64{20, 0, 0, 10}, []float64{93.86, 91.45, 91.6, 93.37}},
+		{"a real move", []float64{93.86, 88, 88.2}, []float64{20, 0, 10}, []float64{93.86, 88, 88.2}},
+		{"an index", []float64{100, 120, 100}, []float64{0, 0, 0}, []float64{100, 120, 100}},
+	} {
+		got, err := parseChart(chartBody("1d", days(len(c.close)), c.close, c.vol, ""), "1d")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var closes []float64
+		for _, b := range got.Bars {
+			closes = append(closes, b.C)
+		}
+		if !slices.Equal(closes, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, closes, c.want)
+		}
+	}
+}

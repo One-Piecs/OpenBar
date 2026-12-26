@@ -92,6 +92,8 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 			profile = "regular-hours"
 		} else if market.IsUSStock(sym) && a.set.StocksETH {
 			profile = "extended-hours"
+		} else if market.IsEurope(sym) { // apart from those kept with Yahoo's stray days in them
+			profile = "no-strays"
 		}
 	case market.IsEastmoney(sym):
 		source, kind, profile = "Eastmoney", strings.ToLower(strings.SplitN(sym, ":", 2)[0]), "adjusted"
