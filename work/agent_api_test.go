@@ -604,7 +604,7 @@ func TestNotesCSVAndSettingsUI(t *testing.T) {
 		t.Fatalf("Local API page missing Local API section: %v", tt.Texts())
 	}
 	a.apiPortInput = strconv.Itoa(port)
-	tt.Scroll(testPoint(700, 500), 0, 600)
+	tt.Scroll(testPoint(700, 500), 0, -600)
 	tt.Frame()
 	click(t, tt, "启用本地 HTTP API（仅限 127.0.0.1）")
 	click(t, tt, "确认")
@@ -618,7 +618,7 @@ func TestNotesCSVAndSettingsUI(t *testing.T) {
 	// Reopen Settings › Data source: verify running status, test Cancel restores state.
 	click(t, tt, "工具")
 	click(t, tt, "本地 AI / API")
-	tt.Scroll(testPoint(700, 500), 0, 600)
+	tt.Scroll(testPoint(700, 500), 0, -600)
 	tt.Frame()
 	if !tt.HasText("运行中：http://127.0.0.1:" + strconv.Itoa(port)) {
 		t.Fatalf("running status missing: %v", tt.Texts())
@@ -632,7 +632,7 @@ func TestNotesCSVAndSettingsUI(t *testing.T) {
 	// Disable and confirm.
 	click(t, tt, "工具")
 	click(t, tt, "本地 AI / API")
-	tt.Scroll(testPoint(700, 500), 0, 600)
+	tt.Scroll(testPoint(700, 500), 0, -600)
 	tt.Frame()
 	click(t, tt, "启用本地 HTTP API（仅限 127.0.0.1）")
 	click(t, tt, "确认")
