@@ -2,9 +2,11 @@ package market
 
 import (
 	"context"
+	"errors"
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -64,28 +66,66 @@ func TestGateOrderFlowFields(t *testing.T) {
 
 func TestGateTradesByTime(t *testing.T) {
 	const start int64 = 1798267694000
-	var queries []string
+	var asked url.Values
+	status, body := 200, ""
 	mock := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		args := r.URL.Query()
-		queries = append(queries, args.Get("from")+"/"+args.Get("to"))
-		var body string
-		switch args.Get("from") + "/" + args.Get("to") {
-		case "1798267694/1798267696":
-			// Force the window to split before counting it as complete.
-			body = "[" + strings.Repeat("{},", tradePage-1) + "{}]"
-		case "1798267694/1798267695":
-			body = `[{"id":"10","create_time_ms":"1798267694505.1","currency_pair":"TEST_USDT","side":"buy","amount":"1","price":"100"},{"id":"11","create_time_ms":"1798267695000.0","currency_pair":"TEST_USDT","side":"sell","amount":"2","price":"100"}]`
-		case "1798267695/1798267696":
-			body = `[{"id":"11","create_time_ms":"1798267695000.0","currency_pair":"TEST_USDT","side":"sell","amount":"2","price":"100"}]`
-		default:
-			t.Errorf("unexpected interval %s", r.URL.RawQuery)
-			body = "[]"
+		text := body
+		if strings.Contains(r.URL.Path, "/contracts/") {
+			text = `{"quanto_multiplier":"1"}`
+		} else {
+			asked = r.URL.Query()
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(text)), Header: http.Header{}, Request: r}, nil
 	})}
-	rows, err := (Gate{HTTP: mock}).TradesByTime(context.Background(), "GATE:TEST_USDT", start, start+2000)
-	if err != nil || len(rows) != 2 || rows[0].ID != 10 || rows[1].ID != 11 || len(queries) != 3 {
-		t.Fatalf("trade window: %+v, queries %v, %v", rows, queries, err)
+	ctx := context.Background()
+	spot := Gate{HTTP: mock}
+
+	body = `[{"id":"12","create_time_ms":"1798267695600.0","currency_pair":"TEST_USDT","side":"buy","amount":"1","price":"100"},{"id":"11","create_time_ms":"1798267695000.0","currency_pair":"TEST_USDT","side":"sell","amount":"2","price":"100"},{"id":"10","create_time_ms":"1798267694505.1","currency_pair":"TEST_USDT","side":"buy","amount":"1","price":"100"}]`
+	rows, more, err := spot.TradesByTime(ctx, "GATE:TEST_USDT", start, start+1500, 2000)
+	if err != nil || more || len(rows) != 2 || rows[0].ID != 10 || rows[1].ID != 11 {
+		t.Fatalf("trade window: %+v, more %v, %v", rows, more, err)
+	}
+	if asked.Get("from") != "1798267694" || asked.Get("to") != "1798267696" || asked.Get("page") != "3" {
+		t.Fatalf("spot asked %v", asked)
+	}
+
+	body = "[" + strings.Repeat("{},", tradePage-1) + "{}]"
+	perp := Gate{HTTP: mock, Perp: true}
+	if _, more, err = perp.TradesByTime(ctx, "GATE:PAGES_USDT.P", start, start+1000, 2000); err != nil || !more || asked.Get("offset") != "2000" {
+		t.Fatalf("a full page: more %v, asked %v, %v", more, asked, err)
+	}
+
+	status, body = 400, `{"label":"INVALID_PARAM_VALUE","message":"from time exceeds 180-day limit"}`
+	if _, _, err = spot.TradesByTime(ctx, "GATE:TEST_USDT", 1000, 2000, 0); !errors.Is(err, ErrTradeHistoryUnavailable) {
+		t.Fatalf("before Gate's history: %v", err)
+	}
+}
+
+// A dropped stream ends, so that the trades it missed are asked for, rather
+// than going on by polling from the newest.
+func TestGateDroppedSpotStreamEnds(t *testing.T) {
+	g := gateServer(t, func(string) []string {
+		return []string{`{"channel":"spot.trades","event":"update","result":{"id":10,"create_time_ms":"1798267694505.6","currency_pair":"BTC_USDT","side":"buy","amount":"1","price":"100"}}`,
+			`{"channel":"spot.trades","event":"update","error":{"code":1,"message":"closing"}}`}
+	})
+	server := g.ws
+	g.ws = ""
+	polled := false
+	g.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/v4/spot/trades" {
+			polled = true
+			return nil, errors.New("no polling")
+		}
+		u, _ := url.Parse(strings.Replace(server, "ws://", "http://", 1))
+		r.URL = u
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got []Trade
+	err := g.StreamTrades(ctx, "GATE:BTC_USDT", func(v Trade) { got = append(got, v) })
+	if err == nil || len(got) != 1 || polled {
+		t.Fatalf("got %+v, polled %v, %v", got, polled, err)
 	}
 }
 

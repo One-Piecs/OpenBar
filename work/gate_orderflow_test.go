@@ -5,6 +5,8 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,5 +118,99 @@ func TestGateLiquidationMapLive(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// gateTape is a tape that answers as Gate does: by id for the newest 1500
+// trades only, and by time for them all.
+type gateTape struct {
+	fakeTape
+	drop  int // the stream's first connection ends after this many trades
+	conns int
+}
+
+func (f *gateTape) reach(rows []market.Trade) []market.Trade {
+	return slices.DeleteFunc(rows, func(t market.Trade) bool { return t.ID <= int64(len(f.trades)-1500) })
+}
+
+func (f *gateTape) TradesBefore(ctx context.Context, sym string, before int64) ([]market.Trade, error) {
+	rows, err := f.fakeTape.TradesBefore(ctx, sym, before)
+	if rows = f.reach(rows); len(rows) == 0 {
+		return nil, market.ErrTradeHistoryUnavailable
+	}
+	return rows, err
+}
+
+func (f *gateTape) TradesFrom(ctx context.Context, sym string, from int64) ([]market.Trade, error) {
+	rows, err := f.fakeTape.TradesFrom(ctx, sym, from)
+	return f.reach(rows), err
+}
+
+func (f *gateTape) TradesByTime(_ context.Context, _ string, from, to int64, skip int) ([]market.Trade, bool, error) {
+	var rows []market.Trade
+	for _, t := range f.trades {
+		if t.T >= from && t.T < to {
+			rows = append(rows, t)
+		}
+	}
+	rows = rows[:max(0, len(rows)-skip)]
+	page := slices.Clone(rows[max(0, len(rows)-fpPageSize):])
+	return page, len(page) == fpPageSize, nil
+}
+
+func (f *gateTape) StreamTrades(ctx context.Context, sym string, fn func(market.Trade)) error {
+	f.conns++
+	if f.conns == 1 && f.drop > 0 {
+		for _, t := range f.trades[:f.drop] {
+			fn(t)
+		}
+		return context.DeadlineExceeded
+	}
+	return f.fakeTape.StreamTrades(ctx, sym, fn)
+}
+
+// Past the reach of Gate's ids the trades come by time, a page at a time, each
+// counted once, a second with more than a page of them too.
+func TestGateTradesFillByTime(t *testing.T) {
+	tape := &gateTape{}
+	tape.trades = tapeOfDays().trades
+	busy := tape.trades[len(tape.trades)-3000].T
+	for i := range tape.trades {
+		if n := i - (len(tape.trades) - 5500); n >= 0 && n < 2500 {
+			tape.trades[i].T = busy
+		}
+	}
+	need := fillDay - dayMs + 3*3_600_000
+	sameBars(t, fillFrom(t, tape, need), tape.trades, need)
+}
+
+// A dropped stream's hole older than Gate's ids reach fills in by time.
+func TestGateStreamHoleFillsByTime(t *testing.T) {
+	tape := &gateTape{drop: 1}
+	tape.trades = tapeOfDays().trades
+	var mu sync.Mutex
+	fp := newFootprint(0, 1)
+	bars := []market.Bar{{T: tape.trades[0].T}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go streamTrades(ctx, tape, "GATE:BTC_USDT.P", &pacer{}, make(chan market.Trade, 1), func(trades []market.Trade, then func(*footprint)) {
+		mu.Lock()
+		defer mu.Unlock()
+		fp.add(trades, bars, 3_600_000)
+		if then != nil {
+			then(fp)
+		}
+	})
+	n, holes := 0, 0
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && n < len(tape.trades); time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		n, holes = 0, fp.holes
+		for _, b := range fp.bars {
+			n += b.N
+		}
+		mu.Unlock()
+	}
+	if n != len(tape.trades) || holes != 0 {
+		t.Fatalf("%d trades in with %d holes, want all %d", n, holes, len(tape.trades))
 	}
 }

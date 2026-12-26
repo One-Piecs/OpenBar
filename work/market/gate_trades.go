@@ -56,33 +56,26 @@ func (g Gate) tradePage(ctx context.Context, symbol string, cursor int64, before
 	return rows, err
 }
 
-// TradesByTime reads public trades in [from, to), in Unix milliseconds.
-func (g Gate) TradesByTime(ctx context.Context, symbol string, from, to int64) ([]Trade, error) {
-	if from >= to {
-		return nil, nil
-	}
+// TradesByTime returns the newest 1000 of the trades in [from, to), Unix ms,
+// oldest first, the newest skip of them passed over, and whether there may be
+// more. Gate has a spot pair's last 30 days and a perpetual's last 180, and
+// answers 400 to a time before them.
+func (g Gate) TradesByTime(ctx context.Context, symbol string, from, to int64, skip int) ([]Trade, bool, error) {
 	q := url.Values{
 		"limit": {strconv.Itoa(tradePage)},
 		"from":  {strconv.FormatInt(from/1000, 10)},
 		"to":    {strconv.FormatInt((to+999)/1000, 10)},
 	}
-	rows, rawCount, err := g.requestTrades(ctx, Code(symbol), q)
-	if err != nil {
-		return nil, err
+	if g.Perp {
+		q.Set("offset", strconv.Itoa(skip))
+	} else {
+		q.Set("page", strconv.Itoa(skip/tradePage+1))
 	}
-	if rawCount == tradePage {
-		mid := (from/1000 + ((to-1)/1000-from/1000+1)/2) * 1000
-		if mid <= from || mid >= to {
-			return nil, ErrTradeHistoryUnavailable
-		}
-		left, err := g.TradesByTime(ctx, symbol, from, mid)
-		if err != nil {
-			return nil, err
-		}
-		right, err := g.TradesByTime(ctx, symbol, mid, to)
-		return append(left, right...), err
+	rows, n, err := g.requestTrades(ctx, Code(symbol), q)
+	if se := (*StatusError)(nil); errors.As(err, &se) && se.Code == http.StatusBadRequest {
+		return nil, false, ErrTradeHistoryUnavailable
 	}
-	return slices.DeleteFunc(rows, func(t Trade) bool { return t.T < from || t.T >= to }), nil
+	return slices.DeleteFunc(rows, func(t Trade) bool { return t.T < from || t.T >= to }), n == tradePage, err
 }
 
 func (g Gate) requestTrades(ctx context.Context, code string, q url.Values) ([]Trade, int, error) {
@@ -131,7 +124,8 @@ func (g Gate) StreamTrades(ctx context.Context, symbol string, fn func(Trade)) e
 	if g.Perp {
 		headers = http.Header{"X-Gate-Size-Decimal": {"1"}}
 	}
-	err = subscribeWithHeaders(ctx, g.HTTP, ws, []any{sub}, nil, headers, func(data []byte) error {
+	streamed := false
+	err = subscribeWithHeaders(ctx, g.HTTP, ws, []any{sub}, g.ping(), headers, func(data []byte) error {
 		var m gateWSMessage
 		if err := json.Unmarshal(data, &m); err != nil {
 			return err
@@ -144,11 +138,14 @@ func (g Gate) StreamTrades(ctx context.Context, symbol string, fn func(Trade)) e
 		}
 		rows, err := gateTrades(m.Result, g.Perp, code, mult)
 		for _, trade := range rows {
+			streamed = true
 			fn(trade)
 		}
 		return err
 	})
-	if err != nil && !g.Perp && g.ws == "" && ctx.Err() == nil {
+	// A stream that dropped is the caller's to reconnect: it asks for the
+	// trades missed meanwhile.
+	if err != nil && !streamed && !g.Perp && g.ws == "" && ctx.Err() == nil {
 		return g.pollSpotTrades(ctx, symbol, fn)
 	}
 	return err
