@@ -70,9 +70,12 @@ func (k tradeFlowKind) fill(a *application, bars []market.Bar, p []float64, out 
 // it (ok false), or that its trades are coming.
 func (k tradeFlowKind) status(a *application) (hint string, ok bool) {
 	if _, ok := a.tradesOf(a.symbol); !ok {
-		return lang.T("需要逐笔成交：只支持币安现货和永续"), false
+		return lang.T("当前品种没有逐笔成交数据"), false
 	}
 	if fp := a.fp; fp == nil || !fp.complete(fp.need.Load(), a.intervalMs()) {
+		if fp != nil && fp.historyLimited {
+			return lang.T("更早的逐笔成交不可用"), true
+		}
 		return lang.T("载入成交中…"), true
 	}
 	return "", true

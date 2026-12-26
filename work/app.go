@@ -455,16 +455,18 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		return tf, ok
 	}
 	a.derivsOf = func(sym string) (derivSource, bool) {
-		if !binancePerp(sym) {
+		if !supportsPerpDerivatives(sym) {
 			return nil, false
 		}
-		return market.Perp{HTTP: a.bin.HTTP}, true
+		src, ok := a.feedOf(sym).(derivSource)
+		return src, ok
 	}
 	a.liqsOf = func(sym string) (liqSource, bool) {
-		if !binancePerp(sym) {
+		if !supportsPerpDerivatives(sym) {
 			return nil, false
 		}
-		return market.Perp{HTTP: a.bin.HTTP}, true
+		src, ok := a.feedOf(sym).(liqSource)
+		return src, ok
 	}
 	a.booksOf = func(sym string) (bookStreamer, bool) {
 		bs, ok := a.feedOf(sym).(bookStreamer)

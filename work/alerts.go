@@ -724,7 +724,7 @@ func (a *application) openIndicatorAlert(indID int64) {
 
 func (a *application) alertTargets(sym string) []option {
 	opts := []option{{"price", lang.T("最新价")}}
-	if binancePerp(sym) {
+	if supportsPerpDerivatives(sym) {
 		opts = append(opts, option{"liq", lang.T("大额爆仓")})
 	}
 	if sym != a.symbol {

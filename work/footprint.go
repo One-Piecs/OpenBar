@@ -117,8 +117,9 @@ type footprint struct {
 	rowBuffer    map[int64]fpRow
 	// since is where the trades in begin: every one after it is in, but
 	// those after hole while holes > 0, dropped streams' that are coming.
-	since, hole int64
-	holes       int
+	since, hole    int64
+	holes          int
+	historyLimited bool
 	// islands are the stretches whose bars came whole. since reaches over
 	// one once it reaches into it; trades in one are counted already.
 	islands []fpIsland
@@ -745,6 +746,12 @@ func (f *fpFill) run(ctx context.Context, anchor <-chan market.Trade) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(p.err, market.ErrTradeHistoryUnavailable) {
+			if source, ok := f.tf.(tradeRangeFeed); ok {
+				f.fillByTime(ctx, source, low)
+			}
+			return
+		}
 		if p.err != nil {
 			if !backoff(ctx, p.err, &retry, f.pace) {
 				return
@@ -765,6 +772,45 @@ func (f *fpFill) run(ctx context.Context, anchor <-chan market.Trade) {
 		at := low.T
 		since = min(since, at)
 		f.deliver(p.trades, func(fp *footprint) { fp.cover(at) })
+	}
+}
+
+type tradeRangeFeed interface {
+	TradesByTime(ctx context.Context, symbol string, from, to int64) ([]market.Trade, error)
+}
+
+// Gate's ID cursor can stop in recent history while the time endpoint still has earlier trades.
+func (f *fpFill) fillByTime(ctx context.Context, source tradeRangeFeed, anchor market.Trade) {
+	end := anchor.T + 1
+	retry := time.Second
+	for {
+		need := f.need.Load()
+		if end <= need {
+			select {
+			case <-ctx.Done():
+				return
+			case <-f.wake:
+				continue
+			}
+		}
+		from := max(need, end-15*time.Minute.Milliseconds())
+		if f.pace.wait(ctx) != nil {
+			return
+		}
+		rows, err := source.TradesByTime(ctx, f.sym, from, end)
+		if errors.Is(err, market.ErrTradeHistoryUnavailable) {
+			f.deliver(nil, func(fp *footprint) { fp.historyLimited = true })
+			return
+		}
+		if err != nil {
+			if !backoff(ctx, err, &retry, f.pace) {
+				return
+			}
+			continue
+		}
+		end, retry = from, time.Second
+		rows = slices.DeleteFunc(rows, func(t market.Trade) bool { return t.ID >= anchor.ID })
+		f.deliver(rows, func(fp *footprint) { fp.cover(from - 1) })
 	}
 }
 
@@ -889,12 +935,15 @@ func (p *pacer) hold(d time.Duration) {
 // why, or that its trades are coming.
 func (a *application) fpHint() string {
 	if _, ok := a.tradesOf(a.symbol); !ok {
-		return lang.T("足迹图目前只支持币安现货和永续")
+		return lang.T("当前品种不支持足迹图")
 	}
 	if a.view.spacing < fpBarSpacing {
 		return lang.T("放大后显示足迹")
 	}
 	if fp := a.fp; fp == nil || !fp.complete(fp.need.Load(), a.intervalMs()) {
+		if fp != nil && fp.historyLimited {
+			return lang.T("更早的逐笔成交不可用")
+		}
 		return lang.T("足迹图载入成交中…")
 	}
 	return ""

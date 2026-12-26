@@ -127,7 +127,7 @@ func TestFlowKindsNeedTrades(t *testing.T) {
 	click(t, tt, "搜索指标")
 	tt.Type("cvd")
 	tt.Frame()
-	if !tt.HasText(lang.T("累计成交量差") + " · " + lang.T("需要逐笔成交：只支持币安现货和永续")) {
+	if !tt.HasText(lang.T("累计成交量差") + " · " + lang.T("当前品种没有逐笔成交数据")) {
 		t.Fatal("CVD is not greyed out for a market without trades")
 	}
 }

@@ -821,6 +821,14 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		return formatPrice(price, d)
 	}
 
+	axisSize := size
+	if d > 8 && !pct {
+		w, _ := paintTextSize(p, 0, span(priceText(last.C), size+0.5, textCol, 600))
+		if w > axisW-12 {
+			axisSize = (size+0.5)*(axisW-12)/w - 0.5
+		}
+	}
+
 	vgrid := st.VertColor.or(k.grid)
 	for _, t := range timeTicks(bars, from, to, ivMs, v.spacing, st.loc(), st.Clock12) {
 		xx := mid(plot.X + v.x(t.i, plot.W, n))
@@ -960,7 +968,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			if st.NoOverlap && covered(m.y, taken) {
 				continue
 			}
-			label(p, axisX, m.y, span(m.text, size, textCol, 0), alignStart)
+			label(p, axisX, m.y, span(m.text, axisSize, textCol, 0), alignStart)
 			labelled = m.y
 		}
 		if st.Watermark {
@@ -1016,6 +1024,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			}
 			a.drawOverlays(canvas{p: p, r: plot, x: xAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
 				hx: r.X + hx, hy: r.Y + hy, over: over})
+			a.drawLiqProfile(p, plot, y, k)
 			a.drawLiqBubbles(p, plot, bars, from, to, xAt, y, k)
 			drawCompares(p, cmps, xAt, y, from, to)
 			a.drawGEXLevels(p, plot, y, mid, px, k)
@@ -1051,15 +1060,15 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		for _, e := range extremes {
 			yy := mid(y(e))
 			p.Fill(ui.Rect{X: plot.X + plot.W, Y: yy - 10, W: axisW, H: 20}, k.label, 2)
-			label(p, axisX, yy, span(priceText(e), size+0.5, k.onLabel, 0), alignStart)
+			label(p, axisX, yy, span(priceText(e), axisSize+0.5, k.onLabel, 0), alignStart)
 		}
 		for _, v := range alerts {
-			alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), size+0.5, alertInk, 0), k)
+			alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), axisSize+0.5, alertInk, 0), k)
 		}
 		a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
 		if showValue {
 			p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
-			label(p, axisX, ly, span(priceText(last.C), size+0.5, onColor(lastCol), 600), alignStart)
+			label(p, axisX, ly, span(priceText(last.C), axisSize+0.5, onColor(lastCol), 600), alignStart)
 		}
 		a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)
 		if running {

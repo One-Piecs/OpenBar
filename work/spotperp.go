@@ -228,7 +228,7 @@ func (spotPerpKind) status(a *application) (string, bool) {
 	_, own := a.tradesOf(a.symbol)
 	_, other := a.tradesOf(pairedOf(a.symbol))
 	if !own || !other {
-		return lang.T("需要同一个币的币安现货和永续"), false
+		return lang.T("需要同一交易所的现货与永续成交"), false
 	}
 	s := a.sp
 	if s == nil || len(s.bars) == 0 {
