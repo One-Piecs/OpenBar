@@ -558,3 +558,64 @@ func TestSaudiArabiaOnTheChart(t *testing.T) {
 		}
 	}
 }
+
+// Dhaka's exchange (#216) has days alone: in its own section and exchange
+// filter, no minutes offered, a chart of hours turned to days, and said to be
+// daily, not live, in Chinese and in English.
+func TestBangladesh(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for _, c := range []struct {
+		lang string
+		want []string
+	}{
+		{"", []string{"达卡证券交易所 · BDT", "日线行情", "孟加拉股", " 孟加拉 DSEX 指数"}},
+		{"en", []string{"Dhaka Stock Exchange · BDT", "Daily data", "Bangladesh", " DSEX Index"}},
+	} {
+		lang.Set(c.lang)
+		a := yahooApp("DSEBD:GP", "1d", 86_400_000)
+		a.set.Watch = []string{"DSEBD:GP", "DSEBD:DSEX"}
+		for _, s := range a.set.Watch {
+			a.quotes[s] = market.Ticker{Symbol: s, Open: 100, Last: 101}
+		}
+		tt := newTester(a, true)
+		for _, want := range c.want {
+			if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, want) }) {
+				t.Errorf("%q: no %q in %q", c.lang, want, tt.Texts())
+			}
+		}
+		if c.lang == "en" {
+			for _, s := range tt.Texts() {
+				if han(s) {
+					t.Errorf("Chinese in English: %q", s)
+				}
+			}
+		}
+		for _, iv := range a.chartIntervals() {
+			if m, ok := market.ParseInterval(iv.key); !ok || m.Intraday() {
+				t.Errorf("%s offered", iv.key)
+			}
+		}
+		if _, ok := a.intradayDayAt(200, 200); ok {
+			t.Error("a day's minutes offered")
+		}
+		shot(t, tt, "dse-"+c.lang)
+	}
+	lang.Set("")
+	a := testApp()
+	if got := fmt.Sprintf("%T", a.feedOf("DSEBD:GP")); got != "market.DSE" {
+		t.Errorf("from %s", got)
+	}
+	for _, iv := range []string{"1h", "5s", intradayKey} {
+		if a.open("DSEBD:GP", iv); a.interval != "1d" {
+			t.Errorf("opened in %s: shows %s", iv, a.interval)
+		}
+	}
+	if a.open("DSEBD:GP", "1w"); a.interval != "1w" {
+		t.Errorf("weeks show %s", a.interval)
+	}
+	for q, want := range map[string]string{"dsex": "DSEBD:DSEX", "beximco": "DSEBD:BEXIMCO", "bangladesh": "DSEBD:DSEX", "孟加拉": "DSEBD:DSEX"} {
+		if hits := a.findings(q, 8); !slices.ContainsFunc(hits, func(h market.Ticker) bool { return h.Symbol == want }) {
+			t.Errorf("%s: %v", q, hits)
+		}
+	}
+}

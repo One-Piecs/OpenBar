@@ -729,7 +729,7 @@ func (a *application) openIndicatorAlert(indID int64) {
 
 func (a *application) alertTargets(sym string) []option {
 	opts := []option{{"price", lang.T("最新价")}}
-	if binancePerp(sym) {
+	if supportsPerpDerivatives(sym) {
 		opts = append(opts, option{"liq", lang.T("大额爆仓")})
 	}
 	if sym != a.symbol {
@@ -838,7 +838,7 @@ func pill(text string, col mygostyle.Color, h float32) {
 // width so the fields line up.
 func formLabel(t *ui.Theme, text string) {
 	w := float32(32)
-	if lang.English() {
+	if !lang.Chinese() {
 		w = 64
 	}
 	ui.Text(lang.T(text)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Width(w), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
@@ -892,7 +892,11 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 				ui.Text(lang.T("满足警报条件")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.NoShrink(true))
 				ui.Box().Style(mygostyle.Grow(1))
 			case liq:
-				ui.Text(lang.T("单笔爆仓金额不小于阈值（币安每秒只推一笔）")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0))
+				text := lang.T("单笔爆仓金额不小于阈值（币安每秒只推一笔）")
+				if strings.HasPrefix(f.symbol, "GATE:") {
+					text = lang.T("单笔爆仓金额不小于阈值")
+				}
+				ui.Text(text).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0))
 				ui.Box().Style(mygostyle.Grow(1))
 			case len(f.ands) > 0: // five to choose from, too wide for segments in English
 				a.dropdown("alert-cond", slices.Concat(alertConds[:3], alertStates), f.cond, func(v string) { f.cond = v }).
@@ -1237,11 +1241,7 @@ func (a *application) alertRow(t *ui.Theme, k palette, al priceAlert) {
 		del.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 		del.Children(func() {
 			ui.Icon(trashIcon).Style(mygostyle.Width(15), mygostyle.Height(15), mygostyle.TextColor(t.TextMuted))
-		}).OnClick(func() {
-			a.changeAlerts(func(as []priceAlert) []priceAlert {
-				return slices.DeleteFunc(as, func(x priceAlert) bool { return x.ID == al.ID })
-			})
-		})
+		}).OnClick(func() { a.deleteAlert(al.ID) })
 	})
 }
 
@@ -1352,16 +1352,65 @@ func (a *application) addHLine(price float64) {
 // dashed amber lines across it, labeled on the price axis.
 func (a *application) alertLevels(plot ui.Rect, y func(float64) float32) (out []float64) {
 	for _, al := range a.set.Alerts {
-		if !al.Active || al.Symbol != a.symbol {
-			continue
-		}
-		for _, p := range al.parts() {
-			if yy := y(p.Price); p.IndKind == "" && p.Cond != "liq" && yy >= plot.Y && yy <= plot.Y+plot.H {
-				out = append(out, p.Price)
+		for _, price := range a.alertLines(al) {
+			if yy := y(price); yy >= plot.Y && yy <= plot.Y+plot.H {
+				out = append(out, price)
 			}
 		}
 	}
 	return out
+}
+
+// alertLines are the prices the chart has al's lines at: none for one of
+// another market, paused, or on indicators alone.
+func (a *application) alertLines(al priceAlert) (out []float64) {
+	if !al.Active || al.Symbol != a.symbol {
+		return nil
+	}
+	for _, p := range al.parts() {
+		if p.IndKind == "" && p.Cond != "liq" {
+			out = append(out, p.Price)
+		}
+	}
+	return out
+}
+
+// alertsAt are the alerts whose line is at x, y on the chart, or whose
+// label on the price axis is.
+func (a *application) alertsAt(x, y float32) (out []priceAlert) {
+	if !a.mapReady() || y < 0 || y >= a.plotH {
+		return nil
+	}
+	slack := float32(5)
+	if x >= a.plotW {
+		slack = 10 // the label's half height
+	}
+	m := a.mapper()
+	for _, al := range a.set.Alerts {
+		if slices.ContainsFunc(a.alertLines(al), func(price float64) bool { return max(m.y(price)-y, y-m.y(price)) <= slack }) {
+			out = append(out, al)
+		}
+	}
+	return out
+}
+
+// alertItems are the chart's menu's for the alerts at x, y.
+func (a *application) alertItems(m *ui.Menu, x, y float32) {
+	at := a.alertsAt(x, y)
+	for _, al := range at {
+		id, text := strconv.FormatInt(al.ID, 10), shorten(a.alertCondsText(al), 40)
+		m.Item(lang.F("编辑警报 %s…", text)).ID("alert-edit-" + id).OnClick(func() { a.editAlert(al) })
+		m.Item(lang.F("删除警报 %s", text)).ID("alert-delete-" + id).OnClick(func() { a.deleteAlert(al.ID) })
+	}
+	if len(at) > 0 {
+		m.Separator()
+	}
+}
+
+func (a *application) deleteAlert(id int64) {
+	a.changeAlerts(func(as []priceAlert) []priceAlert {
+		return slices.DeleteFunc(as, func(al priceAlert) bool { return al.ID == id })
+	})
 }
 
 // alertInk is the text on an alert's amber label: dark, which white on

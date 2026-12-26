@@ -1952,7 +1952,7 @@ var openPath = func(path string) { mygo.Shell.OpenPath(path) }
 
 // newScript is what a new indicator starts as, in the language shown.
 func newScript() string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return newScriptEn
 	}
 	return newScriptZh

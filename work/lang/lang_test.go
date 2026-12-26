@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -92,6 +93,22 @@ func TestEnglishForEveryText(t *testing.T) {
 	}
 }
 
+// Spanish has words of OpenBar's only, taking the same arguments. -v lists
+// those it lacks.
+func TestSpanish(t *testing.T) {
+	verbs := regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
+	for s, w := range es {
+		if e, ok := en[s]; !ok || !slices.Equal(sortedVerbs(verbs, e), sortedVerbs(verbs, w)) {
+			t.Errorf("%q: %q in Spanish, %q in English", s, w, e)
+		}
+	}
+	for _, s := range slices.Sorted(maps.Keys(en)) {
+		if _, ok := es[s]; !ok && !t.Failed() {
+			t.Logf("missing: %q: %q", s, en[s])
+		}
+	}
+}
+
 func hasHan(s string) bool {
 	for _, r := range s {
 		if unicode.Is(unicode.Han, r) {
@@ -114,12 +131,16 @@ func TestSet(t *testing.T) {
 	defer Set("")
 	for _, c := range []struct {
 		tag  string
-		want bool
-	}{{"zh-Hans", false}, {"zh-Hant", false}, {"en", true}, {"", false}} {
+		want string
+	}{{"zh-Hans", "zh"}, {"zh-Hant", "zh"}, {"en", "en"}, {"", "zh"}, {"es", "es"}, {"es-MX", "es"}, {"de", "en"}} {
 		Set(c.tag)
-		if English() != c.want {
-			t.Errorf("Set(%q): English %v", c.tag, English())
+		if Shown() != c.want {
+			t.Errorf("Set(%q) shows %s, want %s", c.tag, Shown(), c.want)
 		}
+	}
+	Set("es")
+	if T("取消") != "Cancelar" || T("没有账号？到信易科技免费注册") != en["没有账号？到信易科技免费注册"] {
+		t.Errorf("T in Spanish: %q, and %q for one it lacks", T("取消"), T("没有账号？到信易科技免费注册"))
 	}
 	Set("en")
 	if T("取消") != "Cancel" || T("比特币之外的名字") != "比特币之外的名字" {

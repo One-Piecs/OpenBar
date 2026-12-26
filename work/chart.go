@@ -418,7 +418,7 @@ func niceStep(span float64, n int) float64 {
 func decimals(tick float64) int {
 	for d := range 10 { // 0.25 takes two, as 0.01 does
 		v := tick * math.Pow(10, float64(d))
-		if math.Abs(v-math.Round(v)) < 1e-9*max(1, v) {
+		if rounded := math.Round(v); rounded >= 1 && math.Abs(v-rounded) < 1e-9*max(1, v) {
 			return d
 		}
 	}
@@ -478,7 +478,7 @@ func countdown(ms int64) string {
 
 // monthText is a month as the time axis names it: 3月, Mar.
 func monthText(m time.Month) string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return m.String()[:3]
 	}
 	return fmt.Sprintf("%d月", m)

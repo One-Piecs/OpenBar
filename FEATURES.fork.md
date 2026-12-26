@@ -9,11 +9,11 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.8`（`88b7310`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.9`（`29fa77b5`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.6.202612250139](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.6.202612250139)（`33bbb7e2`） |
+| 上一版 Fork | [v0.20.8.202612260221](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.8.202612260221)（`e8d74de3`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
-| 最后校准日期 | 2026-12-24 |
+| 最后校准日期 | 2026-12-27 |
 
 回放跨周期保留持仓与多仓位拖拽止盈止损、欧洲交易所、Twelve Data 与 Exness、自选 K 线本地缓存、自选「盘前/后」列、工具菜单品种新闻/财经日历/分享图表、系统钥匙串密钥存储与 Pine 兼容升级来自上游 v0.20.1。Fork 将长桥个股详情资讯独立到 `work/longbridge_news.go` 与上游品种新闻弹窗并存，缠论主图价位避让适配多仓位模拟标牌，Longbridge Hub `ChartFeed` 保留独立 seed/对账路径并支持回放跨周期续接。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.1)
 
@@ -51,7 +51,7 @@ A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.8
+upstream_version=v0.20.9
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'
@@ -191,6 +191,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 | `work/alerts.go` | Hub/行情与告警 | 自动包含当前活跃图表标的。即时刷新告警方向、频率，并在切换策略条件时保留自定义消息。多条件警报的每个指标使用独立序列，Wave 脚本仍注入 Full 环境 |
 | `work/indicators/strat_ma_cross.pine` | 双均线交叉告警 | 保留金叉、死叉条件的顺序与收盘确认 |
 | `work/orderbook.go`、`work/market/depth.go`、`work/settings.go`、`work/tabs.go` | 长桥股票盘口 | 复用盘口绘制和累计量计算，保存上下分栏比例，与当前图表及图表标签切换同步 |
+| `work/market_feed.go` | Hub + K线 | 保留来源隔离与权威数据路径；普通行情兼容上游部分历史数据及重连补数 |
 | `work/app.go` | Hub + 资讯 + 缠论 | Hub 配置同步、数据源路由优先、关闭清理、`news` 状态、实时扩展行情同步、图元联动 |
 | `work/bundle.go` | Hub | 配置同步隔离（`machineOwn` 排除 Hub 字段）、替换前取消 Hub 检测/OAuth |
 | `work/cell.go` | 缠论 | 图表单元状态（`chanShort`、`chanShowPlan`、`chanForecastPick`/`Gen`） |

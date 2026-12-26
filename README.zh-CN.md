@@ -69,6 +69,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **欧股与 UCITS ETF** | `EURONEXT:MC`、`XAMS:ASML`、`XETR:SAP`、`XETR:VWCE`、`LSE:CSPX`、`SIX:NESN`、`MIL:RACE`、`BME:SAN` | Yahoo Finance | 泛欧交易所（巴黎 `EURONEXT:` ↔ `.PA`、阿姆斯特丹 `XAMS:` ↔ `.AS`、布鲁塞尔 `XBRU:` ↔ `.BR`、里斯本 `XLIS:` ↔ `.LS`）、Xetra `XETR:` ↔ `.DE`、伦敦证券交易所 `LSE:` ↔ `.L`、瑞士证券交易所 `SIX:` ↔ `.SW`、意大利证券交易所 `MIL:` ↔ `.MI`、马德里证券交易所 `BME:` ↔ `.MC`；晚 15 分钟，按各自当地时间切日（9:00–17:30，伦敦与里斯本 8:00–16:30），图例标出计价货币（EUR、GBX/GBP/USD、CHF）；可用名称（`nestle`、`vwce`、`雀巢`）或 Yahoo 代码（`SAP.DE`、`CSPX.L`）搜索 |
 | **都柏林、奥斯陆、雅典** | `XDUB:RYA`、`XDUB:ISEQ`、`XOSL:EQNR`、`XOSL:OSEBX`、`ATHEX:ETE`、`ATHEX:GD` | Yahoo Finance | 泛欧交易所都柏林 `XDUB:` ↔ `.IR`（8:00–16:30，EUR）、奥斯陆 `XOSL:` ↔ `.OL`（9:00–16:20，NOK）、雅典证券交易所 `ATHEX:` ↔ `.AT`（10:30–17:20，EUR），都是当地时间，晚 15 分钟；内置 70 只常用股票和 ISEQ 全股、OSEBX、雅典综合三个指数，其他股票按名称或 Yahoo 代码（`RYA.IR`）搜索。OPAP 已更名 Allwyn，代码 `ATHEX:ALWN` |
 | **布加勒斯特证券交易所（BVB）** | `BVB:TLV`、`BVB:SNP`、`BVB:H2O`、`BVB:BET` | Yahoo Finance | Yahoo 有行情的 276 只罗马尼亚股票（另有基金）和 BET 指数，代码 `BVB:` ↔ `.RO`（如 `TLV.RO`、指数 `^BET.RO`）；晚 15 分钟，按布加勒斯特时间 10:00–18:00 切日，计价货币 RON；可用名称（`banca transilvania`、`hidroelectrica`）或 Yahoo 代码（`TLV.RO`）搜索 |
+| **孟加拉达卡证券交易所** | `DSEBD:GP`、`DSEBD:BEXIMCO`、`DSEBD:DSEX`、`DSEBD:DS30` | [DSE Intelligence](https://stockchartbd.com/developers.php) 公开接口，数据源自 dsebd.org | 408 只股票和基金，以及 DSEX、DS30、DSES、CDSET 指数，塔卡计价；只有日线、周线、月线，从 2024 年 8 月开始，更新可能比交易所晚几小时到一天 |
 | **Exness 差价合约** | `EXNESS:XAUUSD`、`EXNESS:EURUSD`、`EXNESS:BTCUSD` | 你自己的 Exness 账户（Exness Trader API 1.0.2） | K 线最小 1 秒（`S1`/`S5`/`S15`），签名 WebSocket 实时 bid 报价；在「交易所 API」里配置账户 |
 | **MetaTrader 5** | `MT5:EURUSD`、`MT5:US30.cash`、`MT5:#AAPL` | 你自己的券商，经同一台 Windows 电脑上的 MT5 终端 | 券商的全部品种，MT5 自己的 K 线和实时 bid 报价；[要运行一个小的桥接程序](#metatrader-5) |
 
@@ -123,18 +124,32 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **Pine Script v5/v6 与 `strategy()` 回测引擎**：支持从剪贴板导入、在自带高亮编辑器中编写，或将 `.pine` 文件放入本机 `indicators/` 文件夹实现每 1.5 秒热重载。按 <kbd>Alt+B</kbd> 打开**策略回测报告**：无未来函数（下根开盘成交）、O(1) 增量实时 tick 快照、按加仓 ID 独立平仓、双区权益与回撤曲线、点击成交明细跳转到对应 K 线并在图上圈出这笔交易，选定的回测区间在报告、参数弹窗和图表标记里一致，内置双均线交叉策略与超级趋势策略。
 
 ### 4. 17 种画线工具、锚定 VWAP、测量尺与对象树
-- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤与三点的趋势扩展（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
+- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤与三点的趋势扩展（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。主图和指标副图（RSI、MACD 等）都能画，副图里的画线按该指标的数值定位。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
 - **测量尺与对象树**：左栏尺子图标或光标模式下 <kbd>Shift</kbd>+点击/拖拽即刻测量涨跌幅、K 线数、时长与累计成交量；左栏集成「保持绘图模式」「锁定全部画线」与**对象树**（<kbd>Alt+O</kbd> 或右键打开，在一个弹窗里集中控制当前图表的指标、画线顺序/显隐/锁定与警报）。
 
 ### 5. 后台桌面价格警报与 41 种多图布局
-- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签，即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。
+- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签（在线或价签上右键可编辑、删除），即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。
 - **41 种多图布局**：支持 2 到 8 图自由网格、拖拽分屏、单图最大化、十字线/时间/品种/周期同步，以及多套命名布局一键保存与覆盖，同品种同周期多窗共享数据不重复请求。
 - **多窗口与多显示器**：右键图表选「在新窗口打开这个图表」，或右键标签选「移到新窗口」，就能拖到另一个显示器；自选列表和技术扫描器也能单独开窗。窗口可以和主窗口联动品种，也能放回主窗口成为标签；重启后窗口和位置都会恢复。下单只在主窗口。
 
 ### 6. K 线回放模拟下单、交易笔记与本机 AI/Agent HTTP 接口
 - **交互式 K 线回放与模拟下单**：点击顶栏「回放」进入蓝线选点预览（未来 K 线半透明淡化），点击任意历史 K 线切入复盘。底部浮动控制条支持「切到此处」、退一步（<kbd>Shift+←</kbd>）、播放/暂停、步进（<kbd>Shift+→</kbd>）、`0.5x`–`10x` 倍速，以及买入/卖出/平仓模拟下单，图上同步绘制持仓线与成交标记，并可查看权益曲线与成交明细报告。回放期间实时到达的新 K 线静默并入隐藏全量历史且不误触发警报。
 - **按品种保存的交易笔记**（<kbd>Alt+N</kbd> 或「工具」菜单）：记录带时间戳、当前价格与周期的交易笔记，按品种持久保存。
-- **本机 AI/Agent HTTP JSON 接口**：默认关闭，在「设置 › 数据源」按需开启，仅监听 `127.0.0.1` 本机回环（默认端口 `19836`，拒绝带跨站 `Origin` 与非回环 `Host` 头的请求）。本地脚本或 AI 助手可调用 `GET /api/state`、`GET /api/bars`、`GET /api/export.csv`、`GET /api/snapshot.png`，以及 `POST /api/chart`、`POST /api/alert`、`POST /api/drawing` 和 `GET`/`POST /api/notes`。
+- **本机 AI/Agent HTTP JSON 接口**：默认关闭，在「设置 › 数据源」按需开启，仅监听 `127.0.0.1` 本机回环（默认端口 `19836`，拒绝带跨站 `Origin` 与非回环 `Host` 头的请求）。本地脚本或 AI 助手可调用 `GET /api/state`、`GET /api/bars`、`GET /api/history`、`GET /api/export.csv`、`GET /api/snapshot.png`，以及 `POST /api/chart`、`POST /api/alert`、`POST /api/drawing` 和 `GET`/`POST /api/notes`。
+- **AI 绘图工具**：MCP 客户端通过 `drawing_tools`、`drawing_create`、`drawing_list` 查询工具、绘图和读取画线。HTTP 对应 `GET /api/drawing/tools`、`POST /api/drawing`、`GET /api/drawing`。工具目录直接使用界面的注册表，界面新增绘图工具后，模型自动可以调用。绘图使用时间与价格锚点，复用界面的样式、默认值、持久保存与撤销。详见[绘图接口参考](docs/agent-drawing.zh-CN.md)。
+
+`GET /api/bars` 和 MCP 的 `chart_bars` 读取活动图表已经加载的 K 线，并遵守回放截断。获取更早的数据使用 `GET /api/history` 或 MCP 的 `history_bars`。历史查询复用图表配置的数据源和缓存，不移动或修改图表。省略 `symbol`、`interval` 时，使用请求开始时的活动图表品种和周期。
+
+| 历史查询参数 | 含义 |
+| --- | --- |
+| `symbol` | OpenBar 品种名称，例如 `BTCUSDT`、`BTCUSDT.P`、`BITGET:BTCUSDT` |
+| `interval` | OpenBar K 线周期，例如 `1m`、`1h`、`1d` |
+| `start`、`end` | K 线开盘时间，Unix 毫秒，包含两端边界。省略 `start` 时不限制起点。省略 `end` 或设为 0 时查询到当前时间。 |
+| `limit` | 本次最多返回 1 至 5000 根，默认 200。它不是历史总量限制。 |
+
+例如请求 `/api/history?symbol=BTCUSDT&interval=1h&limit=1000`。响应包含 `symbol`、`interval`、`source`、实际查询上界 `end`、`count` 和按时间升序排列的 `bars`。继续查询时传入 `end=<nextEnd>`，保持 `symbol`、`interval`、`start` 不变。`reason=limit` 表示达到本次数量上限；`start_reached` 表示达到指定起点；`upstream_empty` 只表示上游返回空页，不断言全部历史已经结束。
+
+失败时返回 `error`，包含 `code`、`message`，以及可取得的 `upstreamStatus`、`retryAfterMs`。限流的重试等待时间包含 OpenBar 实际执行的冷却时间。已经取得可用的部分数据时，HTTP 返回 200，同时保留错误和续查时间；完全失败时返回非成功 HTTP 状态。MCP 保留结构化结果，并在失败时设置 `isError=true`。未知、重复或无效的 HTTP 查询参数返回 400。历史请求设有 20 秒截止时间，并响应客户端取消。
 
 ---
 
@@ -159,7 +174,7 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.20.8） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.20.9） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，看图免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -191,12 +206,12 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.8`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.9`）：
 
-- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.8-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.8-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.8-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
-- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.8-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.8-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
-- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
+- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.9-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.9-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.9-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.9-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.9-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
+- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语，没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### MetaTrader 5
 
@@ -402,9 +417,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.8 --file-version 0.20.8 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.9 --file-version 0.20.9 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.8 --file-version 0.20.8 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.9 --file-version 0.20.9 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
@@ -420,8 +435,8 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 在仓库根目录预检并发布，使用本次合入的上游版本作为基线。
 
 ```sh
-./tools/release.sh --base-ref v0.20.6 --dry-run
-./tools/release.sh --base-ref v0.20.6 --watch
+./tools/release.sh --base-ref v0.20.9 --dry-run
+./tools/release.sh --base-ref v0.20.9 --watch
 ```
 
 GitHub Actions 使用仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名构建。开发分支可用 `--build-only` 在本地生成测试包。

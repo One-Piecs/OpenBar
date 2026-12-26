@@ -15,7 +15,7 @@ import (
 )
 
 func waveDegreeDisplayName(d wave.Degree) string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return string(d)
 	}
 	return d.NameCN()
@@ -62,7 +62,7 @@ func waveHeadingText(row *wave.LevelResult) string {
 	case "conflict":
 		broken = lang.T("结构冲突")
 	}
-	if lang.English() {
+	if !lang.Chinese() {
 		stage := "Wave " + row.Active.Label
 		if broken != "" {
 			return fmt.Sprintf("%s · %s · %s", name, stage, broken)
@@ -89,7 +89,7 @@ func waveFibSummaryTexts(a *application, r *wave.FibRuler) (anchorText, posText 
 	if r == nil {
 		return "", ""
 	}
-	if !lang.English() {
+	if lang.Chinese() {
 		note := ""
 		if !r.Confirmed {
 			if r.Direction > 0 {
@@ -137,7 +137,7 @@ func waveFibSummaryTexts(a *application, r *wave.FibRuler) (anchorText, posText 
 }
 
 func waveScenarioTexts(a *application, sc wave.Scenario) (title, trigger, impact string) {
-	if !lang.English() {
+	if lang.Chinese() {
 		return fmt.Sprintf("方案 %d · %s", sc.ID, sc.Name), sc.Trigger, sc.ParentImpact
 	}
 	switch sc.Code {
@@ -176,7 +176,7 @@ func waveRowDiagnosticText(row *wave.LevelResult) string {
 	if row == nil || row.Message == "" {
 		return ""
 	}
-	if !lang.English() {
+	if lang.Chinese() {
 		return row.Message
 	}
 	switch row.Status {
@@ -387,7 +387,7 @@ func (a *application) watchWaveDetail(t *ui.Theme, k palette, hasAbove bool, onP
 				})
 				if res.Chain != "" {
 					chainDisplay := res.Chain
-					if lang.English() {
+					if !lang.Chinese() {
 						chainDisplay = strings.NewReplacer(
 							"4 小时", "4H ", "1 小时", "1H ",
 							"季", "3M ", "月", "1M ", "周", "1W ", "日", "1D ", "4时", "4H ", "1时", "1H ",

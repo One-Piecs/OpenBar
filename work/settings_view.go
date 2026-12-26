@@ -463,7 +463,7 @@ func (a *application) hubMetaCard(t *ui.Theme, k palette, meta *market.Longbridg
 }
 
 // language is the language OpenBar shows, as the user chose it: "" follows
-// the system's, else "zh-Hans" or "en". The app's is MyGo's, which keeps
+// the system's, else "zh-Hans", "en" or "es". The app's is MyGo's, which keeps
 // the choice for the next launches; ownLanguage stands in for it in tests.
 type language struct {
 	chosen func() string
@@ -479,7 +479,7 @@ func ownLanguage() language {
 }
 
 // languages are those OpenBar speaks, each named in itself.
-var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}}
+var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"en", "English"}, {"es", "Español (beta)"}}
 
 // gearButton opens the settings.
 func (a *application) gearButton(t *ui.Theme, k palette) {
@@ -1124,6 +1124,7 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(6), s.Background(k.field)).Children(func() {
 		for _, g := range []struct{ method, paths string }{
 			{"GET", "/api/state  /api/bars  /api/export.csv  /api/snapshot.png  /api/notes"},
+			{"GET", "/api/drawing/tools  /api/drawing"},
 			{"POST", "/api/chart  /api/alert  /api/drawing  /api/notes"},
 			{"MCP", "POST /mcp"},
 		} {
@@ -1134,7 +1135,7 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 		}
 	})
 	section(t, "MCP")
-	sectionNote(t, "Claude Code 等 MCP 客户端可把 OpenBar 当工具用：读图表状态、K 线、足迹、GEX、永续的持仓量与资金费率、爆仓和爆仓价位估算，也能读你的 Pine 脚本、检查能不能编译。先启用上面的本地 API，再点「复制」，到终端粘贴运行：")
+	sectionNote(t, "MCP 客户端可读取图表、行情和 Pine 脚本，也能查询并使用界面的全部绘图工具、读取画线。先启用本地 API，再复制下面的命令到终端运行。")
 	cmd := func(key string) string {
 		return "claude mcp add --transport http openbar http://127.0.0.1:" + strconv.Itoa(localAPIPort(a.set.LocalAPIPort)) + "/mcp --header \"Authorization: Bearer " + key + "\""
 	}
@@ -1146,9 +1147,9 @@ func (a *application) apiPage(t *ui.Theme, k palette) {
 			a.notify(lang.T("已复制"), "")
 		})
 	})
-	ui.Text(lang.F("工具：%s", mcpToolNames())).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(6, 0, 0, 0))
 	a.checkRow(&a.set.AIScripts, "允许 AI 修改脚本", nil)
 	ui.Text(lang.T("允许后，AI 可以新建和改写你的 Pine 脚本。改写前的版本留在脚本文件夹的 backup 里；编译不过的不会保存；正在自动交易或往 Webhook 发信号的脚本不能改。以前添加过 OpenBar 的，要先删掉再用上面的命令重新添加。")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 0, 8, checkW))
+	ui.Text(lang.F("工具：%s", mcpToolNames())).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(6, 0, 0, 0))
 }
 
 // syncPage carries the setup to other machines: in a file exported and

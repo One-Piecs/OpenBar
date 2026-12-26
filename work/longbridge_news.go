@@ -40,7 +40,7 @@ func (a *application) newsAvailable(sym string) bool {
 }
 
 func (a *application) newsLang() string {
-	if lang.English() {
+	if !lang.Chinese() {
 		return "en"
 	}
 	return "zh-CN"

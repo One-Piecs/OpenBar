@@ -157,7 +157,7 @@ func ratio(v float64) string {
 
 // formatMoney is a market cap or turnover: 1.25万亿 or 1.25T.
 func formatMoney(v float64) string {
-	if lang.English() {
+	if !lang.Chinese() {
 		for _, u := range []struct {
 			n float64
 			s string
@@ -401,7 +401,7 @@ func sectorName(s string) string {
 	if s == "" {
 		return lang.T("其他")
 	}
-	if zh, ok := market.TVSectors[s]; ok && !lang.English() {
+	if zh, ok := market.TVSectors[s]; ok && lang.Chinese() {
 		return zh
 	}
 	return lang.T(s)
@@ -840,7 +840,7 @@ func (a *application) marketTable(t *ui.Theme, k palette) {
 			name, aside := p.tileName(s), s.Code
 			if name == s.Code {
 				aside = s.Name
-				if s.Name == s.Code || lang.English() && strings.ContainsFunc(s.Name, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+				if s.Name == s.Code || !lang.Chinese() && strings.ContainsFunc(s.Name, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
 					aside = ""
 				}
 			}

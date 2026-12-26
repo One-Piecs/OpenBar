@@ -35,7 +35,11 @@ func (a *application) securityBars(sym, tf string) ([]market.Bar, error) {
 	if !ok {
 		return nil, errors.New(lang.F("认不出周期 %s", tf))
 	}
-	if secondsKey(iv) && !a.hasSeconds(sym) {
+	switch {
+	case a.hasBarsOf(sym, iv):
+	case market.DaysOnly(sym):
+		return nil, errors.New(lang.F("%s 只有日线和更长的周期", sym))
+	default:
 		return nil, errors.New(lang.F("%s 没有秒级 K 线", sym))
 	}
 	key := sym + " " + iv
@@ -114,13 +118,13 @@ func (a *application) startSecurityFeed(key, sym, iv string) *securityFeed {
 		}
 		land(func() {
 			f.loading = false
-			if err != nil {
+			if err != nil && len(bars) == 0 {
 				f.err = shorten(errText(err), 160)
 				return
 			}
 			f.bars = slices.Clone(bars)
 		})
-		if err != nil {
+		if err != nil && len(bars) == 0 {
 			return
 		}
 		pause := time.Second
@@ -135,7 +139,7 @@ func (a *application) startSecurityFeed(key, sym, iv string) *securityFeed {
 			case <-time.After(pause):
 			}
 			pause = min(pause*2, 30*time.Second)
-			if got, err := feed.Klines(ctx, sym, iv, 0, 1000); err == nil && len(got) > 0 {
+			if got, _ := feed.Klines(ctx, sym, iv, 0, 1000); len(got) > 0 {
 				land(func() { f.bars, _ = merge(f.bars, got) })
 			}
 		}

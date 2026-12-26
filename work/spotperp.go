@@ -169,10 +169,7 @@ func (a *application) syncSpotPerp() {
 	s := &spotPerp{gen: a.gen, paired: paired, stop: stop, since: time.Now().UnixMilli()}
 	a.sp = s
 	c, perp := a.cell, market.IsPerp(paired)
-	pace := spotTradePace
-	if perp {
-		pace = perpTradePace
-	}
+	pace := tradePace(paired)
 	// The stream as the footprint's, its holes filled; what it would tell
 	// the footprint of them is not the flow's.
 	deliver := func(trades []market.Trade, _ func(*footprint)) {
@@ -228,7 +225,7 @@ func (spotPerpKind) status(a *application) (string, bool) {
 	_, own := a.tradesOf(a.symbol)
 	_, other := a.tradesOf(pairedOf(a.symbol))
 	if !own || !other {
-		return lang.T("需要同一个币的币安现货和永续"), false
+		return lang.T("需要同一交易所的现货与永续成交"), false
 	}
 	s := a.sp
 	if s == nil || len(s.bars) == 0 {

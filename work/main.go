@@ -137,10 +137,18 @@ func main() {
 	}
 	// English for those who read no Chinese; Traditional Chinese readers
 	// get OpenBar's Simplified, and MyGo's own controls in Traditional.
-	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
+	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "es")
+	// Spanish has English among it still: for those who choose it, not for
+	// every system in Spanish.
+	show := func(tag string) {
+		if mygo.App.ChosenLocale() == "" && tag == "es" {
+			tag = "en"
+		}
+		lang.Set(tag)
+	}
 	a.lang = language{chosen: mygo.App.ChosenLocale, choose: mygo.App.SetLocale}
 	mygo.App.OnLocaleChanged(func(tag string) {
-		lang.Set(tag)
+		show(tag)
 		a.publishUI()
 		a.setMenu()
 	})
@@ -152,7 +160,7 @@ func main() {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		lang.Set(mygo.App.Locale())
+		show(mygo.App.Locale())
 		a.setMenu()
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title: "OpenBar", Width: 1320, Height: 820, MinWidth: 960, MinHeight: 560, StateKey: "main",

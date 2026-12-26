@@ -18,14 +18,15 @@ import (
 // shares and UCITS ETFs 15 (europe.go); Pakistan's from the PSX's Data
 // Portal 5 minutes late (psx.go), Russia's from the Moscow Exchange's ISS,
 // its shares 15 minutes late and its indices as they move (moex.go); the
-// Saudi Exchange's from CNBC 15 minutes late (tadawul.go).
+// Saudi Exchange's from CNBC 15 minutes late (tadawul.go); Dhaka's days from
+// DSE Intelligence (dse.go).
 //
 // OpenBar names them by exchange, as TradingView does: SSE:600795 (国电电力),
 // SSE:000001 (上证指数), SZSE:000001 (平安银行), HKEX:00700, HKEX:HSI,
 // KRX:000660, TSE:7203 (丰田汽车), NSE:RELIANCE, NSE:NIFTY, BSE:SENSEX,
 // CBOE:VIX, TVC:NI225, TVC:SPX, TVC:DXY, BMFBOVESPA:PETR4 (Petrobras),
 // BMFBOVESPA:IBOV, PSX:HBL, PSX:KSE100, MOEX:SBER, MOEX:IMOEX,
-// TADAWUL:2222, TADAWUL:TASI; and the currency pairs FX:EURUSD, from Yahoo
+// TADAWUL:2222, TADAWUL:TASI, DSEBD:GP, DSEBD:DSEX; and the currency pairs FX:EURUSD, from Yahoo
 // too, as they trade.
 
 // The exchanges' clocks.
@@ -91,6 +92,10 @@ var Indices = []Instrument{
 	moexIndex("IMOEX", "俄罗斯 MOEX 指数", "MOEX Russia Index"),
 	moexIndex("RTSI", "俄罗斯 RTS 指数", "RTS Index"),
 	tadawulIndex("TASI", ".TASI", "沙特 TASI 指数", "Tadawul All Share Index"),
+	dseIndex("DSEX", "孟加拉 DSEX 指数", "DSE Broad Index Dhaka Bangladesh"),
+	dseIndex("DS30", "孟加拉 DS30 指数", "DSE 30 Index Dhaka Bangladesh"),
+	dseIndex("DSES", "孟加拉 DSES 指数", "DSE Shariah Index Dhaka Bangladesh"),
+	dseIndex("CDSET", "孟加拉 CDSET 指数", "CNI DSE Select Index Dhaka Bangladesh"),
 	{ID: "BVB:BET", Code: "BET", Name: "布加勒斯特 BET 指数", Alias: "Bucharest BET Index", Pinyin: "bu jia le si te", Ticker: "^BET.RO", Tick: 0.01, Index: true,
 		HoursOnly: true, Loc: bucharest, Opens: hm(10, 0), Closes: hm(18, 0), Delay: 15 * time.Minute, Venue: "布加勒斯特证券交易所", Currency: "RON"},
 	{ID: "XDUB:ISEQ", Code: "ISEQ", Name: "爱尔兰 ISEQ 全股指数", Alias: "ISEQ All Share", Pinyin: "ai er lan", Ticker: "^ISEQ", Tick: 0.01, Index: true,
@@ -276,6 +281,11 @@ func listedOf(id string) (Instrument, bool) {
 		return moexStock(code), true
 	case ex == "TADAWUL" && tadawulCode(code):
 		return tadawulStock(code), true
+	case ex == "DSEBD" && dseCode(code):
+		if i := slices.IndexFunc(Dhaka, func(in Instrument) bool { return in.Code == code }); i >= 0 {
+			return Dhaka[i], true
+		}
+		return dseStock(code), true
 	}
 	return euOf(id)
 }
@@ -293,7 +303,7 @@ func IsEastmoney(id string) bool {
 // IsListed is whether a market is one of an exchange's, a future, a stock
 // or an index, rather than Binance's.
 func IsListed(id string) bool {
-	return IsYahoo(id) || IsEastmoney(id) || IsCnFuture(id) || IsPSX(id) || IsMOEX(id) || IsTadawul(id)
+	return IsYahoo(id) || IsEastmoney(id) || IsCnFuture(id) || IsPSX(id) || IsMOEX(id) || IsTadawul(id) || IsDSE(id)
 }
 
 // session is when a market trades on a day, from its open: the morning's and

@@ -73,6 +73,7 @@ type application struct {
 	tq               *market.TqSdk                 // China's futures, with a 快期 account
 	twelve           market.TwelveData             // the pairs and the late markets, with the user's key in use
 	dps              market.PSX                    // Pakistan's shares and indices, from the PSX's Data Portal
+	dse              market.DSE                    // Dhaka shares and indices
 	tdw              market.Tadawul                // Saudi Exchange
 	iss              market.MOEX                   // Russia's shares and indices, from the Moscow Exchange's ISS
 	embeddedHub      *market.EmbeddedLongbridgeHub // in-process OAuth hub fallback
@@ -450,7 +451,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		oanda:  market.Oanda{HTTP: bin.HTTP, Token: set.Oanda.Token, Account: set.Oanda.Account, Live: set.Oanda.Live},
 		bq:     market.Biquote{HTTP: bin.HTTP},
 		twelve: market.TwelveData{HTTP: bin.HTTP, Key: set.TwelveData.key()},
-		dps:    market.PSX{HTTP: bin.HTTP}, iss: market.MOEX{HTTP: bin.HTTP}, tdw: market.Tadawul{HTTP: bin.HTTP},
+		dse:    market.DSE{HTTP: bin.HTTP}, dps: market.PSX{HTTP: bin.HTTP}, iss: market.MOEX{HTTP: bin.HTTP}, tdw: market.Tadawul{HTTP: bin.HTTP},
 		tq: tq, embeddedHub: embeddedHub, post: post, file: file, set: set,
 		waveData: newWaveDataManager(),
 		usFound:  map[string][]market.Instrument{}, usNames: map[string]string{}, priced: map[string]time.Time{}, dayOpens: map[string]dayOpen{}, ext: map[string]extState{}, hubNews: map[string]hubNewsState{}, newsNow: time.Now,
@@ -513,16 +514,18 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		return tf, ok
 	}
 	a.derivsOf = func(sym string) (derivSource, bool) {
-		if !binancePerp(sym) {
+		if !supportsPerpDerivatives(sym) {
 			return nil, false
 		}
-		return market.Perp{HTTP: a.bin.HTTP}, true
+		src, ok := a.feedOf(sym).(derivSource)
+		return src, ok
 	}
 	a.liqsOf = func(sym string) (liqSource, bool) {
-		if !binancePerp(sym) {
+		if !supportsPerpDerivatives(sym) {
 			return nil, false
 		}
-		return market.Perp{HTTP: a.bin.HTTP}, true
+		src, ok := a.feedOf(sym).(liqSource)
+		return src, ok
 	}
 	a.booksOf = func(sym string) (bookStreamer, bool) {
 		bs, ok := a.feedOf(sym).(bookStreamer)
@@ -866,7 +869,11 @@ func (a *application) chartsBeforeEdit(charts []chartSettings, active int) []cha
 // open shows sym in bars of iv, keeping the zoom; the bars come from the
 // feed another cell has for them, if one does.
 func (a *application) open(sym, iv string) {
-	if secondsKey(iv) && !a.hasSeconds(sym) { // a market without seconds' bars shows minutes'
+	switch {
+	case a.hasBarsOf(sym, iv):
+	case market.DaysOnly(sym):
+		iv = "1d"
+	default: // a market without seconds' bars shows minutes'
 		iv = "1m"
 	}
 	// A replay of the market left, or come to, is followed or let go of.
@@ -1230,7 +1237,7 @@ func (a *application) loadOlder() {
 // olderCame puts the page before the first bar in front of it.
 func (a *application) olderCame(got []market.Bar, err error) {
 	a.older = false
-	if err == nil {
+	if err == nil || len(got) > 0 {
 		defer a.historyChanged()
 	}
 	if a.replay.active { // asked before the cut: asked again after the replay
@@ -1240,10 +1247,13 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFailed = time.Now()
 		a.olderFails++
 		a.retryStrategyFill()
-		return
+		if len(got) == 0 {
+			return
+		}
+	} else {
+		a.olderFails = 0
 	}
-	a.olderFails = 0
-	a.atStart = len(got) < fullPageBars
+	a.atStart = err == nil && len(got) < fullPageBars
 	if len(a.bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
 	}
@@ -1401,7 +1411,7 @@ func (a *application) foundFor(query string) *foundCache {
 			in.Alias = q // found by the ticker as it was written
 			local = slices.Concat(local, []market.Instrument{in})
 		}
-		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list), a.stocksFor(q), a.zhFound[q], math.MaxInt)
+		hits := searchAll(q, pairs, slices.Concat(local, a.oandaList, a.bqList, a.exnessList, a.mt5List, a.nse.list, a.psx.list, a.moex.list, a.saudi.list, market.Dhaka), a.stocksFor(q), a.zhFound[q], math.MaxInt)
 		*f = foundCache{done: true, q: q, gen: a.searchGen, hits: hits, groups: groupHits(hits, a.oandaKinds, a.bqKinds)}
 	}
 	return f
@@ -1893,7 +1903,7 @@ var localMarkets = slices.Concat(market.Futures, market.CnFutures, market.Forex,
 // and Japanese stocks, the VIX, the Nikkei 225 and currency pairs, Eastmoney for A shares and Hong
 // Kong's, Shinnytech's (TqSdk) for China's futures, the PSX's Data Portal
 // for Pakistan's, the Moscow Exchange's ISS for Russia's, CNBC for Saudi
-// Arabia's, its exchange for a coin's.
+// Arabia's, DSE Intelligence for Bangladesh's, its exchange for a coin's.
 func (a *application) feedOf(sym string) market.Feed {
 	return a.preferredMarketFeed(sym, a.originalFeedOf(sym), false)
 }
@@ -1924,6 +1934,8 @@ func (a *application) originalFeedOf(sym string) market.Feed {
 		return a.iss
 	case market.IsTadawul(sym):
 		return a.tdw
+	case market.IsDSE(sym):
+		return a.dse
 	}
 	ex, _ := market.ExchangeOf(sym)
 	return ex.Feed(a.bin.HTTP, sym)
@@ -1946,6 +1958,15 @@ func (a *application) hasSeconds(sym string) bool {
 	return false
 }
 
+// hasBarsOf is whether sym's feed has bars of key: of seconds not every one
+// has, and one of days alone has none shorter.
+func (a *application) hasBarsOf(sym, key string) bool {
+	if iv, ok := market.ParseInterval(key); market.DaysOnly(sym) && (key == intradayKey || ok && iv.Intraday()) {
+		return false
+	}
+	return !secondsKey(key) || a.hasSeconds(sym)
+}
+
 // secondsKey is whether key is a bar size of seconds.
 func secondsKey(key string) bool {
 	m, ok := market.ParseInterval(key)
@@ -1955,6 +1976,13 @@ func secondsKey(key string) bool {
 // barFeed is where sym's bars come from, asking for minutes in place of
 // 分时: its own bar size, and the feed as it is, for every other.
 func (a *application) barFeed(sym string) market.Feed {
+	if a.cell == nil {
+		return a.barFeedOf(sym)
+	}
+	return a.barFeedFor(sym, a.interval)
+}
+
+func (a *application) barFeedFor(sym, iv string) market.Feed {
 	f := a.barFeedOf(sym)
 	if a.cell == nil {
 		return f
@@ -1966,7 +1994,7 @@ func (a *application) barFeed(sym string) market.Feed {
 		key := klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}
 		f = &cachedBarFeed{Feed: f, cache: &a.klines, store: a.sqliteStore(), root: filepath.Join(a.icons.dir, "klines"), identity: key, ticket: a.klines.ticket(key.group())}
 	}
-	return intradayFeedOf(f, a.interval)
+	return intradayFeedOf(f, iv)
 }
 
 // barFeedOf is where sym's bars come from, as the chart shows them: a
@@ -2030,6 +2058,8 @@ func byFeed(names []string) (groups [][]string) {
 			return "moex"
 		case market.IsTadawul(n):
 			return "tadawul"
+		case market.IsDSE(n):
+			return "dse"
 		}
 		ex, _ := market.ExchangeOf(n)
 		if market.IsPerp(n) {
@@ -2045,7 +2075,7 @@ func byFeed(names []string) (groups [][]string) {
 	for _, ex := range market.Exchanges {
 		order = append(order, ex.Name, ex.Name+".P")
 	}
-	for _, s := range append(order, "yahoo", "hub-us", "ashare", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul") {
+	for _, s := range append(order, "yahoo", "hub-us", "ashare", "east", "cnfuture", "oanda", "biquote", "exness", "mt5", "psx", "moex", "tadawul", "dse") {
 		if g := by[s]; len(g) > 0 {
 			groups = append(groups, g)
 		}
@@ -2434,10 +2464,10 @@ func (a *application) after(sym string) string {
 			in = d.list[i]
 		}
 	}
-	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && !lang.English() { // 英伟达, as the futures read in Chinese
+	if zh, _, _ := strings.Cut(in.Alias, " "); zh != "" && lang.Chinese() { // 英伟达, as the futures read in Chinese
 		return " " + zh
 	}
-	if zh := a.zhNames[sym]; zh != "" && !lang.English() { // 闪迪, as Eastmoney calls it
+	if zh := a.zhNames[sym]; zh != "" && lang.Chinese() { // 闪迪, as Eastmoney calls it
 		return " " + zh
 	}
 	if s, ok := a.infos[sym]; ok && s.Desc != "" {

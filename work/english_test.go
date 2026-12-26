@@ -176,6 +176,34 @@ func TestEnglishShowsNoChinese(t *testing.T) {
 	look("auto trading")
 }
 
+// Spanish, chosen in the settings, shows at once on the chart too, with
+// English and no Chinese for what it lacks (#223).
+func TestChoosingSpanish(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "图表设置")
+	a.lang.choose("es")
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	for _, want := range []string{"Ajustes", "Apariencia", "Indicadores", "Español (beta)"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	for _, pg := range settingsPages {
+		click(t, tt, lang.T(pg.label))
+		tt.Frame()
+		for _, s := range tt.Texts() {
+			if han(s) && s != "简体中文" {
+				t.Errorf("%s: %q", lang.T(pg.label), s)
+			}
+		}
+	}
+	shot(t, tt, "es-settings")
+}
+
 func han(s string) bool {
 	for _, r := range s {
 		if unicode.Is(unicode.Han, r) {

@@ -550,22 +550,23 @@ func (c barCountdown) paint(p *ui.Painter, axis ui.Rect, left int64) {
 // Chart render state belongs to the UI thread. Bound retained histories and
 // textures across closed windows and chart layouts.
 type chartBaseKey struct {
-	box                     ui.Rect
-	style                   style
-	palette                 palette
-	view                    view
-	scale                   prices
-	paneFocus               *paneTarget
-	bars                    barStamp
-	model                   uint64
-	dpi                     float32
-	gen                     int
-	sym, interval           string
-	english, hidden, replay bool
-	selection               int64
-	active                  int
-	ext                     extState
-	gex                     time.Time
+	box                 ui.Rect
+	style               style
+	palette             palette
+	view                view
+	scale               prices
+	paneFocus           *paneTarget
+	bars                barStamp
+	model               uint64
+	dpi                 float32
+	gen                 int
+	sym, interval, lang string
+	legend              ui.Rect
+	hidden, replay      bool
+	selection           int64
+	active              int
+	ext                 extState
+	gex                 time.Time
 }
 
 type chartOverlay struct {
@@ -665,9 +666,11 @@ func (a *application) installChartLayer(c *cell, state *chartRenderState) {
 			a.on(c, func() {
 				m, k := state.overlay.mapper, state.key.palette
 				dot := false
-				if m.h > 0 && (a.creating != nil || len(a.set.Drawings[a.symbol]) > 0) {
-					plot := ui.Rect{X: r.X, Y: r.Y, W: m.w, H: m.h}
-					p.Clip(plot, 0, func() { dot = a.drawDrawingInteraction(p, plot, m, k, state.hx, state.hy, state.over) })
+				if a.creating != nil || len(a.set.Drawings[a.symbol]) > 0 {
+					dot = a.drawInteraction(p, r, m, k, state.hx, state.hy, state.over)
+					for _, ps := range state.overlay.scales {
+						dot = a.drawInteraction(p, r, ps.m, k, state.hx, state.hy, state.over) || dot
+					}
 				}
 				a.drawCrosshair(p, r, k, state.hx, state.hy, state.over, &timer, state.overlay)
 				if dot {
@@ -703,7 +706,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			key := chartBaseKey{
 				box: r, dpi: p.Scale(), model: state.model, style: a.set.Chart, palette: k,
 				view: a.view, scale: a.scale, paneFocus: a.paneFocus, bars: a.barStamp(a.bars), gen: a.gen,
-				sym: a.symbol, interval: a.interval, english: lang.English(),
+				sym: a.symbol, interval: a.interval, lang: lang.Shown(),
 				hidden: a.set.HideDrawings, replay: a.replay.active, selection: a.sel, active: a.active,
 				ext: a.ext[a.symbol], gex: a.gex.report.at,
 			}
@@ -846,6 +849,14 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		return formatPrice(price, d)
 	}
 
+	axisSize := size
+	if d > 8 && !pct {
+		w, _ := paintTextSize(p, 0, span(priceText(displayPrice), size+0.5, textCol, 600))
+		if w > axisW-12 {
+			axisSize = (size+0.5)*(axisW-12)/w - 0.5
+		}
+	}
+
 	vgrid := st.VertColor.or(k.grid)
 	for _, t := range timeTicks(bars, from, to, ivMs, v.spacing, st.loc(), st.Clock12) {
 		xx := mid(plot.X + v.x(t.i, plot.W, n))
@@ -874,6 +885,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			}
 		}
 	}
+	clear(a.textBox)
 	bw := max(px, float32(math.Floor(float64(v.spacing*0.72*s)))/s)
 	if w := int(math.Round(float64(bw * s))); w > 1 && w%2 == 0 {
 		bw -= px // odd, so the wick runs down its middle
@@ -985,7 +997,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			if st.NoOverlap && covered(m.y, taken) {
 				continue
 			}
-			label(p, axisX, m.y, span(m.text, size, textCol, 0), alignStart)
+			label(p, axisX, m.y, span(m.text, axisSize, textCol, 0), alignStart)
 			labelled = m.y
 		}
 		if st.Watermark {
@@ -1058,6 +1070,7 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			}
 			a.drawOverlays(canvas{p: p, r: plot, x: xAt, xf: xfAt, timeX: timeXAt, y: y, from: from, to: to, bw: bw, px: px, sp: v.spacing, mid: mid, k: k, main: true,
 				hx: r.X + hx, hy: r.Y + hy, over: over})
+			a.drawLiqProfile(p, plot, y, k)
 			a.drawLiqBubbles(p, plot, bars, from, to, xAt, y, k)
 			drawCompares(p, cmps, xAt, y, from, to)
 			a.drawGEXLevels(p, plot, y, mid, px, k)
@@ -1085,15 +1098,15 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		for _, e := range extremes {
 			yy := mid(y(e))
 			p.Fill(ui.Rect{X: plot.X + plot.W, Y: yy - 10, W: axisW, H: 20}, k.label, 2)
-			label(p, axisX, yy, span(priceText(e), size+0.5, k.onLabel, 0), alignStart)
+			label(p, axisX, yy, span(priceText(e), axisSize+0.5, k.onLabel, 0), alignStart)
 		}
 		for _, v := range alerts {
-			alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), size+0.5, alertInk, 0), k)
+			alertTag(p, plot.X+plot.W, mid(y(v)), span(priceText(v), axisSize+0.5, alertInk, 0), k)
 		}
 		a.drawExtended(p, plot, axisX, y, mid, px, size, priceText)
 		if showValue {
 			p.Fill(ui.Rect{X: plot.X + plot.W, Y: ly - 10, W: axisW, H: lh}, lastCol, 2)
-			label(p, axisX, ly, span(priceText(displayPrice), size+0.5, onColor(lastCol), 600), alignStart)
+			label(p, axisX, ly, span(priceText(displayPrice), axisSize+0.5, onColor(lastCol), 600), alignStart)
 		}
 		a.drawDrawingLabels(p, plot, dm, k, priceText, size, bottom)
 		if running {
@@ -1112,7 +1125,10 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		if k, ok := kindOf(a.indicators[pn.idx].Kind); ok && visualIndicator(k) {
 			end = to
 		}
-		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, end, k, bw, px, mid)
+		scales[i] = a.drawPane(p, ui.Rect{X: plot.X, Y: r.Y + pn.y, W: plot.W, H: pn.h}, &a.indicators[pn.idx], xAt, from, end, k, bw, px, bottom, mid)
+		if !retained {
+			a.drawInteraction(p, r, scales[i].m, k, hx, hy, over)
+		}
 	}
 
 	return chartOverlay{panes, scales, dm, ref, d, [2]int{hiI, loI}}

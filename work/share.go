@@ -199,7 +199,7 @@ func (a *application) applySnapshot(sn chartSnapshot) (kept []string, err error)
 	}
 	ds := slices.Clone(a.set.Drawings[sn.Symbol])
 	for _, d := range sn.Drawings {
-		if !slices.ContainsFunc(ds, func(x drawing) bool { return x.Kind == d.Kind && slices.Equal(x.Pts, d.Pts) }) {
+		if !slices.ContainsFunc(ds, func(x drawing) bool { return x.Kind == d.Kind && x.Pane == d.Pane && slices.Equal(x.Pts, d.Pts) }) {
 			a.nextID++
 			d.ID = a.nextID
 			ds = append(ds, d)

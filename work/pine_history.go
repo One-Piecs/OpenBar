@@ -52,7 +52,7 @@ func (a *application) recoverPineHistory() {
 				if network && (err != nil || len(got) < fullPageBars) {
 					a.pineHistoryStopped = true
 				}
-				if err != nil {
+				if err != nil && len(got) == 0 {
 					a.historyChanged() // the backtest's range may still want the page
 					return
 				}
@@ -60,7 +60,7 @@ func (a *application) recoverPineHistory() {
 					a.pineHistoryStopped = true
 					return
 				}
-				a.olderCame(got, nil)
+				a.olderCame(got, err)
 				if a.bars[0].T == before {
 					a.pineHistoryStopped = true
 					return

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -58,7 +59,7 @@ type liqReader interface{ readsLiqs() }
 func (a *application) liqsWanted() []string {
 	var out []string
 	add := func(sym string) {
-		if binancePerp(sym) && !slices.Contains(out, sym) {
+		if supportsPerpDerivatives(sym) && !slices.Contains(out, sym) {
 			out = append(out, sym)
 		}
 	}
@@ -125,8 +126,11 @@ func (a *application) syncLiqs() {
 // addLiq keeps o, heard at, unless it came too late or was heard before,
 // and fires the alerts it is large enough for.
 func (a *application) addLiq(f *liqFeed, o market.ForceOrder, at time.Time) {
-	id := fmt.Sprintf("%s-%d-%v", o.Symbol, o.T, o.Sell)
-	if at.UnixMilli()-o.T > liqMaxAge.Milliseconds() || f.seen[id] {
+	id := o.ID
+	if id == "" {
+		id = fmt.Sprintf("%s-%d-%v", o.Symbol, o.T, o.Sell)
+	}
+	if at.UnixMilli()-o.T > liqMaxAge.Milliseconds() || o.ID != "" && o.T < f.since || f.seen[id] {
 		return
 	}
 	if len(f.seen) > 2*liqKeep {
@@ -254,7 +258,11 @@ func (l liqKind) legend(a *application, k palette) []ui.Span {
 		out = append(out, span("  "+w.name+" ", 12, k.muted, 0), span(lang.T(paceNames[p]), 12, col, 0))
 	}
 	since := time.UnixMilli(f.since).In(a.set.Chart.loc()).Format("15:04")
-	return append(out, span("  "+lang.F("自 %s 起 · 币安每秒至多推一笔，非全量", since), 12, k.muted, 0))
+	hint := "自 %s 起 · 币安每秒至多推一笔，非全量"
+	if strings.HasPrefix(f.sym, "GATE:") {
+		hint = "自 %s 起 · Gate 公开清算轮询"
+	}
+	return append(out, span("  "+lang.F(hint, since), 12, k.muted, 0))
 }
 
 // drawLiqBubbles draws, over the candles, the liquidations of the 爆仓

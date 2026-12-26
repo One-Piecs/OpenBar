@@ -210,7 +210,7 @@ var indKinds = []indKind{
 		plots:  []plotDef{{name: "空头爆仓", color: barUp, down: barUp, style: plotHist}, {name: "多头爆仓", color: barDown, down: barDown, style: plotHist}},
 		live:   liqKind{}},
 	{key: "liqmap", short: "LIQMAP", name: "爆仓价位热力图（估算）", alias: "Liquidation heatmap levels 清算 强平 热力图 衍生品 永续", decimals: -1, category: "订单流",
-		params: []paramDef{{name: "窗口", def: 1, kind: paramChoice, opts: []option{{"0", "12h"}, {"1", "24h"}, {"2", "3d"}, {"3", "7d"}}}},
+		params: []paramDef{{name: "窗口", def: 1, kind: paramChoice, opts: []option{{"0", "12h"}, {"1", "24h"}, {"2", "3d"}, {"3", "7d"}}}, {name: "右侧清算分布", kind: paramBool}, pnum("热力图亮度 (%)", 100, 25, 200, 5)},
 		live:   liqMapKind{}},
 }
 

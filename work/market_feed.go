@@ -86,19 +86,24 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	if ctx.Err() != nil {
 		return
 	}
+	initialBars, initialErr := bars, err
 	a.postStream(sym, nil, func() {
+		bars, err := initialBars, initialErr
 		if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != initialSource {
 			return
 		}
-		if previewed && err != nil {
+		if previewed && err != nil && len(bars) == 0 {
 			a.each(f, func() { a.stream = reconnecting })
 			return
 		}
-		if err != nil && a.feeds[f.key] == f {
+		if err != nil && len(bars) == 0 && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
 		if previewed {
 			a.refreshPreview(f, bars, sym, iv)
+			if err != nil {
+				a.each(f, func() { a.atStart = false })
+			}
 			return
 		}
 		page := &feedPage{bars: slices.Clone(bars)}
@@ -106,7 +111,9 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			a.loading = false
 			if err != nil {
 				a.err = shorten(errText(err), 160)
-				return
+				if len(bars) == 0 {
+					return
+				}
 			}
 			a.cell.marketSource = initialSource
 			if initialSource == nil {
@@ -115,13 +122,13 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				a.feedPage, a.bars = nil, slices.Clone(bars)
 			}
 			if initialSource == nil {
-				a.atStart = len(bars) < firstPageBars
+				a.atStart = err == nil && len(bars) < firstPageBars
 			} else {
 				a.atStart = len(bars) < fullPageBars && !initialSource.vendorOHLCV
 			}
 			a.resumeReplay()
 			a.historyChanged()
-			if a.trades() {
+			if err == nil && a.trades() {
 				a.strategySignalHook()
 			}
 			if (iv == "1h" || iv == "1d") && a.waveData != nil {
@@ -142,11 +149,11 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			a.seedIndicatorAlerts(sym, iv, bars)
 		}
 	})
-	if err != nil && !previewed {
+	if err != nil && !previewed && len(bars) == 0 {
 		return
 	}
 	if _, isChartFeed := feed.(market.ChartFeed); !isChartFeed {
-		for wait := time.Second; previewed && (err != nil || len(bars) == 0); wait = min(wait*2, 30*time.Second) {
+		for wait := time.Second; previewed && len(bars) == 0; wait = min(wait*2, 30*time.Second) {
 			select {
 			case <-ctx.Done():
 				return
@@ -156,13 +163,16 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			if ctx.Err() != nil {
 				return
 			}
-			if err == nil && len(bars) > 0 {
-				got := bars
+			if len(bars) > 0 {
+				got, retryErr := bars, err
 				a.postStream(sym, nil, func() {
 					if ctx.Err() != nil || a.feeds[f.key] != f {
 						return
 					}
 					a.refreshPreview(f, got, sym, iv)
+					if retryErr != nil {
+						a.each(f, func() { a.atStart = false })
+					}
 				})
 			}
 		}
@@ -391,7 +401,8 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		} else {
 			got, err = feed.Klines(ctx, sym, providerInterval, 0, 1000)
 		}
-		if err == nil && len(got) > 0 {
+		if len(got) > 0 && (err == nil || sourceEpoch == nil) {
+			partial := err != nil
 			a.postStream(sym, nil, func() {
 				if ctx.Err() != nil || a.feeds[f.key] != f || f.marketSource.Load() != sourceEpoch || !sourceEpoch.endpointCurrent() {
 					return
@@ -409,6 +420,10 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						disjoint = !marketRecoveryOverlaps(live, got)
 					}
 					if disjoint {
+						if partial {
+							a.atStart = false
+							return
+						}
 						if isHub && len(live) > 0 {
 							f.requireMarketAnchorAt(sourceEpoch, live[len(live)-1].T)
 							if a.trades() {
@@ -425,6 +440,9 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 						return
 					}
 					a.addBars(got)
+					if partial {
+						a.atStart = false
+					}
 				})
 			})
 		}

@@ -364,9 +364,11 @@ func ExtSession(now time.Time) Session {
 func IsUSStock(id string) bool { return strings.HasPrefix(id, "US:") }
 
 // grouping is how in's bars of interval are made of its days, weeks or
-// months, false for those Yahoo has or plan makes.
+// months, false for those Yahoo has or plan makes. Europe's weeks and months
+// are made of its days, as Yahoo's own hold the stray ones withoutStrays
+// leaves out.
 func (in Instrument) grouping(interval string) (grouping, bool) {
-	if days := map[string]int{"1w": 5, "1M": 23}[interval]; in.HoursOnly && days > 0 {
+	if days := map[string]int{"1w": 5, "1M": 23}[interval]; (in.HoursOnly || IsEurope(in.ID)) && days > 0 {
 		iv, _ := ParseInterval(interval)
 		return grouping{iv: iv, base: "1d", n: days, loc: in.clock(), shift: 12 * 3_600_000}, true
 	}
@@ -1223,6 +1225,7 @@ func parseChart(body []byte, interval string) (Chart, error) {
 	}
 	size := granularity(interval)
 	c := Chart{Timezone: res.Meta.Timezone, Splits: len(res.Events.Splits), Bars: make([]Bar, 0, len(res.Timestamp))}
+	untraded := map[int64]bool{} // the bars of one price and no volume, by open
 	j := 0
 	for i, ts := range res.Timestamp {
 		o, h, l, cl := at(q.Open, i), at(q.High, i), at(q.Low, i), at(q.Close, i)
@@ -1264,7 +1267,13 @@ func parseChart(body []byte, interval string) (Chart, error) {
 				continue
 			}
 		}
+		untraded[b.T] = b.V == 0 && *o == *cl && *h == *cl && *l == *cl
 		c.Bars = append(c.Bars, b)
+	}
+	if interval == "1d" {
+		n := len(c.Bars)
+		c.Bars = withoutStrays(c.Bars, untraded)
+		c.Skipped += n - len(c.Bars)
 	}
 	// While it trades, the last row is the latest quote, at its own time
 	// (12:05:23 among 1-minute bars, Thursday among weeks beginning on
@@ -1295,6 +1304,37 @@ func parseChart(body []byte, interval string) (Chart, error) {
 		c.Bars, c.Skipped = c.Bars[:n-1], c.Skipped+1
 	}
 	return c, nil
+}
+
+// strayDay is how far from the trades around it an untraded day's price is
+// not the market's. Yahoo has some of Europe's funds at another currency's
+// price on days nobody traded, 6% off and more; a quiet fund's untraded days
+// it has within 3%.
+const strayDay = 0.05
+
+// withoutStrays is days without the untraded ones further than strayDay from
+// the first trade after and the last before, if there is one. With none
+// after it, a day stays: the newest is the latest quote, which can be far
+// from the day before and have no volume yet.
+func withoutStrays(days []Bar, untraded map[int64]bool) []Bar {
+	far := func(price, trade float64) bool { return math.Abs(price/trade-1) > strayDay }
+	next := make([]float64, len(days)) // the first trade after each day, 0 for none
+	for i := len(days) - 2; i >= 0; i-- {
+		if next[i] = next[i+1]; days[i+1].V > 0 {
+			next[i] = days[i+1].O
+		}
+	}
+	var out []Bar
+	prev := 0.0 // the last trade before
+	for i, b := range days {
+		if b.V > 0 {
+			prev = b.C
+		} else if untraded[b.T] && next[i] > 0 && far(b.C, next[i]) && (prev == 0 || far(b.C, prev)) {
+			continue
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 // periodOpen is when Yahoo's day, week or month (by interval) holding the
