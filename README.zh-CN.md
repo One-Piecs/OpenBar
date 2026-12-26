@@ -127,7 +127,20 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 ### 6. K 线回放模拟下单、交易笔记与本机 AI/Agent HTTP 接口
 - **交互式 K 线回放与模拟下单**：点击顶栏「回放」进入蓝线选点预览（未来 K 线半透明淡化），点击任意历史 K 线切入复盘。底部浮动控制条支持「切到此处」、退一步（<kbd>Shift+←</kbd>）、播放/暂停、步进（<kbd>Shift+→</kbd>）、`0.5x`–`10x` 倍速，以及买入/卖出/平仓模拟下单，图上同步绘制持仓线与成交标记，并可查看权益曲线与成交明细报告。回放期间实时到达的新 K 线静默并入隐藏全量历史且不误触发警报。
 - **按品种保存的交易笔记**（<kbd>Alt+N</kbd> 或「工具」菜单）：记录带时间戳、当前价格与周期的交易笔记，按品种持久保存。
-- **本机 AI/Agent HTTP JSON 接口**：默认关闭，在「设置 › 数据源」按需开启，仅监听 `127.0.0.1` 本机回环（默认端口 `19836`，拒绝带跨站 `Origin` 与非回环 `Host` 头的请求）。本地脚本或 AI 助手可调用 `GET /api/state`、`GET /api/bars`、`GET /api/export.csv`、`GET /api/snapshot.png`，以及 `POST /api/chart`、`POST /api/alert`、`POST /api/drawing` 和 `GET`/`POST /api/notes`。
+- **本机 AI/Agent HTTP JSON 接口**：默认关闭，在「设置 › 数据源」按需开启，仅监听 `127.0.0.1` 本机回环（默认端口 `19836`，拒绝带跨站 `Origin` 与非回环 `Host` 头的请求）。本地脚本或 AI 助手可调用 `GET /api/state`、`GET /api/bars`、`GET /api/history`、`GET /api/export.csv`、`GET /api/snapshot.png`，以及 `POST /api/chart`、`POST /api/alert`、`POST /api/drawing` 和 `GET`/`POST /api/notes`。
+
+`GET /api/bars` 和 MCP 的 `chart_bars` 读取活动图表已经加载的 K 线，并遵守回放截断。获取更早的数据使用 `GET /api/history` 或 MCP 的 `history_bars`。历史查询复用图表配置的数据源和缓存，不移动或修改图表。省略 `symbol`、`interval` 时，使用请求开始时的活动图表品种和周期。
+
+| 历史查询参数 | 含义 |
+| --- | --- |
+| `symbol` | OpenBar 品种名称，例如 `BTCUSDT`、`BTCUSDT.P`、`BITGET:BTCUSDT` |
+| `interval` | OpenBar K 线周期，例如 `1m`、`1h`、`1d` |
+| `start`、`end` | K 线开盘时间，Unix 毫秒，包含两端边界。省略 `start` 时不限制起点。省略 `end` 或设为 0 时查询到当前时间。 |
+| `limit` | 本次最多返回 1 至 5000 根，默认 200。它不是历史总量限制。 |
+
+例如请求 `/api/history?symbol=BTCUSDT&interval=1h&limit=1000`。响应包含 `symbol`、`interval`、`source`、实际查询上界 `end`、`count` 和按时间升序排列的 `bars`。继续查询时传入 `end=<nextEnd>`，保持 `symbol`、`interval`、`start` 不变。`reason=limit` 表示达到本次数量上限；`start_reached` 表示达到指定起点；`upstream_empty` 只表示上游返回空页，不断言全部历史已经结束。
+
+失败时返回 `error`，包含 `code`、`message`，以及可取得的 `upstreamStatus`、`retryAfterMs`。限流的重试等待时间包含 OpenBar 实际执行的冷却时间。已经取得可用的部分数据时，HTTP 返回 200，同时保留错误和续查时间；完全失败时返回非成功 HTTP 状态。MCP 保留结构化结果，并在失败时设置 `isError=true`。未知、重复或无效的 HTTP 查询参数返回 400。历史请求设有 20 秒截止时间，并响应客户端取消。
 
 ---
 
