@@ -343,7 +343,7 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 	}
 	on, off := dashOf(style, w)
 	dx, dy := x1-x0, y1-y0
-	n := float32(math.Hypot(float64(dx), float64(dy)))
+	n := math.Hypot(float64(dx), float64(dy))
 	if n == 0 {
 		return
 	}
@@ -353,10 +353,12 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 	if t1 <= t0 {
 		return
 	}
-	period := on + off
-	start := float32(math.Floor(float64(t0*n/period))) * period
-	for s := start; s < t1*n; s += period {
-		a, b := max(s, 0)/n, min(s+on, n)/n
+	// Counted in float64: a line to a time far off is so long that a float32
+	// plus a dash is the same number, and the loop would never end.
+	period := float64(on + off)
+	for i := math.Floor(float64(t0) * n / period); i*period < float64(t1)*n; i++ {
+		s := i * period
+		a, b := float32(max(s, 0)/n), float32(min(s+float64(on), n)/n)
 		if b <= a {
 			continue
 		}

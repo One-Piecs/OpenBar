@@ -126,7 +126,21 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 ### 6. Bar Replay with Paper Trading, Chart Notes & Local AI/Agent HTTP API
 - **Interactive Bar Replay & paper trading**: Click **Replay** on the top bar to preview a cutoff bar with washed-out future candles, then click to slice history. The floating Replay Control Bar supports re-cutting, stepping back (<kbd>Shift+←</kbd>) and forward (<kbd>Shift+→</kbd>), `0.5x`–`10x` playback, and simulated Buy, Sell, and Close orders with on-chart entry/position lines, fill markers, an equity curve, and a trade performance report. Live incoming candles buffer silently into the full history without mutating the replay view or triggering false alerts.
 - **Per-symbol chart notes** (<kbd>Alt+N</kbd> or Tools menu): Save timestamped trade notes per symbol stamped with the active price and interval.
-- **Opt-in local AI/Agent HTTP JSON API**: Disabled by default. Enable it in **Settings › Data source** to listen strictly on `127.0.0.1` loopback (default port `19836`; rejects cross-origin `Origin` headers and non-loopback `Host` headers). Local scripts and AI agents can query `GET /api/state`, `GET /api/bars`, `GET /api/export.csv`, `GET /api/snapshot.png`, or drive the chart via `POST /api/chart`, `POST /api/alert`, `POST /api/drawing`, and `GET`/`POST /api/notes`.
+- **Opt-in local AI/Agent HTTP JSON API**: Disabled by default. Enable it in **Settings › Data source** to listen strictly on `127.0.0.1` loopback (default port `19836`; rejects cross-origin `Origin` headers and non-loopback `Host` headers). Local scripts and AI agents can query `GET /api/state`, `GET /api/bars`, `GET /api/history`, `GET /api/export.csv`, `GET /api/snapshot.png`, or drive the chart via `POST /api/chart`, `POST /api/alert`, `POST /api/drawing`, and `GET`/`POST /api/notes`.
+- **AI drawing tools**: MCP clients use `drawing_tools`, `drawing_create`, and `drawing_list` to discover, draw, and inspect every drawing tool available in the UI. HTTP clients use `GET /api/drawing/tools`, `POST /api/drawing`, and `GET /api/drawing`. The catalog comes from the UI tool registry, so newly added drawing tools become available automatically. Drawings use timestamp/price anchors, the same style settings and defaults, and normal chart persistence and undo. See the [drawing API reference](docs/agent-drawing.md).
+
+`GET /api/bars` and MCP's `chart_bars` read the active chart's already-loaded bars and respect replay. For older data, use `GET /api/history` or MCP's `history_bars`. History uses the chart's configured data source and cache without moving or changing the chart. Omitted `symbol` and `interval` use the active chart at request start.
+
+| History parameter | Meaning |
+| --- | --- |
+| `symbol` | OpenBar market name, such as `BTCUSDT`, `BTCUSDT.P`, or `BITGET:BTCUSDT` |
+| `interval` | OpenBar bar interval, such as `1m`, `1h`, or `1d` |
+| `start`, `end` | Inclusive bar open times in Unix milliseconds. Omitted `start` has no lower bound. Omitted or zero `end` means now. |
+| `limit` | Maximum bars in this response, from 1 to 5000; default 200. This is not a total history limit. |
+
+For example, request `/api/history?symbol=BTCUSDT&interval=1h&limit=1000`. The response contains `symbol`, `interval`, `source`, the resolved `end`, `count`, and `bars` in time order. Continue with `end=<nextEnd>` and the same `symbol`, `interval`, and `start`. `reason=limit` means this response reached its bar limit; `start_reached` means it reached the requested lower bound. `upstream_empty` reports an empty upstream page without claiming that all market history has ended.
+
+Failures include an `error` with `code`, `message`, and, when available, `upstreamStatus` and `retryAfterMs`. Throttle retry delays include OpenBar's actual cooldown. Usable partial data returns HTTP 200 with the error and continuation time retained. Complete failures return a non-success HTTP status. MCP keeps the structured result and sets `isError=true` on failure. Unknown, repeated, or invalid HTTP query parameters return HTTP 400. History requests have a 20-second deadline and honor client cancellation.
 
 ---
 

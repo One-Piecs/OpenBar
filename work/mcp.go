@@ -59,7 +59,7 @@ func mcpObject(props map[string]any, req ...string) map[string]any {
 	return s
 }
 
-var mcpSymbolArg = map[string]any{"type": "string", "description": "OpenBar's name of a Binance USDⓈ-M perpetual, as BTCUSDT.P; the active chart's market when left out"}
+var mcpSymbolArg = map[string]any{"type": "string", "description": "OpenBar's name of a Binance or Gate perpetual, as BTCUSDT.P or GATE:BTC_USDT.P; the active chart's market when left out"}
 
 var mcpTools = []mcpTool{
 	{
@@ -72,7 +72,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "chart_bars",
-		Description: "The active chart's newest bars (candles): open time in Unix ms, open, high, low, close and volume, oldest first.",
+		Description: "The active chart's newest already-loaded bars (candles), respecting replay: open time in Unix ms, open, high, low, close and volume, oldest first. Does not fetch history; use history_bars for older or other market data.",
 		Schema:      mcpObject(map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 5000, "default": 200, "description": "how many of the newest bars"}}),
 		Call: func(ctx context.Context, a *application, raw json.RawMessage) (any, error) {
 			var args struct{ Limit int }
@@ -96,13 +96,13 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "derivatives",
-		Description: "A Binance USDⓈ-M perpetual's derivatives now: open interest in the coin and in USDT, mark and index price, basis in basis points, funding (as set, over 8 hours, annualized, and when it settles next), and the price × open interest regime over 1, 5 and 15 minutes (new longs, short covering, new shorts, long unwind, flat).",
+		Description: "A Binance or Gate perpetual's derivatives now: open interest in the coin and in USDT, mark and index price, basis in basis points, funding (as set, over 8 hours, annualized, and when it settles next), and the price × open interest regime over 1, 5 and 15 minutes (new longs, short covering, new shorts, long unwind, flat).",
 		Schema:      mcpObject(map[string]any{"symbol": mcpSymbolArg}),
 		Call:        mcpDerivatives,
 	},
 	{
 		Name:        "liquidations",
-		Description: "A Binance USDⓈ-M perpetual's liquidations heard since OpenBar began following them, which it does while a chart of it has the 爆仓 (LIQ) pane or a large-liquidation alert watches it. Binance sends at most one a second for a market, so this is a sample, not every one. With the longs' and shorts' totals over the last minutes and the pace (quiet, active, cascade) in 15s, 1m and 5m buckets.",
+		Description: "A Binance or Gate perpetual's liquidations heard since OpenBar began following them, which it does while a chart of it has the 爆仓 (LIQ) pane or a large-liquidation alert watches it. Binance samples the stream; Gate is polled from its public liquidation history. With the longs' and shorts' totals over the last minutes and the pace (quiet, active, cascade) in 15s, 1m and 5m buckets.",
 		Schema: mcpObject(map[string]any{"symbol": mcpSymbolArg,
 			"minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": 1440, "default": 60, "description": "the totals' window"},
 			"limit":   map[string]any{"type": "integer", "minimum": 0, "maximum": 500, "default": 50, "description": "how many of the newest to list"}}),
@@ -110,7 +110,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "liquidation_levels",
-		Description: "Estimated liquidation levels of a Binance USDⓈ-M perpetual, by the model public liquidation heatmaps use (open interest added over each bar entered at its typical price, split by taker buy share, over 10/25/50/100x leverage): the strongest band of shorts' above price and of longs' below, and the totals waiting. An estimate, not the exchange's data.",
+		Description: "Estimated liquidation levels of a Binance or Gate perpetual, by the model public liquidation heatmaps use (open interest added over each bar entered at its typical price, split by taker buy share, over 10/25/50/100x leverage): the strongest band of shorts' above price and of longs' below, and the totals waiting. An estimate, not the exchange's data.",
 		Schema: mcpObject(map[string]any{"symbol": mcpSymbolArg,
 			"window": map[string]any{"type": "string", "enum": []string{"12h", "24h", "3d", "7d"}, "default": "24h"}}),
 		Call: mcpLiquidationLevels,
@@ -235,8 +235,9 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "openbar", "title": "OpenBar", "version": cmp.Or(mygo.App.Version(), "dev")},
-			"instructions": "OpenBar is a desktop charting app. Its tools read the active chart (state, bars, footprint) " +
-				"and a Binance perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
+			"instructions": "OpenBar is a desktop charting app. Its tools read the active chart (state, loaded bars, footprint); history_bars fetches market history independently of the chart and replay. " +
+				"Other tools read a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
+				"drawing_tools discovers all current UI drawing tools and styles; call it before drawing_create to add a drawing, and drawing_list to read the active chart's drawings. " +
 				"pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it.",
 		}
 	case "ping":
@@ -260,15 +261,19 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			return fail(-32602, "unknown tool: "+p.Name)
 		}
 		out, err := mcpTools[i].Call(ctx, a, p.Arguments)
+		callErr := err
 		if err != nil {
-			rep.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}
-			break
+			if history, ok := out.(apiHistoryResult); !ok || history.Error == nil {
+				rep.Result = map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}
+				break
+			}
 		}
 		text, err := json.MarshalIndent(out, "", "  ")
 		if err != nil {
 			return fail(-32603, err.Error())
 		}
-		res := map[string]any{"content": []map[string]any{{"type": "text", "text": string(text)}}, "isError": false}
+		content := []map[string]any{{"type": "text", "text": string(text)}}
+		res := map[string]any{"content": content, "isError": callErr != nil}
 		if bytes.HasPrefix(text, []byte("{")) {
 			res["structuredContent"] = json.RawMessage(text)
 		}
@@ -292,7 +297,7 @@ func (a *application) mcpPerp(ctx context.Context, sym string) (string, derivSou
 	case err != nil:
 		return "", nil, err
 	case !ok:
-		return "", nil, fmt.Errorf("%s is no Binance USDⓈ-M perpetual (name one as BTCUSDT.P)", sym)
+		return "", nil, fmt.Errorf("%s is not a supported perpetual (use BTCUSDT.P or GATE:BTC_USDT.P)", sym)
 	}
 	return sym, src, nil
 }
@@ -491,8 +496,8 @@ func mcpLiquidations(ctx context.Context, a *application, raw json.RawMessage) (
 	var fail error
 	err := a.callMain(ctx, func() {
 		sym := cmp.Or(args.Symbol, a.activeCell().symbol)
-		if !binancePerp(sym) {
-			fail = fmt.Errorf("%s is no Binance USDⓈ-M perpetual (name one as BTCUSDT.P)", sym)
+		if !supportsPerpDerivatives(sym) {
+			fail = fmt.Errorf("%s is not a supported perpetual (use BTCUSDT.P or GATE:BTC_USDT.P)", sym)
 			return
 		}
 		f := a.liqs[sym]
@@ -520,11 +525,15 @@ func mcpLiquidations(ctx context.Context, a *application, raw json.RawMessage) (
 		for _, w := range liqWindows {
 			pace[w.name] = []string{"quiet", "active", "cascade"}[liqPace(f, w.ms, now)]
 		}
+		note := "Binance sends at most one liquidation a second for a market: a sample, not every one."
+		if strings.HasPrefix(sym, "GATE:") {
+			note = "Gate's public liquidation history, asked for every 5 seconds."
+		}
 		out = map[string]any{
 			"symbol": sym, "followingSince": f.since, "count": len(f.list),
 			"windowMinutes": args.Minutes, "longsUsdt": longs, "shortsUsdt": shorts,
 			"pace": pace, "recent": recent,
-			"note": "Binance sends at most one liquidation a second for a market: a sample, not every one. A cascade: the newest bucket at least 5 times the median of the non-empty ones before it and over $250K a minute.",
+			"note": note + " A cascade: the newest bucket at least 5 times the median of the non-empty ones before it and over $250K a minute.",
 		}
 	})
 	return out, cmp.Or(err, fail)

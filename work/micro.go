@@ -326,7 +326,7 @@ func (microKind) status(a *application) (string, bool) {
 	_, trades := a.tradesOf(a.symbol)
 	_, books := a.booksOf(a.symbol)
 	if !trades || !books {
-		return lang.T("需要逐笔成交和实时盘口：只支持币安现货和永续"), false
+		return lang.T("需要逐笔成交和实时盘口"), false
 	}
 	if a.fp == nil || a.fp.streamedFrom == 0 {
 		return lang.T("载入成交中…"), true

@@ -350,7 +350,7 @@
           </li>
           <li class="feature-card">
             <h3>Chart notes, CSV export &amp; local AI/Agent HTTP API</h3>
-            <p><strong>Save timestamped per-symbol chart notes with <kbd>Alt+N</kbd></strong> and export loaded OHLCV bars to CSV in one click. Enable the opt-in local HTTP JSON API under Settings › Data source (strictly <code>127.0.0.1</code> loopback, default port <code>19836</code>) so local scripts and AI agents can read state, bars, CSV, and 2× PNG snapshots or switch charts and add alerts, drawings, and notes.</p>
+            <p><strong>Save timestamped per-symbol chart notes with <kbd>Alt+N</kbd></strong> and export loaded OHLCV bars to CSV in one click. Enable the opt-in local HTTP JSON API under Settings › Data source (strictly <code>127.0.0.1</code> loopback, default port <code>19836</code>) so local scripts and AI agents can read state, bars, CSV, and 2× PNG snapshots or switch charts and add alerts, drawings, and notes. Query earlier bars with <code>/api/history</code> or MCP <code>history_bars</code>, using time pagination through the chart's configured data source and cache; upstream errors retain partial data and retry delays.</p>
           </li>
         </ul>
 

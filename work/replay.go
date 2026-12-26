@@ -355,12 +355,12 @@ func (a *application) replayOlderCame(got []market.Bar, err error) {
 	if !r.restoring() { // left meanwhile
 		return
 	}
-	if err != nil {
+	if err != nil && len(got) == 0 {
 		a.notify(lang.T("这个周期取不到回放到的那段 K 线，已退出回放"), "")
 		a.exitReplay()
 		return
 	}
-	a.atStart = len(got) < fullPageBars
+	a.atStart = err == nil && len(got) < fullPageBars
 	got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= r.full[0].T })]
 	if len(got) == 0 {
 		a.atStart = true

@@ -77,7 +77,7 @@ func (a *application) chartTypeButton(t *ui.Theme, k palette) {
 				col := t.Text
 				switch {
 				case off:
-					row.Style(s.Cursor(s.CursorDefault)).Tooltip(lang.T("足迹图目前只支持币安现货和永续")).AccessDisabled(true)
+					row.Style(s.Cursor(s.CursorDefault)).Tooltip(lang.T("当前品种不支持足迹图")).AccessDisabled(true)
 					col = t.TextMuted.Alpha(0.6)
 				case chosen:
 					row.Style(s.Background(k.chosen))

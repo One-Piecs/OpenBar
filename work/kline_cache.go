@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"candle/market"
 )
@@ -402,8 +403,21 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	key.Symbol, key.Interval = symbol, interval
 	file := key.path(f.root)
 	lock := f.cache.lock(file)
-	lock.Lock()
+	if !lock.TryLock() {
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for !lock.TryLock() {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-tick.C:
+			}
+		}
+	}
 	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	snapshot, ok := f.read(key)
 	if end > 0 {
 		if ok {
@@ -413,7 +427,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 		}
 		got, err := f.Feed.Klines(ctx, symbol, interval, end, limit)
 		if err != nil {
-			return nil, err
+			return got, err
 		}
 		f.save(file, key, got, end, limit)
 		return got, nil
@@ -460,7 +474,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	}
 	got, err := f.Feed.Klines(ctx, symbol, interval, 0, limit)
 	if err != nil {
-		return nil, err
+		return got, err
 	}
 	f.save(file, key, got, 0, limit)
 	return got, nil
