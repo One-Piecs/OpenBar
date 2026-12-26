@@ -219,5 +219,9 @@ func (g grouping) stream(ctx context.Context, f Feed, symbol string, fn func(bar
 	for _, b := range seed {
 		gr.add(b)
 	}
-	return f.Stream(ctx, symbol, g.base, func(b Bar, _ bool, at int64) { fn(gr.add(b), false, at) })
+	return f.Stream(ctx, symbol, g.base, func(b Bar, _ bool, at int64) {
+		if whole, ok := gr.add(b); ok {
+			fn(whole, false, at)
+		}
+	})
 }

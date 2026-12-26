@@ -172,18 +172,22 @@ func joinBar(o, b Bar) Bar {
 
 // grouper follows the newest group of g as its base bars stream in:
 // seeded with the group's bars so far, it turns each bar into the group
-// holding it.
+// holding it. A bar of a group before is left out: the chart has that group
+// already, whole, where the bar alone would stand for it.
 type grouper struct {
 	g     grouping
 	parts []Bar // the newest group's, by open
 }
 
-func (gr *grouper) add(b Bar) Bar {
+func (gr *grouper) add(b Bar) (Bar, bool) {
 	key := gr.g.key(b.T)
+	if n := len(gr.parts); n > 0 && key < gr.g.key(gr.parts[n-1].T) {
+		return Bar{}, false
+	}
 	gr.parts = slices.DeleteFunc(gr.parts, func(p Bar) bool { return gr.g.key(p.T) != key || p.T == b.T })
 	gr.parts = append(gr.parts, b)
 	slices.SortFunc(gr.parts, func(x, y Bar) int { return cmp.Compare(x.T, y.T) })
-	return gr.g.group(gr.parts)[0]
+	return gr.g.group(gr.parts)[0], true
 }
 
 func barLengthOf(interval string) (barLength, error) {
