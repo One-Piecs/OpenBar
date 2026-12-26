@@ -219,6 +219,13 @@ func localAPIGuard(next http.Handler) http.Handler {
 			writeAPIError(w, http.StatusForbidden, "cross-origin requests are not allowed")
 			return
 		}
+		// A page's <img> or no-cors fetch has no Origin, but says where it is from.
+		switch r.Header.Get("Sec-Fetch-Site") {
+		case "", "none", "same-origin":
+		default:
+			writeAPIError(w, http.StatusForbidden, "cross-origin requests are not allowed")
+			return
+		}
 		if r.Host != "" {
 			host := r.Host
 			if h, _, err := net.SplitHostPort(r.Host); err == nil {
