@@ -46,6 +46,8 @@ func FeedMetaOf(id string) FeedMeta {
 	case IsTadawul(id):
 		in, _ := InstrumentOf(id)
 		return FeedMeta{Source: "CNBC", Delay: in.Delay}
+	case IsCryptoCap(id):
+		return FeedMeta{Source: "CoinMarketCap", Delay: capDelay}
 	case IsDSE(id):
 		return FeedMeta{Source: "DSE Intelligence (dsebd.org)", Days: true}
 	}

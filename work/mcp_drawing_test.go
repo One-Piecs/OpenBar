@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -260,5 +261,47 @@ func TestMCPDrawingNoHTTPCancellationAndReplay(t *testing.T) {
 	a.post = func(f func()) { f() }
 	if _, err := mcpCreateDrawing(context.Background(), a, json.RawMessage(`{"kind":"hline","price":1}`)); err == nil {
 		t.Fatal("MCP accepted HTTP legacy coordinates")
+	}
+}
+
+// Clients refuse a whole answer for one -0 in it (issue 237).
+func TestMCPAnswersHaveNoNegativeZero(t *testing.T) {
+	a, tt, onMain, base := drawingTestApp(t)
+	onMain(func() {
+		a.interval, a.bars = "1m", drawingDetailsBars()
+		tt.Frame()
+		tt.Frame()
+		a.set.Drawings = map[string][]drawing{a.symbol: {
+			{ID: 1, Kind: "trend", Pts: []point{{60000, 20}, {180000, 20}}, Text: " -0,"},
+			{ID: 2, Kind: "trend", Pts: []point{{180000, 20}, {60000, 20}}},
+			{ID: 3, Kind: "short", Pts: []point{{60000, 30}, {60000, 10}, {60000, 40}}},
+			{ID: 4, Kind: "trend", Pts: []point{{60000, 20}, {180000, 10}}},
+		}}
+	})
+	c := &mcpClient{t: t, url: base + "/mcp"}
+	negativeZero := regexp.MustCompile(`"(\w+)": -0,?\n`)
+	for _, call := range [][2]string{
+		{"drawing_list", `{}`},
+		{"drawing_measure", `{"points":[{"time":60000,"price":-5},{"time":180000,"price":-5}]}`},
+	} {
+		_, bad, text := c.tool(call[0], json.RawMessage(call[1]))
+		if bad {
+			t.Fatalf("%s: %s", call[0], text)
+		}
+		for _, m := range negativeZero.FindAllStringSubmatch(text, -1) {
+			t.Errorf("%s: %s is -0", call[0], m[1])
+		}
+		if call[0] == "drawing_list" {
+			var list apiDrawingList
+			if err := json.Unmarshal([]byte(text), &list); err != nil || len(list.Drawings) != 4 {
+				t.Fatalf("drawing_list: %v %s", err, text)
+			}
+			if got := *list.Drawings[3].Metrics.Line.AngleDegrees; got >= 0 {
+				t.Errorf("a falling line's angle = %v", got)
+			}
+			if !strings.Contains(text, `" -0,"`) {
+				t.Error("a drawing's text was changed")
+			}
+		}
 	}
 }

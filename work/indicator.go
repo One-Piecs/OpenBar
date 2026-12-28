@@ -52,13 +52,21 @@ type plotDef struct {
 func line(name, color string) plotDef { return plotDef{name: name, color: color, style: plotLine} }
 
 func pnum(name string, def, lo, hi, step float64) paramDef {
-	return paramDef{name: name, def: def, lo: lo, hi: hi, step: step}
+	return paramDef{
+		name:  name,
+		def:   def,
+		lo:    lo,
+		hi:    hi,
+		step:  step,
+		whole: step >= 1 && step == math.Trunc(step) && def == math.Trunc(def) && lo == math.Trunc(lo),
+	}
 }
 
 type paramDef struct {
 	name              string
 	def, lo, hi, step float64
 	kind              int      // paramNumber…
+	whole             bool     // integer-only number input
 	opts              []option // a choice's, keyed by place
 	tip               string
 	quiet             bool   // a script's input whose display leaves it out of the legend

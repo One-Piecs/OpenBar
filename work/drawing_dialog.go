@@ -274,7 +274,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		})
 		row("账户金额", func() {
 			accountValue := ui.NewSignal(d.Account)
-			ui.NumberInput(accountValue, 1, 1e12, 100).OnChange(func() { d.Account = accountValue.Peek() }).OnChange(a.previewDrawing).Key(key("账户")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("账户金额"))
+			ui.NumberInput(accountValue, 1, 1e12, 100, preciseInput).OnChange(func() { d.Account = accountValue.Peek() }).OnChange(a.previewDrawing).Key(key("账户")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("账户金额"))
 		})
 		row("风险", func() {
 			step, hi := 0.5, 100.0
@@ -283,7 +283,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 			}
 
 			riskValue := ui.NewSignal(d.Risk)
-			ui.NumberInput(riskValue, 0.01, hi, step).OnChange(func() { d.Risk = riskValue.Peek() }).OnChange(a.previewDrawing).Key(key("风险")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("风险"))
+			ui.NumberInput(riskValue, 0.01, hi, step, preciseInput).OnChange(func() { d.Risk = riskValue.Peek() }).OnChange(a.previewDrawing).Key(key("风险")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("风险"))
 			mode := map[bool]string{false: "pct", true: "amt"}[d.RiskAmt]
 			a.dropdown("风险单位", riskModes, mode, func(v string) {
 				if amt := v == "amt"; amt != d.RiskAmt {
@@ -418,7 +418,7 @@ func (a *application) fibSettings(t *ui.Theme, k palette, d *drawing, key func(s
 						ui.Checkbox(onValue, "").OnChange(func() { lv.Off = !onValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey + " 显示")).Label(lang.F("%s 显示", name)).Style(mygostyle.NoShrink(true))
 
 						vValue := ui.NewSignal(lv.V)
-						ui.NumberInput(vValue, -100, 100, 0.001).OnChange(func() { lv.V = vValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey+" 数值")).Style(mygostyle.Grow(1), mygostyle.MinWidth(96)).Label(lang.F("%s 数值", name))
+						ui.NumberInput(vValue, -100, 100, 0.001, preciseInput).OnChange(func() { lv.V = vValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey+" 数值")).Style(mygostyle.Grow(1), mygostyle.MinWidth(96)).Label(lang.F("%s 数值", name))
 						if !d.OneColor {
 							a.well(key(lvKey+" 颜色"), func() (mygostyle.Color, hexColor) { h := d.Levels[i].C; return h.or(drawColor(d, k)), h }, func(h hexColor) {
 								if dd := a.drawingByID(id); dd != nil && i < len(dd.Levels) {

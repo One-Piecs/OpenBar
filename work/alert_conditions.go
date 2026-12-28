@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"slices"
@@ -92,8 +93,9 @@ func (al *priceAlert) parts() []alertPart {
 }
 
 // onChart is whether al is checked on a chart's bars rather than on the
-// market's price: it reads a line drawn there or an indicator.
-func (al *priceAlert) onChart() bool { return al.Drawing != 0 || al.onIndicators() }
+// market's price: it reads a line drawn there or an indicator, or is on a
+// list.
+func (al *priceAlert) onChart() bool { return al.Drawing != 0 || al.List != "" || al.onIndicators() }
 
 // onIndicators is whether al reads an indicator.
 func (al *priceAlert) onIndicators() bool {
@@ -284,13 +286,17 @@ func (a *application) andTargets(f *alertForm) []option {
 	if editing && al.Interval != "" && al.Interval != a.interval {
 		return []option{{"price", lang.T("最新价")}}
 	}
-	return slices.DeleteFunc(a.alertTargets(f.symbol), func(o option) bool { return o.key == "liq" })
+	return slices.DeleteFunc(a.formTargets(f), func(o option) bool { return o.key == "liq" })
 }
 
 func (a *application) addAlertAnd() {
 	defer a.publishUI()
 	f := &a.af
-	f.ands, f.err = append(f.ands, alertAndForm{target: "price", cond: "above", price: a.targetLevel(f.symbol, "price")}), ""
+	target := "price"
+	if f.list != "" {
+		target = moveTarget
+	}
+	f.ands, f.err = append(f.ands, alertAndForm{target: target, cond: "above", price: a.targetLevel(f.symbol, target)}), ""
 }
 
 func (a *application) removeAlertAnd(i int) {
@@ -319,6 +325,9 @@ func crossingOf(cond string) string {
 func (a *application) targetPart(sym, target string) (alertPart, bool) {
 	if target == "price" {
 		return alertPart{}, true
+	}
+	if target == moveTarget {
+		return movePart()
 	}
 	tag, id, item := splitAlertTarget(target)
 	ind := a.indicatorByID(id)
@@ -353,6 +362,9 @@ func (a *application) targetLevel(sym, target string) string {
 			return ""
 		}
 		return a.priceText(sym, a.roundPrice(sym, p))
+	}
+	if target == moveTarget {
+		return "3"
 	}
 	tag, id, item := splitAlertTarget(target)
 	ind := a.indicatorByID(id)
@@ -481,7 +493,7 @@ func (r alertAndForm) scripted() bool {
 // alertAndHint says when the form's conditions together fire the alert.
 func (a *application) alertAndHint(f *alertForm) string {
 	line := f.line() != 0
-	if len(f.ands) == 0 && !line {
+	if len(f.ands) == 0 && !line && f.list == "" {
 		return lang.T("可以再加条件，全部同时满足才触发")
 	}
 	al, editing := a.editedAlert()
@@ -498,6 +510,10 @@ func (a *application) alertAndHint(f *alertForm) string {
 	}
 	onIndicator := f.target != "price" && !line || editing && al.IndKind != "" ||
 		slices.ContainsFunc(f.ands, func(r alertAndForm) bool { return r.target != "price" })
+	if f.list != "" {
+		iv, _ := intervalOf(cmp.Or(al.Interval, a.interval))
+		return hint + lang.F("列表里每个品种各按自己的 %s 图检查，不用打开图表；「仅一次」是每个品种一次。", iv.name())
+	}
 	if iv, ok := intervalOf(a.interval); (onIndicator || line) && ok {
 		if own, ok := intervalOf(al.Interval); editing && ok {
 			iv = own

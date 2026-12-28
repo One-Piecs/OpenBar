@@ -1518,6 +1518,12 @@ func (a *application) indicatorStylePage(t *ui.Theme, k palette, kind *indKind, 
 				ind.setItemHidden(orderLabelsKey, !on.Peek())
 				a.cell.repaintData()
 			}).Key("ind-" + id + "-orders").Tooltip(lang.T("在开平仓标记旁写出订单的 comment，没有就写订单 id"))
+			ui.Box().Style(mygostyle.Width(24))
+			prices := ui.NewSignal(!ind.itemHidden(fillPricesKey))
+			ui.Checkbox(prices, lang.T("成交价标记")).OnChange(func() {
+				ind.setItemHidden(fillPricesKey, !prices.Peek())
+				a.cell.repaintData()
+			}).Key("ind-" + id + "-fills").Tooltip(lang.T("在 K 线左侧标出开仓价，右侧标出平仓价"))
 		})
 	}
 	if shown+shapes+objects == 0 {
@@ -1926,8 +1932,11 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
 	default:
+		if !alone {
+			narrow = 144 // the field's own width, and the − and + beside it
+		}
 		paramsValue := ui.NewSignal(ind.Params[j])
-		ui.NumberInput(paramsValue, pd.lo, pd.hi, pd.step).OnChange(func() { setParam(paramsValue.Peek()) }).Key(key).Style(mygostyle.Width(narrow), mygostyle.NoShrink(true)).Label(label)
+		ui.NumberInput(paramsValue, pd.lo, pd.hi, pd.step, ui.NumberInputOptions{KeepPrecision: !pd.whole}).OnChange(func() { setParam(paramsValue.Peek()) }).Key(key).Style(mygostyle.Width(narrow), mygostyle.NoShrink(true)).Label(label)
 	}
 }
 

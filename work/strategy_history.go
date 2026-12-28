@@ -54,7 +54,7 @@ func (a *application) strategyFill() strategyFill {
 	if !ok || firstBarAt(a.bars, from.UnixMilli()) >= strategyWarmup {
 		return fillNone
 	}
-	short := dayIn(a.bars[0].T, time.Local).After(from)
+	short := dayIn(a.bars[0].T, a.set.Chart.loc()).After(from)
 	switch {
 	case !a.atStart && len(a.bars) < maxStrategyBars && a.olderFails < maxOlderFails:
 		return fillLoading
@@ -89,7 +89,7 @@ func (a *application) strategyPreset() string {
 		return r.Preset
 	}
 	bars, _ := a.displayBars()
-	if from, _, ok := a.strategyRangeBounds(bars); ok && !r.chosen && len(bars) > 0 && !from.After(dayIn(bars[0].T, time.Local)) {
+	if from, _, ok := a.strategyRangeBounds(bars); ok && !r.chosen && len(bars) > 0 && !from.After(dayIn(bars[0].T, a.set.Chart.loc())) {
 		return ""
 	}
 	return r.Preset
@@ -119,7 +119,7 @@ func (a *application) retryStrategyFill() {
 // strategyFillNote says over the report's figures that they wait for more
 // bars, or why they start later than the range chosen.
 func (a *application) strategyFillNote(t *ui.Theme, k palette, state strategyReportRange) {
-	first := time.UnixMilli(state.first).Format(strategyDateLayout)
+	first := time.UnixMilli(state.first).In(a.set.Chart.loc()).Format(strategyDateLayout)
 	var text string
 	ink := k.accent
 	switch state.fill {

@@ -83,10 +83,10 @@ func (r *replayState) firstSub() int {
 // atEnd is whether the replay has nothing more to step to; atStart nothing
 // before.
 func (r *replayState) atEnd() bool {
-	if r.subbed() {
-		return r.subCut >= len(r.sub)-1
+	if r.ahead != nil || r.cut < len(r.full)-1 {
+		return false
 	}
-	return r.cut >= len(r.full)-1
+	return !r.subbed() || r.subCut >= len(r.sub)-1
 }
 
 func (r *replayState) atStart() bool {
@@ -178,16 +178,25 @@ func stepBars(ctx context.Context, feed market.Feed, sym, key string, ms, from, 
 
 // startSubSteps steps the replay by sub, the bars asked for from the cut's
 // bar, which opened at from, on: where it is now, that bar shown whole as
-// its sub-bars make it. With none for that bar, the replay keeps to the
-// chart's bars and says so.
+// its sub-bars make it. Stepping by such bars already, it goes on from the
+// one it is at. With none for that bar, or after that one, the replay keeps
+// to the chart's bars and says so.
 func (a *application) startSubSteps(sub []market.Bar, from int64) {
 	r := &a.replay
 	r.stepping = false
 	c := r.cut
-	if r.full[c].T != from || len(sub) == 0 || c+1 < len(r.full) && sub[0].T >= r.full[c+1].T {
+	if r.subbed() && len(sub) > 0 && sub[len(sub)-1].T > r.sub[r.subCut].T {
+		at := r.sub[r.subCut].T
+		r.sub = append(slices.Clone(r.sub[:firstBarAt(r.sub, sub[0].T)]), sub...)
+		r.subCut = firstBarAt(r.sub, at)
+		return
+	}
+	if r.subbed() || r.full[c].T != from || len(sub) == 0 || c+1 < len(r.full) && sub[0].T >= r.full[c+1].T {
+		a.leaveSubSteps()
 		iv, _ := intervalOf(r.step)
 		a.notify(lang.F("取不到这段时间的%s K 线，仍按图表周期回放", iv.name()), "")
 		r.step = ""
+		a.syncReplays()
 		return
 	}
 	r.sub = sub

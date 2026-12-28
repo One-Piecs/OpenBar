@@ -109,7 +109,7 @@ func scriptKind(key string, s *pine.Script, category, alias string) indKind {
 		k.decimals = -3 // as many as the values need
 	}
 	for _, in := range s.Inputs {
-		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline}
+		pd := paramDef{name: in.Title, def: in.Def, lo: -1e9, hi: 1e9, step: 1, whole: in.Kind == "int" || in.Kind == "integer", tip: in.Tooltip, quiet: in.Quiet, group: in.Group, inline: in.Inline}
 		if !math.IsNaN(in.Def) { // a default past the bounds stays the default
 			pd.lo, pd.hi = min(pd.lo, in.Def), max(pd.hi, in.Def)
 		}

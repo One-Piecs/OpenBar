@@ -142,6 +142,8 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 		source, kind, profile = "MOEX", "moex", "default"
 	case market.IsTadawul(sym):
 		source, kind, profile = "CNBC", "tadawul", "default"
+	case market.IsCryptoCap(sym):
+		source, kind, profile = "CoinMarketCap", "cap", "default"
 	case market.IsDSE(sym):
 		source, kind, profile = "DSEIntelligence", "dse", "default"
 	default:

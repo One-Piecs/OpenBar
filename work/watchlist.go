@@ -34,7 +34,7 @@ var indexSections = map[string]string{"TVC:NI225": "jp", "TVC:SPX": "us", "TVC:I
 // venueSections are the data sources that are no asset class of their own: a
 // market of theirs goes into a section of the source, which shows while one of
 // its markets is watched.
-var venueSections = []watchSection{{"oanda", "Oanda"}, {"bq", "Biquote"}, {"exness", "Exness"}, {"mt5", "MT5"}}
+var venueSections = []watchSection{{"oanda", "Oanda"}, {"bq", "Biquote"}, {"exness", "Exness"}, {"mt5", "MT5"}, {"cap", "加密市值"}}
 
 // sectionOf is the section a market goes in.
 func sectionOf(sym string) string {
@@ -78,6 +78,8 @@ func sectionOf(sym string) string {
 		return "mt5"
 	case market.IsBiquote(sym):
 		return "bq"
+	case market.IsCryptoCap(sym):
+		return "cap"
 	case market.IsPerp(sym):
 		return "perp"
 	}
@@ -148,9 +150,13 @@ func (a *application) deck() *watchDeck {
 // watchedSymbols are the markets of the watchlist shown, each once: those
 // whose quotes and day's opens come.
 func (a *application) watchedSymbols() []string {
-	d := a.deck()
+	return deckSymbols(a.deck(), a.set.Watch)
+}
+
+// deckSymbols are the markets of d, each once, or of byMarket for none.
+func deckSymbols(d *watchDeck, byMarket []string) []string {
 	if d == nil {
-		return slices.Clone(a.set.Watch)
+		return slices.Clone(byMarket)
 	}
 	var out []string
 	for _, g := range d.Groups {
@@ -571,6 +577,7 @@ func (a *application) commitName() {
 	switch n.what {
 	case "deck-rename":
 		d.Name = uniqueName(name, a.deckNames())
+		a.renameAlertList(n.old, d.Name)
 		a.set.ActiveDeck = d.Name
 	case "group":
 		d.Groups = append(cloneGroups(d.Groups), watchGroup{Name: uniqueName(name, a.groupNames())})

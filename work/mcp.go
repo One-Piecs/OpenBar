@@ -272,6 +272,7 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 		if err != nil {
 			return fail(-32603, err.Error())
 		}
+		text = noNegativeZero(text)
 		content := []map[string]any{{"type": "text", "text": string(text)}}
 		if snapshot, ok := out.(apiChartSnapshot); ok {
 			content = append(content, map[string]any{"type": "image", "mimeType": snapshot.MimeType, "data": base64.StdEncoding.EncodeToString(snapshot.Data)})
@@ -285,6 +286,14 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 		return fail(-32601, "method not found: "+m.Method)
 	}
 	return rep
+}
+
+// noNegativeZero writes the -0 of indented JSON as 0, which some clients
+// refuse the whole answer for. A value ends its line there, and a string's
+// line ends in its quote, so texts stay as they are.
+func noNegativeZero(text []byte) []byte {
+	text = bytes.ReplaceAll(text, []byte(" -0,\n"), []byte(" 0,\n"))
+	return bytes.ReplaceAll(text, []byte(" -0\n"), []byte(" 0\n"))
 }
 
 // mcpPerp is the perpetual a tool reads, sym or the active chart's, and

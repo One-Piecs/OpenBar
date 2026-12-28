@@ -152,7 +152,7 @@ func paperTradeSheets(sim *paperAccount, symbol string, live bool, st paperStats
 		}
 		tradeRows = append(tradeRows, []any{
 			tr.ID, sym, side, tr.Qty,
-			xlsxTime(tr.EntryTime), xlsxTime(tr.ExitTime),
+			xlsxTime(tr.EntryTime, time.Local), xlsxTime(tr.ExitTime, time.Local),
 			tr.Entry, tr.Exit, tr.Fee,
 			tr.PnL, tr.ReturnPct, exitText(tr.Why),
 		})
@@ -162,7 +162,7 @@ func paperTradeSheets(sim *paperAccount, symbol string, live bool, st paperStats
 	orderRows := [][]any{{lang.T("订单 ID"), lang.T("品种"), lang.T("类型"), lang.T("方向"), lang.T("数量"), lang.T("价格"), lang.T("下单时间")}}
 	for _, o := range sim.Orders {
 		orderRows = append(orderRows, []any{
-			o.ID, market(o.Symbol), kindText(o.Kind), sideText(o.Side), o.Qty, o.Price, xlsxTime(o.Placed),
+			o.ID, market(o.Symbol), kindText(o.Kind), sideText(o.Side), o.Qty, o.Price, xlsxTime(o.Placed, time.Local),
 		})
 	}
 	orders := xlsxSheet{Name: lang.T("当前挂单"), Rows: orderRows}
@@ -171,10 +171,10 @@ func paperTradeSheets(sim *paperAccount, symbol string, live bool, st paperStats
 		{lang.T("品种"), lang.T("方向"), lang.T("数量"), lang.T("开仓价"), lang.T("手续费"), lang.T("开仓时间"), lang.T("止损"), lang.T("止盈")},
 	}}
 	for _, p := range sim.Positions {
-		pos.Rows = append(pos.Rows, []any{market(p.Symbol), positionSideText(p.Side), p.Qty, p.Entry, p.Fee, xlsxTime(p.Time), p.SL, p.TP})
+		pos.Rows = append(pos.Rows, []any{market(p.Symbol), positionSideText(p.Side), p.Qty, p.Entry, p.Fee, xlsxTime(p.Time, time.Local), p.SL, p.TP})
 	}
 	if len(sim.Positions) == 0 {
-		pos.Rows = append(pos.Rows, []any{"—", lang.T("空仓"), 0.0, 0.0, 0.0, xlsxTime(0), 0.0, 0.0})
+		pos.Rows = append(pos.Rows, []any{"—", lang.T("空仓"), 0.0, 0.0, 0.0, xlsxTime(0, time.Local), 0.0, 0.0})
 	}
 
 	curve := xlsxSheet{Name: lang.T("权益曲线"), Rows: [][]any{{lang.T("序号"), lang.T("权益")}}}

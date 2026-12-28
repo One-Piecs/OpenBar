@@ -937,7 +937,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			} {
 				ui.Text(lang.T(f.unit)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Margin(0, 0, 0, 6), s.SingleLine(true))
 				pValue := ui.NewSignal(f.cur)
-				ui.NumberInput(pValue, f.lo, f.hi, f.step).OnChange(func() {
+				ui.NumberInput(pValue, f.lo, f.hi, f.step, preciseInput).OnChange(func() {
 					if !a.drawingLocked(d) {
 						a.remember(f.key + ":" + id)
 						f.set(pValue.Peek())
@@ -969,7 +969,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		if d.Kind == "hline" || d.Kind == "hray" {
 			step := math.Pow(10, -float64(a.drawingDecimals(d, d.Pts[0].P)))
 			pValue := ui.NewSignal(d.Pts[0].P)
-			ui.NumberInput(pValue, -1e15, 1e15, step).OnChange(func() {
+			ui.NumberInput(pValue, -1e15, 1e15, step, preciseInput).OnChange(func() {
 				if !a.drawingLocked(d) {
 					a.remember("price:" + id)
 					d.Pts[0].P = pValue.Peek()

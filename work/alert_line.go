@@ -107,6 +107,11 @@ func (l alertLine) at(t int64) (float64, bool) {
 
 // lineTrouble is why al, on a line, can not fire now, "" when it can.
 func (a *application) lineTrouble(al *priceAlert) string {
+	if al.List != "" {
+		if _, ok := a.alertListSymbols(al.List); !ok {
+			return lang.T("自选列表已删除")
+		}
+	}
 	if al.Drawing == 0 {
 		return ""
 	}

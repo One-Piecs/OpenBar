@@ -16,6 +16,7 @@ import (
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"candle/lang"
 	"candle/market"
 )
 
@@ -863,5 +864,41 @@ func TestNewChartsHoldTheirScale(t *testing.T) {
 	before, after := openAndPan()
 	if !a.scale.manual || before.hi <= before.lo || before != after {
 		t.Fatalf("held: manual %v, shown %v then %v after panning; want the first range kept", a.scale.manual, before, after)
+	}
+}
+
+// Every control of the settings stays inside the dialog in every language, a
+// row too long for it wrapping (issue 238).
+func TestSettingsRowsFit(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for _, tag := range []string{"zh-Hans", "en", "es"} {
+		lang.Set(tag)
+		a := testApp()
+		tt := newTester(a, true)
+		for _, pg := range settingsPages {
+			a.openSettingsPage(pg.label)
+			tt.Frame()
+			tt.Frame()
+			dialog, ok := tt.AccessNamed(lang.T("图表设置"))
+			if !ok {
+				t.Fatalf("%s %s: no dialog", tag, pg.label)
+			}
+			left, right := dialog.Bounds.X, dialog.Bounds.X+dialog.Bounds.W
+			controls := 0
+			for _, e := range tt.AccessAll() {
+				if b := e.UnclippedBounds; e.Focusable && b.X > left && b.X < right {
+					controls++
+					if b.X+b.W > right-10 {
+						t.Errorf("%s %s: %q ends at %.0f, past %.0f", tag, pg.label, e.Name, b.X+b.W, right-10)
+					}
+				}
+			}
+			if controls == 0 {
+				t.Fatalf("%s %s: no controls seen", tag, pg.label)
+			}
+			shot(t, tt, "settings-fit-"+tag+"-"+pg.label)
+			a.closeSettings(false)
+			tt.Frame()
+		}
 	}
 }

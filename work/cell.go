@@ -375,7 +375,7 @@ func (a *application) joinFeed(key string) bool {
 		} else {
 			a.bars = slices.Clone(peer.live())
 		}
-		a.atStart, a.err, a.stream = peer.atStart, peer.err, peer.stream
+		a.atStart, a.err, a.stream = peer.atStart && peer.replay.ahead == nil, peer.err, peer.stream
 		a.funding, a.fundingOf = peer.funding, peer.fundingOf
 		a.loading = false
 		a.cell.marketSource = peer.marketSource

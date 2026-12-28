@@ -95,6 +95,11 @@ var (
 	resetIcon       = svg("<path d='M13 8A5.6 5.6 0 1 1 11.3 3.8'/><path d='M13.6 1 13 5.2 8.9 3.9z' fill='currentColor' stroke='none'/>")
 )
 
+// preciseInput is NumberInput's option for floating-point values: what is
+// typed takes the float64 it parses to, not rounded to step's decimals,
+// while Up/Down and +/- still step by step and round off float noise.
+var preciseInput = ui.NumberInputOptions{KeepPrecision: true}
+
 // modelValue projects a backend field onto a retained UI signal. Only changes to that projection notify its readers.
 func modelValue[T comparable](a *application, read func() T) *ui.Signal[T] {
 	value := ui.NewSignal(read())

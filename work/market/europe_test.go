@@ -47,6 +47,8 @@ func TestEuropeTickers(t *testing.T) {
 		{"XOSL:OSEBX", "OSEBX.OL", "NOK"},
 		{"ATHEX:ETE", "ETE.AT", "EUR"},
 		{"ATHEX:GD", "GD.AT", "EUR"},
+		{"GPW:XTB", "XTB.WA", "PLN"},
+		{"GPW:WIG20", "WIG20.WA", "PLN"},
 	} {
 		in, ok := InstrumentOf(c.id)
 		if !ok || in.Ticker != c.ticker || in.Delay != 15*time.Minute || in.Currency != c.currency || !IsYahoo(c.id) || !IsListed(c.id) {
@@ -74,7 +76,8 @@ func TestEuropeTickers(t *testing.T) {
 // Each trades straight from its open to its close on its own clock: Paris,
 // Frankfurt, Zurich, Milan and Madrid 9:00 to 17:30, London 8:00 to 16:30,
 // Lisbon an hour behind Paris, Bucharest 10:00 to 18:00, Dublin 8:00 to
-// 16:30, Oslo 9:00 to 16:20 and Athens 10:30 to 17:20 (#211); the day lines
+// 16:30, Oslo 9:00 to 16:20, Athens 10:30 to 17:20 (#211) and Warsaw 9:00 to
+// 17:05 (#242); the day lines
 // fall on the open, summer and winter alike.
 func TestEuropeSessions(t *testing.T) {
 	for _, c := range []struct {
@@ -99,6 +102,8 @@ func TestEuropeSessions(t *testing.T) {
 		{"XOSL:OSEBX", "Europe/Oslo", 9, 440, 2, 0},
 		{"ATHEX:ETE", "Europe/Athens", 10, 410, 2, 30},
 		{"ATHEX:GD", "Europe/Athens", 10, 410, 2, 30},
+		{"GPW:XTB", "Europe/Warsaw", 9, 485, 3, 0},
+		{"GPW:WIG20", "Europe/Warsaw", 9, 485, 3, 0},
 	} {
 		in, _ := InstrumentOf(c.id)
 		if in.Minutes() != c.minutes {

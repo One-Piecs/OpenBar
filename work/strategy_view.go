@@ -44,9 +44,9 @@ type strategyRangeState struct {
 }
 
 // strategyRangeBounds resolves the selected range against the loaded bars, in
-// the days of this machine's zone, as the trade tables tell time.
+// the days of the chart's zone, as the report's trades tell time.
 func (a *application) strategyRangeBounds(bars []market.Bar) (time.Time, time.Time, bool) {
-	return a.strategyRangeIn(bars, time.Local)
+	return a.strategyRangeIn(bars, a.set.Chart.loc())
 }
 
 // strategyRangeIn is strategyRangeBounds in the days of loc.
@@ -155,13 +155,13 @@ func (a *application) strategyRangedResult(e strategyEntry, from, to time.Time) 
 	return res
 }
 
-// strategyTradeTime is the entry time of a round-trip trade, in the same
-// local format the other trade tables use.
-func strategyTradeTime(tr pine.StrategyTrade) string {
+// strategyTradeTime is the entry time of a round-trip trade in loc, in the
+// format the other trade tables use.
+func strategyTradeTime(tr pine.StrategyTrade, loc *time.Location) string {
 	if tr.EntryTime <= 0 {
 		return "—"
 	}
-	return time.UnixMilli(tr.EntryTime).Local().Format("2006-01-02 15:04")
+	return time.UnixMilli(tr.EntryTime).In(loc).Format("2006-01-02 15:04")
 }
 
 func (a *application) strategyEntries() []strategyEntry {
@@ -606,7 +606,7 @@ func (a *application) strategyDialog(t *ui.Theme, k palette) {
 						return mygostyle.Hover(mygostyle.Background(k.hover))
 					}))
 					row.Children(func() {
-						ui.Text(strategyTradeTime(trade)).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.Width(116), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
+						ui.Text(modelValue(a, func() string { return strategyTradeTime(trade, a.set.Chart.loc()) })).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.Width(116), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 						ui.Text(strconv.Itoa(trade.ID)).Style(mygostyle.FontSize(12), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.Width(32), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 						ui.Row().Style(mygostyle.Width(48), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center)).Children(func() {
 							ui.Box().Style(mygostyle.Padding(2, 7), mygostyle.Radius(4), mygostyle.Background(sideCol.Alpha(0.16))).Children(func() {

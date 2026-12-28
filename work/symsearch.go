@@ -126,6 +126,7 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"Biquote", "Biquote"}, "bq"},
 	{option{"Exness", "Exness"}, "exness"},
 	{option{"MT5", "MT5"}, "mt5"},
+	{option{"CRYPTOCAP", "CoinMarketCap"}, "cap"},
 })
 
 // europeVenues are Europe's exchanges, as the filter offers them: London's

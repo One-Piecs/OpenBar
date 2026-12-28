@@ -410,8 +410,8 @@ func (a *application) overlays(fn func(ind *indicator, k *indKind, s *series)) {
 }
 
 // overlayRange widens lo and hi to the values of the overlays drawn on bar
-// from to bar to, but those a log scale cannot show and those set to keep
-// out of the scale.
+// from to bar to, which may be past the newest, but those a log scale cannot
+// show and those set to keep out of the scale.
 func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (float64, float64) {
 	a.overlays(func(ind *indicator, k *indKind, s *series) {
 		if k.key == "vpvr" || ind.NoScale {
@@ -423,7 +423,7 @@ func (a *application) overlayRange(from, to int, lo, hi float64, log bool) (floa
 		}
 		display, _ := a.displayBars()
 		to := to
-		if !visualIndicator(k) {
+		if k.key == forkChanKind {
 			to = min(to, len(display)-1)
 		}
 		if from > to {
@@ -510,7 +510,8 @@ func (a *application) valuesAt(ind *indicator, k *indKind, s *series, i int, mai
 func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, vals []float64, from, to, off int, w float32, c mygostyle.Color, style int) {
 	l := liner{p: p, w: w, c: c}
 	l.on, l.off = dashOf(style, w)
-	for i := max(from-1-off, 0); i <= min(to+1-off, len(vals)-1); i++ {
+	i0, i1 := barSpan(len(vals), from, to, off)
+	for i := i0; i <= i1; i++ {
 		if v := vals[i]; math.IsNaN(v) {
 			l.lift()
 		} else {
@@ -523,7 +524,7 @@ func strokeSeries(p *ui.Painter, x func(int) float32, y func(float64) float32, v
 // fillBetween shades the space between two series where they land on bars
 // from to to, off bars to the right, and both have values.
 func fillBetween(p *ui.Painter, x func(int) float32, y func(float64) float32, top, bottom []float64, from, to, off int, c mygostyle.Color) {
-	i0, i1 := max(from-1-off, 0), min(to+1-off, len(top)-1)
+	i0, i1 := barSpan(len(top), from, to, off)
 	for i0 <= i1 && (math.IsNaN(top[i0]) || math.IsNaN(bottom[i0])) {
 		i0++
 	}
@@ -793,8 +794,8 @@ type paneScale struct {
 // drawPane draws ind in pane r: its bars, levels and lines, and on the price
 // axis beside it a scale fitted to the values in sight and the levels, or
 // as scaled by hand, the newest values, and its drawings, whose times go on
-// the time axis, its top at bottom.
-func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(int) float32, from, to int, k palette, bw, px, bottom float32, mid func(float32) float32) paneScale {
+// the time axis, its top at bottom. edge is the last place for a bar in sight.
+func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(int) float32, from, to, edge int, k palette, bw, px, bottom float32, mid func(float32) float32) paneScale {
 	st := &a.set.Chart
 	kind, _ := kindOf(ind.Kind)
 	ax := axis{h: r.H, top: 0.1, bottom: 0.92}
@@ -803,7 +804,7 @@ func (a *application) drawPane(p *ui.Painter, r ui.Rect, ind *indicator, x func(
 	lo, hi := math.Inf(1), math.Inf(-1)
 	if a.indShown(ind) && kind.script != nil {
 		s = a.chartSeriesFor(ind)
-		lo, hi = scriptRangeFor(ind, kind, s, from, to, lo, hi, false)
+		lo, hi = scriptRangeFor(ind, kind, s, from, edge, lo, hi, false)
 		if !pv.scale.manual && !ind.itemHidden("labels") && s.vm != nil && s.vm.Err == nil {
 			lo, hi = paneTextRange(p, s.drawingObjects().labels, from, to, ax, lo, hi)
 		}

@@ -584,11 +584,12 @@ func sectionNote(t *ui.Theme, title string) {
 // checkW is how far a dependent check box sits under the one that controls it.
 const checkW = 24
 
-// row is a setting: its name, and the controls beside it.
+// row is a setting: its name, and the controls beside it, which wrap where
+// they are too long for the dialog.
 func row(name string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(lang.T(name)).Style(s.FontSize(13), s.Width(150), s.NoShrink(true))
-		ui.Row().Style(s.Grow(1), s.Gap(8), s.Align(s.Center)).Children(controls)
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(controls)
 	})
 }
 
@@ -690,7 +691,7 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 		}
 		row("砖块大小", func() {
 			renkoBoxValue := ui.NewSignal(st.RenkoBox)
-			ui.NumberInput(renkoBoxValue, 0, 1e12, step).OnChange(func() { st.RenkoBox = renkoBoxValue.Peek() }).Key("renko-box").Style(s.NoShrink(true)).Label(lang.T("砖块大小"))
+			ui.NumberInput(renkoBoxValue, 0, 1e12, step, preciseInput).OnChange(func() { st.RenkoBox = renkoBoxValue.Peek() }).Key("renko-box").Style(s.NoShrink(true)).Label(lang.T("砖块大小"))
 			ui.Text(lang.T("0 为自动 (ATR)")).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Grow(1), s.MinWidth(0))
 		})
 		a.checkRow(&st.RenkoWicks, "显示影线", func() {

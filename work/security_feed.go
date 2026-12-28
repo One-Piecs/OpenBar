@@ -39,6 +39,8 @@ func (a *application) securityBars(sym, tf string) ([]market.Bar, error) {
 	case a.hasBarsOf(sym, iv):
 	case market.DaysOnly(sym):
 		return nil, errors.New(lang.F("%s 只有日线和更长的周期", sym))
+	case market.IsCryptoCap(sym):
+		return nil, errors.New(lang.F("%s 只有 5 分钟和更长的周期", sym))
 	default:
 		return nil, errors.New(lang.F("%s 没有秒级 K 线", sym))
 	}

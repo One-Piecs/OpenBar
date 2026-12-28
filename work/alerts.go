@@ -33,7 +33,8 @@ import (
 //
 // With And it fires only when those conditions hold too: allHold has when.
 // With Drawing, a line's ID on Symbol's charts, its level is where that line
-// is, not Price: alert_line.go.
+// is, not Price: alert_line.go. With List it is on each market of a
+// watchlist, and Symbol is empty: alert_list.go.
 type priceAlert struct {
 	ID          int64   `json:"id"`
 	Symbol      string  `json:"symbol"`
@@ -41,6 +42,8 @@ type priceAlert struct {
 	Price       float64 `json:"price"`
 	Cond        string  `json:"cond"` // "cross", "up", "down", "liq", "cond", "call"; with And "above", "below" too
 	Drawing     int64   `json:"drawing,omitempty"`
+	List        string  `json:"list,omitempty"`
+	Fired       string  `json:"fired,omitempty"` // the list's markets a once-only alert has fired on
 	IndKind     string  `json:"indKind,omitempty"`
 	IndParams   string  `json:"indParams,omitempty"`
 	IndSource   string  `json:"indSource,omitempty"`
@@ -98,7 +101,7 @@ var alertConds = []option{{"cross", "穿过"}, {"up", "上穿"}, {"down", "下�
 const alertCooldown = time.Minute
 
 func (al priceAlert) valid() bool {
-	if al.Symbol == "" {
+	if al.Symbol == "" && (al.List == "" || al.Interval == "") {
 		return false
 	}
 	if al.multi() {
@@ -327,7 +330,11 @@ func (a *application) alertText(al priceAlert) string {
 	if al.IndKind != "" {
 		sep = " · "
 	}
-	return a.alertName(al.Symbol) + sep + a.alertCondsText(al)
+	name := a.alertName(al.Symbol)
+	if al.List != "" {
+		name = alertListName(al.List)
+	}
+	return name + sep + a.alertCondsText(al)
 }
 
 // tickerName is a market as TradingView's {{ticker}} names it: BTCUSDT,
@@ -355,8 +362,17 @@ func (a *application) alertName(sym string) string {
 func (a *application) activeAlertSymbols() []string {
 	var out []string
 	for _, al := range a.set.Alerts {
-		if al.Active && !slices.Contains(out, al.Symbol) {
-			out = append(out, al.Symbol)
+		if !al.Active {
+			continue
+		}
+		syms := []string{al.Symbol}
+		if al.List != "" {
+			syms, _ = a.alertListSymbols(al.List)
+		}
+		for _, s := range syms {
+			if !slices.Contains(out, s) {
+				out = append(out, s)
+			}
 		}
 	}
 	return out
@@ -638,6 +654,7 @@ func (a *application) alertsButton(t *ui.Theme, k palette) {
 // alertForm is the alerts dialog's form for a new one, or for alert
 // editID's, as typed. Its channels stay from one alert to the next.
 type alertForm struct {
+	list                              string // the watchlist it is on, as priceAlert.List; "" for symbol
 	symbol, target, cond, price, note string
 	repeat                            bool // fires every time, not once
 	noToast, noDesktop, hook          bool
@@ -652,6 +669,13 @@ type alertForm struct {
 var alertExpiries = []option{{"", "永不过期"}, {"1d", "24 小时后"}, {"7d", "7 天后"}, {"30d", "30 天后"}}
 
 var alertExpiryDays = map[string]int{"1d": 1, "7d": 7, "30d": 30}
+
+// scope puts al, new and on the form's market, on the list the form says.
+func (f *alertForm) scope(al *priceAlert, interval string) {
+	if f.list != "" {
+		al.Symbol, al.List, al.Interval = "", f.list, interval
+	}
+}
 
 // fill puts what f says of every alert into al: its message, how often it
 // fires, how it tells and when it expires; or says what is wrong.
@@ -700,7 +724,7 @@ func (a *application) openAlerts(price float64) {
 func (a *application) editAlert(al priceAlert) {
 	defer a.publishUI()
 	f := a.af
-	a.af = alertForm{symbol: al.Symbol, target: "price", cond: cmp.Or(al.Cond, "cross"), repeat: !al.Once, note: al.Note,
+	a.af = alertForm{symbol: cmp.Or(al.Symbol, a.symbol), list: al.List, target: "price", cond: cmp.Or(al.Cond, "cross"), repeat: !al.Once, note: al.Note,
 		noToast: al.NoToast, noDesktop: al.NoDesktop, hook: al.Webhook != "", webhook: cmp.Or(al.Webhook, f.webhook),
 		editID: al.ID, focus: true, ands: a.andForms(al)}
 	if al.ExpiresAt > 0 {
@@ -780,6 +804,10 @@ func (a *application) pickAlertTarget(target string) {
 		f.note = ""
 	}
 	f.target, f.err = target, ""
+	if target == moveTarget {
+		f.price = a.targetLevel(f.symbol, target)
+		return
+	}
 	if target == "liq" {
 		f.price = strconv.Itoa(deriv.LargeLiquidation)
 		f.ands, f.cond = nil, crossingOf(f.cond) // a liquidation is a moment of its own
@@ -815,16 +843,16 @@ func (a *application) alertsDialog(t *ui.Theme, k palette) {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			dialogHeader(t, k, "价格警报", "关闭警报", func() { a.alertsOpen = false; a.publishUI() })
 			type formMode struct {
-				id                         int64
-				symbol, target, cond, ands string
-				repeat                     bool
+				id                               int64
+				symbol, list, target, cond, ands string
+				repeat                           bool
 			}
 			mode := modelValue(a, func() formMode {
 				ands := ""
 				for _, r := range f.ands {
 					ands += r.target + " " + r.cond + " "
 				}
-				return formMode{f.editID, f.symbol, f.target, f.cond, ands, f.repeat}
+				return formMode{f.editID, f.symbol, f.list, f.target, f.cond, ands, f.repeat}
 			})
 			ui.DynamicOn(mode.Get, func(formMode) { a.alertFormView(t, k, f) })
 			ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.NoShrink(true), mygostyle.Background(k.line))
@@ -833,18 +861,20 @@ func (a *application) alertsDialog(t *ui.Theme, k palette) {
 				count, active int
 				all           bool
 				symbol        string
-				troubles      string // of the alerts on lines
+				troubles      string // of the alerts on lines and lists
+				fired         string
 			}
 			state := modelValue(a, func() listState {
 				var first *priceAlert
 				if len(a.set.Alerts) > 0 {
 					first = &a.set.Alerts[0]
 				}
-				troubles := ""
+				troubles, fired := "", ""
 				for i := range a.set.Alerts {
+					fired += a.set.Alerts[i].Fired + ";"
 					troubles += a.lineTrouble(&a.set.Alerts[i]) + " "
 				}
-				return listState{first, len(a.set.Alerts), a.activeAlertCount(), a.set.AlertsEvery, f.symbol, troubles}
+				return listState{first, len(a.set.Alerts), a.activeAlertCount(), a.set.AlertsEvery, f.symbol, troubles, fired}
 			})
 			ui.DynamicOn(state.Get, func(listState) { a.alertList(t, k, f) })
 		})
@@ -873,7 +903,7 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 	if f.editID != 0 && !editingOK {
 		f.editID = 0
 	}
-	targets := a.alertTargets(f.symbol)
+	targets := a.formTargets(f)
 	line := f.line()
 	if line == 0 && !slices.ContainsFunc(targets, func(o option) bool { return o.key == f.target }) {
 		f.target = "price"
@@ -889,12 +919,20 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(4, 20, 16, 20), mygostyle.Gap(10)).Children(func() {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
 			formLabel(t, "品种")
-			a.symIcon(f.symbol, 20)
-			base, _ := a.names(f.symbol)
-			ui.RichText(func() {
-				ui.Text(base).Style(mygostyle.FontSize(14), mygostyle.FontWeight(600))
-				ui.Text(a.after(f.symbol)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
-			}).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+			switch {
+			case f.list == "":
+				a.symIcon(f.symbol, 20)
+				base, _ := a.names(f.symbol)
+				ui.RichText(func() {
+					ui.Text(base).Style(mygostyle.FontSize(14), mygostyle.FontWeight(600))
+					ui.Text(a.after(f.symbol)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
+				}).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+			case editingOK:
+				ui.Text(alertListName(f.list)).Style(mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+			}
+			if !editingOK && line == 0 {
+				a.dropdown("alert-scope", a.alertScopes(), f.list, a.pickAlertScope).Style(mygostyle.Width(170), mygostyle.MinWidth(110), mygostyle.Shrink(1)).Label(lang.T("警报范围"))
+			}
 			ui.Box().Style(mygostyle.Grow(1))
 			if editingOK || line != 0 {
 				formLabel(t, "监控")
@@ -1088,6 +1126,7 @@ func (a *application) submitAlert() {
 			}
 			al.Cond, al.Price = f.cond, v
 		}
+		f.scope(&al, a.interval)
 		if !a.fillAnds(&al) || !f.fill(&al, time.Now()) {
 			return
 		}
@@ -1102,6 +1141,7 @@ func (a *application) submitAlert() {
 		return
 	}
 	al := priceAlert{Symbol: f.symbol, Price: p, Cond: f.cond}
+	f.scope(&al, a.interval)
 	if !a.fillAnds(&al) || !f.fill(&al, time.Now()) {
 		return
 	}
@@ -1143,7 +1183,7 @@ func (a *application) saveEditedAlert() {
 	if al.expired(now) {
 		al.ExpiresAt = 0 // saved past its time: open-ended, as resuming does
 	}
-	al.Active = true
+	al.Active, al.Fired = true, ""
 	a.changeAlerts(func(as []priceAlert) []priceAlert {
 		for i := range as {
 			if as[i].ID == al.ID {
@@ -1161,7 +1201,7 @@ func (a *application) saveEditedAlert() {
 func (a *application) alertList(t *ui.Theme, k palette, f *alertForm) {
 	var shown []priceAlert
 	for _, al := range slices.Backward(a.set.Alerts) {
-		if a.set.AlertsEvery || al.Symbol == f.symbol {
+		if a.set.AlertsEvery || al.Symbol == f.symbol || al.List != "" {
 			shown = append(shown, al)
 		}
 	}
@@ -1194,15 +1234,25 @@ func (a *application) alertList(t *ui.Theme, k palette, f *alertForm) {
 func (a *application) alertRow(t *ui.Theme, k palette, al priceAlert) {
 	id := strconv.FormatInt(al.ID, 10)
 	ui.Row().Key("alert-"+id).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(float32(48+19*len(al.And.list()))), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 20), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line.Alpha(0.6)), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
-		name := ui.Row().Key("alert-sym-"+id).Style(mygostyle.Width(150), mygostyle.NoShrink(true), mygostyle.Height(32), mygostyle.Padding(0, 4, 0, 4), mygostyle.Gap(8), mygostyle.Radius(4), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("在图表上显示%s", a.alertName(al.Symbol)))
+		name := ui.Row().Key("alert-sym-"+id).Style(mygostyle.Width(150), mygostyle.NoShrink(true), mygostyle.Height(32), mygostyle.Padding(0, 4, 0, 4), mygostyle.Gap(8), mygostyle.Radius(4), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("在图表上显示%s", cmp.Or(a.alertName(al.Symbol), alertListName(al.List))))
 		name.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 		name.Children(func() {
-			a.symIcon(al.Symbol, 18)
-			ui.Text(a.alertName(al.Symbol)).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+			text := a.alertName(al.Symbol)
+			if al.List != "" {
+				text = alertListName(al.List)
+			} else {
+				a.symIcon(al.Symbol, 18)
+			}
+			ui.Text(text).Style(mygostyle.FontSize(13), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
 		})
 		name.OnClick(func() {
 			sym, iv := al.Symbol, cmp.Or(al.Interval, a.interval)
 			a.alertsOpen = false
+			if al.List != "" {
+				a.showDeck(strings.TrimPrefix(strings.TrimPrefix(al.List, listByMarket), deckPrefix))
+				a.publishUI()
+				return
+			}
 			if sym != a.symbol || iv != a.interval {
 				a.openSynced(sym, iv)
 			}
@@ -1239,6 +1289,9 @@ func (a *application) alertRow(t *ui.Theme, k palette, al priceAlert) {
 				spans = append(spans, ui.Span{Text: " · " + lang.F("Webhook 失败：%s", al.WebhookErr), Style: mygostyle.Of(mygostyle.FontSize(11), mygostyle.TextColor(k.down))})
 			}
 			rest := ""
+			if n := len(strings.Fields(al.Fired)); n > 0 {
+				rest += " · " + lang.F("已触发 %d 个品种", n)
+			}
 			if al.ExpiresAt > 0 {
 				rest += " · " + lang.F("到 %s 为止", a.alertTime(al.ExpiresAt))
 			}
@@ -1275,6 +1328,9 @@ func (a *application) alertRow(t *ui.Theme, k palette, al priceAlert) {
 				for i := range as {
 					if as[i].ID == al.ID {
 						as[i].Active = !as[i].Active
+						if as[i].Active {
+							as[i].Fired, as[i].Met = "", as[i].Met && as[i].List == ""
+						}
 						if as[i].Active && as[i].expired(time.Now()) {
 							as[i].ExpiresAt = 0 // resumed past its time: open-ended
 						}

@@ -144,7 +144,7 @@ func TestSearchGroups(t *testing.T) {
 	for _, g := range a.foundFor("btc").groups {
 		keys = append(keys, g.sec.key)
 	}
-	if !slices.Equal(keys, []string{"crypto", "perp", "us"}) {
+	if !slices.Equal(keys, []string{"crypto", "perp", "cap", "us"}) { // Bitcoin's share of the market too
 		t.Fatalf("sections %v", keys)
 	}
 	if !symbolRowShown(t, a, tt, "BTCAUSDT") || symbolRowShown(t, a, tt, "BTCFUSDT") {
