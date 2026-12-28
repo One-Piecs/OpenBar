@@ -985,6 +985,9 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				a.saveDrawingStyle(d)
 			}).Style(s.Width(80), s.MinWidth(80)).Tooltip(lang.T("标准差倍数"))
 		}
+		if id := d.ID; alertable(d) {
+			barButton(t, k, "drawing-alert", "添加警报", "价格穿过这条线时提醒", alarmIcon, false).OnClick(func() { a.openLineAlert(id) })
+		}
 		barButton(t, k, "drawing-settings", "画线设置", "设置（双击画线也能打开）", gearIcon, false).OnClick(func() {
 			id := d.ID
 			a.openDrawing(id)

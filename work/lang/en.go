@@ -287,7 +287,8 @@ var en = map[string]string{
 	"相似样本结果": "Similar samples", "横盘": "Flat",
 	"主动买 %.1f%%": "Buy %.1f%%", "主动卖 %.1f%%": "Sell %.1f%%",
 
-	"MCP 客户端可读取图表、行情和 Pine 脚本，也能查询并使用界面的全部绘图工具、读取画线。先启用本地 API，再复制下面的命令到终端运行。": "MCP clients can read charts, market data, and Pine scripts. They can also discover and use every UI drawing tool and list drawings. Enable the local API, then copy the command below into a terminal.",
+	"MCP 客户端可读取图表、行情和 Pine 脚本，也能查询并使用界面的全部绘图工具、读取画线。先启用本地 API，再复制下面的命令到终端运行。":                   "MCP clients can read charts, market data, and Pine scripts. They can also discover and use every UI drawing tool and list drawings. Enable the local API, then copy the command below into a terminal.",
+	"HTTP 和 MCP 提供相同的图表、行情、Pine 脚本和绘图操作，可查询并使用界面的全部绘图工具。HTTP 通过 /api/tools 查询工具，MCP 使用下面的连接命令。": "HTTP and MCP provide the same chart, market data, Pine script, and drawing operations. Both can discover and use every UI drawing tool. HTTP lists tools at /api/tools; MCP uses the connection command below.",
 	"切换所有 A 股图表的 K 线和报价数据源":                         "Switch the candle and quote source for every A-share chart",
 	"分钟、小时和指数不复权；通达信仅提供不复权数据":                       "Intraday candles and indices are unadjusted. TDX only provides unadjusted data",
 	"复权仅影响图表；报价、涨跌幅和交易价格仍使用不复权行情。切换复权后，已有画线不会自动换算。": "Adjustment only affects charts. Quotes, market changes and trading prices remain unadjusted. Existing drawings are not converted when adjustment changes.",
@@ -2164,7 +2165,6 @@ var en = map[string]string{
 	"数据源最早只有 %s 的 K 线，回测从这天开始":                 "The data source has no bars before %s, so the backtest starts there",
 	"一次回测最多下载 %d 根 K 线，回测从 %s 开始；要看更久可换大一点的周期": "A backtest downloads at most %d bars, so this one starts on %s; use a longer interval to go further back",
 	"历史 K 线没下载下来，回测从 %s 开始；重新选一次区间再试":          "The older bars could not be downloaded, so the backtest starts on %s; pick the range again to retry",
-	"回放中不下载历史 K 线，回测从 %s 开始":                   "Historical bars are not downloaded during a replay, so the backtest starts on %s",
 	"点击任意一笔跳转到图表并高亮，再点一次取消":                    "Click a trade to jump to it and highlight it; click it again to clear",
 	"信号": "Signal",
 	"当前 K 线范围内还没有产生完整平仓交易": "No completed round-trip trades in the loaded bar range yet",
@@ -3228,4 +3228,15 @@ var en = map[string]string{
 	"全部条件同时满足时触发，现在就满足会马上触发。":             "Fires when all conditions hold, at once if they already do. ",
 	"全部条件同时满足时触发一次；有条件不再满足、之后又全部满足，才再触发。": "Fires once when all conditions hold, and again only after one stops holding and all hold again. ",
 	"用到了指标，只在这个品种的 %s 图打开时检查。":            "Uses an indicator, so it is checked only while this symbol's %s chart is open.",
+
+	// An alert on a line drawn: see alert_line.go.
+	"给这条线添加警报…":            "Add alert on this line…",
+	"价格穿过这条线时提醒":           "Alert when the price crosses this line",
+	"已删除的画线":               "a deleted line",
+	"画线已删除":                "Line deleted",
+	"等待图表":                 "Waiting for a chart",
+	"画线没到最新 K 线":           "Line has ended",
+	"画线没到最新 K 线，向右延伸后才会触发": "Line has ended: extend it right to be alerted",
+	"现在 %s":                "Now %s",
+	"按这个品种 %s 图上的画线算，没开就按它开着的别的图；都没开时不检查。": "Follows the line on this symbol's %s chart, or on another open chart of it; not checked while none is open.",
 }

@@ -47,6 +47,7 @@ func (a *application) recoverPineHistory() {
 					a.pineHistoryPages++
 				}
 				if ctx.Err() != nil || a.replay.active || a.set.Chart.Type == "renko" || len(a.bars) == 0 || a.bars[0].T != before {
+					a.restoreReplay() // it may have waited for the page
 					return
 				}
 				if network && (err != nil || len(got) < fullPageBars) {

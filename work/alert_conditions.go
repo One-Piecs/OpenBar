@@ -29,6 +29,7 @@ type alertPart struct {
 	IndSource string  `json:"indSource,omitempty"`
 	IndItem   int     `json:"indItem,omitempty"`
 	IndLabel  string  `json:"indLabel,omitempty"`
+	Drawing   int64   `json:"-"` // the line an alert's first condition is on
 }
 
 // alertAnds are the conditions that must hold along with an alert's first,
@@ -62,6 +63,8 @@ var alertStates = []option{{"above", "高于"}, {"below", "低于"}}
 
 var alertCondLabels = slices.Concat(alertConds, alertStates)
 
+func isAlertCrossing(cond string) bool { return cond == "cross" || cond == "up" || cond == "down" }
+
 func isAlertState(cond string) bool { return cond == "above" || cond == "below" }
 
 // scripted is whether p is a script's alertcondition or alert().
@@ -84,12 +87,15 @@ func (al *priceAlert) multi() bool { return al.And[0].Cond != "" }
 
 // parts are al's conditions, its first and those that must hold with it.
 func (al *priceAlert) parts() []alertPart {
-	first := alertPart{al.Price, al.Cond, al.IndKind, al.IndParams, al.IndSource, al.IndItem, al.IndLabel}
+	first := alertPart{al.Price, al.Cond, al.IndKind, al.IndParams, al.IndSource, al.IndItem, al.IndLabel, al.Drawing}
 	return append([]alertPart{first}, al.And.list()...)
 }
 
-// onIndicators is whether al reads an indicator, and so is checked on its
-// chart's bars rather than on the market's price.
+// onChart is whether al is checked on a chart's bars rather than on the
+// market's price: it reads a line drawn there or an indicator.
+func (al *priceAlert) onChart() bool { return al.Drawing != 0 || al.onIndicators() }
+
+// onIndicators is whether al reads an indicator.
 func (al *priceAlert) onIndicators() bool {
 	return al.IndKind != "" || slices.ContainsFunc(al.And[:], func(p alertPart) bool { return p.IndKind != "" })
 }
@@ -99,7 +105,7 @@ func (al *priceAlert) onIndicators() bool {
 // fires as the last of them comes to hold, and again only after one of them
 // stopped holding.
 func (al *priceAlert) allHold(crossed bool, holds func(i int) bool, now time.Time) bool {
-	crossing := slices.Contains([]string{"cross", "up", "down"}, al.Cond)
+	crossing := isAlertCrossing(al.Cond)
 	all := !crossing || crossed
 	for i := range al.parts() {
 		if i > 0 || !crossing {
@@ -138,6 +144,9 @@ func (a *application) indicatorsHold(al *priceAlert, bars []market.Bar, closed b
 		prev, seen := a.indAlertPrev[al.ID]
 		a.indAlertPrev[al.ID] = cur
 		crossed = seen && al.crossed(prev, cur)
+		if al.Drawing != 0 {
+			crossed = seen && a.crossedLine(*al, prev, cur)
+		}
 	}
 	met, verifiedEvent := al.Met, false
 	fires := al.allHold(crossed, func(i int) bool {
@@ -220,6 +229,8 @@ func (a *application) alertPartText(sym string, p alertPart) string {
 func (a *application) alertPartWords(sym string, p alertPart) (what, level string) {
 	what = lang.T(labelOf(alertCondLabels, p.Cond))
 	switch kind, ok := kindOf(p.IndKind); {
+	case p.Drawing != 0:
+		return what, a.lineText(sym, p.Drawing, p.Price)
 	case p.Cond == "liq":
 		return what, "$" + formatVolume(p.Price)
 	case p.IndKind == "":
@@ -402,7 +413,7 @@ func (a *application) fillAnds(al *priceAlert) bool {
 		al.And[i] = p
 	}
 	switch {
-	case !al.onIndicators():
+	case !al.onChart():
 		al.Interval = ""
 	case al.Interval == "":
 		al.Interval = a.interval
@@ -469,25 +480,32 @@ func (r alertAndForm) scripted() bool {
 
 // alertAndHint says when the form's conditions together fire the alert.
 func (a *application) alertAndHint(f *alertForm) string {
-	if len(f.ands) == 0 {
+	line := f.line() != 0
+	if len(f.ands) == 0 && !line {
 		return lang.T("可以再加条件，全部同时满足才触发")
 	}
 	al, editing := a.editedAlert()
 	scripted := strings.HasPrefix(f.target, "cond:") || strings.HasPrefix(f.target, "call:") || editing && al.parts()[0].scripted()
-	hint := lang.T("穿越发生的那一刻，其余条件也都满足才触发。")
+	hint := ""
+	if len(f.ands) > 0 {
+		hint = lang.T("穿越发生的那一刻，其余条件也都满足才触发。")
+	}
 	if scripted || isAlertState(f.cond) {
 		hint = lang.T("全部条件同时满足时触发，现在就满足会马上触发。")
 		if f.repeat {
 			hint = lang.T("全部条件同时满足时触发一次；有条件不再满足、之后又全部满足，才再触发。")
 		}
 	}
-	onChart := f.target != "price" || editing && al.IndKind != "" ||
+	onIndicator := f.target != "price" && !line || editing && al.IndKind != "" ||
 		slices.ContainsFunc(f.ands, func(r alertAndForm) bool { return r.target != "price" })
-	if iv, ok := intervalOf(a.interval); onChart && ok {
+	if iv, ok := intervalOf(a.interval); (onIndicator || line) && ok {
 		if own, ok := intervalOf(al.Interval); editing && ok {
 			iv = own
 		}
-		hint += lang.F("用到了指标，只在这个品种的 %s 图打开时检查。", iv.name())
+		if onIndicator {
+			return hint + lang.F("用到了指标，只在这个品种的 %s 图打开时检查。", iv.name())
+		}
+		hint += lang.F("按这个品种 %s 图上的画线算，没开就按它开着的别的图；都没开时不检查。", iv.name())
 	}
 	return hint
 }

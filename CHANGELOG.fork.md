@@ -2,6 +2,16 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+### 上游 v0.20.10
+
+- 新增趋势线和射线警报，主图指标支持放到 K 线上下。
+- 本地 HTTP 和 MCP 接口支持更多画线操作并统一工具能力。
+- 回放支持按需加载更早 K 线，修复图例数值、同步回放和警报界面问题。
+
+[上游 v0.20.10 发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.10)
+
 ## 0.20.9.202612270051 (基于上游 v0.20.9)
 
 ### 上游 v0.20.9

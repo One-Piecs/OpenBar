@@ -117,10 +117,10 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 
 ### 4. 17 Drawing Tools, Anchored VWAP, Measure Ruler & Object Tree
 - **Persisted drawing tools**: Trendline, ray, horizontal/vertical lines, horizontal ray, parallel channel, 8-grip rectangle, customizable Fibonacci retracement and three-point trend-based extension, **Anchored VWAP (AVWAP)** (draggable anchor, ±Nσ standard deviation bands, and right price-axis label), price range, text, Arrow Up, Arrow Down, Callout bubble, freehand Brush, and **Long/Short risk-reward position tools** (computing quantity and target/stop PnL from account equity and risk percent). Drawings go on the candles or in any indicator's pane (RSI, MACD…), at that indicator's own values. Anchored by timestamp across intervals, with hover endpoint dragging, magnet mode, favorites toolbar, and Save as Default. Hold Command on macOS or Ctrl on Windows to temporarily invert the magnet while placing a point or dragging a handle.
-- **Measure ruler & Object Tree**: Click the left-rail ruler or hold <kbd>Shift</kbd>+click/drag in cursor mode to measure price delta, bar count, duration, and cumulative volume transiently. Left rail adds Stay in Drawing Mode, Lock All Drawings, and **Object Tree** (<kbd>Alt+O</kbd> or context menu) to manage indicators, drawings, and alerts in one dialog.
+- **Measure ruler & Object Tree**: Click the left-rail ruler or hold <kbd>Shift</kbd>+click/drag in cursor mode to measure price delta, bar count, duration, and cumulative volume transiently. Left rail adds Stay in Drawing Mode, Lock All Drawings, and **Object Tree** (<kbd>Alt+O</kbd> or context menu) to manage indicators, drawings, and alerts in one dialog. It also sets which of the candles and their overlays is on top, as does **Visual order** in the right-click menu of an indicator's legend row.
 
 ### 5. Background Desktop Price Alerts & 41 Multi-Chart Layouts
-- **Desktop price alerts**: Add alerts via price-axis hover `⊕`, chart right-click, L2 order book price click, or <kbd>Alt+A</kbd>. Draws amber dashed lines and bell price tags on the chart (right-click one to edit or delete its alert), monitors alerted symbols in the background even when switched away, and fires native OS desktop notifications. An alert can take up to four conditions (price, indicator or script alert conditions) that must all hold at once; one that reads an indicator is checked while its chart is open.
+- **Desktop price alerts**: Add alerts via price-axis hover `⊕`, chart right-click, L2 order book price click, or <kbd>Alt+A</kbd>. Draws amber dashed lines and bell price tags on the chart (right-click one to edit or delete its alert), monitors alerted symbols in the background even when switched away, and fires native OS desktop notifications. An alert can take up to four conditions (price, indicator or script alert conditions) that must all hold at once; one that reads an indicator is checked while its chart is open. Right-click a trend line or ray, or click the alarm on its toolbar, for an alert on the line itself: its price follows the slope bar by bar, and it is checked while a chart of that market is open and the line reaches the newest bar.
 - **41 multi-chart layouts**: All 41 TradingView grid templates (2 to 8 panes) with draggable splitters, single-pane maximize, crosshair/time/symbol/interval sync, shared feeds for duplicate panes, and named saved layouts.
 - **Multiple windows and displays**: Right-click a chart for "Open this chart in a new window", or a tab for "Move to a new window", and drag it to another display; the watchlist and the scanner can have windows of their own too. A window can follow the main one's symbol or go back into it as a tab, and windows come back where they were after a restart. Orders are placed from the main window only.
 
@@ -166,7 +166,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.9) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.10) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -198,11 +198,11 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.9` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.10` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.9-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.9-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.9-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.9-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.9-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 13+**: Download `OpenBar-v0.20.10-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.10-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.10-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.10-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.10-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
@@ -314,6 +314,8 @@ Place `.pine` files in `%APPDATA%\OpenBar\indicators` (Windows), `~/Library/Appl
 <summary><b>Why do macOS Gatekeeper or Windows SmartScreen warn on first run?</b></summary>
 
 OpenBar is an MIT-licensed personal project without commercial code-signing certificates. On macOS, drag `OpenBar.app` into **Applications**, open **System Settings › Privacy & Security**, and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/OpenBar.app`). On Windows, click **More info** then **Run anyway**.
+
+If Windows Defender reports `OpenBar.exe` as a trojan such as `Wacatac.B!ml`: the `!ml` ending means a machine-learning model made the call, and new unsigned programs are prone to false alarms. Check the file before allowing it. Run `Get-FileHash OpenBar.exe` in PowerShell and compare the result with the SHA-256 shown beside that version's `OpenBar.exe` on the [Releases](https://github.com/margbug01/OpenBar/releases) page. If they differ, do not run it: delete it and download it again from Releases. If they match and it is still blocked, open an issue with the version and your Defender definitions' version.
 
 </details>
 

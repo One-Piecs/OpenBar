@@ -42,6 +42,9 @@ func (p *apiDrawingPoint) UnmarshalJSON(raw []byte) error {
 }
 
 type apiDrawingRequest struct {
+	apiDrawingTarget
+	Pane   string          `json:"pane,omitempty"`
+	PaneID int64           `json:"paneId,omitempty"`
 	Kind   string          `json:"kind"`
 	Points json.RawMessage `json:"points"`
 	Style  json.RawMessage `json:"style"`
@@ -54,11 +57,16 @@ type apiDrawingRequest struct {
 }
 
 type apiDrawing struct {
-	ID     int64             `json:"id"`
-	Kind   string            `json:"kind"`
-	Pane   string            `json:"pane,omitempty"` // the kind of the indicator whose pane it is in, its prices that one's values
-	Points []apiDrawingPoint `json:"points"`
-	Style  map[string]any    `json:"style"`
+	ID               int64              `json:"id"`
+	Kind             string             `json:"kind"`
+	Pane             string             `json:"pane,omitempty"` // the kind of the indicator whose pane it is in, its prices that one's values
+	PaneID           int64              `json:"paneId,omitempty"`
+	EffectiveVisible bool               `json:"effectiveVisible"`
+	EffectiveLocked  bool               `json:"effectiveLocked"`
+	Selected         bool               `json:"selected"`
+	Metrics          *apiDrawingMetrics `json:"metrics,omitempty"`
+	Points           []apiDrawingPoint  `json:"points"`
+	Style            map[string]any     `json:"style"`
 }
 
 type apiDrawingResult struct {
@@ -70,8 +78,11 @@ type apiDrawingResult struct {
 }
 
 type apiDrawingList struct {
-	Symbol   string       `json:"symbol"`
-	Drawings []apiDrawing `json:"drawings"`
+	Symbol   string          `json:"symbol"`
+	ChartID  int             `json:"chartId"`
+	Total    int             `json:"total"`
+	State    apiDrawingState `json:"state"`
+	Drawings []apiDrawing    `json:"drawings"`
 }
 
 type apiDrawingAnchor struct {
@@ -81,11 +92,12 @@ type apiDrawingAnchor struct {
 }
 
 type apiDrawingTool struct {
-	Kind      string             `json:"kind"`
-	Label     string             `json:"label"`
-	Points    int                `json:"points"`
-	MinPoints int                `json:"minPoints"`
-	Anchors   []apiDrawingAnchor `json:"anchors"`
+	Kind        string             `json:"kind"`
+	Label       string             `json:"label"`
+	Points      int                `json:"points"`
+	MinPoints   int                `json:"minPoints"`
+	Anchors     []apiDrawingAnchor `json:"anchors"`
+	StyleFields []string           `json:"styleFields"`
 }
 
 type apiDrawingTools struct {
@@ -111,7 +123,7 @@ func (a *application) apiDrawingTools(ctx context.Context) (apiDrawingTools, err
 				if n <= 0 {
 					n = 2
 				}
-				out.Tools = append(out.Tools, apiDrawingTool{t.kind, lang.T(t.label), t.points, n, drawingAnchors(t.kind, n)})
+				out.Tools = append(out.Tools, apiDrawingTool{Kind: t.kind, Label: lang.T(t.label), Points: t.points, MinPoints: n, Anchors: drawingAnchors(t.kind, n), StyleFields: drawingToolStyleFields(t.kind)})
 			}
 		})
 	})
@@ -135,6 +147,15 @@ func drawingStyleFields() []reflect.StructField {
 }
 
 func drawingStyleSchema() map[string]any {
+	schema := bareDrawingStyleSchema()
+	describeDrawingStyleSchema(schema)
+	return schema
+}
+
+// bareDrawingStyleSchema is the style's fields and types alone. An assistant
+// reads every tool's schema as it connects, so only drawing_create's says
+// what the fields mean.
+func bareDrawingStyleSchema() map[string]any {
 	props := map[string]any{}
 	for _, f := range drawingStyleFields() {
 		props[lowerDrawingKey(f.Name)] = drawingStyleFieldSchema(f.Type, f.Name)
@@ -229,6 +250,11 @@ func validateDrawingStyle(raw json.RawMessage, schema map[string]any, path strin
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return fmt.Errorf("%s must be a string", path)
 		}
+		if path == "style.hideOn[]" {
+			if _, ok := intervalOf(s); !ok {
+				return fmt.Errorf("invalid hideOn interval: %s", s)
+			}
+		}
 	case "boolean":
 		var b bool
 		if err := json.Unmarshal(raw, &b); err != nil {
@@ -284,7 +310,7 @@ func drawingStyleValue(v reflect.Value) any {
 }
 
 func canonicalDrawing(d drawing) apiDrawing {
-	out := apiDrawing{ID: d.ID, Kind: d.Kind, Pane: d.Pane.Kind, Points: make([]apiDrawingPoint, len(d.Pts)), Style: map[string]any{}}
+	out := apiDrawing{ID: d.ID, Kind: d.Kind, Pane: d.Pane.Kind, PaneID: d.Pane.ID, Points: make([]apiDrawingPoint, len(d.Pts)), Style: map[string]any{}}
 	for i, p := range d.Pts {
 		out.Points[i] = apiDrawingPoint{Time: &p.T, Price: &p.P}
 	}
@@ -303,7 +329,7 @@ func decodeDrawingRequest(raw json.RawMessage, legacy bool) (apiDrawingRequest, 
 	}
 	for k, v := range fields {
 		switch k {
-		case "kind", "points", "style", "text", "color":
+		case "kind", "points", "style", "text", "color", "symbol", "chartId", "pane", "paneId":
 		case "price", "price2", "time", "time2":
 			if _, explicit := fields["points"]; !legacy || explicit {
 				return req, fmt.Errorf("%s is HTTP legacy only when points is omitted", k)
@@ -326,7 +352,12 @@ func (a *application) apiCreateDrawing(ctx context.Context, req apiDrawingReques
 	var out apiDrawingResult
 	var fail error
 	err := a.callMain(ctx, func() {
-		a.on(a.activeCell(), func() {
+		c, targetErr := a.resolveDrawingTarget(req.apiDrawingTarget)
+		if targetErr != nil {
+			fail = targetErr
+			return
+		}
+		a.on(c, func() {
 			t, ok := toolOf(req.Kind)
 			if !ok {
 				fail = fmt.Errorf("unknown drawing kind: %s; discover drawing tools first", req.Kind)
@@ -367,6 +398,9 @@ func (a *application) apiCreateDrawing(ctx context.Context, req apiDrawingReques
 				return
 			}
 			d := a.newDrawing(req.Kind, 0, len(pts))
+			if d.Pane, fail = a.resolveDrawingPane(req.Kind, req.Pane, req.PaneID); fail != nil {
+				return
+			}
 			bars, _ := a.displayBars()
 			anchorPoint := point{T: time.Now().UnixMilli()}
 			if n := len(bars); n > 0 {
@@ -432,25 +466,17 @@ func (a *application) apiCreateDrawing(ctx context.Context, req apiDrawingReques
 			d.ID = a.newID()
 			a.remember("")
 			a.setDrawings(append(a.set.Drawings[a.symbol], d))
+			a.clearStaleDrawingSelections()
 			a.save()
 			a.publishUI()
-			out = apiDrawingResult{true, d.ID, d.Kind, a.symbol, canonicalDrawing(d)}
+			out = apiDrawingResult{true, d.ID, d.Kind, a.symbol, a.drawingWithContext(d, false)}
 		})
 	})
 	return out, cmp.Or(err, fail)
 }
 
 func (a *application) apiListDrawings(ctx context.Context) (apiDrawingList, error) {
-	out := apiDrawingList{Drawings: []apiDrawing{}}
-	err := a.callMain(ctx, func() {
-		a.on(a.activeCell(), func() {
-			out.Symbol = a.symbol
-			for _, d := range a.set.Drawings[a.symbol] {
-				out.Drawings = append(out.Drawings, canonicalDrawing(d))
-			}
-		})
-	})
-	return out, err
+	return a.apiListDrawingsFiltered(ctx, apiDrawingFilter{})
 }
 
 func (a *application) handleAPIDrawingTools(w http.ResponseWriter, r *http.Request) {
@@ -469,12 +495,29 @@ func (a *application) handleAPIDrawingTools(w http.ResponseWriter, r *http.Reque
 func (a *application) handleAPIDrawing(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		out, err := a.apiListDrawings(r.Context())
+		filter, err := drawingFilterFromQuery(r.URL.Query())
 		if err != nil {
-			writeAPIError(w, http.StatusServiceUnavailable, err.Error())
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		out, err := a.apiListDrawingsFiltered(r.Context(), filter)
+		if err != nil {
+			status := http.StatusBadRequest
+			if r.Context().Err() != nil {
+				status = http.StatusServiceUnavailable
+			}
+			writeAPIError(w, status, err.Error())
 			return
 		}
 		writeAPIJSON(w, http.StatusOK, out)
+	case http.MethodPatch, http.MethodPut:
+		a.handleDrawingOperation(w, r, "update")
+	case http.MethodDelete:
+		if r.ContentLength == 0 && r.URL.Query().Get("id") == "" {
+			writeAPIError(w, http.StatusMethodNotAllowed, "DELETE requires a drawing id; use drawing_clear to clear drawings")
+			return
+		}
+		a.handleDrawingOperation(w, r, "delete")
 	case http.MethodPost:
 		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 			writeAPIError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")

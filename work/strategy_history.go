@@ -34,7 +34,6 @@ const (
 	fillShort                       // the market's history begins inside the range
 	fillCapped                      // maxStrategyBars came first
 	fillFailed                      // maxOlderFails pages in a row did not come
-	fillReplay                      // a replay's bars are cut: none are added
 )
 
 // firstBarAt is the index of the first of bars opening at ms or later.
@@ -57,12 +56,10 @@ func (a *application) strategyFill() strategyFill {
 	}
 	short := dayIn(a.bars[0].T, time.Local).After(from)
 	switch {
-	case !a.replay.active && !a.atStart && len(a.bars) < maxStrategyBars && a.olderFails < maxOlderFails:
+	case !a.atStart && len(a.bars) < maxStrategyBars && a.olderFails < maxOlderFails:
 		return fillLoading
 	case !short: // only the warm-up is not all there
 		return fillNone
-	case a.replay.active:
-		return fillReplay
 	case a.atStart:
 		return fillShort
 	case len(a.bars) >= maxStrategyBars:
@@ -134,8 +131,6 @@ func (a *application) strategyFillNote(t *ui.Theme, k palette, state strategyRep
 		text = lang.F("一次回测最多下载 %d 根 K 线，回测从 %s 开始；要看更久可换大一点的周期", maxStrategyBars, first)
 	case fillFailed:
 		text = lang.F("历史 K 线没下载下来，回测从 %s 开始；重新选一次区间再试", first)
-	case fillReplay:
-		text = lang.F("回放中不下载历史 K 线，回测从 %s 开始", first)
 	default:
 		return
 	}

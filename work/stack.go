@@ -14,6 +14,9 @@ import (
 // step up or down that stack, crossing the candles too, or to its top or
 // bottom. Each indicator's pane is a stack of its own, the indicator in the
 // candles' place.
+//
+// The indicators on the candles stack the same way, between the drawings
+// behind and those over the candles.
 
 // stackMove is a move of 视觉顺序's.
 type stackMove int
@@ -79,28 +82,74 @@ func (a *application) restack(id int64, move stackMove) {
 		return
 	}
 	a.remember("")
-	byID := make(map[int64]drawing, len(peers))
-	for _, d := range peers {
-		byID[d.ID] = d
+	a.set.Drawings[a.symbol] = inStackOrder(ds, stack, func(d *drawing) (int64, *bool) { return d.ID, &d.Behind })
+	a.save()
+}
+
+// inStackOrder is xs with those in stack in its order, the rest keeping
+// their places; of is one's ID and whether it is behind the candles.
+func inStackOrder[T any](xs []T, stack []int64, of func(*T) (int64, *bool)) []T {
+	byID := make(map[int64]T, len(stack))
+	for i := range xs {
+		if id, _ := of(&xs[i]); slices.Contains(stack, id) {
+			byID[id] = xs[i]
+		}
 	}
-	moved := make([]drawing, 0, len(peers))
+	moved := make([]T, 0, len(stack))
 	behind := true
-	for _, sid := range stack {
-		if sid == candlesID {
+	for _, id := range stack {
+		if id == candlesID {
 			behind = false
 			continue
 		}
-		d := byID[sid]
-		d.Behind = behind
-		moved = append(moved, d)
+		x := byID[id]
+		_, b := of(&x)
+		*b = behind
+		moved = append(moved, x)
 	}
-	out := slices.Clone(ds) // the other panes' keep their places
+	out := slices.Clone(xs)
 	for i := range out {
-		if _, ok := byID[out[i].ID]; ok {
+		id, _ := of(&out[i])
+		if _, ok := byID[id]; ok {
 			out[i], moved = moved[0], moved[1:]
 		}
 	}
-	a.set.Drawings[a.symbol] = out
+	return out
+}
+
+// stacks is whether an indicator of kind k can go over or under the
+// candles. The volume profile, the heat map and the like have a place of
+// their own.
+func (k *indKind) stacks() bool {
+	return !k.pane && !k.under && k.key != "vpvr" && (k.script != nil || k.paint != nil || len(k.plots) > 0)
+}
+
+// indicatorStack is the IDs of the indicators on the candles bottom up, the
+// candles among them.
+func (a *application) indicatorStack() []int64 {
+	var under, over []int64
+	for i := range a.indicators {
+		ind := &a.indicators[i]
+		if k, ok := kindOf(ind.Kind); !ok || !k.stacks() {
+			continue
+		}
+		if ind.Behind {
+			under = append(under, ind.ID)
+		} else {
+			over = append(over, ind.ID)
+		}
+	}
+	return slices.Concat(under, []int64{candlesID}, over)
+}
+
+// restackIndicator moves indicator id, or the candles by candlesID, as move
+// says.
+func (a *application) restackIndicator(id int64, move stackMove) {
+	stack, ok := restacked(a.indicatorStack(), id, move)
+	if !ok {
+		return
+	}
+	a.indicators = inStackOrder(a.indicators, stack, func(ind *indicator) (int64, *bool) { return ind.ID, &ind.Behind })
 	a.save()
 }
 
@@ -119,15 +168,19 @@ func (a *application) stackPeers(id int64) (peers []drawing) {
 	return peers
 }
 
-// stackMenu is 视觉顺序 for drawing id: the moves it can make.
+// stackMenu is 视觉顺序 for drawing id.
 func (a *application) stackMenu(m *ui.Menu, id int64) {
+	a.stackMoveMenu(m, stackOf(a.stackPeers(id)), id, a.restack)
+}
+
+// stackMoveMenu is 视觉顺序: the moves id can make in stack.
+func (a *application) stackMoveMenu(m *ui.Menu, stack []int64, id int64, restack func(int64, stackMove)) {
 	owner := a.cell
-	stack := stackOf(a.stackPeers(id))
 	m.Submenu(lang.T("视觉顺序"), func(m *ui.Menu) {
 		for _, mv := range stackMoves {
 			_, moves := restacked(stack, id, mv.move)
 			m.Item(lang.T(mv.label)).ID("stack-" + mv.label).Disabled(!moves).OnClick(func() {
-				a.on(owner, func() { a.restack(id, mv.move) })
+				a.on(owner, func() { restack(id, mv.move) })
 			})
 		}
 	})

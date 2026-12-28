@@ -85,6 +85,7 @@ var es = map[string]string{
 	"在 %s 添加警报…":       "Añadir alerta en %s…",
 	"编辑警报 %s…":         "Editar alerta %s…",
 	"删除警报 %s":          "Eliminar alerta %s",
+	"给这条线添加警报…":        "Añadir alerta en esta línea…",
 	"重置图表":             "Restablecer gráfico",
 	"打开当天分时图":          "Abrir el intradía de ese día",
 	"在新窗口打开这个图表":       "Abrir este gráfico en otra ventana",

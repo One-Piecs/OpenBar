@@ -268,14 +268,18 @@ func (a *application) resumeReplay() {
 func (a *application) restoreReplay() {
 	r := &a.replay
 	p := r.pending
-	if !r.restoring() || len(r.full) == 0 || a.older {
+	if !r.restoring() || len(r.full) == 0 {
 		return
 	}
 	i := sort.Search(len(r.full), func(i int) bool { return r.full[i].T >= p.at }) - 1
 	defer func() {
-		if !r.restoring() && r.lead == nil { // the charts following go along
+		if r.restoring() {
+			return
+		}
+		if r.lead == nil { // the charts following go along
 			a.syncReplays()
 		}
+		a.historyChanged() // the cut may be near the first bar
 	}()
 	var sub []market.Bar
 	subCut := 0
@@ -335,9 +339,14 @@ func (a *application) restoreReplay() {
 
 // replayOlder asks for the page before the bars of a timeframe switched to,
 // which do not reach back to where the replay had got to. The chart shows
-// none of them meanwhile: they had not happened yet.
+// none of them meanwhile: they had not happened yet. With a page on its way
+// already, that one is waited for.
 func (a *application) replayOlder() {
-	a.older, a.bars = true, nil
+	a.bars = nil
+	if a.older {
+		return
+	}
+	a.older = true
 	c, ctx, gen, sym, iv, end, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.replay.full[0].T-1, a.barFeed(a.symbol)
 	a.spawn(func() {
 		got, err := feed.Klines(ctx, sym, iv, end, fullPageBars)

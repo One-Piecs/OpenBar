@@ -282,6 +282,7 @@ type indicator struct {
 	// TradingView's "No scale": the candles fill the chart, and it runs off
 	// it where it strays.
 	NoScale bool `json:",omitempty"`
+	Behind  bool `json:",omitempty"` // drawn under the candles, sent there by 视觉顺序 (stack.go)
 }
 
 // switches are the places of k's parameters that are on or off, a script's

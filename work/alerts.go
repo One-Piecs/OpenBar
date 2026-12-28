@@ -32,12 +32,15 @@ import (
 // when set.
 //
 // With And it fires only when those conditions hold too: allHold has when.
+// With Drawing, a line's ID on Symbol's charts, its level is where that line
+// is, not Price: alert_line.go.
 type priceAlert struct {
 	ID          int64   `json:"id"`
 	Symbol      string  `json:"symbol"`
 	Interval    string  `json:"interval,omitempty"`
 	Price       float64 `json:"price"`
 	Cond        string  `json:"cond"` // "cross", "up", "down", "liq", "cond", "call"; with And "above", "below" too
+	Drawing     int64   `json:"drawing,omitempty"`
 	IndKind     string  `json:"indKind,omitempty"`
 	IndParams   string  `json:"indParams,omitempty"`
 	IndSource   string  `json:"indSource,omitempty"`
@@ -107,6 +110,9 @@ func (al priceAlert) valid() bool {
 			return true
 		}
 	}
+	if al.Drawing != 0 {
+		return al.IndKind == "" && isAlertCrossing(al.Cond)
+	}
 	if al.IndKind != "" {
 		if al.Cond == "cond" || al.Cond == "call" {
 			return true
@@ -153,7 +159,7 @@ func (a *application) checkAlerts(sym string, price float64) {
 	fired := a.expireAlerts(now)
 	for i := range a.set.Alerts {
 		al := &a.set.Alerts[i]
-		if !al.Active || al.onIndicators() || al.Cond == "liq" || al.Symbol != sym {
+		if !al.Active || al.onChart() || al.Cond == "liq" || al.Symbol != sym {
 			continue
 		}
 		crossed := moved && al.crossed(prev, price)
@@ -196,6 +202,10 @@ func (a *application) expireAlerts(now time.Time) bool {
 // none known), scriptMsg the script's message for al lacking its own: on
 // the chart, on the desktop and to its webhook, as al says.
 func (a *application) fireAlert(al priceAlert, close float64, barT int64, scriptMsg string, now time.Time) {
+	if al.Drawing != 0 {
+		l, _ := a.alertLine(&al)
+		al.Price = l.level
+	}
 	text := lang.F("警报触发：%s", a.alertText(al))
 	msg := a.alertMessage(al, cmp.Or(al.Note, scriptMsg), close, barT, now)
 	if !al.NoToast {
@@ -352,9 +362,10 @@ func (a *application) activeAlertSymbols() []string {
 	return out
 }
 
+// activeAlertCount is how many alerts can fire as things are.
 func (a *application) activeAlertCount() (n int) {
 	for _, al := range a.set.Alerts {
-		if al.Active {
+		if al.Active && a.lineTrouble(&al) == "" {
 			n++
 		}
 	}
@@ -381,12 +392,12 @@ func (a *application) syncIndicatorAlerts() {
 		return
 	}
 	a.evaluatedAlerts = current
-	if len(a.indAlertSeries) == 0 {
+	if len(a.indAlertSeries) == 0 && len(a.indAlertPrev) == 0 {
 		return
 	}
 	active := make(map[int64]priceAlert, len(current))
 	for _, al := range current {
-		if al.Active && al.onIndicators() {
+		if al.Active && al.onChart() {
 			active[al.ID] = al
 		}
 	}
@@ -401,13 +412,14 @@ func (a *application) dropIndicatorAlert(id int64) {
 	delete(a.indAlertSeries, id)
 	delete(a.indAlertPrev, id)
 	delete(a.indAlertSeen, id)
+	delete(a.alertBars, id)
 }
 
 // addAlert keeps al, watching, and says so.
 func (a *application) addAlert(al priceAlert) {
 	a.alertID++
 	al.ID, al.Active, al.TriggeredAt = a.alertID, true, 0
-	if al.onIndicators() && al.Symbol == a.symbol && (al.Interval == "" || al.Interval == a.interval) && len(a.bars) > 0 {
+	if al.onIndicators() && al.Drawing == 0 && al.Symbol == a.symbol && (al.Interval == "" || al.Interval == a.interval) && len(a.bars) > 0 {
 		a.seedOneIndicatorAlert(&al, a.bars)
 	}
 	a.changeAlerts(func(as []priceAlert) []priceAlert { return append(as, al) })
@@ -462,8 +474,9 @@ func (a *application) seedOneIndicatorAlert(al *priceAlert, bars []market.Bar) {
 	if a.indAlertSeen == nil {
 		a.indAlertSeen = map[int64]bool{}
 	}
-	if al.multi() {
+	if al.multi() || al.Drawing != 0 {
 		a.indAlertPrev[al.ID] = a.alertValue(al, 0, bars, false)
+		delete(a.alertBars, al.ID)
 		return
 	}
 	kind, ok := kindOf(al.IndKind)
@@ -481,7 +494,7 @@ func (a *application) seedOneIndicatorAlert(al *priceAlert, bars []market.Bar) {
 func (a *application) seedIndicatorAlerts(sym, iv string, bars []market.Bar) {
 	for i := range a.set.Alerts {
 		al := &a.set.Alerts[i]
-		if al.Active && al.onIndicators() && al.Symbol == sym && (al.Interval == "" || al.Interval == iv) {
+		if al.Active && al.onChart() && al.Symbol == sym && a.checkedOn(al, iv) {
 			a.seedOneIndicatorAlert(al, bars)
 		}
 	}
@@ -504,11 +517,11 @@ func (a *application) checkIndicatorAlerts(sym, iv string, bars []market.Bar, cl
 	saved := a.expireAlerts(now)
 	for i := range a.set.Alerts {
 		al := &a.set.Alerts[i]
-		if !al.Active || !al.onIndicators() || al.Symbol != sym || (al.Interval != "" && al.Interval != iv) {
+		if !al.Active || !al.onChart() || al.Symbol != sym || !a.checkedOn(al, iv) {
 			continue
 		}
 		triggered, extraMsg := false, ""
-		if al.multi() {
+		if al.multi() || al.Drawing != 0 {
 			met := al.Met
 			triggered, extraMsg = a.indicatorsHold(al, bars, closed, now, verifyClose)
 			saved = saved || al.Met != met
@@ -694,6 +707,8 @@ func (a *application) editAlert(al priceAlert) {
 		a.af.expiry = "keep"
 	}
 	switch {
+	case al.Drawing != 0:
+		a.af.target = lineTarget(al.Drawing)
 	case al.Cond == "liq":
 		a.af.target, a.af.price = "liq", strconv.FormatFloat(al.Price, 'f', -1, 64)
 	case al.IndKind == "":
@@ -792,7 +807,11 @@ func (a *application) alertsDialog(t *ui.Theme, k palette) {
 	dialogBase(&a.alertsOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(mygostyle.Background(mygostyle.RGBA(0, 0, 0, 0.45)))
 
-		panel.Style(mygostyle.Width(660), mygostyle.Height(func() float32 { return min(720, size.Get().Height-48) })).Style(mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.T("价格警报"))
+		width := float32(660)
+		if !lang.Chinese() { // the names and choices are longer
+			width = 740
+		}
+		panel.Style(mygostyle.Width(width), mygostyle.Height(func() float32 { return min(720, size.Get().Height-48) })).Style(mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(lang.T("价格警报"))
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
 			dialogHeader(t, k, "价格警报", "关闭警报", func() { a.alertsOpen = false; a.publishUI() })
 			type formMode struct {
@@ -814,13 +833,18 @@ func (a *application) alertsDialog(t *ui.Theme, k palette) {
 				count, active int
 				all           bool
 				symbol        string
+				troubles      string // of the alerts on lines
 			}
 			state := modelValue(a, func() listState {
 				var first *priceAlert
 				if len(a.set.Alerts) > 0 {
 					first = &a.set.Alerts[0]
 				}
-				return listState{first, len(a.set.Alerts), a.activeAlertCount(), a.set.AlertsEvery, f.symbol}
+				troubles := ""
+				for i := range a.set.Alerts {
+					troubles += a.lineTrouble(&a.set.Alerts[i]) + " "
+				}
+				return listState{first, len(a.set.Alerts), a.activeAlertCount(), a.set.AlertsEvery, f.symbol, troubles}
 			})
 			ui.DynamicOn(state.Get, func(listState) { a.alertList(t, k, f) })
 		})
@@ -850,7 +874,8 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 		f.editID = 0
 	}
 	targets := a.alertTargets(f.symbol)
-	if f.target == "" || !slices.ContainsFunc(targets, func(o option) bool { return o.key == f.target }) {
+	line := f.line()
+	if line == 0 && !slices.ContainsFunc(targets, func(o option) bool { return o.key == f.target }) {
 		f.target = "price"
 	}
 	isCond := strings.HasPrefix(f.target, "cond:") || strings.HasPrefix(f.target, "call:")
@@ -871,11 +896,14 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 				ui.Text(a.after(f.symbol)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
 			}).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1))
 			ui.Box().Style(mygostyle.Grow(1))
-			if editingOK {
+			if editingOK || line != 0 {
 				formLabel(t, "监控")
 				what := cmp.Or(editing.IndLabel, lang.T("最新价"))
-				if liq {
+				switch {
+				case liq:
 					what = lang.T("大额爆仓")
+				case line != 0:
+					what = a.lineText(f.symbol, line, 0)
 				}
 				ui.Text(what).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Width(210))
 			} else if len(targets) > 1 {
@@ -898,7 +926,7 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 				}
 				ui.Text(text).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0))
 				ui.Box().Style(mygostyle.Grow(1))
-			case len(f.ands) > 0: // five to choose from, too wide for segments in English
+			case len(f.ands) > 0 && line == 0: // five to choose from, too wide for segments in English
 				a.dropdown("alert-cond", slices.Concat(alertConds[:3], alertStates), f.cond, func(v string) { f.cond = v }).
 					Style(mygostyle.Width(210), mygostyle.MinWidth(0), mygostyle.Shrink(1)).Label(lang.T("条件"))
 				ui.Box().Style(mygostyle.Grow(1))
@@ -921,7 +949,10 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 			})
 		})
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
-			if !isCond {
+			if line != 0 {
+				formLabel(t, "价格")
+				a.lineLevelText(t, k, cmp.Or(editing, priceAlert{Symbol: f.symbol, Interval: a.interval, Drawing: line}))
+			} else if !isCond {
 				lbl := "价格"
 				switch {
 				case threshold:
@@ -958,7 +989,7 @@ func (a *application) alertFormView(t *ui.Theme, k palette, f *alertForm) {
 				msg := ui.TextArea(noteValue).OnChange(func() { f.note = noteValue.Peek() }).
 					Placeholder(lang.T("留空则用默认的警报文字")).Key("alert-note").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(56), mygostyle.FontSize(13), mygostyle.Background(k.field)).
 					Label(lang.T("消息"))
-				if isCond && f.focus {
+				if (isCond || line != 0) && f.focus {
 					msg.Focus()
 					f.focus = false
 				}
@@ -1011,6 +1042,16 @@ func (a *application) submitAlert() {
 	f := &a.af
 	if f.editID != 0 {
 		a.saveEditedAlert()
+		return
+	}
+	if line := f.line(); line != 0 {
+		al := priceAlert{Symbol: f.symbol, Interval: a.interval, Cond: f.cond, Drawing: line}
+		if !a.fillAnds(&al) || !f.fill(&al, time.Now()) {
+			return
+		}
+		f.err = ""
+		a.addAlert(al)
+		f.note = ""
 		return
 	}
 	if f.target == "liq" {
@@ -1078,7 +1119,9 @@ func (a *application) saveEditedAlert() {
 		f.editID = 0
 		return
 	}
-	if al.Cond != "cond" && al.Cond != "call" {
+	if al.Drawing != 0 {
+		al.Cond = f.cond
+	} else if al.Cond != "cond" && al.Cond != "call" {
 		p, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(f.price), ",", ""), 64)
 		switch {
 		case al.IndKind == "" && (err != nil || p <= 0 || math.IsInf(p, 0)):
@@ -1217,6 +1260,10 @@ func (a *application) alertRow(t *ui.Theme, k palette, al priceAlert) {
 			text, col = lang.T("已过期"), t.TextMuted
 		case !al.Active:
 			text, col = lang.T("已暂停"), t.TextMuted
+		default:
+			if why := a.lineTrouble(&al); why != "" {
+				text, col = why, t.TextMuted
+			}
 		}
 		pill(text, col, 20)
 		ui.Button(lang.T("编辑")).Key("alert-edit-" + id).Label(lang.T("编辑这个警报")).OnClick(func() {
@@ -1368,7 +1415,7 @@ func (a *application) alertLines(al priceAlert) (out []float64) {
 		return nil
 	}
 	for _, p := range al.parts() {
-		if p.IndKind == "" && p.Cond != "liq" {
+		if p.IndKind == "" && p.Cond != "liq" && p.Drawing == 0 {
 			out = append(out, p.Price)
 		}
 	}
@@ -1376,7 +1423,7 @@ func (a *application) alertLines(al priceAlert) (out []float64) {
 }
 
 // alertsAt are the alerts whose line is at x, y on the chart, or whose
-// label on the price axis is.
+// label on the price axis is, and those on the drawing right-clicked.
 func (a *application) alertsAt(x, y float32) (out []priceAlert) {
 	if !a.mapReady() || y < 0 || y >= a.plotH {
 		return nil
@@ -1387,7 +1434,8 @@ func (a *application) alertsAt(x, y float32) (out []priceAlert) {
 	}
 	m := a.mapper()
 	for _, al := range a.set.Alerts {
-		if slices.ContainsFunc(a.alertLines(al), func(price float64) bool { return max(m.y(price)-y, y-m.y(price)) <= slack }) {
+		if al.Active && al.Symbol == a.symbol && al.Drawing != 0 && al.Drawing == a.menuDrawing ||
+			slices.ContainsFunc(a.alertLines(al), func(price float64) bool { return max(m.y(price)-y, y-m.y(price)) <= slack }) {
 			out = append(out, al)
 		}
 	}

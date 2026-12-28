@@ -125,10 +125,10 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 ### 4. 17 种画线工具、锚定 VWAP、测量尺与对象树
 - **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤与三点的趋势扩展（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。主图和指标副图（RSI、MACD 等）都能画，副图里的画线按该指标的数值定位。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
-- **测量尺与对象树**：左栏尺子图标或光标模式下 <kbd>Shift</kbd>+点击/拖拽即刻测量涨跌幅、K 线数、时长与累计成交量；左栏集成「保持绘图模式」「锁定全部画线」与**对象树**（<kbd>Alt+O</kbd> 或右键打开，在一个弹窗里集中控制当前图表的指标、画线顺序/显隐/锁定与警报）。
+- **测量尺与对象树**：左栏尺子图标或光标模式下 <kbd>Shift</kbd>+点击/拖拽即刻测量涨跌幅、K 线数、时长与累计成交量；左栏集成「保持绘图模式」「锁定全部画线」与**对象树**（<kbd>Alt+O</kbd> 或右键打开，在一个弹窗里集中控制当前图表的指标、画线顺序/显隐/锁定与警报）。主图指标和 K 线谁盖住谁也在这里调，或右键指标图例里的「视觉顺序」。
 
 ### 5. 后台桌面价格警报与 41 种多图布局
-- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签（在线或价签上右键可编辑、删除），即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。
+- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签（在线或价签上右键可编辑、删除），即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。右键趋势线或射线、或点画线工具栏上的闹钟，可以给这条线设警报：价位随斜线逐根 K 线更新，要这个品种有图开着、线画到最新 K 线才会检查。
 - **41 种多图布局**：支持 2 到 8 图自由网格、拖拽分屏、单图最大化、十字线/时间/品种/周期同步，以及多套命名布局一键保存与覆盖，同品种同周期多窗共享数据不重复请求。
 - **多窗口与多显示器**：右键图表选「在新窗口打开这个图表」，或右键标签选「移到新窗口」，就能拖到另一个显示器；自选列表和技术扫描器也能单独开窗。窗口可以和主窗口联动品种，也能放回主窗口成为标签；重启后窗口和位置都会恢复。下单只在主窗口。
 
@@ -174,7 +174,7 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.20.9） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.20.10） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，看图免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
@@ -206,11 +206,11 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.9`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.10`）：
 
-- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.9-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.9-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.9-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
-- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.9-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.9-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
+- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.10-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.10-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.10-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.10-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.10-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
 - **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语，没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### MetaTrader 5
@@ -374,6 +374,8 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 
 个人开源项目未购置商业代码签名证书。macOS 请先把 `OpenBar.app` 拖入「应用程序」，再到「系统设置 › 隐私与安全性」点击「仍要打开」，或执行 `xattr -dr com.apple.quarantine /Applications/OpenBar.app`；Windows 点击「更多信息」再点「仍要运行」即可。
 
+如果 Windows Defender 把 `OpenBar.exe` 报成 `Wacatac.B!ml` 之类的木马：结尾的 `!ml` 表示这是机器学习模型的判断，没有签名的新程序容易被误判。先别急着放行，核对一下文件：在 PowerShell 里运行 `Get-FileHash OpenBar.exe`，结果应与 [Releases](https://github.com/margbug01/OpenBar/releases) 页面上该版本 `OpenBar.exe` 旁的 SHA-256 一致。不一致就不要运行，删掉后到 Releases 重新下载；一致但仍被拦截，请开 issue 告诉我们版本号和病毒库版本。
+
 </details>
 
 <details>
@@ -417,9 +419,9 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.9 --file-version 0.20.9 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.10 --file-version 0.20.10 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.9 --file-version 0.20.9 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.10 --file-version 0.20.10 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
@@ -435,8 +437,8 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 在仓库根目录预检并发布，使用本次合入的上游版本作为基线。
 
 ```sh
-./tools/release.sh --base-ref v0.20.9 --dry-run
-./tools/release.sh --base-ref v0.20.9 --watch
+./tools/release.sh --base-ref v0.20.10 --dry-run
+./tools/release.sh --base-ref v0.20.10 --watch
 ```
 
 GitHub Actions 使用仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名构建。开发分支可用 `--build-only` 在本地生成测试包。

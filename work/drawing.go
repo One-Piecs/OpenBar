@@ -240,6 +240,13 @@ func (m mapper) timeAt(f float64) int64 {
 	return a + int64(math.Round((f-float64(i))*float64(b-a)))
 }
 
+// lineAt is the price the line through from and to, not one above the
+// other, is drawn at on the bar at time t: straight on the axis.
+func (m mapper) lineAt(from, to point, t int64) float64 {
+	i, start := m.idx(from.T), m.ax.t(from.P)
+	return m.ax.price(start + (m.ax.t(to.P)-start)*(m.idx(t)-i)/(m.idx(to.T)-i))
+}
+
 func (m mapper) x(t int64) float32   { return m.v.xf(float32(m.idx(t)), m.w, len(m.bars)) }
 func (m mapper) y(p float64) float32 { return m.sc.y(p, m.ax) }
 func (m mapper) xy(pt point) (float32, float32) {

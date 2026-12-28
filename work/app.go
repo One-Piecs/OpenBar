@@ -373,6 +373,7 @@ type application struct {
 	alertPrev       map[string]float64
 	indAlertPrev    map[int64]float64
 	indAlertSeen    map[int64]bool
+	alertBars       map[int64]alertBar
 	evaluatedAlerts []priceAlert
 	indAlertSeries  map[int64][]*series
 	alertID         int64
@@ -472,7 +473,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		quotes:         map[string]market.Ticker{},
 		ptTimes:        map[string]*string{},
 		feeds:          map[string]*sharedFeed{},
-		nextID:         maxDrawingID(set.Drawings),
+		nextID:         maxDrawingID(set.Drawings, set.Alerts),
 		alertID:        maxAlertID(set.Alerts),
 		noteID:         maxNoteID(set.Notes),
 		alertPrev:      map[string]float64{},
@@ -480,6 +481,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		liqNow:         time.Now,
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
+		alertBars:      map[int64]alertBar{},
 		indAlertSeries: map[int64][]*series{},
 		webhookHTTP:    &http.Client{Timeout: 15 * time.Second},
 		scripts:        newScriptFetcher(),
@@ -600,7 +602,10 @@ func (a *application) close() {
 	}
 }
 
-func maxDrawingID(all map[string][]drawing) (id int64) {
+func maxDrawingID(all map[string][]drawing, alerts []priceAlert) (id int64) {
+	for _, al := range alerts {
+		id = max(id, al.Drawing)
+	}
 	for _, ds := range all {
 		for _, d := range ds {
 			id = max(id, d.ID)
@@ -1178,15 +1183,12 @@ func holdPrices(sc *prices, shown prices) bool {
 var olderPause = 5 * time.Second
 
 // loadOlder fetches the page before the first bar once the view nears it, or
-// while the backtest's range needs it; not in a replay, whose cut counts from
-// the first bar.
+// while the backtest's range needs it.
 func (a *application) loadOlder() {
-	if !a.replay.active {
-		a.loadOlderCompares()
-	}
+	a.loadOlderCompares()
 	bars, _ := a.displayBars()
 	n := len(bars)
-	if n == 0 || a.replay.active || a.loading || a.older || a.atStart || a.plotW <= 0 || time.Since(a.olderFailed) < olderPause {
+	if n == 0 || a.loading || a.older || a.atStart || a.plotW <= 0 || time.Since(a.olderFailed) < olderPause {
 		return
 	}
 	v := a.view
@@ -1223,8 +1225,9 @@ func (a *application) loadOlder() {
 					a.olderCame(nil, context.Canceled)
 					return
 				}
-				if len(a.bars) == 0 || a.bars[0].T != end+1 {
+				if live := a.live(); len(live) == 0 || live[0].T != end+1 {
 					a.older = false
+					a.restoreReplay()
 					a.historyChanged()
 					return
 				}
@@ -1234,15 +1237,14 @@ func (a *application) loadOlder() {
 	})
 }
 
-// olderCame puts the page before the first bar in front of it.
+// olderCame puts the page before the first bar in front of it, a replay's cut
+// moving along.
 func (a *application) olderCame(got []market.Bar, err error) {
 	a.older = false
 	if err == nil || len(got) > 0 {
 		defer a.historyChanged()
 	}
-	if a.replay.active { // asked before the cut: asked again after the replay
-		return
-	}
+	defer a.restoreReplay() // one that waited for the page
 	if err != nil {
 		a.olderFailed = time.Now()
 		a.olderFails++
@@ -1254,8 +1256,8 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFails = 0
 	}
 	a.atStart = err == nil && len(got) < fullPageBars
-	if len(a.bars) > 0 {
-		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
+	if live := a.live(); len(live) > 0 {
+		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= live[0].T })]
 	}
 	if len(got) == 0 {
 		return
@@ -1273,12 +1275,18 @@ func (a *application) olderCame(got []market.Bar, err error) {
 			pinRenko = false
 		}
 	}
-	a.bars = append(got, a.bars...)
+	if r := &a.replay; r.active {
+		r.full = slices.Concat(got, r.full)
+		r.cut += len(got)
+	}
+	if !a.replay.active || len(a.bars) > 0 { // a replay not reached back to yet shows none
+		a.bars = slices.Concat(got, a.bars)
+	}
 	if (a.interval == "1h" || a.interval == "1d") && a.waveData != nil {
 		a.invalidateWaveInputs(a.symbol, a.interval)
 	}
 	if a.share != nil {
-		a.feedPage = &feedPage{bars: a.bars}
+		a.feedPage = &feedPage{bars: a.live()}
 	}
 	if pinRenko {
 		if after, _ := a.displayBars(); len(after) > 0 {

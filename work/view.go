@@ -799,6 +799,10 @@ func (a *application) chart(t *ui.Theme, k palette) {
 	var timer barCountdown
 	var hx, hy float32
 	var over, dot bool
+	// The bar read out is an index into the bars: other bars under a still pointer move it.
+	ui.Watch(cl.dataRevision.Get, func(_, _ uint64) {
+		a.on(cl, func() { cl.hoveredBar.Set(a.legendBar(hx, hy, over)) })
+	})
 	nearAxis := ui.NewSignal(false)
 	nearZoom := ui.NewSignal(false)
 	var movePlus func(float32, float32, bool)
@@ -1262,6 +1266,9 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 	st := &a.set.Chart
 	if d := a.drawingByID(a.menuDrawing); d != nil {
 		a.stackMenu(m, d.ID)
+		if id := d.ID; alertable(d) {
+			m.Item(lang.T("给这条线添加警报…")).ID("line-alert").OnClick(func() { a.openLineAlert(id) })
+		}
 		m.Separator()
 	}
 	if !a.replay.active && a.marketSourceTooltip() != "" && a.copyText != nil {

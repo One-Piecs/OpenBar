@@ -169,7 +169,7 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 	a.tabs = []*tab{{tabSettings: a.set.Tabs[0], cells: a.cells}}
 	a.active, a.maxed, a.sel, a.creating, a.paper = a.set.Active, -1, 0, nil, paperForm{}
 	a.cell = a.activeCell()
-	a.nextID, a.alertID, a.noteID = maxDrawingID(a.set.Drawings), maxAlertID(a.set.Alerts), maxNoteID(a.set.Notes)
+	a.nextID, a.alertID, a.noteID = maxDrawingID(a.set.Drawings, a.set.Alerts), maxAlertID(a.set.Alerts), maxNoteID(a.set.Notes)
 	if dir != "" {
 		files, _ := readScripts(dir, nil)
 		a.takeScripts(files, true) // on the charts where the settings have them, and fixed there

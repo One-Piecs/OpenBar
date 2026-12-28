@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ import (
 // newest, as the protocol's negotiation has it.
 var mcpVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
-// An mcpTool is a tool an assistant calls: its name, what it does, the JSON
+// An mcpTool is a capability shared by MCP and HTTP: its name, what it does, the JSON
 // Schema of its arguments, and what answers it, off the main thread (its
 // work on the app's state goes through a.callMain). What it returns is
 // sent as JSON; an error is the tool's, told the assistant as such.
@@ -128,7 +129,7 @@ func mcpToolNames() string {
 
 // mcpArgs reads a tool's arguments into dst, none being none.
 func mcpArgs(raw json.RawMessage, dst any) error {
-	if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "null" {
+	if args := bytes.TrimSpace(raw); len(args) == 0 || bytes.Equal(args, []byte("null")) {
 		return nil
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
@@ -176,7 +177,7 @@ func (a *application) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, status, err.Error())
 		return
 	}
-	ctx := context.WithValue(r.Context(), mcpAuth{}, r.Header.Get("Authorization"))
+	ctx := withAPIAuth(r)
 	body = bytes.TrimSpace(body)
 	if len(body) > 0 && body[0] == '[' {
 		var batch []json.RawMessage
@@ -235,19 +236,18 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "openbar", "title": "OpenBar", "version": cmp.Or(mygo.App.Version(), "dev")},
-			"instructions": "OpenBar is a desktop charting app. Its tools read the active chart (state, loaded bars, footprint); history_bars fetches market history independently of the chart and replay. " +
+			"instructions": "OpenBar is a desktop charting app. Chart tools use the main window's current tab. chart_list lists its charts with 1-based IDs and indicator instances; chart_update switches its active chart's symbol or interval. " +
+				"chart_state, chart_bars and footprint read the active chart; chart_snapshot returns its PNG image and chart_export its loaded bars as CSV. history_bars fetches market history independently of the chart and replay. " +
 				"Other tools read a Binance or Gate perpetual's derivatives (open interest, funding, basis, liquidations, estimated liquidation levels) and Deribit options' gamma exposure. " +
-				"drawing_tools discovers all current UI drawing tools and styles; call it before drawing_create to add a drawing, and drawing_list to read the active chart's drawings. " +
-				"pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it.",
+				"drawing_tools discovers all current UI drawing tools, anchors and styles; call it before drawing_create. drawing_list and the drawing operation tools read and edit persisted drawings. " +
+				"alert_create creates price alerts; notes_list and notes_create read and add chart notes. pine_read and pine_write read, check and save the user's Pine scripts; read a script before changing it. " +
+				"Both need the OpenBar API key as Authorization: Bearer <key>, over MCP and HTTP alike. Saving also requires the user's AI script permission. check_only compiles without saving. " +
+				"GET /api/tools exposes this same catalog, and POST /api/tools/{name} calls any tool with its raw arguments and returns the same service result. GET/POST /api/pine are Pine aliases.",
 		}
 	case "ping":
 		rep.Result = map[string]any{}
 	case "tools/list":
-		tools := make([]map[string]any, len(mcpTools))
-		for i, t := range mcpTools {
-			tools[i] = map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.Schema}
-		}
-		rep.Result = map[string]any{"tools": tools}
+		rep.Result = map[string]any{"tools": apiTools()}
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -256,11 +256,11 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 		if err := mcpArgs(m.Params, &p); err != nil {
 			return fail(-32602, err.Error())
 		}
-		i := slices.IndexFunc(mcpTools, func(t mcpTool) bool { return t.Name == p.Name })
-		if i < 0 {
+		tool := agentTool(p.Name)
+		if tool == nil {
 			return fail(-32602, "unknown tool: "+p.Name)
 		}
-		out, err := mcpTools[i].Call(ctx, a, p.Arguments)
+		out, err := tool.call(ctx, a, p.Arguments)
 		callErr := err
 		if err != nil {
 			if history, ok := out.(apiHistoryResult); !ok || history.Error == nil {
@@ -273,6 +273,9 @@ func (a *application) mcpMessage(ctx context.Context, raw json.RawMessage) *rpcR
 			return fail(-32603, err.Error())
 		}
 		content := []map[string]any{{"type": "text", "text": string(text)}}
+		if snapshot, ok := out.(apiChartSnapshot); ok {
+			content = append(content, map[string]any{"type": "image", "mimeType": snapshot.MimeType, "data": base64.StdEncoding.EncodeToString(snapshot.Data)})
+		}
 		res := map[string]any{"content": content, "isError": callErr != nil}
 		if bytes.HasPrefix(text, []byte("{")) {
 			res["structuredContent"] = json.RawMessage(text)

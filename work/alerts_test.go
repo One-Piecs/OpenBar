@@ -309,3 +309,25 @@ func TestAlertLineMenu(t *testing.T) {
 		t.Fatalf("still there: %+v", a.set.Alerts)
 	}
 }
+
+// The form's widest row stays inside the dialog in every language.
+func TestAlertFormFits(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for _, tag := range []string{"zh-CN", "en", "es"} {
+		lang.Set(tag)
+		a := testApp()
+		tt := newTester(a, true)
+		a.openAlerts(a.bars[len(a.bars)-1].C)
+		tt.Frame()
+		tt.Frame()
+		dialog, ok := tt.AccessNamed(lang.T("价格警报"))
+		every, ok2 := tt.AccessNamed(lang.T("每次"))
+		if !ok || !ok2 {
+			t.Fatalf("%s: no dialog %v or choice %v", tag, ok, ok2)
+		}
+		if got, edge := every.UnclippedBounds.X+every.UnclippedBounds.W, dialog.Bounds.X+dialog.Bounds.W-20; got > edge {
+			t.Errorf("%s: 每次 ends at %.0f, past %.0f", tag, got, edge)
+		}
+		shot(t, tt, "alert-form-"+tag)
+	}
+}
