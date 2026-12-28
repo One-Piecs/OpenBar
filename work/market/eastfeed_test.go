@@ -175,7 +175,9 @@ func newFakeEast(t *testing.T) (*fakeEast, Eastmoney) {
 		"1.600795/102": {"2026-10-23,5.00,5.20,5.30,4.90,1000,0", "2026-10-29,5.20,5.38,5.40,5.15,600,0"},
 	}}
 	srv := httptest.NewServer(f)
+	eastGates.Delete(srv.URL)
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { eastGates.Delete(srv.URL) })
 	return f, Eastmoney{HTTP: srv.Client(), Base: srv.URL, His: srv.URL, Push: srv.URL, Every: 10 * time.Millisecond}
 }
 
