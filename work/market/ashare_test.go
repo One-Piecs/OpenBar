@@ -57,6 +57,7 @@ func TestAShareStrictKlinesEmptyAndError(t *testing.T) {
 						}
 					}))
 					defer east.Close()
+					eastGates.Delete(east.URL)       // a previous test server may have used this port
 					defer eastGates.Delete(east.URL) // a later server may get this port, and would be left to rest
 					tc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						tcCalls.Add(1)
