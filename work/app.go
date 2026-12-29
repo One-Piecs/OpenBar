@@ -339,6 +339,8 @@ type application struct {
 	hubOAuthURL       string
 	hubOAuthErr       string
 	hubOAuthCancel    context.CancelFunc
+	openHubAuth       func(string) error
+	closeHubAuth      func()
 	// The settings dialog's 下单确认 switches are inverted from the stored
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool

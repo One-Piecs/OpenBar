@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 0.20.13.202612291731 (基于上游 v0.20.13)
+
+### 修复
+
+- 修复 iOS 无法使用 Longbridge 内嵌 OAuth 行情的问题：启动时向 Go 提供 iOS 沙盒的 HOME 和 TMPDIR，使设置、OAuth 凭据和缓存使用可写目录；iOS 的 Longbridge 授权页改为应用内打开，避免切到 Safari 后应用挂起导致本机回调失败。
+
 ## 0.20.13.202612291636 (基于上游 v0.20.13)
 
 ### 上游 v0.20.13

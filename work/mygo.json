@@ -19,6 +19,13 @@
     "com.googleusercontent.apps.110909047992-s4qmsikmdclnskbg02t5crvlt7svimp6",
     "com.googleusercontent.apps.110909047992-nmavvqcpbti4noip2d4odrulkt16t944"
   ],
+  "ios": {
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  },
   "linux": {
     "comment": "Native desktop charting app, a TradingView alternative",
     "categories": [

@@ -285,6 +285,9 @@ func (a *application) cancelHubOAuth() {
 	}
 	a.hubOAuthLoggingIn = false
 	a.hubOAuthURL = ""
+	if a.closeHubAuth != nil {
+		a.closeHubAuth()
+	}
 }
 
 func (a *application) startHubOAuth() {
@@ -308,8 +311,12 @@ func (a *application) startHubOAuth() {
 				}
 				a.hubOAuthURL = authURL
 			})
-			if a.openExternal != nil {
-				_ = a.openExternal(authURL)
+			open := a.openExternal
+			if a.openHubAuth != nil {
+				open = a.openHubAuth
+			}
+			if open != nil {
+				_ = open(authURL)
 			}
 		})
 		a.post(func() {
@@ -320,6 +327,9 @@ func (a *application) startHubOAuth() {
 			a.hubOAuthCancel = nil
 			a.hubOAuthLoggingIn = false
 			a.hubOAuthURL = ""
+			if a.closeHubAuth != nil {
+				a.closeHubAuth()
+			}
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
 					a.hubOAuthErr = err.Error()

@@ -189,6 +189,7 @@ func main() {
 			Content:              ui.View(a.render),
 		})
 		a.mainWindow().os = win
+		a.openHubAuth, a.closeHubAuth = hubAuthWindow(win)
 		win.OnFocus(func() { a.activate(a.mainWindow()) })
 		win.OnClosed(func() { // the others go with it, and come back with it
 			a.quitting = true
