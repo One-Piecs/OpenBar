@@ -1099,6 +1099,13 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 			for _, v := range alerts {
 				dash(p, plot.X, mid(y(v)), plot.X+plot.W, mid(y(v)), px, k.amber, "")
 			}
+			a.drawDrawings(p, plot, dm, k)
+			a.drawLineBells(p, plot, dm, k)
+			if !retained {
+				a.drawDrawingInteraction(p, plot, dm, k, hx, hy, over)
+			}
+			a.drawPaper(p, plot, bars, v, from, to, y, k, size, px, mid)
+			a.drawRealTrading(p, plot, y, k)
 		})
 
 		drawTags(p, plot.X+plot.W, tags, size+0.5) // under the last price's label
