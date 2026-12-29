@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 0.20.13.202612291848 (基于上游 v0.20.13)
+
+### 修复
+
+- 修复 iOS Longbridge OAuth 授权成功后仍提示登录失败：清理 iOS 宿主进程中缺少 `=` 的原始环境变量条目，避免 Longbridge SDK 读取配置时报 `items in environ must have format key=value`。
+
 ## 0.20.13.202612291833 (基于上游 v0.20.13)
 
 ### 修复

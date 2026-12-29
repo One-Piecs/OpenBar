@@ -41,6 +41,7 @@ import (
 // os.UserConfigDir, the Longbridge OAuth token path and the SQLite cache
 // without a directory.
 func prepareMobilePaths() {
+	sanitizeGoEnviron()
 	if home, ok := homeFromTempDir(); ok {
 		_ = os.Setenv("HOME", home)
 		return
