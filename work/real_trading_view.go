@@ -394,7 +394,7 @@ func (a *application) buildRealTradingBar(t *ui.Theme, k palette, size ui.Size) 
 	compact := width < 900
 	col := ui.Column().Key("real-trading-bar").Style(mygostyle.Position(mygostyle.Absolute))
 	if a.phone {
-		col.Style(mygostyle.Left(4), mygostyle.Right(4), mygostyle.Bottom(timeH+8))
+		col.Style(a.alongFoot(), mygostyle.Bottom(timeH+8))
 	} else {
 		col.Style(mygostyle.Left(modelValue(a, func() float32 { x, _ := a.realBarAt(size); return x })), mygostyle.Top(modelValue(a, func() float32 { _, y := a.realBarAt(size); return y })), mygostyle.Width(width))
 	}

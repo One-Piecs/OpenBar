@@ -41,7 +41,8 @@ type chartWindow struct {
 	// link has the window follow the main one's market, and it this one's.
 	link bool
 	// away keeps set.Layout, set.Sync and the splits, which are the
-	// embedded window's, while another is.
+	// embedded window's, while another is; and the name and the watchlist of
+	// the tab the window was, for when it is one again.
 	away tabSettings
 }
 
@@ -190,14 +191,14 @@ func (a *application) newWindowKey() string {
 func windowFrom(ws windowSettings, cells []*cell) *chartWindow {
 	return &chartWindow{key: ws.Key, link: ws.Link, cells: cells, maxed: -1,
 		active: min(max(ws.Active, 0), len(cells)-1),
-		away:   tabSettings{Layout: ws.Layout, Sync: ws.Sync, Splits: ws.Splits}}
+		away:   tabSettings{Layout: ws.Layout, Sync: ws.Sync, Splits: ws.Splits, Name: ws.Name, Deck: ws.Deck}}
 }
 
 // savedWindow is what the settings keep of w.
 func (a *application) savedWindow(w *chartWindow) (ws windowSettings) {
 	a.in(w, func() {
 		ws = windowSettings{Key: w.key, Link: w.link, tabSettings: tabSettings{Layout: a.set.Layout,
-			Active: a.active, Sync: a.set.Sync, Splits: slices.Clone(a.set.Splits[a.layoutID()])}}
+			Active: a.active, Sync: a.set.Sync, Splits: slices.Clone(a.set.Splits[a.layoutID()]), Name: w.away.Name, Deck: w.away.Deck}}
 		for _, c := range a.cells {
 			ws.Charts = append(ws.Charts, c.saved())
 		}

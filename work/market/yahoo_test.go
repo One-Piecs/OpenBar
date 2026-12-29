@@ -992,3 +992,23 @@ func TestParseChartLeavesOutStrayUntradedDays(t *testing.T) {
 		}
 	}
 }
+
+// An after-hours' quote is over from 20:00 in New York, 17:00 on a half day,
+// till the next one; a pre-market's never is.
+func TestExtQuoteOver(t *testing.T) {
+	for at, want := range map[string]bool{
+		"2026-12-28 16:30": false, "2026-12-28 19:59": false, "2026-12-28 20:00": true, "2026-12-29 02:28": true,
+		"2026-12-24 13:30": false, "2026-12-24 17:00": true, "2026-12-26 18:00": true,
+	} {
+		now, err := time.ParseInLocation("2006-01-02 15:04", at, newYork)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (ExtQuote{Session: SessionPost}).Over(now); got != want {
+			t.Errorf("%s: over %v, want %v", at, got, want)
+		}
+		if (ExtQuote{Session: SessionPre}).Over(now) {
+			t.Errorf("%s: a pre-market is over", at)
+		}
+	}
+}

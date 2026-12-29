@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 // The drawing tools, after TradingView's: a column of tools on the left of
@@ -78,11 +79,32 @@ const (
 // drawTextSizes are the sizes a text can take.
 var drawTextSizes = []option{{"12", "12"}, {"14", "14"}, {"16", "16"}, {"20", "20"}, {"24", "24"}, {"32", "32"}}
 
+type scheduleKey struct {
+	sym, iv         string
+	eth, rth, renko bool
+}
+
+// schedule is the active chart's trading-session bar schedule, cached on the
+// cell until the symbol, bar size, session hours, or chart type changes.
+func (a *application) schedule() market.Schedule {
+	renko := a.set.Chart.Type == "renko"
+	key := scheduleKey{a.symbol, a.interval, a.eth(), a.rth(), renko}
+	if key == a.schedKey {
+		return a.schedCache
+	}
+	var sc market.Schedule
+	if !renko {
+		sc = market.ScheduleFor(a.symbol, intradayOf(a.interval), key.eth, key.rth)
+	}
+	a.schedKey, a.schedCache = key, sc
+	return sc
+}
+
 // mapper lays anchors out as the last frame did.
 func (a *application) mapper() mapper {
 	bars, _, _ := a.chartDisplayBars()
-	v := a.chartDisplayView(len(bars),a.plotW)
-	return mapper{v: v, w: a.plotW, h: a.plotH, bars: bars, iv: a.intervalMs(), sc: a.shown, ax: a.axis}
+	v := a.chartDisplayView(len(bars), a.plotW)
+	return mapper{v: v, w: a.plotW, h: a.plotH, bars: bars, iv: a.intervalMs(), sched: a.schedule(), sc: a.shown, ax: a.axis}
 }
 
 // mapReady reports whether a frame has laid the chart out to draw on.

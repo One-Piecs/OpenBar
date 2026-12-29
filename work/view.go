@@ -208,15 +208,21 @@ func (a *application) desktopShell(sk skin, chart func(), watchCol *ui.Signal[fl
 		symbol, interval string
 	}
 	shown := modelValue(a, func() marketSelection { cl := a.activeCell(); return marketSelection{cl, cl.symbol, cl.interval} })
-	tabCount := modelValue(a, func() int { return len(a.tabs) })
+	tabs := modelValue(a, func() string {
+		var all strings.Builder
+		for i, tb := range a.tabs {
+			all.WriteString(tb.named() + "\x00" + a.tabSymbol(i) + "\x00")
+		}
+		return all.String()
+	})
 	region(func(t *ui.Theme, k palette) {
 		type strip struct {
-			count, tab int
-			market     string
-			bar        ui.TitleBar
+			tabs string // their names and markets
+			tab  int
+			bar  ui.TitleBar
 		}
 		ui.DynamicOn(func() strip {
-			return strip{tabCount.Get(), layoutState.Get().tab, shown.Get().symbol, c.TitleBar().Get()}
+			return strip{tabs.Get(), layoutState.Get().tab, c.TitleBar().Get()}
 		}, func(state strip) { a.tabBar(t, k, state.bar) })
 	})
 	region(func(t *ui.Theme, k palette) {
@@ -681,6 +687,8 @@ func (a *application) feedTip(sym string) string {
 	m := a.feedMeta(sym)
 	src, mins := lang.T(m.Source), int(m.Delay.Minutes())
 	switch {
+	case market.IsHistory(sym):
+		return lang.T("来自本机 history 文件夹里的分钟线，不是实时行情")
 	case m.Delay > 0 && market.TwelveServes(sym):
 		return lang.F("行情来自 %s，延迟 %d 分钟：%s的免费行情都晚到，价格是交易所的真实成交。在「设置 › 数据源」填上 Twelve Data API Key 可以换成实时行情", src, mins, lateWhat(sym))
 	case m.Delay > 0:
@@ -701,6 +709,10 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Col
 	switch {
 	case a.err != "" && len(a.bars) == 0:
 		text, col = lang.T("加载失败"), k.down
+	case a.err != "" && len(a.bars) == 0:
+		text, col = lang.T("加载失败"), k.down
+	case a.stream == live && market.IsHistory(a.symbol):
+		text, col = lang.T("本地历史"), k.amber
 	case a.marketSourceDegraded():
 		text, col = lang.T("备用行情"), k.amber
 	case a.share != nil && (a.share.integrity.uncertain() || a.share.recoveryAnchor.Load() > 0):
@@ -727,7 +739,17 @@ func (a *application) streamState(t *ui.Theme, k palette) (string, mygostyle.Col
 func (a *application) chartArea(t *ui.Theme, k palette) {
 	w := a.chartWindow
 	// Time runs left to right in every language, the prices on its right.
-	area := ui.Box().Key("chart-area").Direction(ui.LeftToRight).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
+	area := ui.Box().Key("chart-area").Direction(ui.LeftToRight).Style(mygostyle.Grow(1), mygostyle.MinHeight(0))
+	if a.phone {
+		c, side := ui.Current(), modelValue(a, func() islandSide { return a.island })
+		area.Style(mygostyle.Dynamic(func() mygostyle.Attr {
+			side.Get()
+			a.edges = a.chartEdges(c)
+			return mygostyle.Margin(0, -a.edges.right, 0, -a.edges.left)
+		}))
+	} else {
+		area.Style(mygostyle.Width(mygostyle.Fill))
+	}
 	ui.Watch(area.Size().Get, func(_, _ ui.Size) { w.area = area.Bounds() })
 	// The pointer is over the charts only with nothing on top of them: a
 	// dialog's backdrop takes the hover, though the pointer is inside them.
@@ -781,18 +803,14 @@ func (a *application) cellBox(t *ui.Theme, k palette, i int, box ui.Element) {
 						a.compareAutoPct = false
 					}
 				}
-				if h := a.home(); h != a.homeShown { // more or less room on the right: resting there, follow it
-					if a.view.offset == a.homeShown {
-						a.view.offset = h
-					}
-					a.homeShown = h
-				}
+				a.followHome()
 				if cl.legendRevision != nil && (now.Logo != old.Logo || now.Title != old.Title || now.Values != old.Values || now.VolumeValue != old.VolumeValue || now.Change != old.Change || now.IndTitles != old.IndTitles || now.IndInputs != old.IndInputs || now.IndLegendValues != old.IndLegendValues) {
 					cl.legendRevision.Set(cl.legendRevision.Peek() + 1)
 				}
 				cl.repaintData()
 			})
 		})
+		a.followHome() // changed while the chart's tab was not shown
 		a.seekPending()
 
 		box.Style(mygostyle.Overflow(mygostyle.Clip)).Children(func() {
@@ -1126,7 +1144,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 		a.mountChanChartControls(k, cl, box.Size().Get)
 	})
 	ui.Show(modelValue(a, func() bool { return cl.older }), func() {
-		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14), mygostyle.Bottom(timeH+10), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)
+		ui.Text(lang.T("正在加载更早的 K 线…")).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(14+a.edges.left), mygostyle.Bottom(timeH+10), mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted)).PassThrough(true)
 	})
 }
 

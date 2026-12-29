@@ -595,7 +595,8 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 
 // navShortcuts are the keys that go through the watchlist and open the
 // symbol search, as TradingView's: Space and ↓ show the next market on the
-// chart, Shift+Space and ↑ the one before; ⌘1 to ⌘9 a tab; ⌘K, or a letter or 0 typed,
+// chart, Shift+Space and ↑ the one before; ⌘1 to ⌘9 a tab, Ctrl+PageUp and
+// Ctrl+PageDown the one beside; ⌘K, or a letter or 0 typed,
 // opens the search with it, and a digit 1 to 9 the box switching the bar
 // size (ivQuick), which hands a stock's code on to the search. None of them is taken from a dialog, from text
 // being typed or from a drawing being drawn, moved or edited.
@@ -620,6 +621,8 @@ func (a *application) navShortcuts() {
 					}
 				})
 			}
+			keyPrevTab.on(func() { a.stepTab(-1) })
+			keyNextTab.on(func() { a.stepTab(1) })
 		}
 		if block[1] {
 			return

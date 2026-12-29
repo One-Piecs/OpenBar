@@ -352,7 +352,9 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		drawLabels(cv, ind, s)
 	}
 	if !ind.itemHidden("tables") {
-		drawTables(cv, ind, s.drawingObjects().tables)
+		in := cv // clear of the island the bars go under
+		in.r.X, in.r.W = in.r.X+a.edges.left, in.r.W-a.edges.left
+		drawTables(in, ind, s.drawingObjects().tables)
 	}
 	if vm.Strategy != nil && cv.main {
 		a.drawStrategyTrades(cv, ind, s, a.strategyShown(ind, vm.Strategy))

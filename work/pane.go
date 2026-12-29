@@ -998,5 +998,5 @@ func (a *application) hoverSlot(x float32) (int, int64) {
 	n := len(bars)
 	v := a.chartDisplayView(n, a.plotW)
 	slot := int(math.Round(float64(v.index(x, a.plotW, n))))
-	return slot, timeAt(bars, float32(slot), a.intervalMs())
+	return slot, timeAtSched(bars, float32(slot), a.intervalMs(), a.schedule())
 }

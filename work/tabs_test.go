@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"os"
@@ -886,5 +887,179 @@ func TestTabBehindLeavesTheWatchRowLit(t *testing.T) {
 	tt.Frame()
 	if !lit("BTCUSDT") || lit("ETHUSDT") {
 		t.Fatalf("after the tab behind's bar: BTCUSDT lit %v, ETHUSDT lit %v; want only BTCUSDT", lit("BTCUSDT"), lit("ETHUSDT"))
+	}
+}
+
+// Each tab shows the watchlist it was left on, its markets' quotes followed
+// from then, and starts there again; a file from before that has every tab on
+// the one list. Renamed, a list is followed by every tab, one in a window of its
+// own too, and deleted, its tabs go to the list by market.
+func TestTabsKeepTheirWatchlist(t *testing.T) {
+	mine := watchDeck{Name: "Mine", Groups: []watchGroup{{Name: "Main", Symbols: []string{"ADAUSDT"}}}}
+	set := defaultSettings()
+	set.WatchDecks, set.ActiveDeck = []watchDeck{mine}, "Mine"
+	for _, sym := range []string{"BTCUSDT", "ETHUSDT", "SOLUSDT"} {
+		set.Tabs = append(set.Tabs, tabSettings{Charts: []chartSettings{{Symbol: sym, Interval: "1h"}}})
+	}
+	set.Charts = set.Tabs[0].Charts
+	old := filepath.Join(t.TempDir(), "settings.json")
+	if err := saveSettings(old, set); err != nil {
+		t.Fatal(err)
+	}
+	a := testAppFrom(loadSettings(old))
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	lists := func(a *application, when string, want ...string) {
+		t.Helper()
+		was := a.set.Tab
+		for i, w := range want {
+			a.showTab(i)
+			if a.set.ActiveDeck != w || w != "" && (a.deck() == nil || a.deck().Name != w) {
+				t.Errorf("%s: tab %d shows the list %q, want %q", when, i, a.set.ActiveDeck, w)
+			}
+		}
+		a.showTab(was)
+	}
+	lists(a, "from an older file", "Mine", "Mine", "Mine")
+
+	a.showTab(1)
+	a.showDeck("")
+	followed := false
+	a.stopWatch = func() { followed = true }
+	a.showTab(0)
+	if !followed || !slices.Equal(a.watchedSymbols(), []string{"ADAUSDT"}) {
+		t.Errorf("back on the first tab, quotes followed again: %v, of %v", followed, a.watchedSymbols())
+	}
+	lists(a, "one switched", "Mine", "", "Mine")
+	lists(testAppFrom(loadSettings(a.file)), "started again", "Mine", "", "Mine")
+
+	a.openTabInWindow(2)
+	a.showTab(1)
+	a.showDeck("Mine")
+	a.startNaming("deck-rename", "Mine")
+	a.naming.text = "Swing"
+	a.commitName()
+	a.dockWindow(a.windows[1])
+	lists(a, "the list renamed", "Swing", "Swing", "Swing")
+	a.showTab(1)
+	a.showDeck("")
+	a.addTab(tabSettings{})
+	lists(a, "a new tab", "Swing", "", "Swing", "")
+	a.deleteDeck("Swing")
+	lists(a, "the list deleted", "", "", "", "")
+}
+
+// A tab is named from its menu, whichever is shown and with the watchlist
+// folded away: the name is over its market on the strip and in the layout
+// menu, goes with the tab to a window and back, and is kept in the file. An
+// empty one takes it off.
+func TestTabNamed(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	quickTab(a)
+	a.open("ETHUSDT", "1h")
+	a.foldWatch(true)
+	tt.Frame()
+	name := func(label, text string) {
+		t.Helper()
+		rightClick(t, tt, "显示标签 "+label)
+		choose(t, tt, "重命名标签…")
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Key(0, ui.KeyBackspace)
+		tt.Type(text)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+	}
+	name("BTC", "Swing")
+	named := func() (n int) {
+		for _, s := range tt.Texts() {
+			if s == "Swing" {
+				n++
+			}
+		}
+		return n
+	}
+	if _, ok := tt.Find("显示标签 Swing"); !ok || a.set.Tab != 1 || named() != 1 {
+		t.Fatalf("the tab behind is not called Swing: %v", tt.Texts())
+	}
+	click(t, tt, "选择布局")
+	if named() != 2 {
+		t.Fatalf("the layout menu lacks the name: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	a.openTabInWindow(0)
+	a.dockWindow(a.windows[1])
+	tt.Frame()
+	if b := testAppFrom(loadSettings(a.file)); b.tabLabel(0) != "ETH" || b.tabLabel(1) != "Swing" {
+		t.Fatalf("started again: %q and %q", b.tabLabel(0), b.tabLabel(1))
+	}
+	name("Swing", "")
+	if _, ok := tt.Find("显示标签 BTC"); !ok || tt.HasText("Swing") {
+		t.Fatalf("the name is still there: %v", tt.Texts())
+	}
+}
+
+// Ctrl+PageUp and Ctrl+PageDown show the tab beside, around the strip's ends,
+// and on the Mac ⌥⌘← and ⌥⌘→ too.
+func TestTabKeysStepAround(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	quickTab(a)
+	quickTab(a)
+	tt.Frame()
+	for i := range keyNextTab.keys {
+		for _, step := range []struct {
+			key  ui.KeyShortcut
+			want int
+		}{{keyNextTab.keys[i], 0}, {keyNextTab.keys[i], 1}, {keyPrevTab.keys[i], 0}, {keyPrevTab.keys[i], 2}} {
+			tt.Key(step.key.Mods, step.key.Key)
+			tt.Frame()
+			if a.set.Tab != step.want {
+				t.Fatalf("%s shows tab %d, want %d", step.key, a.set.Tab, step.want)
+			}
+		}
+	}
+}
+
+// TestTabNameShots saves named and unnamed tabs, light and dark, shown and not,
+// wide and at their narrowest, to look at: CANDLE_SHOTS names the folder.
+func TestTabNameShots(t *testing.T) {
+	if os.Getenv("CANDLE_SHOTS") == "" {
+		t.Skip("CANDLE_SHOTS names no folder")
+	}
+	for _, dark := range []bool{false, true} {
+		for _, narrow := range []bool{false, true} {
+			a := testApp()
+			tt := newTester(a, dark)
+			tt.SetScale(2)
+			names := []string{"", "波段长线观察", "Swing gjpqy", "تداول يومي", "A very long name for a tab"}
+			if narrow {
+				names = append(names, names...)
+				names = append(names, "")
+			}
+			for i, name := range names {
+				if i > 0 {
+					quickTab(a)
+					a.open(a.set.Watch[i%5], "1h")
+				}
+				if name != "" {
+					a.nameTab(a.tabs[i], name)
+				}
+			}
+			theme := map[bool]string{false: "light", true: "dark"}[dark]
+			size := map[bool]string{false: "", true: "-narrow"}[narrow]
+			for _, i := range []int{0, 1, 2} {
+				a.showTab(i)
+				tt.Frame()
+				tt.Frame()
+				shot(t, tt, fmt.Sprintf("tab-names-%s%s-%d", theme, size, i))
+			}
+			rightClick(t, tt, "显示标签 Swing gjpqy")
+			choose(t, tt, "重命名标签…")
+			shot(t, tt, "tab-naming-"+theme+size)
+		}
 	}
 }

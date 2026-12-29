@@ -532,6 +532,54 @@ func TestSyncKeepsTheRightMargin(t *testing.T) {
 	}
 }
 
+// A tab's name goes to the other machine, and so does taking it off; the list
+// beside it stays each machine's own, and a tab changed on a version without
+// names keeps the name here.
+func TestSyncTabNames(t *testing.T) {
+	noSyncDelay(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, syncFile)
+	a, b := syncMachine(t, dir), syncMachine(t, dir)
+	a.addDeck("Mine", nil, nil)
+	b.pullSync()
+	held := readText(t, file)
+	b.showDeck("Mine")
+	a.showDeck("")
+	if readText(t, file) != held {
+		t.Error("the list picked went to the folder")
+	}
+	step := func(when, want string) {
+		t.Helper()
+		b.pullSync()
+		a.pullSync()
+		if x, y := a.tabLabel(0), b.tabLabel(0); x != want || y != want || a.set.ActiveDeck != "" || b.set.ActiveDeck != "Mine" {
+			t.Fatalf("%s: the tab is %q and %q, want %q, on the lists %q and %q", when, x, y, want, a.set.ActiveDeck, b.set.ActiveDeck)
+		}
+	}
+	a.nameTab(a.tabs[0], "Swing")
+	step("named", "Swing")
+
+	doc, _, _ := parseSync([]byte(readText(t, file)))
+	key := tabPrefix + idName(a.tabs[0].ID)
+	var older map[string]any
+	if err := json.Unmarshal(doc.Items[key].V, &older); err != nil {
+		t.Fatal(err)
+	}
+	delete(older, "Name")
+	older["Charts"].([]any)[0].(map[string]any)["Symbol"] = "ETHUSDT"
+	v, _ := json.Marshal(older)
+	doc.Items[key] = syncItem{v, doc.Items[key].T + 1}
+	data, _ := json.Marshal(doc)
+	write(t, file, string(data))
+	step("a market changed on an older version", "Swing")
+	if a.symbol != "ETHUSDT" || b.symbol != "ETHUSDT" {
+		t.Fatalf("on %s and %s", a.symbol, b.symbol)
+	}
+
+	a.nameTab(a.tabs[0], "")
+	step("the name taken off", "ETH")
+}
+
 // With the order bar open no other machine changes the market under it, nor
 // a chart in a replay or trading by itself; it catches up after.
 func TestSyncChartsWait(t *testing.T) {

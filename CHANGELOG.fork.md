@@ -2,6 +2,19 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+### 上游 v0.20.14
+
+- 每个标签可保存自己的自选列表和名称，支持标签切换快捷键。
+- 新增本地分钟线历史：把 CSV 放进 `settings.json` 同目录的 `history` 文件夹，搜 `HIST` 即可看图和回放。
+- 手机横屏图表铺满屏幕边缘并避开灵动岛，底部栏更紧凑；手机图表页和自选页新增谷歌账号按钮。
+- 修复美股盘后结束标记、图表右侧空白持久化、K 线边框与影线一致、负数指标精度、非 24h 市场未来画线时间投影等问题。
+
+[上游 v0.20.14 发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.14)
+
+- 本次 Fork 发行继续提供 macOS Apple Silicon、macOS Intel、Windows x64、Android（arm64）和 iPhone / iPad 安装包。iOS 保留内嵌 Longbridge OAuth、系统 `ASWebAuthenticationSession` 谷歌登录和沙盒目录修复。Android APK 使用 Fork 独立发布密钥签名，不能覆盖安装采用上游签名的版本，也不会自动更新；iOS IPA 未签名，需要自行签名后安装，也不会自动更新。当前 Fork 发行包未配置 Google OAuth 客户端密钥，Android 和桌面版的 Google 登录暂不可用。
+
 ## 0.20.13.202612292027 (基于上游 v0.20.13)
 
 ### 修复

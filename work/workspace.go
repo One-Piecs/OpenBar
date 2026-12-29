@@ -38,6 +38,10 @@ func cloneChart(cs chartSettings) chartSettings {
 		cs.Indicators[j] = cloneIndicator(cs.Indicators[j])
 	}
 	cs.Compares = slices.Clone(cs.Compares)
+	if cs.Offset != nil {
+		o := *cs.Offset
+		cs.Offset = &o
+	}
 	return cs
 }
 
@@ -138,7 +142,7 @@ func (a *application) saveWorkspace(name string) {
 		Splits: slices.Clone(a.set.Splits[a.layoutID()])}
 	for _, c := range a.cells[:n] {
 		cs := cloneChart(c.saved())
-		cs.Spacing = 0 // kept layouts sync, and the zoom fits this machine's screen
+		cs.Spacing, cs.Offset = 0, nil // kept layouts sync, and the zoom fits this machine's screen
 		w.Charts = append(w.Charts, cs)
 	}
 	a.set.Workspaces = putNamed(a.set.Workspaces, w, workspaceName)

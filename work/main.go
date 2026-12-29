@@ -16,10 +16,10 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hant"
 	"github.com/egoist/mygo/ui"
 
+	_ "candle/iosauth"
 	"candle/lang"
 	"candle/market"
 	"candle/secret"
-	_ "candle/iosauth"
 )
 
 func main() {
@@ -209,6 +209,7 @@ func main() {
 		win.OnFocus(resumeMarket)
 		win.OnShow(resumeMarket)
 		win.OnRestore(resumeMarket)
+		watchIsland(func(side islandSide) { a.post(func() { a.island = side; a.publishUI() }) })
 	})
 	if err := mygo.App.Run(); err != nil {
 		os.Exit(1)

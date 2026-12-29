@@ -43,6 +43,63 @@ func TestPhoneShellOnlyOnAPhone(t *testing.T) {
 	}
 }
 
+// On its side a phone gives the tabs less of its height, their names beside
+// the icons, and the chart the rest; upright they stay as they are.
+func TestPhoneTabsOnItsSide(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	if r, _ := tt.Find("图表"); r.H < phoneTabH-1 {
+		t.Fatalf("upright the tabs are %v high", r.H)
+	}
+	tt.Resize(734, 372)
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "phone-side")
+	if r, _ := tt.Find("图表"); r.H > phoneWideH || r.H < phoneWideH-1 {
+		t.Fatalf("on its side the tabs are %v high, want %v", r.H, phoneWideH)
+	}
+	if err := tt.Click("自选"); err != nil || !a.phoneWatch {
+		t.Fatalf("the watchlist did not show: %v", err)
+	}
+}
+
+// On its side a phone's chart reaches the screen's edges, but for its price axis
+// where the island is; what reads at the left, and the header, stay inside the
+// safe area. Turned upright it is as it was.
+func TestPhoneChartReachesTheEdges(t *testing.T) {
+	a := testApp()
+	a.mobile, a.set.DrawTools = true, false
+	a.set.Paper.On = true
+	tt := ui.NewTester(func() { a.render() }, 956, 440)
+	tt.SetInsets(0, 62, 21, 62)
+	for _, c := range []struct {
+		name  string
+		side  islandSide
+		right float32
+	}{{"unknown", 0, 894}, {"left", islandLeft, 956}, {"right", islandRight, 894}} {
+		a.island = c.side
+		a.publishUI()
+		tt.Frame()
+		tt.Frame()
+		shot(t, tt, "phone-island-"+c.name)
+		if r := a.chartEl.Bounds(); r.X != 0 || r.X+r.W != c.right || a.plotW != c.right-axisW {
+			t.Errorf("island %s: the chart is at %+v, its bars %v wide, want 0 to %v", c.name, r, a.plotW, c.right)
+		}
+		if r := findBounds(t, tt, "切换品种"); r.X < 62 {
+			t.Errorf("island %s: the header is under it, at %+v", c.name, r)
+		}
+		if r := a.legendBox; r.X < 62 {
+			t.Errorf("island %s: the legend is under it, at %+v", c.name, r)
+		}
+	}
+	tt.SetInsets(62, 0, 34, 0)
+	tt.Resize(440, 956)
+	tt.Frame()
+	tt.Frame()
+	if r := a.chartEl.Bounds(); r.X != 0 || r.W != 440 {
+		t.Errorf("upright the chart is at %+v", r)
+	}
+}
+
 func TestPhoneWatchlistPicksAMarketAndShowsItsChart(t *testing.T) {
 	a, tt := phoneApp(393, 759)
 	if err := tt.Click("自选"); err != nil {

@@ -196,12 +196,13 @@ func spanX(d *drawing, left, right, x0, x1 float32) (float32, float32) {
 // mapper turns anchors into places on a plot and back, as a frame lays the
 // chart out. x and y are relative to the top left of its pane's plot.
 type mapper struct {
-	v    view
-	w, h float32
-	bars []market.Bar
-	iv   int64 // the bar size, ms
-	sc   prices
-	ax   axis
+	v     view
+	w, h  float32
+	bars  []market.Bar
+	iv    int64 // the bar size, ms
+	sched market.Schedule
+	sc    prices
+	ax    axis
 
 	// An indicator's pane: its ID, its top in the chart, and what it shows
 	// on a bar; zero for the candles'.
@@ -211,7 +212,8 @@ type mapper struct {
 }
 
 // idx is the bar at time t, fractional: between bars it is where t falls
-// between their opening times, and past either end it counts bar sizes.
+// between their opening times, and past either end it projects along the
+// market's trading schedule (or counts bar sizes for 24/7 markets).
 func (m mapper) idx(t int64) float64 {
 	n := len(m.bars)
 	i := sort.Search(n, func(i int) bool { return m.bars[i].T >= t })
@@ -219,9 +221,9 @@ func (m mapper) idx(t int64) float64 {
 	case i < n && m.bars[i].T == t:
 		return float64(i)
 	case i == n:
-		return float64(n-1) + float64(t-m.bars[n-1].T)/float64(m.iv)
+		return float64(n-1) + m.sched.Offset(m.bars[n-1].T, t, m.iv)
 	case i == 0:
-		return float64(t-m.bars[0].T) / float64(m.iv)
+		return m.sched.Offset(m.bars[0].T, t, m.iv)
 	}
 	a, b := m.bars[i-1].T, m.bars[i].T
 	return float64(i-1) + float64(t-a)/float64(b-a)
@@ -232,9 +234,9 @@ func (m mapper) timeAt(f float64) int64 {
 	n := len(m.bars)
 	switch {
 	case f >= float64(n-1):
-		return m.bars[n-1].T + int64(math.Round((f-float64(n-1))*float64(m.iv)))
+		return m.sched.Step(m.bars[n-1].T, f-float64(n-1), m.iv)
 	case f <= 0:
-		return m.bars[0].T + int64(math.Round(f*float64(m.iv)))
+		return m.sched.Step(m.bars[0].T, f, m.iv)
 	}
 	i := int(math.Floor(f))
 	a, b := m.bars[i].T, m.bars[i+1].T

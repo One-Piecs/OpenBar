@@ -31,7 +31,7 @@ func tdxFallbackHTTPFeed(t *testing.T, provider string) (Eastmoney, []Bar) {
 	}))
 	eastGates.Delete(east.URL)
 	t.Cleanup(east.Close)
-	t.Cleanup(func() { eastGates.Delete(east.URL) })
+	t.Cleanup(func() { eastGates.Delete(east.URL) }) // a later server may get this port, and would be left to rest
 	tencent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch provider {
 		case "tencent", "both":

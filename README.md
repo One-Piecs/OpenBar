@@ -75,6 +75,7 @@ OpenBar combines **11 global asset classes** in one instant symbol search (<kbd>
 | **Dhaka Stock Exchange (Bangladesh)** | `DSEBD:GP`, `DSEBD:BEXIMCO`, `DSEBD:DSEX`, `DSEBD:DS30` | [DSE Intelligence](https://stockchartbd.com/developers.php) public API, from dsebd.org | 408 shares and funds and the DSEX, DS30, DSES and CDSET indices in BDT; daily, weekly and monthly bars only, since August 2024, which can be hours or a day behind the exchange |
 | **Exness CFDs** | `EXNESS:XAUUSD`, `EXNESS:EURUSD`, `EXNESS:BTCUSD` | Your Exness account through the Exness Trader API 1.0.2 | Candles from 1 second (`S1`/`S5`/`S15`) up; live bid ticks over a signed WebSocket; set up the account in the Exchange API dialog |
 | **MetaTrader 5** | `MT5:EURUSD`, `MT5:US30.cash`, `MT5:#AAPL` | Your broker, through the MT5 terminal on the same Windows PC | Every symbol the broker has, with MT5's own candles and live bid; [needs a small bridge program](#metatrader-5) |
+| **Local history** | `HIST:NQ`, `HIST:EURUSD` | [Minute files of your own](#local-history), on this computer | Charts and replays as far back as your files go; every longer bar is made of the minutes. Not live |
 
 <details>
 <summary>Expand data source notes, proxy handling, and local storage paths</summary>
@@ -169,7 +170,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.13) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.14) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -201,13 +202,13 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.13` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.14` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.13-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.13-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.13-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
-- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.13-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.13-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.13-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.13-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 13+**: Download `OpenBar-v0.20.14-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.14-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.14-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
+- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.14-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.14-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.14-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.14-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5
@@ -220,6 +221,24 @@ OpenBar reads your broker's markets from the MT5 terminal on the same Windows PC
 4. In OpenBar, press `Ctrl+K`, set **Exchange** to **MT5**, and pick a market.
 
 If candles are hours off from MT5's, set the broker's server time with `--server-tz`; see the [bridge's guide](tools/mt5_bridge/README.md).
+
+### Local history
+
+To replay further back than the free sources go, put minutes you have in a `history` folder beside `settings.json` (its place is under [local storage paths](#supported-markets--data-feeds)), a folder for each market and a file for each month (UTC):
+
+```
+history/NQ/2026-10.csv
+history/NQ/2026-11.csv.gz
+history/NQ/2026-12.part.csv
+```
+
+A line is a minute: when it opened (Unix ms), open, high, low, close, volume, oldest first and with no header. Minutes nothing traded in may be left out. Files may be gzipped, and a month still running may be named `.part`; the whole month's file goes before it.
+
+```
+1793629800000,25811.25,25816.5,25809,25814.75,412
+```
+
+Search `NQ` or `HIST` and pick `HIST:NQ`. Days run from 18:00 in New York, as the CME's do, for every market in the folder. OpenBar only reads these files; make sure your source lets you use its data this way.
 
 ### Build from Source
 

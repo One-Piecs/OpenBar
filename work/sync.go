@@ -159,14 +159,15 @@ type shownChart struct {
 	Active int
 }
 
-// tabItem is t as its item has it: the charts its layout shows, without
-// their zoom, which fits this machine's screen.
+// tabItem is t as its item has it: its name and the charts its layout shows,
+// without their zoom, which fits this machine's screen, or the watchlist
+// beside them, which each machine picks.
 func tabItem(t tabSettings) tabSettings {
-	t.ID, t.Active = 0, 0
+	t.ID, t.Active, t.Deck = 0, 0, nil
 	t.Charts = slices.Clone(t.Charts[:min(len(t.Charts), layoutCells(t.Layout))])
 	for i := range t.Charts {
 		t.Charts[i].Indicators = append([]indicator{}, t.Charts[i].Indicators...)
-		t.Charts[i].Spacing = 0
+		t.Charts[i].Spacing, t.Charts[i].Offset = 0, nil
 	}
 	return t
 }
@@ -1145,6 +1146,7 @@ func (a *application) applySynced(items map[string]syncItem) error {
 			a.on(c, a.forgetDrawings)
 		}
 	}
+	a.fixTabDecks("", "") // a list may be gone
 	a.in(a.mainWindow(), func() { a.syncer.waits = a.applyTabs(items) })
 	a.syncer.behind = a.syncer.waits
 	a.nextID = max(a.nextID, maxDrawingID(a.set.Drawings, a.set.Alerts))
@@ -1175,6 +1177,7 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 	for _, ts := range next {
 		i := slices.IndexFunc(a.tabs, func(t *tab) bool { return t.ID == ts.ID })
 		if i < 0 {
+			ts.Deck = was.Deck
 			t := &tab{tabSettings: ts}
 			for _, cs := range ts.Charts {
 				t.cells = append(t.cells, newCell(cloneChart(cs), a.set.Chart))
@@ -1186,8 +1189,9 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 		shown := min(len(t.cells), layoutCells(t.Layout))
 		for j, cs := range ts.Charts {
 			if j < len(t.cells) {
-				cs.Spacing = t.cells[j].saved().Spacing
-				ts.Charts[j].Spacing = cs.Spacing
+				kept := t.cells[j].saved()
+				cs.Spacing, cs.Offset = kept.Spacing, kept.Offset
+				ts.Charts[j].Spacing, ts.Charts[j].Offset = cs.Spacing, cs.Offset
 			}
 			fresh := newCell(cloneChart(cs), a.set.Chart)
 			if j >= len(t.cells) {
@@ -1223,7 +1227,10 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 				a.bars = nil // loaded again when it shows
 			})
 		}
-		ts.Active = min(t.Active, len(ts.Charts)-1)
+		ts.Active, ts.Deck = min(t.Active, len(ts.Charts)-1), t.Deck
+		if ts.Name == nil { // from a version without names
+			ts.Name = t.Name
+		}
 		t.tabSettings = ts
 		tabs = append(tabs, t)
 	}
@@ -1275,8 +1282,12 @@ func (a *application) keepsCharts(next []tabSettings, items map[string]syncItem)
 	main := a.mainWindow()
 	cur := a.current()
 	same := len(next) == len(cur.Tabs)
+	charts := func(t tabSettings) tabSettings { // a name changes none
+		t.Name = nil
+		return tabItem(t)
+	}
 	for i := range next {
-		same = same && next[i].ID == cur.Tabs[i].ID && sameJSON(tabItem(next[i]), tabItem(cur.Tabs[i]))
+		same = same && next[i].ID == cur.Tabs[i].ID && sameJSON(charts(next[i]), charts(cur.Tabs[i]))
 	}
 	at, active := shownIn(next, items, a.tabs[a.set.Tab])
 	if same && at == a.set.Tab && active == main.active {

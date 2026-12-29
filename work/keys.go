@@ -178,11 +178,23 @@ func keyRange(mods ui.Modifiers, first, last ui.Key) []ui.KeyShortcut {
 	return ks
 }
 
+// tabKeys are the keys to the tab beside: Ctrl and page everywhere, and on the
+// Mac, whose keyboards may lack that, ⌥⌘ and arrow.
+func tabKeys(page, arrow ui.Key) []ui.KeyShortcut {
+	ks := []ui.KeyShortcut{chord(ui.Ctrl, page)}
+	if runtime.GOOS == "darwin" {
+		ks = append(ks, chord(ui.Cmd|ui.Alt, arrow))
+	}
+	return ks
+}
+
 var (
 	keyZoomIn     = fixedKey{name: "放大", keys: []ui.KeyShortcut{chord(ui.Cmd, ui.KeyEqual), chord(ui.Cmd|ui.Shift, ui.KeyEqual)}}
 	keyZoomOut    = fixedKey{name: "缩小", keys: []ui.KeyShortcut{chord(ui.Cmd, ui.KeyMinus)}}
 	keyZoomReset  = fixedKey{name: "实际大小", keys: []ui.KeyShortcut{chord(ui.Cmd, ui.Key0)}}
 	keyShowTab    = fixedKey{name: "切换到第 1–8 个标签，9 为最后一个", keys: keyRange(ui.Cmd, ui.Key1, ui.Key9), span: true}
+	keyPrevTab    = fixedKey{name: "上一个标签", keys: tabKeys(ui.KeyPageUp, ui.KeyLeft)}
+	keyNextTab    = fixedKey{name: "下一个标签", keys: tabKeys(ui.KeyPageDown, ui.KeyRight)}
 	keySettings   = fixedKey{name: "设置…", keys: []ui.KeyShortcut{chord(ui.Cmd, ui.KeyComma)}}
 	keyNextSymbol = fixedKey{name: "下一个品种", keys: []ui.KeyShortcut{chord(0, ui.KeySpace), chord(0, ui.KeyDown)}}
 	keyPrevSymbol = fixedKey{name: "上一个品种", keys: []ui.KeyShortcut{chord(ui.Shift, ui.KeySpace), chord(0, ui.KeyUp)}}
@@ -214,7 +226,7 @@ type fixedGroup struct {
 var fixedKeys []fixedGroup
 
 func init() {
-	window := []fixedKey{keyZoomIn, keyZoomOut, keyZoomReset, keyShowTab}
+	window := []fixedKey{keyZoomIn, keyZoomOut, keyZoomReset, keyShowTab, keyPrevTab, keyNextTab}
 	if runtime.GOOS == "darwin" {
 		// The menu shows redo as the Mac writes it.
 		keyRedo.keys[0], keyRedo.keys[1] = keyRedo.keys[1], keyRedo.keys[0]

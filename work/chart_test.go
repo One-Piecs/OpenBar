@@ -212,7 +212,7 @@ func TestDecimals(t *testing.T) {
 			t.Errorf("decimals(%v) = %d, want %d", tick, got, want)
 		}
 	}
-	for p, want := range map[float64]int{79703: 2, 2.31: 4, 0.0000041: 10, 0: 2} {
+	for p, want := range map[float64]int{79703: 2, 2.31: 4, 0.0000041: 10, 0: 2, -0.00005: 9, -79703: 2} {
 		if got := autoDecimals(p); got != want {
 			t.Errorf("autoDecimals(%v) = %d, want %d", p, got, want)
 		}
