@@ -29,6 +29,7 @@ func main() {
 	hideAppFiles()
 	prepareMobilePaths()
 	file := settingsPath()
+	ensureLongbridgeStorage(file)
 	if file != "" {
 		if vault = secret.System(filepath.Dir(file)); onDevice {
 			vault = secret.Memoize(deviceSecrets{})
@@ -50,7 +51,7 @@ func main() {
 	a.applyProxy()
 	a.east.MinuteHistory = true
 	a.upd = myGoUpdates()
-	a.icons.dir = iconDir()
+	a.icons.dir = mobileCacheDir(file)
 	a.notifyDesktop = func(title, body string) {
 		mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
 	}

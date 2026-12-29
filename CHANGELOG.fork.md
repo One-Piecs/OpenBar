@@ -2,6 +2,13 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 0.20.14.202612300037 (基于上游 v0.20.14)
+
+### 修复
+
+- 修复 iPhone / iPad 通过 IPA 覆盖安装后 Longbridge 登录状态丢失：Longbridge 的 OAuth token 从容器根目录 `~/.longbridge` 迁到 `Library/Application Support/OpenBar/longbridge`，并保留 `~/.longbridge` 软链给 SDK 使用；覆盖安装丢失根目录文件时会自动重建软链，设置目录中的登录状态不再随覆盖安装丢失。
+- iOS 的 K 线等缓存从可被系统清理的 `Library/Caches/OpenBar` 迁到 `Library/Application Support/OpenBar/cache`，并尝试迁移旧缓存目录，避免覆盖安装或系统清理导致缓存丢失。
+
 ## 0.20.14.202612292347 (基于上游 v0.20.14)
 
 ### 上游 v0.20.14
