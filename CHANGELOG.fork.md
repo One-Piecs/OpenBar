@@ -2,6 +2,15 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+### 上游 v0.20.13
+
+- 同步上游 Android Google 登录及 iOS 测试版的源码与构建配置。
+- 本次 Fork 发行提供 macOS Apple Silicon、macOS Intel 和 Windows x64 安装包。桌面版 Google Drive 登录仍需配置 Google OAuth。
+
+[上游 v0.20.13 发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.13)
+
 ## 0.20.12.202612291302 (基于上游 v0.20.12)
 
 ### 上游 v0.20.12

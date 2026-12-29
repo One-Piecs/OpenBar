@@ -1489,6 +1489,7 @@ var en = map[string]string{
 	"开发版":   "development build",
 	"版本 %s": "Version %s",
 	"照着 TradingView 做的 K 线图。和 TradingView、各交易所、各数据源都没有关系，也不构成任何投资建议": "A candlestick chart after TradingView's. Not affiliated with TradingView, any exchange or any data source, and not investment advice",
+	"新版本到 GitHub 下载，直接覆盖安装，设置和数据都在":                                  "Download new versions from GitHub and install them over this one; your settings and data stay",
 	"这一份不能自己更新": "This copy cannot update itself",
 	"自己编译的，或者放在没有写入权限的地方（比如还在 dmg 里）。新版本到 GitHub 下载": "It was built from source, or sits where it may not write (still in the dmg, say). Download new versions from GitHub",
 	"打开下载页":   "Open the downloads page",

@@ -9,9 +9,9 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.12`（`16d1a5c8`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.13`（`690b8aca`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.11.202612281552](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.11.202612281552)（`1aa339fa`） |
+| 上一版 Fork | [v0.20.12.202612291302](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.12.202612291302)（`0a1613bb`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
 | 最后校准日期 | 2026-12-29 |
 
@@ -53,7 +53,7 @@ A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.12
+upstream_version=v0.20.13
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'

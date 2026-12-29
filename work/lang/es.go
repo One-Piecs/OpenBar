@@ -2767,6 +2767,7 @@ var es = map[string]string{
 	"切换周期，也可以在图表上直接打数字，如 5、240、2d":                                      "Cambia el intervalo o escríbelo en el gráfico, como 5, 240 o 2d",
 	"循环跑了 %d 次还没停，OpenBar 把它停下了":                                        "El bucle se ejecutó %d veces sin terminar, por lo que OpenBar lo detuvo",
 	"找不到这笔操作（操作状态只保留 24 小时）":                                            "Operación no encontrada (el estado de la operación se mantiene durante 24 horas)",
+	"新版本到 GitHub 下载，直接覆盖安装，设置和数据都在":                                     "Descarga las versiones nuevas de GitHub e instálalas encima; tus ajustes y datos se conservan",
 	"拖动或缩放一个图表，其他图表跟着到同一时间":                                             "Desplácese o amplíe un gráfico y los demás van al mismo tiempo",
 	"回放一个图表，其他品种的图表也一起回放到同一时间":                                          "Reproduzca un gráfico y los de otros símbolos se reproducen hasta el mismo momento",
 	"最近推送：暂无记录（未启用或还没有信号/成交）":                                           "Último envío: aún ninguno (no habilitado o sin señal/orden)",

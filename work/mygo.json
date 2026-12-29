@@ -1,12 +1,24 @@
 {
   "name": "OpenBar",
   "identifier": "dev.margbug.candle",
-  "version": "0.20.12.202612291302",
+  "version": "0.20.13",
   "out": "../outputs",
   "icon": "assets/icon-macos.png",
-  "macos": {
-    "signCommand": "sh sign-macos.sh %1"
+  "resources": [
+    "../LICENSE",
+    "../licenses"
+  ],
+  "android": {
+    "adaptiveIcon": {
+      "foreground": "assets/icon-android.png",
+      "background": "#25b981"
+    }
   },
+  "urlSchemes": [
+    "com.googleusercontent.apps.110909047992-tlbj8kh3sb67frj7pnlg58o8jnd0cfcd",
+    "com.googleusercontent.apps.110909047992-s4qmsikmdclnskbg02t5crvlt7svimp6",
+    "com.googleusercontent.apps.110909047992-nmavvqcpbti4noip2d4odrulkt16t944"
+  ],
   "linux": {
     "comment": "Native desktop charting app, a TradingView alternative",
     "categories": [
@@ -21,32 +33,12 @@
       "pkgbuild"
     ]
   },
-  "resources": [
-    "../LICENSE",
-    "../licenses"
-  ],
   "updates": {
     "publicKey": "kEpO1l02M8R0bucZv/gleWkgJ/1OhTXemjBieNYru7o=",
     "github": "One-Piecs/OpenBar",
     "changelog": "../CHANGELOG.fork.md"
   },
-  "android": {
-    "adaptiveIcon": {
-      "foreground": "assets/icon-android.png",
-      "background": "#25b981"
-    }
-  },
-  "ios": {
-    "infoPlist": {
-      "CFBundleURLTypes": [
-        {
-          "CFBundleURLName": "Google sign-in",
-          "CFBundleURLSchemes": [
-            "com.googleusercontent.apps.110909047992-tlbj8kh3sb67frj7pnlg58o8jnd0cfcd",
-            "com.googleusercontent.apps.110909047992-s4qmsikmdclnskbg02t5crvlt7svimp6"
-          ]
-        }
-      ]
-    }
+  "macos": {
+    "signCommand": "sh sign-macos.sh %1"
   }
 }

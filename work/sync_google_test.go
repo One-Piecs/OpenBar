@@ -401,7 +401,22 @@ func TestGoogleTrouble(t *testing.T) {
 	}
 }
 
-// An iPhone or iPad hears back through the app's own scheme; an answer to
+// Every client of a phone or a tablet hears back: its scheme is one the app is
+// built to open.
+func TestGoogleSchemesAreTheApps(t *testing.T) {
+	var conf struct{ URLSchemes []string }
+	data, err := os.ReadFile("mygo.json")
+	if err != nil || json.Unmarshal(data, &conf) != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{googleIOSID, googleIOSDevID, googleAndroidID} {
+		if scheme, _, _ := strings.Cut(deviceClient(id).redirect, ":"); !slices.Contains(conf.URLSchemes, scheme) {
+			t.Errorf("mygo.json's urlSchemes have no %s", scheme)
+		}
+	}
+}
+
+// A phone or a tablet hears back through the app's own scheme; an answer to
 // another sign-in is not taken.
 func TestGoogleSignInOnDevice(t *testing.T) {
 	noSyncDelay(t)

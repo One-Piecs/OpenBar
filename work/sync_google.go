@@ -35,7 +35,7 @@ import (
 // The setup can sync through the user's own Google Drive: its appDataFolder,
 // a hidden folder each app has to itself, holds the file a sync folder would.
 // Sign-in is OAuth for installed apps with PKCE: a computer hears back on a
-// loopback address, an iPhone or iPad through the scheme of its client ID.
+// loopback address, a phone or a tablet through the scheme of its client ID.
 
 // googleTarget is settings.SyncTo for Google Drive.
 const googleTarget = "google"
@@ -49,6 +49,7 @@ const (
 	googleDesktopID = "110909047992-ioaqnpdepvoueatt5ladrt8quq6i4unr"
 	googleIOSID     = "110909047992-tlbj8kh3sb67frj7pnlg58o8jnd0cfcd"
 	googleIOSDevID  = "110909047992-s4qmsikmdclnskbg02t5crvlt7svimp6"
+	googleAndroidID = "110909047992-nmavvqcpbti4noip2d4odrulkt16t944"
 	googleIDSuffix  = ".apps.googleusercontent.com"
 )
 
@@ -69,13 +70,21 @@ func googleClientHere() (googleClient, bool) {
 				id = googleIOSDevID
 			}
 		}
-		return googleClient{id + googleIDSuffix, "", "com.googleusercontent.apps." + id + ":/oauth2redirect"}, true
+		return deviceClient(id), true
 	case "android":
-		return googleClient{}, false // needs a client bound to the release key
+		// Google's own way there takes Play services, which many a phone in
+		// China is without: the client has custom URI schemes switched on.
+		return deviceClient(googleAndroidID), true
 	}
 	secret, _ := googleApp.ReadFile("googleapp/desktop-secret")
 	c := googleClient{id: googleDesktopID + googleIDSuffix, secret: strings.TrimSpace(string(secret))}
 	return c, c.secret != ""
+}
+
+// deviceClient is a phone's or a tablet's client, whose answers come to the
+// scheme of its ID: one of mygo.json's urlSchemes.
+func deviceClient(id string) googleClient {
+	return googleClient{id + googleIDSuffix, "", "com.googleusercontent.apps." + id + ":/oauth2redirect"}
 }
 
 // googleAPI is where Google answers: fields, for the tests.
