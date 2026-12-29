@@ -73,8 +73,8 @@ func TestHighLowMarkLegendResizeDoesNotRepaintBase(t *testing.T) {
 	state := a.renderState()
 	before := tt.Image()
 	paints := state.paints
-	a.legendBox.H += 20
-	a.legendRects = []ui.Rect{a.legendBox}
+	a.legendRows = nil
+	a.legendBox.H += 30
 	a.cell.chartEl.Repaint()
 	tt.Frame()
 	if state.paints != paints {
