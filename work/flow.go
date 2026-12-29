@@ -59,7 +59,7 @@ func (k tradeFlowKind) fill(a *application, bars []market.Bar, p []float64, out 
 	iv := a.intervalMs()
 	fl := make([]*fpBar, len(bars))
 	for i, b := range bars {
-		if fp.complete(b.T, iv) {
+		if fp.complete(b.T, iv) && !a.replayForming(b.T) {
 			if fl[i] = fp.bars[b.T]; fl[i] == nil {
 				fl[i] = &fpBar{} // no trade in it
 			}

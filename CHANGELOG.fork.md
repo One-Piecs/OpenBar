@@ -2,6 +2,16 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 未发布
+
+### 上游 v0.20.12
+
+- 新增台股、繁体中文和阿拉伯语测试版，警报支持邮件、声音和拖动价格线。
+- 多图支持同步回放，自选新增市值排序，自定义指标按需加载更早的 K 线。
+- 上游同步文件夹格式已更新，使用该功能的设备需一起升级。当前 Fork 桌面发行包未配置 Google OAuth，Google Drive 登录暂不可用。
+
+[上游 v0.20.12 发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.12)
+
 ## 0.20.11.202612281552 (基于上游 v0.20.11)
 
 ### 上游 v0.20.11

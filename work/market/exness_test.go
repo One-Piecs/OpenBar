@@ -93,6 +93,7 @@ func TestExnessTicks(t *testing.T) {
 			t.Errorf("subscribed %v", sub)
 		}
 		ctx := context.Background()
+		wsjson.Write(ctx, conn, map[string]any{"code": 200, "id": sub["id"]}) // the subscribe taken
 		for i, bid := range []float64{2000, 2003, 1998, 2001} {
 			at := base.Add(time.Duration(i) * 20 * time.Second) // the last one opens the next minute
 			wsjson.Write(ctx, conn, map[string]any{"instrument": "XAUUSD", "bid": bid, "ask": bid + 0.2, "timestamp": at.Format(time.RFC3339Nano)})

@@ -235,7 +235,7 @@ func (l liqMapKind) legend(a *application, k palette) []ui.Span {
 		return append(out, span("  "+lang.F("未取得：%s", shorten(s.err, 60)), 12, k.down, 0))
 	}
 	bars := a.live()
-	if len(bars) == 0 {
+	if len(bars) == 0 || a.replay.active {
 		return out
 	}
 	c := s.clusters(bars[len(bars)-1].C)

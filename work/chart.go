@@ -257,6 +257,7 @@ type glide struct {
 	pan  float32
 	at   time.Time
 	last view
+	tau  time.Duration // how a chart flung slows; 0 for a wheel's notches, glideTau
 }
 
 const glideTau = 45 * time.Millisecond
@@ -442,9 +443,9 @@ func formatPrice(p float64, d int) string { return strconv.FormatFloat(p, 'f', d
 
 func formatSigned(v float64, d int) string {
 	if v < 0 {
-		return "-" + formatPrice(-v, d)
+		return lang.Signed("-" + formatPrice(-v, d))
 	}
-	return "+" + formatPrice(v, d)
+	return lang.Signed("+" + formatPrice(v, d))
 }
 
 // formatVolume is a volume in a few characters: 1.25M, 340. A delta's
@@ -456,7 +457,7 @@ func formatVolume(v float64) string {
 	for _, u := range []struct {
 		n      float64
 		suffix string
-	}{{1e9, "B"}, {1e6, "M"}, {1e3, "K"}} {
+	}{{1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"}} {
 		if v >= u.n {
 			return strconv.FormatFloat(v/u.n, 'f', 2, 64) + u.suffix
 		}
@@ -957,26 +958,46 @@ func splitPair(code string) (base, quote string) {
 // USDT by the pairs: BTCIDR's rupiah through USDTIDR. Money with no price
 // counts nothing.
 func dollars(pairs []market.Ticker) func(market.Ticker) float64 {
+	price := pairPrices(pairs)
+	return func(t market.Ticker) float64 {
+		_, quote := splitPair(market.Code(t.Symbol))
+		return t.QuoteVolume * dollarRate(price, quote)
+	}
+}
+
+// pairPrices are the prices of the pairs, by symbol.
+func pairPrices(pairs []market.Ticker) map[string]float64 {
 	price := make(map[string]float64, len(pairs))
 	for _, t := range pairs {
 		if !market.IsPerp(t.Symbol) {
 			price[t.Symbol] = t.Last
 		}
 	}
-	return func(t market.Ticker) float64 {
-		_, quote := splitPair(market.Code(t.Symbol))
-		switch quote {
-		case "USDT", "USDC", "FDUSD", "TUSD", "USD1", "DAI":
-			return t.QuoteVolume
-		}
-		if p := price[quote+"USDT"]; p > 0 {
-			return t.QuoteVolume * p
-		}
-		if p := price["USDT"+quote]; p > 0 {
-			return t.QuoteVolume / p
-		}
-		return 0
+	return price
+}
+
+// dollarMoney is whether quote is dollars, or a coin held at one.
+func dollarMoney(quote string) bool {
+	switch quote {
+	case "USDT", "USDC", "FDUSD", "TUSD", "USD1", "DAI", "USD":
+		return true
 	}
+	return false
+}
+
+// dollarRate is what one of quote is worth in dollars by the pairs' prices,
+// 0 for money with none.
+func dollarRate(price map[string]float64, quote string) float64 {
+	if dollarMoney(quote) {
+		return 1
+	}
+	if p := price[quote+"USDT"]; p > 0 {
+		return p
+	}
+	if p := price["USDT"+quote]; p > 0 {
+		return 1 / p
+	}
+	return 0
 }
 
 func isAlnum(b byte) bool {

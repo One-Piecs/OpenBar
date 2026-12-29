@@ -9,11 +9,13 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.11`（`68963d05`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.12`（`16d1a5c8`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.10.202612280945](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.10.202612280945)（`582b19aa`） |
+| 上一版 Fork | [v0.20.11.202612281552](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.11.202612281552)（`1aa339fa`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
-| 最后校准日期 | 2026-12-28 |
+| 最后校准日期 | 2026-12-29 |
+
+合并 v0.20.12 时，桌面外壳保留缠论和波浪停靠面板，配置导出继续隔离长桥凭据，长桥盘前盘后和夜盘报价与上游批量报价分别接入。关键接入见 `work/view.go`、`work/bundle.go` 和 `work/extended.go`。
 
 回放跨周期保留持仓与多仓位拖拽止盈止损、欧洲交易所、Twelve Data 与 Exness、自选 K 线本地缓存、自选「盘前/后」列、工具菜单品种新闻/财经日历/分享图表、系统钥匙串密钥存储与 Pine 兼容升级来自上游 v0.20.1。Fork 将长桥个股详情资讯独立到 `work/longbridge_news.go` 与上游品种新闻弹窗并存，缠论主图价位避让适配多仓位模拟标牌，Longbridge Hub `ChartFeed` 保留独立 seed/对账路径并支持回放跨周期续接。[上游发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.1)
 
@@ -51,7 +53,7 @@ A 股启用 Longbridge 并选择自动数据源时，报价和支持的不复权
 在仓库根目录对比当前分支与上游基线。核对已发布版本时，将 `fork_version` 换成对应的 Fork 标签。
 
 ```sh
-upstream_version=v0.20.11
+upstream_version=v0.20.12
 fork_version=HEAD
 git merge-base "$upstream_version" "$fork_version"
 git diff --name-status "$upstream_version" "$fork_version" -- ':!licenses/' ':!work/go.sum'

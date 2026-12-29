@@ -137,7 +137,7 @@ func TestExtendedPrice(t *testing.T) {
 	a.set.Chart.WatchDetail = true
 	a.set.StocksETH = false
 	last := a.bars[len(a.bars)-1].C
-	a.ext["US:AAPL"] = extState{q: market.ExtQuote{Session: market.SessionPre, Price: last * 1.002, Base: last}, ok: true, asked: time.Now()}
+	a.ext["US:AAPL"] = extState{q: market.ExtQuote{Session: market.SessionPre, Price: last * 1.002, Base: last, At: time.Now().UnixMilli()}, asked: time.Now()}
 	tt := newTester(a, true)
 	if !tt.HasText("盘前") || !tt.HasText("+0.20%") {
 		t.Fatalf("no pre-market line in the detail: %v", tt.Texts())
@@ -216,7 +216,7 @@ func TestAskExtendedRoutesViaLongbridgeHub(t *testing.T) {
 
 	yahooSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		yahooHits.Add(1)
-		fmt.Fprint(w, `{"chart":{"result":[{"meta":{"regularMarketPrice":200,"tradingPeriods":{"pre":[[{"start":1000,"end":2000}]]}},"timestamp":[1500],"indicators":{"quote":[{"close":[201.5]}]}}]}}`)
+		new(extFeed).ServeHTTP(w, r)
 	}))
 	defer yahooSrv.Close()
 
@@ -239,7 +239,7 @@ func TestAskExtendedRoutesViaLongbridgeHub(t *testing.T) {
 	delete(a.ext, "US:AAPL")
 	a.set.HubOff = true
 	a.askExtended("US:AAPL")
-	if q, ok := a.extQuote("US:AAPL"); !ok || q.Session != market.SessionPre || q.Price != 201.5 || q.Base != 200 {
+	if q, ok := a.extQuote("US:AAPL"); !ok || q.Session != market.SessionPre || q.Price != 102.01 || q.Base != 100 {
 		t.Fatalf("yahoo fallback extended = %+v ok=%v", q, ok)
 	}
 	if yahooHits.Load() != 1 {

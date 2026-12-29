@@ -202,18 +202,18 @@ func (spotPerpKind) fill(a *application, bars []market.Bar, _ []float64, out [][
 	if s == nil || len(s.bars) == 0 {
 		return
 	}
-	iv := a.intervalMs()
 	j := 0
 	var spot, perp float64
 	last := s.bars[len(s.bars)-1].t
 	for i, b := range bars {
-		if b.T+iv <= s.bars[0].t || b.T > last {
-			for j < len(s.bars) && s.bars[j].t < b.T+iv {
+		end := a.barEnd(b.T)
+		if end <= s.bars[0].t || b.T > last {
+			for j < len(s.bars) && s.bars[j].t < end {
 				j++
 			}
 			continue
 		}
-		for ; j < len(s.bars) && s.bars[j].t < b.T+iv; j++ {
+		for ; j < len(s.bars) && s.bars[j].t < end; j++ {
 			spot, perp = spot+s.bars[j].spot, perp+s.bars[j].perp
 		}
 		out[0][i], out[1][i] = spot, perp

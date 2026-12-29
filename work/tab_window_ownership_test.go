@@ -2,10 +2,9 @@ package main
 
 import "testing"
 
+// A tab of three moved to a window of its own, the main window shows the
+// next one's chart, not the one that left.
 func TestDetachActiveMiddleTabRebindsMainChart(t *testing.T) {
-	testChartCanvas = true
-	defer func() { testChartCanvas = false }()
-
 	a, main, opened := windowsApp(t, defaultSettings())
 	defer main.Close()
 	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "ETHUSDT", Interval: "1h"}}})
@@ -49,5 +48,27 @@ func TestDetachActiveMiddleTabRebindsMainChart(t *testing.T) {
 	if !successor.chartEl.Valid() || !moved.chartEl.Valid() || oldMount.Valid() {
 		t.Fatalf("successor mounted=%t, detached mounted=%t, old main mount still valid=%t",
 			successor.chartEl.Valid(), moved.chartEl.Valid(), oldMount.Valid())
+	}
+}
+
+// The same as the tab shown is closed: the next one, at its place, comes with
+// its own chart.
+func TestCloseActiveMiddleTabShowsNextChart(t *testing.T) {
+	a, main, _ := windowsApp(t, defaultSettings())
+	defer main.Close()
+	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "ETHUSDT", Interval: "1h"}}})
+	a.addTab(tabSettings{Charts: []chartSettings{{Symbol: "SOLUSDT", Interval: "1h"}}})
+	next := a.activeCell()
+	a.showTab(1)
+	closed := a.activeCell()
+	fill(a, closed)
+	fill(a, next)
+	main.Frame()
+	main.Frame()
+	a.closeTab(1)
+	main.Frame()
+	main.Frame()
+	if a.activeCell() != next || !next.chartEl.Valid() || closed.chartEl.Valid() {
+		t.Fatalf("the next tab's chart mounted=%t, the closed one's %t", next.chartEl.Valid(), closed.chartEl.Valid())
 	}
 }

@@ -52,7 +52,7 @@ func init() {
 						loc = z
 					}
 				}
-				start := m.periodOfIn(tf, m.bars[j].T, loc)
+				start := m.periodOfIn(tf, m.bars[j].T, loc, tzFn != nil)
 				if ct {
 					return float64(start + tfMillis(tf, m.env))
 				}

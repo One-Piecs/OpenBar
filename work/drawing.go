@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -123,6 +122,8 @@ var drawTools = []drawTool{
 	{"avwap", "锚定 VWAP", 1, svg("<circle cx='3' cy='11.5' r='1.7' fill='currentColor'/><path d='M4.5 10.6C7 9.6 10 8 14 5.5'/><path d='M5 8.2C7.8 6.8 10.8 5 14 2.5' stroke-dasharray='1.6 1.8' stroke-width='1.1'/><path d='M5 13C7.8 12.2 10.8 10.8 14 8.6' stroke-dasharray='1.6 1.8' stroke-width='1.1'/>")},
 	{"vprange", "固定范围成交量分布", 2, svg("<path d='M2.5 2v12M13.5 2v12'/><path d='M4.5 4.5h4M4.5 7h7M4.5 9.5h5M4.5 12h2.5'/>")},
 	{"range", "价格区间", 2, svg("<path d='M8 3.5v9M5.8 5.5 8 3.2l2.2 2.3M5.8 10.5 8 12.8l2.2-2.3M3 2.5h10M3 13.5h10'/>")},
+	{"date_range", "日期区间", 2, svg("<path d='M3.5 8h9M5.5 5.8 3.2 8l2.3 2.2M10.5 5.8 12.8 8l-2.3 2.2M2.5 3v10M13.5 3v10'/>")},
+	{"date_price_range", "日期和价格区间", 2, svg("<rect x='2' y='2' width='12' height='12' rx='1'/><path d='M8 11.8V4.6M6.2 6.2 8 4.4l1.8 1.8M4.2 8h7.2M9.8 6.2 11.6 8 9.8 9.8'/>")},
 	{"text", "文字", 1, svg("<path d='M3 3.5h10M8 3.5v10M6 13.5h4'/>")},
 	{"long", "多头盈亏比", 4, svg("<rect x='2' y='2.5' width='12' height='11' rx='1'/><path d='M2 9.5h12M8 7.5v-3M6.3 6 8 4.3 9.7 6'/>")},
 	{"short", "空头盈亏比", 4, svg("<rect x='2' y='2.5' width='12' height='11' rx='1'/><path d='M2 6.5h12M8 8.5v3M6.3 10 8 11.7 9.7 10'/>")},
@@ -368,18 +369,19 @@ const hitTolerance = 6
 
 // hits reports whether x, y is on d.
 func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
+	tol := hitTolerance + a.reach()
 	x0, y0 := m.xy(d.Pts[0])
-	near := func(x0, y0, x1, y1 float32) bool { return distSeg(x, y, x0, y0, x1, y1) <= hitTolerance }
+	near := func(x0, y0, x1, y1 float32) bool { return distSeg(x, y, x0, y0, x1, y1) <= tol }
 	inside := func(x0, y0, x1, y1 float32) bool {
-		return x >= min(x0, x1)-hitTolerance && x <= max(x0, x1)+hitTolerance && y >= min(y0, y1)-hitTolerance && y <= max(y0, y1)+hitTolerance
+		return x >= min(x0, x1)-tol && x <= max(x0, x1)+tol && y >= min(y0, y1)-tol && y <= max(y0, y1)+tol
 	}
 	switch d.Kind {
 	case "hline":
-		return math.Abs(float64(y-y0)) <= hitTolerance
+		return math.Abs(float64(y-y0)) <= float64(tol)
 	case "hray":
-		return x >= x0-hitTolerance && math.Abs(float64(y-y0)) <= hitTolerance
+		return x >= x0-tol && math.Abs(float64(y-y0)) <= float64(tol)
 	case "vline":
-		return math.Abs(float64(x-x0)) <= hitTolerance
+		return math.Abs(float64(x-x0)) <= float64(tol)
 	case "avwap":
 		return a.hitAVWAP(m, d, x, y)
 	case "text", "arrow_up", "arrow_down":
@@ -436,7 +438,7 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 			}
 		}
 		return false
-	case "range":
+	case "range", "date_range", "date_price_range":
 		return inside(x0, y0, x1, y1)
 	case "vprange":
 		_, box, ok := fixedRange(m, d)
@@ -454,11 +456,11 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 			x0, y0 = x1, y1
 		}
 		l, r := fibSpan(m, d, 0, m.w)
-		if x < l-hitTolerance || x > r+hitTolerance {
+		if x < l-tol || x > r+tol {
 			return false
 		}
 		for _, lv := range fibLevels(d) {
-			if !lv.Off && math.Abs(float64(y-m.y(fibPrice(d, lv.V)))) <= hitTolerance {
+			if !lv.Off && math.Abs(float64(y-m.y(fibPrice(d, lv.V)))) <= float64(tol) {
 				return true
 			}
 		}
@@ -659,7 +661,7 @@ func (a *application) gripAt(m mapper, d *drawing, x, y float32) int {
 		}
 	}
 	gs := grips(d)
-	at, best := -1, float64(handleRadius+3)
+	at, best := -1, float64(handleRadius+3+a.reach())
 	for i, g := range gs {
 		if g.T == gripMid {
 			continue
@@ -955,7 +957,7 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 			x0, y0 = x1, y1
 		}
 		pathHead(p, d, at, w, col)
-	case "range":
+	case "range", "date_range", "date_price_range":
 		a.drawRange(p, plot, m, k, d, x0, y0, x1, y1)
 	case "vprange":
 		drawFixedRange(p, plot, m, k, d)
@@ -1210,56 +1212,90 @@ func pathHead(p *ui.Painter, d *drawing, at func(point) (float32, float32), w fl
 	}
 }
 
-// drawRange is the price range: the box between its points, an arrow from
-// the first price to the second, and how far that is in price, percent,
-// bars and time.
+// rangeAxes reports whether a drawing of kind measures the price and the time
+// between its two points: neither for one that is no range.
+func rangeAxes(kind string) (price, date bool) {
+	switch kind {
+	case "range":
+		return true, false
+	case "date_range":
+		return false, true
+	case "date_price_range":
+		return true, true
+	}
+	return false, false
+}
+
+func isRange(kind string) bool {
+	price, date := rangeAxes(kind)
+	return price || date
+}
+
+// drawRange is a price range, a date range or both: the box between its
+// points, an arrow across its middle from the first to the second along each
+// axis it measures, and what it reads past the end. One of prices takes the
+// color of the way it goes.
 func (a *application) drawRange(p *ui.Painter, plot ui.Rect, m mapper, k palette, d *drawing, x0, y0, x1, y1 float32) {
 	from, to := d.Pts[0], d.Pts[1]
-	col := d.Color.or(mygostyle.Hex(barUp))
-	if to.P < from.P {
-		col = d.Color2.or(mygostyle.Hex(barDown))
+	price, date := rangeAxes(d.Kind)
+	col := drawColor(d, k)
+	if price {
+		col = d.Color.or(mygostyle.Hex(barUp))
+		if to.P < from.P {
+			col = d.Color2.or(mygostyle.Hex(barDown))
+		}
 	}
 	l, r, top, bottom := min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
 	if backOn(d) {
 		p.Fill(ui.Rect{X: l, Y: top, W: r - l, H: bottom - top}, col.Alpha(0.15), 0)
 	}
-	cx := (l + r) / 2
+	cx, cy := (l+r)/2, (top+bottom)/2
 	lw := max(lineWidth(d)-0.5, 1.5)
-	strokeLine(p, cx, y0, cx, y1, lw, col, lineSolid)
-	head := float32(5)
-	if y1 > y0 {
-		head = -5
+	if price {
+		strokeLine(p, cx, y0, cx, y1, lw, col, lineSolid)
+		head := float32(5)
+		if y1 > y0 {
+			head = -5
+		}
+		strokeLine(p, cx-5, y1+head, cx, y1, lw, col, lineSolid)
+		strokeLine(p, cx+5, y1+head, cx, y1, lw, col, lineSolid)
 	}
-	strokeLine(p, cx-5, y1+head, cx, y1, lw, col, lineSolid)
-	strokeLine(p, cx+5, y1+head, cx, y1, lw, col, lineSolid)
+	if date {
+		strokeLine(p, x0, cy, x1, cy, lw, col, lineSolid)
+		head := float32(-5)
+		if x1 < x0 {
+			head = 5
+		}
+		strokeLine(p, x1+head, cy-5, x1, cy, lw, col, lineSolid)
+		strokeLine(p, x1+head, cy+5, x1, cy, lw, col, lineSolid)
+	}
+	if date && !price { // the times it is between
+		strokeLine(p, x0, top, x0, bottom, lw, col, lineSolid)
+		strokeLine(p, x1, top, x1, bottom, lw, col, lineSolid)
+	}
 	if !statsOn(d) {
 		return
 	}
-	dec := a.drawingDecimals(d, from.P)
-	move, pct := to.P-from.P, 0.0
-	if from.P != 0 {
-		pct = move / math.Abs(from.P) * 100 // an indicator's may be below zero
-	}
-	bars := int(math.Round(m.idx(to.T) - m.idx(from.T)))
 	size := float32(12)
 	if d.Size > 0 {
 		size = float32(d.Size)
 	}
 	ink := onColor(col)
-	lines := []ui.Span{
-		span(fmt.Sprintf("%s (%+.2f%%)", formatSigned(move, dec), pct), size, ink, 600),
-		span(lang.F("%d 根K线 · %s", bars, spanText(to.T-from.T)), size-0.5, ink, 0),
-	}
+	var lines []ui.Span
 	var bw, bh float32
-	for _, sp := range lines {
+	for i, s := range a.rangeLines(m, d) {
+		sp := span(s, size-0.5, ink, 0)
+		if i == 0 {
+			sp = span(s, size, ink, 600)
+		}
 		w, h := paintTextSize(p, 0, sp)
-		bw, bh = max(bw, w), bh+h
+		lines, bw, bh = append(lines, sp), max(bw, w), bh+h
 	}
 	bw, bh = bw+16, bh+10
 	// Past the end the arrow points to, unless the plot has no room there.
 	above, below := top-6-bh, bottom+6
 	by := below
-	if to.P >= from.P && above >= plot.Y || below+bh > plot.Y+plot.H {
+	if price && to.P >= from.P && above >= plot.Y || below+bh > plot.Y+plot.H {
 		by = above
 	}
 	box := ui.Rect{X: cx - bw/2, Y: by, W: bw, H: bh}
@@ -1270,6 +1306,20 @@ func (a *application) drawRange(p *ui.Painter, plot ui.Rect, m mapper, k palette
 		p.RichText(cx-w/2, ty, 0, sp)
 		ty += h
 	}
+}
+
+// rangeLines are what range d reads: a price range the move and the time it
+// took, a date range the time and what traded in it, one of both all three.
+func (a *application) rangeLines(m mapper, d *drawing) []string {
+	price, date := rangeAxes(d.Kind)
+	lines := a.measureLines(m, d.Pts[0], d.Pts[1], a.drawingDecimals(d, d.Pts[0].P))
+	if !price {
+		lines = lines[1:]
+	}
+	if !date {
+		lines = lines[:2]
+	}
+	return lines
 }
 
 // spanText is a stretch of time, as the price range reads it.

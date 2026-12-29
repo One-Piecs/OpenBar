@@ -70,14 +70,17 @@ type autoRunSettings struct {
 }
 
 type autoTradeRuntime struct {
-	RunID         string           // stable identity of the binding; survives key changes from editing the account
-	Key           string           // unique id: indID|symbol|interval|accountID
-	Session       string           // distinguishes a restarted run from an older in-flight request
-	AccountID     string           // API account selected for this run; blank migrates to the default account
-	IndID         int64            // strategy indicator id this run follows
-	Native        string           // exchange-native symbol of Symbol, for orders
-	Identity      realIdentity     // account identity used when this run trades
-	Cfg           autoRunCfg       // frozen parameters and account for this run
+	RunID         string       // stable identity of the binding; survives key changes from editing the account
+	Key           string       // unique id: indID|symbol|interval|accountID
+	Session       string       // distinguishes a restarted run from an older in-flight request
+	AccountID     string       // API account selected for this run; blank migrates to the default account
+	IndID         int64        // strategy indicator id this run follows
+	Native        string       // exchange-native symbol of Symbol, for orders
+	Identity      realIdentity // account identity used when this run trades
+	Cfg           autoRunCfg   // frozen parameters and account for this run
+	Script        *pine.Script // the strategy as it was when the run started, and its inputs
+	Inputs        []float64
+	Changed       bool             // the chart's script or inputs are others by now
 	Edit          *autoRunSettings // per-run settings for the next arm; nil uses the global settings
 	EditOpen      bool             // inline editor shown in the manager
 	EditDraft     autoRunSettings  // editor's working copy; cancelled edits never touch Edit
@@ -250,6 +253,7 @@ func (a *application) armAutoTrade() {
 	at.Symbol, at.Interval = a.symbol, a.interval
 	at.Strategy = lang.T(e.kind.name)
 	at.IndID, at.Key, at.AccountID = global.IndID, newKey, account.ID
+	a.freezeStrategy(at)
 	closed, _, baselineOK := a.runBarTimes(at)
 	at.LastBarT = closed
 	at.PolledAt, at.resync = time.Now(), !baselineOK
@@ -416,6 +420,12 @@ func (a *application) pollOneAuto(at *autoTradeRuntime) {
 		at.On, at.Error, at.Wait = false, reason, ""
 		at.LastMessage, at.resync = reason, true
 		return
+	}
+	if changed := a.strategyChanged(at); changed != at.Changed {
+		at.Changed = changed
+		if changed {
+			a.notify(lang.F("「%s」%s", at.Strategy, lang.T(strategyChangedNote)), "")
+		}
 	}
 	id, err := a.autoIdentityFor(at)
 	if err != nil {
@@ -1396,6 +1406,9 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 						ui.Show(modelValue(a, func() bool { return !a.realTrade.On }), func() {
 							ui.Text(lang.T("真实交易工具栏未打开，无法启动。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down))
 						})
+						ui.Show(modelValue(a, func() bool { return at.On && at.Changed }), func() {
+							ui.Text(lang.T(strategyChangedNote)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
+						})
 						ui.Show(modelValue(a, func() bool { return at.Error != "" }), func() {
 							ui.Text(modelValue(a, func() string { return at.Error })).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down))
 						})
@@ -1536,7 +1549,7 @@ func (a *application) autoDialog(t *ui.Theme, k palette) {
 								Placeholder(lang.T("点击「生成预览」按当前策略生成模拟消息，也可直接修改后发送")).Key("auto-sim-message").
 								Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(78), mygostyle.FontSize(12), mygostyle.Background(k.field)).Label(lang.T("预览内容"))
 						})
-						ui.Text(modelValue(a, func() string { return at.SimStatus })).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 0, 0, 82))
+						ui.Text(modelValue(a, func() string { return at.SimStatus })).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 82).Logical()))
 					})
 				})
 			})

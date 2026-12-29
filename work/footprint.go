@@ -1151,7 +1151,7 @@ func (a *application) drawFootprint(p *ui.Painter, plot ui.Rect, k palette, bars
 	for i := from; i <= to; i++ {
 		b := bars[i]
 		fb := fp.bars[b.T]
-		if fb == nil || !fp.complete(b.T, ivMs) {
+		if fb == nil || !fp.complete(b.T, ivMs) || a.replayForming(b.T) {
 			candles(i, i)
 			continue
 		}

@@ -1,7 +1,7 @@
 {
   "name": "OpenBar",
   "identifier": "dev.margbug.candle",
-  "version": "0.20.11.202612281552",
+  "version": "0.20.12",
   "out": "../outputs",
   "icon": "assets/icon-macos.png",
   "macos": {
@@ -29,5 +29,24 @@
     "publicKey": "kEpO1l02M8R0bucZv/gleWkgJ/1OhTXemjBieNYru7o=",
     "github": "One-Piecs/OpenBar",
     "changelog": "../CHANGELOG.fork.md"
+  },
+  "android": {
+    "adaptiveIcon": {
+      "foreground": "assets/icon-android.png",
+      "background": "#25b981"
+    }
+  },
+  "ios": {
+    "infoPlist": {
+      "CFBundleURLTypes": [
+        {
+          "CFBundleURLName": "Google sign-in",
+          "CFBundleURLSchemes": [
+            "com.googleusercontent.apps.110909047992-tlbj8kh3sb67frj7pnlg58o8jnd0cfcd",
+            "com.googleusercontent.apps.110909047992-s4qmsikmdclnskbg02t5crvlt7svimp6"
+          ]
+        }
+      ]
+    }
   }
 }

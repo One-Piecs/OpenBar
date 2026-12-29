@@ -186,11 +186,11 @@ func TestSearchGroups(t *testing.T) {
 func TestSectionOrderTakesNewSections(t *testing.T) {
 	a := testApp()
 	for _, c := range []struct{ kept, want []string }{
-		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
-		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "perp", "futures", "fx"}},
-		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
-		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "futures", "fx"}},
-		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "us", "cn", "crypto"}},
+		{nil, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
+		{[]string{"us", "crypto", "futures"}, []string{"us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "perp", "futures", "fx"}},
+		{[]string{"futures", "us"}, []string{"crypto", "perp", "futures", "fx", "us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd"}},
+		{[]string{"perp", "us", "crypto", "futures"}, []string{"perp", "us", "cn", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "crypto", "futures", "fx"}},
+		{[]string{"futures", "perp", "hk", "us", "crypto"}, []string{"futures", "fx", "perp", "hk", "tw", "kr", "jp", "in", "br", "uk", "eu", "pk", "ru", "sa", "bd", "us", "cn", "crypto"}},
 	} {
 		a.set.Sections = c.kept
 		var got []string

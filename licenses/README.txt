@@ -43,4 +43,5 @@ modernc.org/memory               v1.8.0     modernc.org/memory/
 modernc.org/sqlite               v1.34.5    modernc.org/sqlite/
 github.com/3YI29/WaveDesk        824e956    WaveDesk/（MIT，work/wave/ 原生移植来源）
 https://www.tradingview.com/script/xYaiqwD8-Auto-Trendline-Indicator-based-on-fractals/ 2023-02-08 ported/auto-trendline/（移植的指标，改写为 Pine v6 并有修改，源码是 work/indicators/trendlines.pine）
+https://github.com/BYVoid/OpenCC 5c764a5a886f ported/opencc/（繁简对照的字表和词库，繁体界面由它们生成）
 https://github.com/zadescoxp/order-flow-screener d65197f    ported/order-flow-screener/（移植的代码，由 TypeScript 改写为 Go 并有修改）

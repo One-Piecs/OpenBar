@@ -122,7 +122,7 @@ func (a *application) sepAt(y float32) int {
 		if pn.y <= 0 {
 			continue
 		}
-		if math.Abs(float64(y-pn.y)) <= sepGrip {
+		if math.Abs(float64(y-pn.y)) <= float64(sepGrip+a.reach()/2) {
 			return i
 		}
 	}
@@ -253,6 +253,8 @@ func (a *application) seriesFor(ind *indicator) *series {
 	if k.script != nil && !k.script.IsStrategy && s.vm != nil {
 		if err, ok := s.vm.Err.(*pine.RunError); ok && err.ArrayIndexOutOfBounds && err.Bar == len(bars)-1 {
 			a.recoverPineHistory()
+		} else if a.scriptFill(ind) == fillLoading {
+			a.loadOlder()
 		}
 	}
 	return s
@@ -613,7 +615,8 @@ func (a *application) overlayTags(y func(float64) float32, text func(*indicator,
 				return
 			}
 			if k.key == "vpvr" {
-				if from, to, ok := a.chartVisibleSpan(); ok {
+				_, poc, _ := vpvrShows(ind, k)
+				if from, to, ok := a.chartVisibleSpan(); ok && poc {
 					if prof := a.vpvrProfile(ind, from, to); len(prof.Bins) > 0 {
 						if yy := y(prof.POC); yy >= top && yy <= bottom {
 							tags = append(tags, axisTag{yy, text(ind, k, prof.POC), ind.color(k, 1)})

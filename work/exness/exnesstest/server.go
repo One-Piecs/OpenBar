@@ -106,6 +106,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Idem: r.Header.Get("EXN-IDEMPOTENCY-KEY"), Body: body})
 	s.mu.Unlock()
 	if strings.HasSuffix(r.URL.Path, "/ws/ticks") && s.Ticks != nil {
+		// Exness names its subprotocol in the 101 whether or not it was
+		// offered, and a client that did not offer it drops the socket.
+		w.Header().Set("Sec-WebSocket-Protocol", "exness-ws-protocol")
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return

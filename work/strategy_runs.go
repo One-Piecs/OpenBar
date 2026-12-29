@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -729,15 +730,52 @@ func (a *application) autoRunStrategyStillUsable(run *autoTradeRuntime) bool {
 	return false
 }
 
+// chartStrategy is the script and inputs of run's strategy as its chart has
+// them now, nil when it has none.
+func (a *application) chartStrategy(run *autoTradeRuntime) (*pine.Script, []float64) {
+	cl := a.autoRunCell(run)
+	if cl == nil {
+		return nil, nil
+	}
+	for i := range cl.indicators {
+		if ind := &cl.indicators[i]; ind.ID == run.IndID {
+			if k, ok := kindOf(ind.Kind); ok {
+				return k.script, ind.Params
+			}
+		}
+	}
+	return nil, nil
+}
+
+// freezeStrategy keeps the strategy run starts with. A script changes under a
+// run as its file does, by hand, an import or a sync folder: what it orders
+// must not, nor may it stop there, leaving a position nothing closes.
+func (a *application) freezeStrategy(run *autoTradeRuntime) {
+	script, inputs := a.chartStrategy(run)
+	run.Script, run.Inputs, run.Changed = script, slices.Clone(inputs), false
+}
+
+const strategyChangedNote = "启动后改过脚本或参数，仍按启动时的运行；停止后重新启动才用新的"
+
+// strategyChanged is whether the chart's strategy is no longer the one run
+// was started with.
+func (a *application) strategyChanged(run *autoTradeRuntime) bool {
+	script, inputs := a.chartStrategy(run)
+	if script == nil || run.Script == nil {
+		return false
+	}
+	return script.Source() != run.Script.Source() || !slices.Equal(inputs, run.Inputs)
+}
+
 // runResultSignals reuses the primary chart VM only while it displays this
 // run's live data. Other runs recompute from their own bound chart.
 func (a *application) runResultSignals(run *autoTradeRuntime) []pine.StrategySignal {
 	// The active chart's VM is only the primary's source while it still
-	// carries the strategy this run was armed with. A later "apply to live"
-	// or picker change must not silently retarget an armed run to a different
-	// script: fall back to recomputing by the run's frozen indicator id.
+	// carries the strategy this run was armed with. A later "apply to live",
+	// picker change or edit must not silently retarget an armed run to a
+	// different script: fall back to recomputing by the one it keeps.
 	if run == &a.autoTrade && a.symbol == run.Symbol && a.interval == run.Interval &&
-		!a.replay.active && a.autoRunCell(run) == a.cell && (run.IndID <= 0 || a.set.AutoTrade.IndID == run.IndID) {
+		!a.replay.active && a.autoRunCell(run) == a.cell && (run.IndID <= 0 || a.set.AutoTrade.IndID == run.IndID) && !a.strategyChanged(run) {
 		if e, ok := a.autoStrategy(); ok && e.res != nil {
 			return e.res.Signals
 		}
@@ -855,19 +893,11 @@ func (a *application) runSignals(run *autoTradeRuntime) []pine.StrategySignal {
 	if len(bars) == 0 {
 		return nil
 	}
-	var script *pine.Script
-	var params []float64
-	for i := range cl.indicators {
-		ind := &cl.indicators[i]
-		if ind.ID != run.IndID {
-			continue
+	script, params := run.Script, run.Inputs
+	if script == nil { // not started yet
+		if script, params = a.chartStrategy(run); script == nil {
+			return nil
 		}
-		if k, ok := kindOf(ind.Kind); ok && k.script != nil && !k.script.BacktestOnly {
-			script, params = k.script, ind.Params
-		}
-	}
-	if script == nil {
-		return nil
 	}
 	env := a.runPineEnv(run, cl.live())
 	res := script.Run(nil, bars, params, 0, env).Strategy
@@ -944,7 +974,7 @@ func signedAmountNoUnit(v float64) string {
 	if v < 0 {
 		sign = "-"
 	}
-	return sign + strconv.FormatFloat(abs, 'f', 2, 64)
+	return lang.Signed(sign + strconv.FormatFloat(abs, 'f', 2, 64))
 }
 
 // autoOrderCumulativePnL returns, for each row, the running total of the net
@@ -1349,6 +1379,9 @@ func (a *application) autoRunStatus(run *autoTradeRuntime) string {
 	if run.Wait != "" {
 		return run.Wait
 	}
+	if run.Changed {
+		return lang.T(strategyChangedNote)
+	}
 	if len(run.Queue) > 0 {
 		return lang.T("信号待处理")
 	}
@@ -1529,6 +1562,7 @@ func (a *application) armRun(run *autoTradeRuntime) bool {
 	run.LastMessage = lang.T("已启动")
 	run.Seen = map[string]bool{}
 	run.Queue = nil
+	a.freezeStrategy(run)
 	closed, _, ok := a.runBarTimes(run)
 	if !ok {
 		closed = 0
@@ -1765,7 +1799,7 @@ func (a *application) autoManagerView(t *ui.Theme, k palette) {
 			}
 		})
 	}
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(0, 28, 24, 16)).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(mygostyle.Pad(0, 28, 24, 16).Logical())).Children(func() {
 		// --- Running strategies ---
 		// Retained mode only rebuilds a subtree when a signal it read changes.
 		// The stamp covers the rows and the fields they show, so a new run,
@@ -2088,7 +2122,7 @@ func (a *application) buildAutoOrdersView(t *ui.Theme, k palette) {
 			}
 		})
 	}
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(0, 28, 24, 16)).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Style(mygostyle.Padding(mygostyle.Pad(0, 28, 24, 16).Logical())).Children(func() {
 		// --- Order records ---
 		title := "策略自动交易订单记录"
 		if a.autoArchiveDate != "" {

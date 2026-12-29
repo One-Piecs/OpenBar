@@ -75,6 +75,7 @@ func TestAgentCapabilitiesCatalogParity(t *testing.T) {
 	}
 	for _, name := range []string{
 		"pine_read", "pine_write", "chart_list", "chart_update", "chart_snapshot", "chart_export",
+		"chart_select", "chart_goto", "replay_start", "replay_step", "replay_state", "replay_stop",
 		"alert_create", "notes_list", "notes_create", "drawing_tools", "drawing_create", "drawing_list",
 		"drawing_update", "drawing_delete", "drawing_clear", "drawing_copy", "drawing_select",
 		"drawing_reorder", "drawing_undo", "drawing_redo", "drawing_state", "drawing_defaults", "drawing_measure",

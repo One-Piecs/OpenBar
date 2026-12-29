@@ -442,9 +442,9 @@ func (a *application) alertAndRows(t *ui.Theme, k palette, f *alertForm) {
 		if row.kept.Cond != "" && row.kept.IndKind != "" {
 			targets = append([]option{{"keep", row.kept.IndLabel}}, targets...)
 		}
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
+		what := func() {
 			formLabel(t, "并且")
-			a.dropdown(key, targets, row.target, func(v string) {
+			a.alertControl(a.dropdown(key, targets, row.target, func(v string) {
 				row.target, row.price, f.err = v, a.targetLevel(f.symbol, v), ""
 				if p, _ := a.targetPart(f.symbol, v); v != "keep" && !p.scripted() && !isAlertState(row.cond) {
 					row.cond = "above"
@@ -453,26 +453,48 @@ func (a *application) alertAndRows(t *ui.Theme, k palette, f *alertForm) {
 					row.cond = row.kept.Cond
 					row.price = plainNumber(row.kept.Price)
 				}
-			}).Style(mygostyle.Width(210), mygostyle.MinWidth(0), mygostyle.Shrink(1)).Label(lang.F("条件 %d 的监控对象", i+2))
+			}).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1)), 210).Label(lang.F("条件 %d 的监控对象", i+2))
+		}
+		value := func() {
 			if row.scripted() {
 				ui.Text(lang.T("满足警报条件")).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.Text), mygostyle.NoShrink(true))
 			} else {
-				tradeSegments(t, k, key+"-cond", alertStateOptions(), row.cond, false, func(picked string) {
+				a.alertSegments(t, k, key+"-cond", alertStateOptions(), row.cond, func(picked string) {
 					row.cond = picked
 					a.publishUI()
 				})
-				value := ui.NewSignal(row.price)
-				ui.TextInput(value).OnChange(func() { row.price = value.Peek() }).OnSubmit(a.submitAlert).
-					Key(key+"-price").Style(mygostyle.Width(120), mygostyle.Height(32), mygostyle.FontSize(13), mygostyle.FontFeatures("tnum"), mygostyle.Background(k.field)).
+				price := ui.NewSignal(row.price)
+				in := ui.TextInput(price).OnChange(func() { row.price = price.Peek() }).OnSubmit(a.submitAlert).
+					Key(key+"-price").Style(mygostyle.Height(32), mygostyle.FontSize(13), mygostyle.FontFeatures("tnum"), mygostyle.Background(k.field)).
 					Label(lang.F("条件 %d 的数值", i+2))
+				a.alertControl(in, 120)
 			}
+		}
+		remove := func() {
+			del := legendButton(t, k, key+"-del", "删除条件", trashIcon)
+			if a.phone {
+				del.Style(mygostyle.Width(40), mygostyle.Height(40))
+			}
+			del.OnClick(func() { a.removeAlertAnd(i) })
+		}
+		if a.phone { // two lines: what it watches, then how
+			a.alertFields(func() { what(); remove() }, value)
+			continue
+		}
+		a.alertFields(func() {
+			what()
+			value()
 			ui.Box().Style(mygostyle.Grow(1))
-			legendButton(t, k, key+"-del", "删除条件", trashIcon).OnClick(func() { a.removeAlertAnd(i) })
+			remove()
 		})
 	}
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(28), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
 		if len(f.ands) < maxAlertAnds {
-			ui.Button(lang.T("添加条件")).Key("alert-and-add").Label(lang.T("添加条件")).OnClick(a.addAlertAnd)
+			add := ui.Button(lang.T("添加条件")).Key("alert-and-add").Label(lang.T("添加条件"))
+			if a.phone {
+				add.Style(mygostyle.Height(40))
+			}
+			add.OnClick(a.addAlertAnd)
 		}
 		hint := modelValue(a, func() string { return a.alertAndHint(f) })
 		ui.Text(hint).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(t.TextMuted), mygostyle.MinWidth(0), mygostyle.Shrink(1))

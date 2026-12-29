@@ -29,6 +29,8 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 | --- | --- |
 | Chart state and bars | `chart_state`, `chart_bars`, `history_bars` |
 | Chart selection and settings | `chart_list`, `chart_update` |
+| Active chart and time in sight | `chart_select`, `chart_goto` |
+| Bar replay | `replay_start`, `replay_step`, `replay_state`, `replay_stop` |
 | Chart image and CSV | `chart_snapshot`, `chart_export` |
 | Market analysis | `footprint`, `gex_report`, `derivatives`, `liquidations`, `liquidation_levels` |
 | Pine scripts | `pine_read`, `pine_write` |
@@ -37,6 +39,32 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 | Notes | `notes_list`, `notes_create` |
 
 Chart tools use the main window's current tab. `chart_list` identifies its open charts and indicator instances, including cells temporarily hidden by the layout. Chart IDs are indices in that window; query again after changing the layout or tab. Drawing requests can select a chart explicitly.
+
+## Selecting a chart and bar replay
+
+`chart_select` makes a chart the layout shows the active one, as a click on it does. `chart_goto` scrolls a chart and leaves the active one alone. A `time` is Unix milliseconds, RFC 3339, or a local date such as `2026-12-02 09:30`, read in `timezone` (an IANA name) or else the chart's.
+
+```json
+{"time": "2026-12-02 09:30", "timezone": "America/New_York"}
+```
+
+`replay_start` with this shows only bars that had closed by then. With the layout's **Replay** sync on, charts of other markets follow to the same time. `replay_step` takes `bars` (negative to go back) or a `time`, at most 300 bars a call, and `stepped` in the answer says how many it moved.
+
+| Answer | Meaning |
+| --- | --- |
+| `until`, `untilTime` | When the newest bar shown closed, in Unix ms and as RFC 3339 |
+| `loading` | Older bars are still on their way; ask `replay_state` again |
+| `charts[].role` | `lead`, `following` or `live` |
+
+Calls that would act against the user are refused with a reason:
+
+- `chart_select`, `replay_start`, and `chart_update` to another market, while a dialog is open.
+- `chart_select` or `chart_update` to another market, and any `replay_start`, while the live trading bar is open.
+- `replay_start` and `replay_stop` when they would discard the replay's paper trades or orders. Pass `discardTrades: true` only after the user agreed.
+
+`POST /api/chart` is `chart_update` and refuses the same. Changing only the interval is always allowed.
+
+A time before the market's first bar is an error that repeats the time as it was read. In a replay `chart_bars`, `chart_export`, `chart_snapshot` and `footprint` stop at the replay's time. `lastPrice` in `chart_state`, `history_bars` and the derivatives tools do not.
 
 ## Pine scripts
 

@@ -79,7 +79,7 @@ func treeSection(t *ui.Theme, name string, n int, empty string, rows func()) {
 // treeRow is a row of the tree: its icon, its name and what it says, and
 // its buttons. It reports a click on the row beside the buttons.
 func treeRow(t *ui.Theme, k palette, key, label string, icon *ui.SVG, name, sub string, faint bool, buttons func()) ui.Element {
-	row := ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Padding(0, 12, 0, 24), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Label(label)
+	row := ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 12, 0, 24).Logical()), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Label(label)
 	row.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	ink, muted := t.Text, t.TextMuted
 	if faint {
@@ -159,6 +159,12 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 					a.treeOpen = false
 					a.openIndicator(id)
 				})
+				if kind.custom != "" {
+					legendButton(t, k, fmt.Sprintf("tree-ind-edit-%d", id), "编辑代码", editIcon).OnClick(func() {
+						a.treeOpen = false
+						a.openEditor(kind.key, "")
+					})
+				}
 				legendButton(t, k, fmt.Sprintf("tree-ind-del-%d", id), "删除指标", trashIcon).OnClick(func() {
 					a.deleteIndicator(id)
 					changed()

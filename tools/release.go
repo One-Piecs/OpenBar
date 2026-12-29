@@ -383,6 +383,38 @@ func regenWinRes(ver string) error {
 	return nil
 }
 
+// googleSecretFile is where a build embeds the secret of OpenBar's desktop
+// client at Google from: see work/googleapp/README.md.
+const googleSecretFile = "work/googleapp/desktop-secret"
+
+// putGoogleSecret writes the secret there, from OPENBAR_GOOGLE_SECRET or the
+// file Google gave with it, and returns what takes it away. Without one
+// computers get no Google sign-in: a release must have it.
+func putGoogleSecret(must bool) (func(), error) {
+	secret := strings.TrimSpace(os.Getenv("OPENBAR_GOOGLE_SECRET"))
+	if home, err := os.UserHomeDir(); err == nil && secret == "" {
+		var f struct {
+			Installed struct {
+				Secret string `json:"client_secret"`
+			}
+		}
+		if data, err := os.ReadFile(filepath.Join(home, ".config", "openbar-google", "desktop.json")); err == nil && json.Unmarshal(data, &f) == nil {
+			secret = f.Installed.Secret
+		}
+	}
+	if secret == "" {
+		if must {
+			return nil, errors.New("no Google client secret: set OPENBAR_GOOGLE_SECRET, or keep ~/.config/openbar-google/desktop.json")
+		}
+		fmt.Println("  no Google client secret: this build offers no Google sign-in")
+		return func() {}, nil
+	}
+	if err := os.WriteFile(googleSecretFile, []byte(secret), 0o600); err != nil {
+		return nil, err
+	}
+	return func() { os.Remove(googleSecretFile) }, nil
+}
+
 // cmdBuild compiles requested platforms in parallel and packages all GitHub
 // Release assets into <out>/release/.
 func cmdBuild(args []string) error {
@@ -428,6 +460,12 @@ func cmdBuild(args []string) error {
 			return errors.New("no signing key found: set MYGO_UPDATER_PRIVATE_KEY, pass -key, or use -allow-unsigned")
 		}
 	}
+
+	putBack, err := putGoogleSecret(!*allowUnsigned)
+	if err != nil {
+		return err
+	}
+	defer putBack()
 
 	// Ensure CHANGELOG has notes when signing (mygo build requires it).
 	if privKey != "" {

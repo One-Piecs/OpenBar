@@ -220,13 +220,13 @@ func textSpan(d *drawing, text string, c mygostyle.Color) ui.Span {
 
 func hasLineStyle(kind string) bool {
 	_, arrow := arrowKind(kind)
-	return kind != "text" && kind != "range" && kind != "callout" && !arrow && !isPosition(kind)
+	return kind != "text" && !isRange(kind) && kind != "callout" && !arrow && !isPosition(kind)
 }
 func hasExtend(kind string) bool {
 	return kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_ext" || kind == "fib_channel"
 }
 func hasBack(kind string) bool {
-	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || kind == "range" || kind == "callout"
+	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || isRange(kind) || kind == "callout"
 }
 func hasMid(kind string) bool { return kind == "channel" || kind == "rect" }
 func hasLabels(kind string) bool {

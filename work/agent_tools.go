@@ -115,7 +115,7 @@ func init() {
 	mcpTools = append(mcpTools,
 		mcpTool{
 			Name:        "chart_update",
-			Description: "Switch the active chart's market or bar interval, following the layout's synchronization settings. Returns the actual symbol and interval shown, including market interval fallbacks.",
+			Description: "Switch the active chart's market or bar interval, following the layout's synchronization settings. Another market is refused while a dialog or the live trading bar is open. Returns the actual symbol and interval shown, including market interval fallbacks.",
 			Schema: mcpObject(map[string]any{
 				"symbol": symbol, "interval": map[string]any{"type": "string", "description": "OpenBar bar interval, for example 1m, 1h or 1d"},
 			}),
@@ -222,15 +222,21 @@ func (a *application) apiUpdateChart(ctx context.Context, req apiChartRequest) (
 		req.Interval = iv.key
 	}
 	var out apiChartResult
-	err := a.callMain(ctx, func() {
+	err := a.onMainErr(ctx, func() error {
 		cl := a.activeCell()
 		sym, iv := cmp.Or(req.Symbol, cl.symbol), cmp.Or(req.Interval, cl.interval)
+		if sym != cl.symbol {
+			if err := a.agentHandsOff(sym); err != nil {
+				return err
+			}
+		}
 		a.on(cl, func() {
 			if sym != cl.symbol || iv != cl.interval {
 				a.openSynced(sym, iv)
 			}
 		})
 		out = apiChartResult{OK: true, Symbol: cl.symbol, Interval: cl.interval}
+		return nil
 	})
 	return out, err
 }

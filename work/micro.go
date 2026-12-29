@@ -344,7 +344,7 @@ func paintMicro(a *application, cv canvas, _ *indicator, _ *indKind, _ *series) 
 		return
 	}
 	x := timeX(cv, bars, a.intervalMs())
-	t0, t1 := bars[max(cv.from, 0)].T, bars[min(cv.to, len(bars)-1)].T+a.intervalMs()
+	t0, t1 := bars[max(cv.from, 0)].T, a.barEnd(bars[min(cv.to, len(bars)-1)].T)
 	var hovered *microEvent
 	for i := range fp.micro.events {
 		ev := &fp.micro.events[i]

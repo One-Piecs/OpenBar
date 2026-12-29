@@ -619,3 +619,72 @@ func TestBangladesh(t *testing.T) {
 		}
 	}
 }
+
+// Taiwan's shares and the TAIEX have a section, their exchange's name and
+// lists of their own, found by code and by name as Taiwan or the mainland
+// writes it, before other markets' same codes.
+func TestTaiwan(t *testing.T) {
+	a := testApp()
+	a.spawn = func(f func()) { f() }
+	a.icons.dir = t.TempDir()
+	a.taiwan.fetch = func(context.Context) ([]byte, error) { return os.ReadFile("market/testdata/taiwan_list.json") }
+	a.loadStocks()
+	for _, sym := range []string{"TWSE:2330", "TPEX:6488", "TWSE:TAIEX"} {
+		if _, ok := a.barFeedOf(sym).(market.Taiwan); !ok || sectionOf(sym) != "tw" {
+			t.Errorf("%s from %T, in %s", sym, a.barFeedOf(sym), sectionOf(sym))
+		}
+	}
+	a.saudi.list = []market.Instrument{{ID: "TADAWUL:2330", Code: "2330", Name: "Advanced"}}
+	for q, want := range map[string]string{"2330": "TWSE:2330", "台積電": "TWSE:2330", "环球晶": "TPEX:6488", "00631l": "TWSE:00631L",
+		"taiex": "TWSE:TAIEX", "台湾加权": "TWSE:TAIEX", "加權": "TWSE:TAIEX", "蘋果": "US:AAPL"} {
+		if hits := a.findings(q, 5); len(hits) == 0 || hits[0].Symbol != want {
+			t.Errorf("%s: %v, want %s first", q, hits, want)
+		}
+	}
+	if hits := a.findings("台积电", 5); len(hits) < 2 || hits[1].Symbol != "TWSE:2330" { // after its New York listing, long found so
+		t.Errorf("台积电: %v", hits)
+	}
+	at := time.Date(2026, 12, 28, 10, 0, 0, 0, time.FixedZone("CST", 8*3600)).UnixMilli()
+	if _, open, _, minutes := dayWindow("TWSE:2330", at); open != at-3_600_000 || minutes != 270 {
+		t.Errorf("its day opens %s, for %d minutes", time.UnixMilli(open).UTC(), minutes)
+	}
+}
+
+// With the exchanges' lists away, the ones OpenBar has of its own are there.
+func TestTaiwanListAway(t *testing.T) {
+	a := testApp()
+	a.spawn = func(f func()) { f() }
+	a.loadStocks()
+	if hits := a.findings("鴻海", 5); len(hits) == 0 || hits[0].Symbol != "TWSE:2317" || a.taiwan.failed.IsZero() {
+		t.Fatalf("鴻海: %v, the list failed at %v", hits, a.taiwan.failed)
+	}
+	a.taiwan.fetch = func(context.Context) ([]byte, error) { return os.ReadFile("market/testdata/taiwan_list.json") }
+	a.taiwan.failed = time.Now().Add(-time.Hour)
+	a.loadStocks()
+	if len(a.taiwan.list) != 10 || !a.taiwan.failed.IsZero() {
+		t.Errorf("then come: %d of them", len(a.taiwan.list))
+	}
+}
+
+func TestTaiwanOnTheChart(t *testing.T) {
+	t.Cleanup(func() { lang.Set("") })
+	for l, want := range map[string][]string{
+		"":        {"台湾证券交易所 · TWD", "实时", "台股", " 台湾加权指数"},
+		"zh-Hant": {"台灣證券交易所 · TWD", "即時", "台股", " 台灣加權指數"},
+		"en":      {"Taiwan Stock Exchange · TWD", "Live", "Taiwan", " TAIEX"},
+	} {
+		lang.Set(l)
+		a := yahooApp("TWSE:2330", "1h", 3_600_000)
+		a.set.Watch = []string{"TWSE:2330", "TWSE:TAIEX"}
+		for _, s := range a.set.Watch {
+			a.quotes[s] = market.Ticker{Symbol: s, Open: 100, Last: 101}
+		}
+		tt := newTester(a, true)
+		texts := strings.Join(tt.Texts(), "\n")
+		for _, w := range want {
+			if !strings.Contains(texts, w) {
+				t.Errorf("%q: no %q", l, w)
+			}
+		}
+	}
+}

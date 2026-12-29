@@ -92,6 +92,7 @@ var Indices = []Instrument{
 	psxIndex("ALLSHR", "巴基斯坦全股指数", "PSX All Share"),
 	moexIndex("IMOEX", "俄罗斯 MOEX 指数", "MOEX Russia Index"),
 	moexIndex("RTSI", "俄罗斯 RTS 指数", "RTS Index"),
+	twIndex("TAIEX", "^TWII", "台湾加权指数", "Taiwan Weighted Index TAIEX 台灣加權指數"),
 	tadawulIndex("TASI", ".TASI", "沙特 TASI 指数", "Tadawul All Share Index"),
 	dseIndex("DSEX", "孟加拉 DSEX 指数", "DSE Broad Index Dhaka Bangladesh"),
 	dseIndex("DS30", "孟加拉 DS30 指数", "DSE 30 Index Dhaka Bangladesh"),
@@ -296,6 +297,8 @@ func listedOf(id string) (Instrument, bool) {
 		return psxStock(code), true
 	case ex == "MOEX" && moexCode(code):
 		return moexStock(code), true
+	case (ex == "TWSE" || ex == "TPEX") && twCode(code):
+		return twStock(ex, code), true
 	case ex == "TADAWUL" && tadawulCode(code):
 		return tadawulStock(code), true
 	case ex == "DSEBD" && dseCode(code):

@@ -59,6 +59,7 @@ var shippedScripts = []struct{ file, category, alias string }{
 	{"chan", "形态", "缠论 Chan Theory 分型 笔 线段 中枢 三买 三卖 买卖点 chanlun"},
 	{"linreg", "通道", "Linear Regression Channel 线性回归通道 回归线 R2 Pearson"},
 	{"rsi_div", "震荡", "RSI Divergence 背离 底背离 顶背离 隐藏背离"},
+	{"vegas", "通道", "拉斯维加斯 隧道 Vegas Tunnel EMA144 169 576 676"},
 	{"fibalgo_event_stats", fibalgoCategory, "交易统计 事件统计 上涨概率 基准概率 置信区间 Event Stats Up Rate Wilson"},
 	{"fibalgo_risk_reward", fibalgoCategory, "风险管理 风险收益比 交易护栏 仓位 止损 止盈 Risk Reward Guardrail Position Size"},
 	{"fibalgo_pdhl_record", fibalgoCategory, "关键价位 前日高低点 前周高低点 流动性扫单 有效突破 Previous Day Week High Low PDH PDL PWH PWL Sweep"},
@@ -205,9 +206,8 @@ func (a *application) pineEnv() (pine.Env, string) {
 		key += " " + wcfg.Hash()
 	}
 	if a.replay.active {
-		end := a.replayEndAt()
-		env.Security = a.replaySecurity(end)
-		key += fmt.Sprint(" replay ", end)
+		env.Security = a.replaySecurity
+		key += fmt.Sprint(" replay ", a.replayMoment())
 	}
 	return env, key
 }

@@ -118,7 +118,7 @@ func defaultStyle() style {
 		Title: true, Values: true, Change: true, VolumeValue: true, Logo: true, IndTitles: true, IndInputs: true, IndLegendValues: true,
 		NoOverlap: true, IndValues: true, Countdown: true, HighLowMarks: true, Weekday: true, DateFormat: "2006-01-02",
 		VertGrid: true, HorzGrid: true, BreakWidth: 1, TextSize: 12, TopMargin: 8, BottomMargin: 22, RightBars: 6,
-		WatchH: 220, WatchW: watchW, WatchDetail: true, WatchDetailH: 212,
+		WatchH: 220, WatchW: watchW, WatchDetail: true, WatchDetailH: detailH,
 	}
 }
 
@@ -328,7 +328,7 @@ func weekday(t time.Time) string {
 	if !lang.Chinese() {
 		return t.Weekday().String()[:3]
 	}
-	return "周" + weekdays[t.Weekday()]
+	return lang.T("周" + weekdays[t.Weekday()])
 }
 
 // crossTime is the full time of a bar ivMs long opening at ms, as the

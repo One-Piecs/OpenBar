@@ -340,7 +340,7 @@ func (oiKind) fill(a *application, bars []market.Bar, p []float64, out [][]float
 	now := time.Now().UnixMilli()
 	prev := math.NaN()
 	for i, b := range bars {
-		oi, ok := f.oiAt(min(b.T+ivMs, now+derivPoll.Milliseconds()), stale)
+		oi, ok := f.oiAt(min(a.barEnd(b.T), now+derivPoll.Milliseconds()), stale)
 		v := math.NaN()
 		switch {
 		case !ok:

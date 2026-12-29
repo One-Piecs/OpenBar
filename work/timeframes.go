@@ -27,7 +27,7 @@ func (a *application) intervalBar(t *ui.Theme, k palette) {
 	})
 	row := a.bar.fold < foldStarred
 	if row {
-		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(2), mygostyle.Padding(0, 0, 0, 8), mygostyle.Align(mygostyle.Center)).Children(func() {
+		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(2), mygostyle.Padding(mygostyle.Pad(0, 0, 0, 8).Logical()), mygostyle.Align(mygostyle.Center)).Children(func() {
 			ui.DynamicOn(choices.Get, func([3]string) {
 				for _, o := range a.chartIntervals() {
 					if o.key == a.interval || slices.Contains(a.set.FavIntervals, o.key) {
@@ -40,9 +40,9 @@ func (a *application) intervalBar(t *ui.Theme, k palette) {
 	b := ui.ButtonBase().Key("iv-menu").Style(mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
 		Label(lang.T("切换周期")).Tooltip(lang.T("切换周期，也可以在图表上直接打数字，如 5、240、2d"))
 	if row {
-		b.Style(mygostyle.Width(22), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Margin(0, 6, 0, 2))
+		b.Style(mygostyle.Width(22), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Margin(mygostyle.Pad(0, 6, 0, 2).Logical()))
 	} else {
-		b.Style(mygostyle.Padding(0, 6, 0, 10), mygostyle.Margin(0, 6))
+		b.Style(mygostyle.Padding(mygostyle.Pad(0, 6, 0, 10).Logical()), mygostyle.Margin(0, 6))
 	}
 	open := a.popup(&a.ivMenu)
 	b.Style(popupButtonStyle(k, open.Get))
@@ -195,7 +195,7 @@ func (a *application) intervalChip(t *ui.Theme, k palette, iv interval) {
 func (a *application) intervalRow(t *ui.Theme, k palette, iv interval) {
 	chosen := iv.key == a.interval
 	starred := slices.Contains(a.set.FavIntervals, iv.key)
-	row := ui.Row().Key("iv-row-"+iv.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 4, 0, 10), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(iv.name())
+	row := ui.Row().Key("iv-row-"+iv.key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(mygostyle.Pad(0, 4, 0, 10).Logical()), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(iv.name())
 	col := t.Text
 	switch {
 	case chosen:

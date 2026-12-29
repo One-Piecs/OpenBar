@@ -60,26 +60,16 @@ func (a *application) securityBars(sym, tf string) ([]market.Bar, error) {
 }
 
 // replaySecurity is securityBars cut to the bars closed by the replay's.
-func (a *application) replaySecurity(end int64) func(sym, tf string) ([]market.Bar, error) {
-	return func(sym, tf string) ([]market.Bar, error) {
-		bars, err := a.securityBars(sym, tf)
-		if err != nil {
-			return nil, err
-		}
-		iv, _ := pine.IntervalKey(tf)
-		ms := int64(0)
-		if v, ok := market.ParseInterval(iv); ok {
-			ms = v.Ms()
-		}
-		n := len(bars)
-		for n > 0 && bars[n-1].T+ms > end {
-			n--
-		}
-		if n == 0 {
-			return nil, errors.New(lang.T("回放到的时间之前没有这些 K 线"))
-		}
-		return bars[:n:n], nil
+func (a *application) replaySecurity(sym, tf string) ([]market.Bar, error) {
+	bars, err := a.securityBars(sym, tf)
+	if err != nil {
+		return nil, err
 	}
+	iv, _ := pine.IntervalKey(tf)
+	if bars = a.replayed(bars, iv); len(bars) == 0 {
+		return nil, errors.New(lang.T("回放到的时间之前没有这些 K 线"))
+	}
+	return bars, nil
 }
 
 func (a *application) startSecurityFeed(key, sym, iv string) *securityFeed {

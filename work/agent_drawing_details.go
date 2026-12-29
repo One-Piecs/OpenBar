@@ -144,7 +144,7 @@ func (a *application) apiDrawingMetrics(d *drawing) *apiDrawingMetrics {
 			}
 		}
 		out.VolumeProfile = v
-	case (d.Kind == "range" || d.Kind == "trend" || d.Kind == "ray") && len(d.Pts) >= 2:
+	case (isRange(d.Kind) || d.Kind == "trend" || d.Kind == "ray") && len(d.Pts) >= 2:
 		m := a.mapper()
 		if paneMapper, ok := a.mapperOf(d); ok {
 			m = paneMapper
@@ -156,7 +156,7 @@ func (a *application) apiDrawingMetrics(d *drawing) *apiDrawingMetrics {
 		if !finiteDrawingNumbers(out.Measurement.PriceDelta, out.Measurement.PercentDelta, out.Measurement.Volume) {
 			out.Measurement = nil
 		}
-		if d.Kind != "range" {
+		if !isRange(d.Kind) {
 			out.Line = drawingLineMetrics(m, d.Pts[0], d.Pts[1])
 		}
 	case d.Kind == "hline" || d.Kind == "hray":
@@ -261,7 +261,7 @@ func drawingStyleApplicable(kind, field string) bool {
 	case "textH", "textV":
 		return hasText(kind) && kind != "text" && kind != "callout" && !arrow
 	case "size":
-		return hasText(kind) || hasLevels(kind) || kind == "range"
+		return hasText(kind) || hasLevels(kind) || isRange(kind)
 	case "account", "risk", "riskAmt", "points":
 		return isPosition(kind)
 	case "extL", "extR":
@@ -269,7 +269,7 @@ func drawingStyleApplicable(kind, field string) bool {
 	case "back":
 		return hasBack(kind)
 	case "fill":
-		return hasBack(kind) && kind != "fib" && kind != "fib_ext" && kind != "fib_channel" && kind != "avwap" && kind != "range"
+		return hasBack(kind) && kind != "fib" && kind != "fib_ext" && kind != "fib_channel" && kind != "avwap" && !isRange(kind)
 	case "opacity":
 		return kind == "fib" || kind == "fib_ext" || kind == "fib_channel" || kind == "avwap"
 	case "mid":
@@ -277,11 +277,12 @@ func drawingStyleApplicable(kind, field string) bool {
 	case "labels":
 		return hasLabels(kind)
 	case "stats":
-		return kind == "trend" || kind == "ray" || kind == "range" || hasLevels(kind) || isPosition(kind)
+		return kind == "trend" || kind == "ray" || isRange(kind) || hasLevels(kind) || isPosition(kind)
 	case "startHead", "endHead":
 		return kind == "path"
 	case "color2":
-		return kind == "range" || isPosition(kind) || kind == "text" || kind == "avwap"
+		price, _ := rangeAxes(kind)
+		return price || isPosition(kind) || kind == "text" || kind == "avwap"
 	case "border":
 		return kind == "text"
 	case "levels", "oneColor", "reverse", "levelText", "labelSide":

@@ -22,6 +22,8 @@ var TwelveMeta = FeedMeta{Source: "Twelve Data"}
 // they trade.
 func FeedMetaOf(id string) FeedMeta {
 	switch {
+	case IsTaiwan(id):
+		return FeedMeta{Source: "TWSE MIS, Yahoo Finance"}
 	case IsYahoo(id):
 		in, _ := InstrumentOf(id)
 		return FeedMeta{Source: "Yahoo Finance", Delay: in.Delay}

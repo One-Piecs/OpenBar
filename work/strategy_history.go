@@ -95,10 +95,10 @@ func (a *application) strategyPreset() string {
 	return r.Preset
 }
 
-// retryStrategyFill asks again, once loadOlder may, for a page the backtest's
-// range needs and that did not come.
-func (a *application) retryStrategyFill() {
-	if a.strategyFill() != fillLoading {
+// retryOlder asks again, once loadOlder may, for a page the chart needs and
+// that did not come.
+func (a *application) retryOlder() {
+	if !a.wantsOlder() {
 		return
 	}
 	c, ctx, sym := a.cell, a.ctx, a.symbol

@@ -137,6 +137,10 @@ type Client struct {
 
 const userAgent = "OpenBar"
 
+// subprotocol is the one Exness's streams answer a handshake with; a socket
+// that did not offer it is dropped as a protocol violation.
+const subprotocol = "exness-ws-protocol"
+
 // accessPoints are the accounts' Access Points by Gateway, account and key:
 // discovery is rate limited, so each is asked for once a run.
 var accessPoints sync.Map
@@ -256,7 +260,7 @@ func (c *Client) Dial(ctx context.Context, path string) (*websocket.Conn, error)
 	}
 	h := Sign(key, c.Creds.APIKey, "", http.MethodGet, path, nil, c.now())
 	h.Set("User-Agent", userAgent)
-	conn, res, err := websocket.Dial(ctx, u+path, &websocket.DialOptions{HTTPClient: c.HTTP, HTTPHeader: h})
+	conn, res, err := websocket.Dial(ctx, u+path, &websocket.DialOptions{HTTPClient: c.HTTP, HTTPHeader: h, Subprotocols: []string{subprotocol}})
 	if err != nil {
 		if res != nil && res.Body != nil {
 			data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))

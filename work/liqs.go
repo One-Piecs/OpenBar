@@ -218,7 +218,7 @@ func (liqKind) fill(a *application, bars []market.Bar, _ []float64, out [][]floa
 	}
 	for _, l := range f.list {
 		i := sort.Search(len(bars), func(i int) bool { return bars[i].T > l.T }) - 1
-		if i < 0 || l.T >= bars[i].T+ivMs {
+		if i < 0 || l.T >= a.barEnd(bars[i].T) {
 			continue
 		}
 		if l.Long {
@@ -285,8 +285,7 @@ func (a *application) drawLiqBubbles(p *ui.Painter, plot ui.Rect, bars []market.
 	if math.IsInf(floor, 1) {
 		return
 	}
-	ivMs := a.intervalMs()
-	lo, hi := bars[from].T, bars[to].T+ivMs
+	lo, hi := bars[from].T, a.barEnd(bars[to].T)
 	for _, l := range f.list {
 		if l.Notional < floor || l.T < lo || l.T >= hi {
 			continue

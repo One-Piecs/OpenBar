@@ -145,7 +145,7 @@ func signedPct(v float64) string {
 	if v > 0 {
 		s = "+" + s
 	}
-	return s
+	return lang.Signed(s)
 }
 
 func ratio(v float64) string {
@@ -173,7 +173,7 @@ func formatMoney(v float64) string {
 		s string
 	}{{1e12, "万亿"}, {1e8, "亿"}, {1e4, "万"}} {
 		if v >= u.n {
-			return strconv.FormatFloat(v/u.n, 'f', 2, 64) + u.s
+			return strconv.FormatFloat(v/u.n, 'f', 2, 64) + lang.T(u.s)
 		}
 	}
 	return strconv.FormatFloat(v, 'f', 0, 64)
@@ -402,7 +402,7 @@ func sectorName(s string) string {
 		return lang.T("其他")
 	}
 	if zh, ok := market.TVSectors[s]; ok && lang.Chinese() {
-		return zh
+		return lang.T(zh)
 	}
 	return lang.T(s)
 }

@@ -20,7 +20,7 @@
 
 </div>
 
-> **OpenBar**（0.6.1 及以前曾叫 Candle）是面向 Windows 10/11、macOS 13+（Apple 芯片和 Intel）与 Linux（x64）的开源原生桌面看图软件，采用 Go + MyGo 直接编译。无需 Electron / WebView 网页壳、免登录账号、免付费订阅，公开行情免交易所 API Key，在单个轻量安装包（macOS DMG 5.5 MB / Windows ZIP 7.2 MB）里提供 8 种图表类型（含平均 K 线、砖形图与基线图）、38 个内置指标与策略（含 VPVR、SMC、K 线形态、RSI 背离与线性回归通道）、Pine Script v5/v6 指标与 `strategy()` 策略回测、17 种画线工具（含锚定 VWAP 与盈亏比）、多品种百分比对比叠加、41 种多图布局、后台桌面价格警报、支持模拟下单的 K 线回放、自选技术扫描器、加密货币实时 L2 盘口深度、交易笔记、一键导出 CSV 与按需开启的本机 AI/Agent HTTP 接口。
+> **OpenBar**（0.6.1 及以前曾叫 Candle）是面向 Windows 10/11、macOS 13+（Apple 芯片和 Intel）与 Linux（x64）的开源原生桌面看图软件，采用 Go + MyGo 直接编译。无需 Electron / WebView 网页壳、免登录账号、免付费订阅，公开行情免交易所 API Key，在单个轻量安装包（macOS DMG 5.5 MB / Windows ZIP 7.2 MB）里提供 8 种图表类型（含平均 K 线、砖形图与基线图）、39 个内置指标与策略（含 VPVR、SMC、K 线形态、RSI 背离与线性回归通道）、Pine Script v5/v6 指标与 `strategy()` 策略回测、30 种画线工具（含锚定 VWAP 与盈亏比）、多品种百分比对比叠加、41 种多图布局、后台桌面价格警报、支持模拟下单的 K 线回放、自选技术扫描器、加密货币实时 L2 盘口深度、交易笔记、一键导出 CSV 与按需开启的本机 AI/Agent HTTP 接口。
 
 ## 目录
 
@@ -43,7 +43,7 @@
 
 市面上多数所谓 TradingView 替代工具，要么用 Electron 套一层笨重的网页，要么把多图布局、多指标、日内回放、多条警报锁进按月收费墙，要么完全不支持 Pine Script。**OpenBar** 直接在原生桌面层把这些痛点一次解决：
 
-- **核心看图能力零付费墙**：41 种多图布局（2–8 图）、8 种图表类型（K 线、空心 K 线、平均 K 线、砖形图、美国线、折线、面积、基线）、无限同屏指标（38 个内置指标与策略，含 VPVR）、12 个完整周期（`1m` 到 `1M`）外加任意自定义周期（`6m`、`90m`、`2D`…）、多品种百分比对比叠加、带模拟下单的 K 线回放、Pine `strategy()` 回测、技术扫描器、实时 L2 盘口深度与后台桌面价格警报全部按 MIT 协议开源免费。
+- **核心看图能力零付费墙**：41 种多图布局（2–8 图）、8 种图表类型（K 线、空心 K 线、平均 K 线、砖形图、美国线、折线、面积、基线）、无限同屏指标（39 个内置指标与策略，含 VPVR）、12 个完整周期（`1m` 到 `1M`）外加任意自定义周期（`6m`、`90m`、`2D`…）、多品种百分比对比叠加、带模拟下单的 K 线回放、Pine `strategy()` 回测、技术扫描器、实时 L2 盘口深度与后台桌面价格警报全部按 MIT 协议开源免费。
 - **真正原生编译的速度**：Go + MyGo 直接渲染，无浏览器内存占用。离屏基准测试中，3000 根 K 线同时开启 28 个内置指标，全量计算约 9 毫秒，实时行情推送增量重算约 5 微秒。
 - **TradingView 操作习惯 + Pine Script v5/v6**：平移缩放、多图十字线同步、锚定 VWAP、多空盈亏比算仓、五色彩旗自选、自定义清单、<kbd>⌘K</kbd> 全局搜索、Shift 拖拽测量尺与对象树对标 TradingView，并支持从剪贴板直接导入 TradingView 的 Pine Script 指标与策略。
 - **轻量、安静、数据完全本地**：macOS DMG 5.5 MB，Windows ZIP 7.2 MB，免账号、免交易所 API Key、无遥测，支持 Ed25519 签名校验的二进制增量更新（每次升级约 1.3–1.6 MB），并内置按需开启的 `127.0.0.1` 本机回环 HTTP 接口供本地脚本与 AI 助手调用。
@@ -63,6 +63,7 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 | **外汇（24 对）** | `FX:EURUSD`、`FX:USDJPY`、`FX:USDCNH`、`FX:USDRON` | Yahoo Finance（主要/交叉/人民币货币对，以及美元、欧元、英镑、瑞郎、加元、日元兑罗马尼亚列伊） | 按伦敦 0 点切日，小时线拼日线（730 天），无成交量柱 |
 | **美股与 ETF** | `US:NVDA`、`US:AAPL`、`US:QQQ` | Nasdaq 本机全量清单 + Yahoo Finance | 盘中价格，本机秒出结果，内置 90+ 常用中文名与公开公司图标 |
 | **沪深 A 股与指数** | `SSE:600795`、`SSE:000001`、`SZSE:399006` | **自动 / 东方财富 / 腾讯 / 通达信** | 「设置 › 数据源」选源，顶栏选复权；股票日及以上周期默认前复权，通达信不复权 |
+| **台股与加权指数** | `TWSE:2330`、`TPEX:6488`、`TWSE:0050`、`TWSE:TAIEX` | 证交所与柜买中心行情网站 + Yahoo Finance | 上市、上柜股票和 ETF 共约 2400 只，搜代码、繁体或简体名称都行；报价和最新 K 线是交易所的，盘中每 5 秒更新。历史 K 线来自 Yahoo，刚打开分钟图时最近约 20 分钟会先空着，随后补上。成交量按股计，不含零股；没有权证。交易所的行情接口没有公开文档，将来可能变 |
 | **港股与指数** | `HKEX:00700`、`HKEX:HSI`、`HKEX:HSTECH` | **东方财富优先 + 腾讯行情自动兜底** | 国内直连、前复权，小时线按港交所开盘时段对齐 |
 | **韩股与 VIX** | `KRX:000660`、`CBOE:VIX` | Yahoo Finance | KOSPI 主板晚 20 分钟，Cboe VIX 晚 15 分钟 |
 | **日股与日经 225** | `TSE:7203`、`TSE:130A`、`TVC:NI225` | Yahoo Finance + 东方财富搜索 | 东京证券交易所晚 20 分钟，日经 225 晚 30 分钟；可用中文名（`丰田`）或代码（`7203`）搜索 |
@@ -80,15 +81,15 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 
 - **Binance 现货**：`data-api.binance.vision` 与 `data-stream.binance.vision`，无需 API Key，币种图标来自 `www.binance.com` / `bin.bnbstatic.com` 并本地缓存。
 - **币安永续、Bybit、MEXC、Yahoo（期货/外汇/美股/韩股/日股/VIX）**：在中国大陆访问需开启系统代理（Windows「设置 › 网络和 Internet › 代理」、macOS「系统设置 › 网络 › 代理」或 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量）。OpenBar 会自动重读系统代理，无需重启。
-- **应用内代理**：「设置 › 网络」可以给 OpenBar 单独设 HTTP、HTTPS 或 SOCKS5 代理（支持用户名密码），确认后马上生效，REST 和 WebSocket 都走它；默认跟随系统。密码存在系统凭据库（Linux 存在设置文件），不进导出和同步。本机地址和通达信行情不走代理。
+- **应用内代理**：「设置 › 网络」可以给 OpenBar 单独设 HTTP、HTTPS 或 SOCKS5 代理（支持用户名密码），确认后马上生效，REST 和 WebSocket 都走它；默认跟随系统。密码存在系统凭据库（Linux 存在设置文件），不进导出；设了同步密码才会加密同步，指向本机的代理不同步。本机地址和通达信行情不走代理。
 - **美股与中文名**：美股代码清单每周从 `www.nasdaqtrader.com` 缓存到本机；其他美股、A 股与港股中文名按需查询 `searchapi.eastmoney.com`（国内直连）；美股图标来自 Financial Modeling Prep 公开 logo 并缓存一次。
 - **A 股自动模式与港股双源机制**：东方财富的 `push2` 报价与 `push2his` K 线独立冷却。东财报错或进入冷却期时，腾讯行情（`web.ifzq.gtimg.cn`、`ifzq.gtimg.cn`、`qt.gtimg.cn`）提供 K 线、实时轮询、报价和品种信息。冷却结束后重新尝试东财。
 - **A 股数据源**：在「设置 › 数据源」的单个下拉框中选择自动、东方财富、腾讯行情或通达信。点击「确认」后应用并保存，所有 A 股图表、实时 K 线与报价一起切换；「取消」保留原选择。手动模式只使用所选源，失败时显示错误。自动模式优先东财、腾讯兜底，可选通达信补充分钟历史。港股始终使用东财与腾讯的自动路由。
 - **A 股复权**：顶栏只有一个复权下拉框，选择后立即生效并保存。东方财富与腾讯的股票日、周、月线支持前复权、后复权和不复权，默认前复权。分钟、小时、指数与通达信显示不复权并禁用下拉框，保留已选复权偏好。报价、涨跌幅与交易价格仍使用不复权行情。切换复权不会换算已有画线。
 - **通达信**：分钟、小时、日、周、月及自定义周期均不复权。自动模式的可选历史补充共用 5 秒总预算，失败时保留已有 HTTP K 线，无 K 线才报错；调用方取消仍返回取消错误。通达信使用裸 TCP，不支持 HTTP 代理，调用间不复用连接。手动通达信默认每 15 秒轮询，HTTP 与自动模式仍为 5 秒；休市间隔乘以 12。仅含港股的自选轮询保持 HTTP 默认间隔。
-- **国内期货**：OpenBar 像天勤 TqSdk 一样，用你自己的免费[快期账号](https://www.shinnytech.com/register-intro/)登录信易科技的行情（「设置 › 数据源」）。`SHFE:au` 跟着主力合约换月（`KQ.m@SHFE.au`），`SHFE:au2606` 是具体合约；郑商所合约写 `SR605` 或 `SR2605` 都行。账号和密码原样存在 `settings.json` 里。
+- **国内期货**：OpenBar 像天勤 TqSdk 一样，用你自己的免费[快期账号](https://www.shinnytech.com/register-intro/)登录信易科技的行情（「设置 › 数据源」）。`SHFE:au` 跟着主力合约换月（`KQ.m@SHFE.au`），`SHFE:au2606` 是具体合约；郑商所合约写 `SR605` 或 `SR2605` 都行。密码存在系统凭据库里（macOS 钥匙串、Windows DPAPI、Linux Secret Service），没有凭据库时存在 `settings.json` 里。
 - **实时 / 延迟角标**：顶栏状态处，按成交即时到达的市场显示绿点「实时」，免费源晚到的市场显示琥珀色「延迟 X 分钟」（CME 10 分钟；Cboe VIX、伦敦、B3、泛欧交易所、Xetra、瑞士、意大利、马德里、布加勒斯特、华沙、雅典 15 分钟；韩股、日股 20 分钟；日经 225、美元指数 30 分钟），鼠标悬停可看到行情来源与延迟原因。
-- **自带 Twelve Data API Key**：在「设置 › 数据源」填上 [Twelve Data](https://twelvedata.com) 的 API Key（掩码输入），点「测试连接」查看套餐与今日已用额度，再勾选「优先用于外汇与延迟市场」。外汇以及晚到的欧股、日股、韩股、巴西股就改从 Twelve Data 的 REST 接口（`/time_series`、`/quote`、`/symbol_search`）取，历史更长，角标变为「实时」。免费套餐含外汇实时行情（每天 800 次额度），其他交易所需要 Twelve Data 付费套餐；不填 Key 时一切照旧。Key 只存在这台电脑的 `settings.json` 里，导出和同步都不会带走，Twelve Data 的 K 线缓存也与 Yahoo 的分开存放。
+- **自带 Twelve Data API Key**：在「设置 › 数据源」填上 [Twelve Data](https://twelvedata.com) 的 API Key（掩码输入），点「测试连接」查看套餐与今日已用额度，再勾选「优先用于外汇与延迟市场」。外汇以及晚到的欧股、日股、韩股、巴西股就改从 Twelve Data 的 REST 接口（`/time_series`、`/quote`、`/symbol_search`）取，历史更长，角标变为「实时」。免费套餐含外汇实时行情（每天 800 次额度），其他交易所需要 Twelve Data 付费套餐；不填 Key 时一切照旧。Key 只存在这台电脑的系统凭据库里（没有时存在 `settings.json` 里），导出和同步都不会带走，Twelve Data 的 K 线缓存也与 Yahoo 的分开存放。
 - **配置与缓存位置**：
   - 设置、自选、画线、警报与布局：Windows `%APPDATA%\OpenBar\settings.json`，macOS `~/Library/Application Support/OpenBar/settings.json`，Linux `~/.config/OpenBar/settings.json`。
   - 图标与清单缓存：Windows `%LOCALAPPDATA%\OpenBar`，macOS `~/Library/Caches/OpenBar`，Linux `~/.cache/OpenBar`。
@@ -125,12 +126,12 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **缠论（上游 Pine 指标）**：在「指标 → 形态」中添加，显示已确认的笔、中枢及三类买卖点，并提供 Pine 警报条件。原有图表中的「缠论结构」保留各自的参数和分析工作区。
 - **Pine Script v5/v6 与 `strategy()` 回测引擎**：支持从剪贴板导入、在自带高亮编辑器中编写，或将 `.pine` 文件放入本机 `indicators/` 文件夹实现每 1.5 秒热重载。按 <kbd>Alt+B</kbd> 打开**策略回测报告**：无未来函数（下根开盘成交）、O(1) 增量实时 tick 快照、按加仓 ID 独立平仓、双区权益与回撤曲线、点击成交明细跳转到对应 K 线并在图上圈出这笔交易，选定的回测区间在报告、参数弹窗和图表标记里一致，内置双均线交叉策略与超级趋势策略。
 
-### 4. 17 种画线工具、锚定 VWAP、测量尺与对象树
-- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤与三点的趋势扩展（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。主图和指标副图（RSI、MACD 等）都能画，副图里的画线按该指标的数值定位。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
+### 4. 30 种画线工具、锚定 VWAP、测量尺与对象树
+- **完整画线与样式弹窗**：趋势线、射线、水平线、水平射线、垂直线、平行通道、8 控点矩形、斐波那契回撤与三点的趋势扩展（每档可开关/改色/反转）、**锚定 VWAP（AVWAP）**（可拖拽锚点、±Nσ 标准差通道与右侧价格轴标签）、价格区间、日期区间、日期和价格区间、文字、向上/向下箭头、带指引线标注气泡、自由画笔，以及**多头/空头盈亏比**（按账户资金和风险比例自动算开仓数量与目标/止损盈亏）。主图和指标副图（RSI、MACD 等）都能画，副图里的画线按该指标的数值定位。所有画线锚点按时间戳保存，跨周期自动对齐，支持悬停直接拖端点、刚画完即拖不误触发设置、磁吸、常用工具栏置顶与「存为默认」。放置锚点或拖动控点时，按住 macOS 的 ⌘ 或 Windows 的 Ctrl 可临时切换磁吸。
 - **测量尺与对象树**：左栏尺子图标或光标模式下 <kbd>Shift</kbd>+点击/拖拽即刻测量涨跌幅、K 线数、时长与累计成交量；左栏集成「保持绘图模式」「锁定全部画线」与**对象树**（<kbd>Alt+O</kbd> 或右键打开，在一个弹窗里集中控制当前图表的指标、画线顺序/显隐/锁定与警报）。主图指标和 K 线谁盖住谁也在这里调，或右键指标图例里的「视觉顺序」。
 
 ### 5. 后台桌面价格警报与 41 种多图布局
-- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签（在线或价签上右键可编辑、删除），即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。右键趋势线或射线、或点画线工具栏上的闹钟，可以给这条线设警报：价位随斜线逐根 K 线更新，要这个品种有图开着、线画到最新 K 线才会检查。
+- **价格警报**：在价格轴悬浮点 `⊕`、右键图表价位、点击盘口深度挂单价或按 <kbd>Alt+A</kbd> 创建穿过/上穿/下穿警报；图表显示琥珀色虚线与铃铛价签（拖动线可改价格，在线或价签上右键可编辑、删除），即使切换到其他品种，已设警报的标的也会在后台持续监控，触发时推送系统原生桌面通知并响一声，每条警报可单独关掉声音。一条警报最多可设 4 个条件（价格、指标或脚本警报条件），全部同时满足才触发；用到指标的警报需要对应图表打开着。右键趋势线或射线、或点画线工具栏上的闹钟，可以给这条线设警报：价位随斜线逐根 K 线更新，要这个品种有图开着、线画到最新 K 线才会检查。
 - **41 种多图布局**：支持 2 到 8 图自由网格、拖拽分屏、单图最大化、十字线/时间/品种/周期同步，以及多套命名布局一键保存与覆盖，同品种同周期多窗共享数据不重复请求。
 - **多窗口与多显示器**：右键图表选「在新窗口打开这个图表」，或右键标签选「移到新窗口」，就能拖到另一个显示器；自选列表和技术扫描器也能单独开窗。窗口可以和主窗口联动品种，也能放回主窗口成为标签；重启后窗口和位置都会恢复。下单只在主窗口。
 
@@ -170,24 +171,24 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 - 填写交易所原生交易对代码。Binance、Bitget 使用 `BTCUSDT`，Gate 使用 `BTC_USDT`，OKX 现货使用 `BTC-USDT`，永续使用 `BTC-USDT-SWAP`。OKX 永续数量单位是张；Bitget 现货市价买入选择计价币数量时按计价币金额下单。
 - 先启用本次会话交易，再核对并确认每笔操作；可在 **设置 › 交易** 按操作关闭确认。网络请求失败时成交状态可能未知，应先刷新订单再决定是否重下。
 
-密钥单独保存在 `settings.json` 同目录下的 `trading/accounts.json`。支持 POSIX 权限的系统上，目录权限为 `0700`，文件权限为 `0600`。该文件明文存储密钥，不参与 OpenBar 的配置导出与同步。账户数据按需刷新，未接入私有账户 WebSocket。交易窗口的交易对独立于图表品种。
+密钥单独保存在 `settings.json` 同目录下的 `trading/accounts.json`。支持 POSIX 权限的系统上，目录权限为 `0700`，文件权限为 `0600`。密钥本身存进系统凭据库（macOS 钥匙串、Windows DPAPI、Linux Secret Service），没有凭据库时才明文留在该文件里。它不参与 OpenBar 的配置导出；只有在「设置 › 同步」设了同步密码才会同步，而且先在本机加密（Argon2id、AES-256-GCM）。账户数据按需刷新，未接入私有账户 WebSocket。交易窗口的交易对独立于图表品种。
 
 交易所负责校验价格档位、数量精度、最小金额、API 权限与账户模式。API 需要具备相应的读取和交易权限。模拟环境使用独立的模拟 API 密钥。Bitget 支持经典账户 v2 与 UTA v3 统一交易账户，配置时须选择 API 密钥所属的账户类型。止盈止损分别提交为交易所订单，应核对每笔结果，并按需要撤销剩余保护单。
 
 ## OpenBar 与 TradingView 桌面版对比
 
-| 对比维度 | OpenBar（v0.20.11） | TradingView 桌面版（免费档） |
+| 对比维度 | OpenBar（v0.20.12） | TradingView 桌面版（免费档） |
 |---|---|---|
 | **底层架构与体积** | Go + MyGo 原生编译（DMG 5.5 MB / ZIP 7.2 MB） | Electron / Chromium 封装，体积与内存占用较大 |
 | **账号与订阅费用** | MIT 开源免费，看图免登录、免 API Key、无广告 | 需注册账号，多项核心功能需按月付费订阅 |
-| **多图布局与同屏指标** | 41 种布局（最多 8 图）、38 个内置项与指标数无付费限制 | 免费档限制单图与同屏指标数量 |
+| **多图布局与同屏指标** | 41 种布局（最多 8 图）、39 个内置项与指标数无付费限制 | 免费档限制单图与同屏指标数量 |
 | **图表类型、VPVR 与对比** | 8 种图表（含平均 K 线、砖形图、基线）、VPVR（POC/VAH/VAL）、锚定 VWAP 与多品种百分比对比 | 砖形图、成交量分布（VPVR）等高级功能需付费档位 |
 | **Pine Script 与策略回测** | 支持 Pine v5/v6 指标与 `strategy()` 回测（`Alt+B`），本机文件夹热加载 | 完整官方 Pine Script 与云端社区脚本库 |
 | **K 线回放、模拟下单与警报** | 全周期免费本地回放、回放模拟下单与后台桌面通知警报 | 日内回放与多条云端警报需付费档位 |
 | **技术扫描器与 L2 盘口** | 自选并行技术扫描器（`Alt+S`）与 Binance/Bybit 实时 L2 深度（`Alt+D`） | 网页版带扫描器；Level 2 深度需付费行情或券商接入 |
 | **本地接口、CSV 导出与笔记** | 按需开启的 `127.0.0.1` Agent HTTP 接口、一键 CSV 导出与交易笔记（`Alt+N`） | 导出 CSV 需付费档位；无本地 Agent HTTP 接口 |
 | **多市场与 A 股/港股稳定性** | 10 类市场，含国内期货与日股，A 股/港股支持东财+腾讯双源自动兜底 | 全球交易所更全，支持购买交易所官方实时数据 |
-| **实盘下单与云端同步** | 支持 Binance、OKX、Bitget 现货及永续交易，API 密钥保存在本机；图表配置支持通过同步文件夹跨设备同步 | 支持券商直连实盘下单与多设备云端同步 |
+| **实盘下单与云端同步** | 支持 Binance、OKX、Bitget 现货及永续交易，API 密钥保存在本机；所有设备通过你自己的谷歌云端硬盘或选定的文件夹保持同一份配置和图表，设了同步密码后账户和密钥也加密同步 | 支持券商直连实盘下单与多设备云端同步 |
 
 ---
 
@@ -208,12 +209,12 @@ Binance 永续入场单的保护单在成交后另行提交。待保护记录保
 
 ## 下载安装与快速开始
 
-到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.11`）：
+到 [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest) 下载最新版本（`v0.20.12`）：
 
-- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.11-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.11-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
-- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.11-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
-- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.11-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.11-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
-- **界面语言与自动更新**：默认随系统语言自动切换简体中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语，没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
+- **macOS 13 及以上**：Apple 芯片下载 `OpenBar-v0.20.12-macos-arm64.dmg`，Intel 下载 `OpenBar-v0.20.12-macos-amd64.dmg`，将 `OpenBar.app` 拖进「应用程序」再打开。
+- **Windows 10 / 11（x64）**：下载 `OpenBar-v0.20.12-windows-x64.zip`，解压到有写入权限的文件夹（如桌面或 `D:\OpenBar`，勿放 `Program Files` 以免影响自动更新），双击 `OpenBar.exe` 即可运行。
+- **Linux（x64，GTK 4.14 及以上）**：安装 `OpenBar-v0.20.12-linux-amd64.deb`（Debian 13+、Ubuntu 24.04+）或 `OpenBar-v0.20.12-linux-amd64.rpm`（Fedora、openSUSE），会自动装好 GTK 并提供 `openbar` 命令；Arch Linux 下载 `PKGBUILD` 后运行 `makepkg -si`；也可以运行 `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh` 装到当前用户的 `~/.local`，这样应用内更新可用。deb / rpm / PKGBUILD 安装的版本不在应用内更新，随新的安装包升级。
+- **界面语言与自动更新**：默认随系统语言自动切换简体中文、繁體中文或 English（「设置 › 外观 › 语言」可手动改，另有测试中的西班牙语和阿拉伯语（界面从右到左），没翻到的显示英文）。软件启动及每 12 小时自动检查 GitHub 新版，支持在「设置 › 关于」一键校验签名并增量更新重启。
 
 ### MetaTrader 5
 
@@ -274,7 +275,7 @@ macOS 去掉 `-skip-dmg` 会一并打包 DMG；未配 Apple 开发者证书时�
 ## 内置指标公式与 Pine Script 支持
 
 <details>
-<summary>展开查看 38 个内置指标与策略的默认参数与算法口径</summary>
+<summary>展开查看 39 个内置指标与策略的默认参数与算法口径</summary>
 
 其中 8 个指标以 Go 原生实现：
 
@@ -291,12 +292,12 @@ macOS 去掉 `-skip-dmg` 会一并打包 DMG；未配 Apple 开发者证书时�
 | VPVR | 24 行、70% 价值区、30% 宽 | 可视范围成交量分布：按价位分桶统计涨跌量，标出 POC 与 VAH/VAL 价值区 |
 | 艾略特波浪（EW）与自动斐波那契（AutoFib） | 标准（3M..1H，ATR 14，间隔 2） | Go 原生零未来函数 1–5 推动浪与 A–C 调整浪识别、六周期串联、三铁律验证、黄金分割标尺、三种条件走势推演、回放隔离与波浪快照、独立缠波结构共振及 Pine `wave.*` 扩展（见 [使用指南](docs/elliott-wave/USER_GUIDE.md)） |
 
-MA、EMA、BOLL、MACD、RSI 支持换源（开、高、低、收、hl2、hlc3、ohlc4），MA、EMA、BOLL 支持偏移。其余 30 个内置项（27 个指标与 3 个策略）以 Pine Script 实现（源码位于 `work/indicators`），默认值与 TradingView 一致：
+MA、EMA、BOLL、MACD、RSI 支持换源（开、高、低、收、hl2、hlc3、ohlc4），MA、EMA、BOLL 支持偏移。其余 31 个内置项（28 个指标与 3 个策略）以 Pine Script 实现（源码位于 `work/indicators`），默认值与 TradingView 一致：
 
 | 分组 | 指标 / 策略 |
 |---|---|
 | 均线 | WMA（9）、HMA（9）、VWMA（20） |
-| 通道 | 肯特纳通道 KC（20, 2, ATR 10）、唐奇安通道 DC（20）、线性回归通道 LinReg（100, 2σ，含 R² 读数） |
+| 通道 | 肯特纳通道 KC（20, 2, ATR 10）、唐奇安通道 DC（20）、线性回归通道 LinReg（100, 2σ，含 R² 读数）、拉斯维加斯通道 Vegas（EMA 12 过滤线，EMA 144/169 与 576/676 隧道） |
 | 趋势 | 一目均衡表（9, 26, 52, 26）、SAR（0.02, 0.02, 0.2）、SuperTrend（10, 3）、波动止损 VStop（20, 2）、DMI（14, 14）、Aroon（14）、Pivots HL 枢轴高低点（10, 10，标价格）、自动趋势线 Trendlines（10，连接最近两个同类分形） |
 | 震荡 | StochRSI（3, 3, 14, 14）、CCI（20）、WR（14）、ROC（9）、TRIX（18）、BIAS（6, 12, 24）、RSI 背离（14, 5/5 枢轴，常规与可选隐藏背离） |
 | 波动 | ATR（14，RMA） |
@@ -413,6 +414,7 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
   - `CANDLE_LIVE=1 go test -run TestExchangesLive ./market`（Bybit / MEXC，需代理）
   - `CANDLE_LIVE=1 go test -run TestYahooForexLive ./market`（Yahoo 外汇，需代理）
   - `CANDLE_LIVE=1 go test -run TestTencentLive -v ./market`（东财/腾讯双源与自动兜底）
+- **繁体中文**：改完 `work/lang/en.go` 后运行 `go run tools/hant.go` 重新生成 `work/lang/hant.go`；用词不对就改 `tools/hant_words.txt`，不要直接改生成的文件。
 - **多语言校验**：所有中文文案通过 `lang.T` / `lang.F` 翻译至 `work/lang/en.go`，`go test ./lang` 与 `TestEnglishShowsNoChinese` 会强制拦截漏翻。
 - **刷新官网与 README 截图**：英文截图运行 `cd work && CANDLE_README=<目录> CANDLE_README_LANG=en go test -run TestReadmeShots .` 与 `python tools/shots.py <目录> docs/screenshots/en`；中文截图去掉 `CANDLE_README_LANG=en` 输出到 `docs/screenshots`（需 Pillow，可用 `uv run --with pillow python ...`）。
 
@@ -421,15 +423,29 @@ CME 实时行情需要交易所付费授权，公开免费源（Yahoo、TradingV
 图标母版位于 [docs/icon.svg](docs/icon.svg) 与 [docs/icon-macos.svg](docs/icon-macos.svg)。改版本或图标后重新生成两份 `.syso`：
 
 ```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.11 --file-version 0.20.11 --original-filename OpenBar.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar K 线图" --product-version 0.20.12 --file-version 0.20.12 --original-filename OpenBar.exe
 cd cmd/candleshim
-go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.11 --file-version 0.20.11 --original-filename Candle.exe
+go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon ../../assets/icon.png --manifest gui --product-name OpenBar --file-description "OpenBar（原 Candle）" --product-version 0.20.12 --file-version 0.20.12 --original-filename Candle.exe
 ```
 
 重新生成 macOS 图标：
 
 ```sh
 go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
+```
+
+iOS 图标不能透明、圆角由系统裁，要用铺满的那张；`mygo.json` 没有单独的 iOS 图标字段，打 iOS 包前把 `icon` 临时改成 `assets/icon-ios.png`，否则四周会有白边：
+
+```sh
+go run tools/macicon.go docs/icon-ios.svg work/assets/icon-ios.png
+```
+
+### 构建安卓版
+
+需要 Android SDK、NDK 和 JDK 17 以上，`mygo doctor` 会检查。在 `work/` 里运行 `mygo build -platform android/arm64`，APK 在 `outputs/android/`。没有设 `android.keystore` 时用调试密钥签名，只适合自己装。安卓图标的前景图改了之后重新生成：
+
+```sh
+go run tools/macicon.go docs/icon-android.svg work/assets/icon-android.png
 ```
 
 ### 发版流程
@@ -439,8 +455,8 @@ go run tools/macicon.go docs/icon-macos.svg work/assets/icon-macos.png
 在仓库根目录预检并发布，使用本次合入的上游版本作为基线。
 
 ```sh
-./tools/release.sh --base-ref v0.20.11 --dry-run
-./tools/release.sh --base-ref v0.20.11 --watch
+./tools/release.sh --base-ref v0.20.12 --dry-run
+./tools/release.sh --base-ref v0.20.12 --watch
 ```
 
 GitHub Actions 使用仓库密钥 `MYGO_UPDATER_PRIVATE_KEY` 签名构建。开发分支可用 `--build-only` 在本地生成测试包。

@@ -63,10 +63,14 @@ func realTradeSheets(orders []trading.Order, st realStats, positions []trading.P
 
 	closedRows := [][]any{{lang.T("订单 ID"), lang.T("品种"), lang.T("方向"), lang.T("数量"), lang.T("开仓价"), lang.T("平仓价"), lang.T("盈亏"), lang.T("收益率 %"), lang.T("平仓时间")}}
 	for _, c := range st.Closed {
+		var open, pct any = c.OpenPrice, c.ReturnPct
+		if c.OpenPrice == 0 { // opened before the history starts
+			open, pct = "", ""
+		}
 		closedRows = append(closedRows, []any{
 			c.OrderID, c.Symbol, c.Side, c.Qty,
-			c.OpenPrice, c.ClosePrice, c.PnL,
-			c.ReturnPct, trading.OrderTimeText(fmt.Sprintf("%d", c.CloseTime)),
+			open, c.ClosePrice, c.PnL,
+			pct, trading.OrderTimeText(fmt.Sprintf("%d", c.CloseTime)),
 		})
 	}
 	closed := xlsxSheet{Name: lang.T("成交盈亏"), Rows: closedRows}

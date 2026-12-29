@@ -165,7 +165,7 @@ func TestWaveSettingsPersistenceAndWorkspaceBundle(t *testing.T) {
 	a := testAppFrom(parsed)
 	wk, _ := kindOf("wave")
 	a.addIndicator(wk)
-	bBytes, _, err := a.bundle(time.Now())
+	bBytes, err := a.bundle(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

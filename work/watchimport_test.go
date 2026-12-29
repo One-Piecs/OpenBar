@@ -49,11 +49,11 @@ func TestImportWatchFile(t *testing.T) {
 // alike everywhere is still found by its code.
 func TestImportKeepsToTheExchange(t *testing.T) {
 	a := mixedApp()
-	a.importWatch("GPW:CIG,GPW:WIG20,OSL:EQNR,NEWCONNECT:TSLA,TWSE:00700,CAPITALCOM:EURUSD")
+	a.importWatch("GPW:CIG,GPW:WIG20,OSL:EQNR,NEWCONNECT:TSLA,TWSE:ABC,CAPITALCOM:EURUSD")
 	if got, want := a.set.Watch[7:], []string{"GPW:CIG", "GPW:WIG20", "XOSL:EQNR", "FX:EURUSD"}; !slices.Equal(got, want) {
 		t.Fatalf("imported %v, want %v", got, want)
 	}
-	if said := a.notices[len(a.notices)-1].text; !strings.Contains(said, "2 个没认出：NEWCONNECT:TSLA TWSE:00700") {
+	if said := a.notices[len(a.notices)-1].text; !strings.Contains(said, "2 个没认出：NEWCONNECT:TSLA TWSE:ABC") {
 		t.Fatalf("said %q", said)
 	}
 }

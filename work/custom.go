@@ -418,7 +418,7 @@ func (a *application) writeStatus() {
 // holds a hash of the text, so any change to it, in either language, makes
 // a new first line.
 func readmeText() string {
-	text := readme
+	text := lang.Hant(readme)
 	if !lang.Chinese() {
 		text = readmeEn
 	}

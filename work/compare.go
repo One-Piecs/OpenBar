@@ -53,11 +53,14 @@ type compareProjection struct {
 	prices, changes []float64
 }
 
-func (cl *cell) project(cs *compareSeries, base []market.Bar, from, to int, percent bool) ([]float64, []float64, bool) {
-	m := &cs.projection
-	b, c := cl.barStamp(base), stampBars(cs.Bars)
+func (a *application) project(cs *compareSeries, base []market.Bar, from, to int, percent bool) ([]float64, []float64, bool) {
+	m, comp := &cs.projection, cs.Bars
+	if a.replay.active {
+		comp = a.replayed(comp, a.interval)
+	}
+	b, c := a.barStamp(base), stampBars(comp)
 	if m.base != b || m.comp != c || m.from != from || m.to != to || m.percent != percent {
-		prices, changes, _, ok := projectCompare(base, cs.Bars, from, to, percent)
+		prices, changes, _, ok := projectCompare(base, comp, from, to, percent)
 		*m = compareProjection{b, c, from, to, percent, ok, prices, changes}
 	}
 	return m.prices, m.changes, m.valid
@@ -581,19 +584,19 @@ func compareTags(cmps []projectedCompare, from, to int, y func(float64) float32,
 
 // compareLegendRow renders a comparison series' row in the main chart legend,
 // with its color dot, display name, hover eye/trash actions, and percentage return.
-func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries, i int) {
+func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries, i int) ui.Element {
 	owner := a.cell
 	sym := cs.Symbol
 	name := a.compareDisplayName(sym)
 	if cs.marketSource != nil && cs.marketSource.source != market.ChartHub {
 		name += " · " + lang.T("备用行情")
 	}
-	row := ui.Row().Key("cmp-"+sym).Style(s.Height(22), s.Padding(0, 4), s.Gap(4), s.Align(s.Center), s.Radius(4)).
+	row := ui.Row().Key("cmp-"+sym).Style(s.AlignSelf(s.Start), s.Height(22), s.Padding(0, 4), s.Gap(4), s.Align(s.Center), s.Radius(4)).
 		Label(lang.F("对比 %s", name))
 	if cs.Err != "" {
 		row.Tooltip(cs.Err)
 	}
-	hovered := owner.legendHover(row, "cmp-"+sym)
+	hovered := a.legendHeld(k, row, "cmp-"+sym, cs.Hidden)
 	row.Style(s.Hover(s.Background(a.set.Chart.Background.or(k.bg)), s.BorderWidth(1), s.BorderColor(k.line)))
 	row.Children(func() {
 		col := cs.color()
@@ -602,20 +605,20 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 			dotCol, nameCol = col.Alpha(0.35), t.TextMuted.Alpha(0.6)
 		}
 		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.NoShrink(true), s.Background(dotCol))
-		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(0, 2, 0, 0))
+		fixedText(ui.Span{Text: name, Style: s.Of(s.FontSize(12), s.FontWeight(500), s.TextColor(nameCol))}).Style(s.Margin(s.Pad(0, 2, 0, 0).Logical()))
 		ui.Show(func() bool { return hovered.Get() || cs.Hidden }, func() {
 			if cs.Hidden {
-				legendButton(t, k, "cmp-eye-"+sym, "显示对比", eyeOffIcon).OnClick(func() {
+				a.legendRowButton(t, k, "cmp-eye-"+sym, "显示对比", eyeOffIcon).OnClick(func() {
 					a.on(owner, func() { a.toggleCompare(sym) })
 				})
 			} else {
-				legendButton(t, k, "cmp-eye-"+sym, "隐藏对比", eyeIcon).OnClick(func() {
+				a.legendRowButton(t, k, "cmp-eye-"+sym, "隐藏对比", eyeIcon).OnClick(func() {
 					a.on(owner, func() { a.toggleCompare(sym) })
 				})
 			}
 		})
 		ui.Show(hovered, func() {
-			legendButton(t, k, "cmp-del-"+sym, "移除对比", trashIcon).OnClick(func() {
+			a.legendRowButton(t, k, "cmp-del-"+sym, "移除对比", trashIcon).OnClick(func() {
 				a.on(owner, func() { a.removeCompare(sym) })
 			})
 		})
@@ -653,4 +656,5 @@ func (a *application) compareLegendRow(t *ui.Theme, k palette, cs *compareSeries
 			}).Style(s.Margin(0, 4))
 		}
 	})
+	return row
 }

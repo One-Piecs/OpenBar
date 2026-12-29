@@ -78,6 +78,10 @@ func formatTimeLocation(zone string) (*time.Location, bool) {
 	return loc, true
 }
 
+// zones are the zones loaded by name: a script asks for its own on every
+// bar, and each load reads the zone's file.
+var zones sync.Map
+
 // offsetZone is the zone of offset, a sign and H, HH, H:mm, HH:mm or HHmm.
 func offsetZone(offset string) (*time.Location, bool) {
 	if len(offset) < 2 || offset[0] != '+' && offset[0] != '-' {

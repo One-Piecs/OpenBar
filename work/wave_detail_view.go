@@ -15,6 +15,9 @@ import (
 )
 
 func waveDegreeDisplayName(d wave.Degree) string {
+	if lang.Traditional() {
+		return lang.T(d.NameCN())
+	}
 	if !lang.Chinese() {
 		return string(d)
 	}
@@ -89,7 +92,7 @@ func waveFibSummaryTexts(a *application, r *wave.FibRuler) (anchorText, posText 
 	if r == nil {
 		return "", ""
 	}
-	if lang.Chinese() {
+	if lang.Chinese() && !lang.Traditional() {
 		note := ""
 		if !r.Confirmed {
 			if r.Direction > 0 {
@@ -137,7 +140,7 @@ func waveFibSummaryTexts(a *application, r *wave.FibRuler) (anchorText, posText 
 }
 
 func waveScenarioTexts(a *application, sc wave.Scenario) (title, trigger, impact string) {
-	if lang.Chinese() {
+	if lang.Chinese() && !lang.Traditional() {
 		return fmt.Sprintf("方案 %d · %s", sc.ID, sc.Name), sc.Trigger, sc.ParentImpact
 	}
 	switch sc.Code {
@@ -176,7 +179,7 @@ func waveRowDiagnosticText(row *wave.LevelResult) string {
 	if row == nil || row.Message == "" {
 		return ""
 	}
-	if lang.Chinese() {
+	if lang.Chinese() && !lang.Traditional() {
 		return row.Message
 	}
 	switch row.Status {

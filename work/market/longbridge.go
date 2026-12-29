@@ -36,7 +36,7 @@ type Longbridge struct {
 	// Adjust selects the chart price basis. Empty preserves the legacy default.
 	Adjust string
 	// VendorOHLCV is a chart-only policy: raw vendor snapshots own the series.
-	VendorOHLCV bool
+	VendorOHLCV   bool
 	freshSnapshot bool
 	// Background reconciliation yields quota to user-initiated recovery.
 	LowPriority bool
@@ -152,11 +152,11 @@ func HubSupportsSymbol(id string) bool {
 	return ok
 }
 
-var errHubUnverifiedCandles=errors.New("longbridge hub: candle recovery returned unverifiable data")
+var errHubUnverifiedCandles = errors.New("longbridge hub: candle recovery returned unverifiable data")
 
 type hubStatusError struct {
-	status int
-	code string
+	status       int
+	code         string
 	upstreamCode int
 }
 
@@ -165,11 +165,11 @@ func (e hubStatusError) Error() string {
 }
 
 func (h Longbridge) get(ctx context.Context, path string, q url.Values, out any) error {
-	_,err:=h.getWithEndpoint(ctx,path,q,out)
+	_, err := h.getWithEndpoint(ctx, path, q, out)
 	return err
 }
 
-func(h Longbridge)getWithEndpoint(ctx context.Context,path string,q url.Values,out any)(LongbridgeEndpoint,error){
+func (h Longbridge) getWithEndpoint(ctx context.Context, path string, q url.Values, out any) (LongbridgeEndpoint, error) {
 	if path == "/v1/kline" || path == "/v1/kline/history" {
 		if scope, ok := ctx.Value(historyEndpointKey{}).(*ChartEndpointScope); ok && !scope.Current() {
 			return LongbridgeEndpoint{}, errHubResync
@@ -182,25 +182,37 @@ func(h Longbridge)getWithEndpoint(ctx context.Context,path string,q url.Values,o
 	return ep, err
 }
 
-func(h Longbridge)getResolved(ctx context.Context,path string,q url.Values,out any)(LongbridgeEndpoint,error){
-	ep,err:=h.resolveEndpoint(ctx)
-	if err!=nil{return ep,err}
-	err=h.getOnce(ctx,ep.Base,ep.Token,path,q,out)
-	if err==nil||ctx.Err()!=nil||h.Resolver==nil{return ep,err}
+func (h Longbridge) getResolved(ctx context.Context, path string, q url.Values, out any) (LongbridgeEndpoint, error) {
+	ep, err := h.resolveEndpoint(ctx)
+	if err != nil {
+		return ep, err
+	}
+	err = h.getOnce(ctx, ep.Base, ep.Token, path, q, out)
+	if err == nil || ctx.Err() != nil || h.Resolver == nil {
+		return ep, err
+	}
 	var se hubStatusError
-	if errors.As(err,&se)&&(se.status==http.StatusBadRequest||se.status==http.StatusNotFound||se.status==http.StatusNotImplemented||se.status==http.StatusTooManyRequests){return ep,err}
+	if errors.As(err, &se) && (se.status == http.StatusBadRequest || se.status == http.StatusNotFound || se.status == http.StatusNotImplemented || se.status == http.StatusTooManyRequests) {
+		return ep, err
+	}
 	// A fresh candle endpoint may report a scoped vendor failure while
 	// the Hub remains healthy. Let its normal readiness TTL decide tier
 	// changes instead of evicting a working quote/socket endpoint.
-	if h.VendorOHLCV&&path=="/v1/kline"&&q.Get("fresh")=="1"&&errors.As(err,&se)&&se.status>=500{return ep,err}
+	if h.VendorOHLCV && path == "/v1/kline" && q.Get("fresh") == "1" && errors.As(err, &se) && se.status >= 500 {
+		return ep, err
+	}
 	// A scoped HTTP error is not evidence that the shared Hub endpoint
 	// disappeared. Confirm service failure before retiring its generation.
 	// Otherwise a failing news/history/quote request can invalidate every chart.
-	if h.hubEndpointStillServing(ctx, ep) || ctx.Err()!=nil {return ep,err}
+	if h.hubEndpointStillServing(ctx, ep) || ctx.Err() != nil {
+		return ep, err
+	}
 	h.Resolver.ReportFailure(ep)
-	ep2,err2:=h.Resolver.ResolveFresh(ctx,ep.Source)
-	if err2!=nil{return ep,err}
-	return ep2,h.getOnce(ctx,ep2.Base,ep2.Token,path,q,out)
+	ep2, err2 := h.Resolver.ResolveFresh(ctx, ep.Source)
+	if err2 != nil {
+		return ep, err
+	}
+	return ep2, h.getOnce(ctx, ep2.Base, ep2.Token, path, q, out)
 }
 
 func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url.Values, out any) error {
@@ -225,9 +237,14 @@ func (h Longbridge) getOnce(ctx context.Context, base, token, path string, q url
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		var envelope struct{Error struct{Code string `json:"code"`; UpstreamCode int `json:"upstreamCode"`} `json:"error"`}
-		_ = json.UnmarshalRead(io.LimitReader(res.Body,4096),&envelope)
-		return hubStatusError{status:res.StatusCode,code:safeHubDiagnosticCode(envelope.Error.Code),upstreamCode:envelope.Error.UpstreamCode}
+		var envelope struct {
+			Error struct {
+				Code         string `json:"code"`
+				UpstreamCode int    `json:"upstreamCode"`
+			} `json:"error"`
+		}
+		_ = json.UnmarshalRead(io.LimitReader(res.Body, 4096), &envelope)
+		return hubStatusError{status: res.StatusCode, code: safeHubDiagnosticCode(envelope.Error.Code), upstreamCode: envelope.Error.UpstreamCode}
 	}
 	return json.UnmarshalRead(io.LimitReader(res.Body, 8<<20), out)
 }
@@ -408,32 +425,41 @@ func (h Longbridge) Check(ctx context.Context) error {
 }
 
 type hubCandle struct {
-	Time    int64   `json:"time"`
-	Open    float64 `json:"open"`
-	High    float64 `json:"high"`
-	Low     float64 `json:"low"`
-	Close   float64 `json:"close"`
-	Volume  float64 `json:"volume"`
-	Session string  `json:"session"`
-	Revision int64 `json:"revision"`
-	Quality string `json:"quality"`
-	Ambiguous bool `json:"ambiguous"`
+	Time      int64   `json:"time"`
+	Open      float64 `json:"open"`
+	High      float64 `json:"high"`
+	Low       float64 `json:"low"`
+	Close     float64 `json:"close"`
+	Volume    float64 `json:"volume"`
+	Session   string  `json:"session"`
+	Revision  int64   `json:"revision"`
+	Quality   string  `json:"quality"`
+	Ambiguous bool    `json:"ambiguous"`
 }
 
-func validHubBar(b Bar)bool{
-	if b.T<=0||b.O<=0||b.H<=0||b.L<=0||b.C<=0||b.V<0||b.L>min(b.O,b.C)||b.H<max(b.O,b.C){return false}
-	for _,v:=range []float64{b.O,b.H,b.L,b.C,b.V}{
-		if math.IsNaN(v)||math.IsInf(v,0){return false}
+func validHubBar(b Bar) bool {
+	if b.T <= 0 || b.O <= 0 || b.H <= 0 || b.L <= 0 || b.C <= 0 || b.V < 0 || b.L > min(b.O, b.C) || b.H < max(b.O, b.C) {
+		return false
+	}
+	for _, v := range []float64{b.O, b.H, b.L, b.C, b.V} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
 	}
 	return true
 }
 
-func validNativeHubSession(session,mode string)bool{
-	if mode==""{mode="intraday"}
-	switch strings.ToLower(session){
-	case "intraday":return true
-	case "pre","post","overnight":return mode=="all"
-	default:return false
+func validNativeHubSession(session, mode string) bool {
+	if mode == "" {
+		mode = "intraday"
+	}
+	switch strings.ToLower(session) {
+	case "intraday":
+		return true
+	case "pre", "post", "overnight":
+		return mode == "all"
+	default:
+		return false
 	}
 }
 
@@ -454,10 +480,16 @@ func (c hubCandle) bar(in Instrument, interval string) Bar {
 
 // US intraday history and the native candle stream must use the same
 // unadjusted basis. Keep the existing daily/higher history policy.
-func (h Longbridge) adjustForPeriod(symbol,interval string) string {
-	if h.rawAShareChart(symbol, interval) {return "none"}
-	if h.Adjust!="" {return h.Adjust}
-	if h.usSession(symbol,interval)!="" {return "none"}
+func (h Longbridge) adjustForPeriod(symbol, interval string) string {
+	if h.rawAShareChart(symbol, interval) {
+		return "none"
+	}
+	if h.Adjust != "" {
+		return h.Adjust
+	}
+	if h.usSession(symbol, interval) != "" {
+		return "none"
+	}
 	return "forward"
 }
 
@@ -542,7 +574,7 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 			if len(source) == 0 {
 				return nil, nil
 			}
-			bars := groupHubIntraday(in,g,source)
+			bars := groupHubIntraday(in, g, source)
 			return bars[max(0, len(bars)-limit):], nil
 		}
 		return g.klines(ctx, hubOnly{h}, symbol, end, limit, 1000)
@@ -551,9 +583,11 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	if end > 0 {
 		reqCount = min(limit+1, 1000)
 	}
-	adjust := h.adjustForPeriod(symbol,interval)
+	adjust := h.adjustForPeriod(symbol, interval)
 	q := url.Values{"symbol": {hs}, "period": {interval}, "count": {strconv.Itoa(reqCount)}, "adjust": {adjust}}
-	if h.LowPriority{q.Set("priority","low")}
+	if h.LowPriority {
+		q.Set("priority", "low")
+	}
 	if s := h.usSession(symbol, interval); s != "" {
 		q.Set("session", s)
 	}
@@ -571,8 +605,8 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	}
 	var response struct {
 		Candles []hubCandle `json:"candles"`
-		Fresh bool `json:"fresh"`
-		Source string `json:"source"`
+		Fresh   bool        `json:"fresh"`
+		Source  string      `json:"source"`
 	}
 	if err := h.getHistoryPage(ctx, path, q, &response, end, reqCount); err != nil {
 		return nil, err
@@ -585,12 +619,14 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	filtered := 0
 	for _, c := range response.Candles {
 		b := c.bar(in, interval)
-		if c.Ambiguous {return nil,fmt.Errorf("longbridge hub: ambiguous history row")}
+		if c.Ambiguous {
+			return nil, fmt.Errorf("longbridge hub: ambiguous history row")
+		}
 		if c.Time <= 0 || !validHubBar(b) {
 			return nil, fmt.Errorf("invalid longbridge candle")
 		}
-		if h.VendorOHLCV && !validNativeHubSession(b.Session,h.usSession(symbol,interval)){
-			return nil,fmt.Errorf("invalid longbridge candle session")
+		if h.VendorOHLCV && !validNativeHubSession(b.Session, h.usSession(symbol, interval)) {
+			return nil, fmt.Errorf("invalid longbridge candle session")
 		}
 		if end == 0 || b.T <= end {
 			if earliestT == 0 || b.T < earliestT {
@@ -624,16 +660,18 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 	// OpenBar's Bar identity is the timestamp. Identical duplicates can
 	// collapse, but conflicting session/OHLCV rows must never be silently
 	// chosen by an unstable sort or overwritten in merge().
-	n:=0
-	for _,b:=range bars{
-		if n>0&&bars[n-1].T==b.T{
-			if bars[n-1]!=b{return nil,fmt.Errorf("conflicting longbridge candle timestamp")}
+	n := 0
+	for _, b := range bars {
+		if n > 0 && bars[n-1].T == b.T {
+			if bars[n-1] != b {
+				return nil, fmt.Errorf("conflicting longbridge candle timestamp")
+			}
 			continue
 		}
-		bars[n]=b
+		bars[n] = b
 		n++
 	}
-	bars=bars[:n]
+	bars = bars[:n]
 	// A full history page can include the candle just beyond end, or filtered
 	// maintenance bars may shrink a page below limit. Fetch earlier bars up to
 	// a bounded depth so callers do not mistake a partial page for the start.
@@ -660,13 +698,17 @@ func (h Longbridge) hubKlinesDepth(ctx context.Context, symbol, interval string,
 
 // Only chart-seed recovery bypasses further pagination. All normal history
 // calls keep the existing depth and filtering policy.
-func(h Longbridge)freshChartSeedPage(ctx context.Context,symbol,interval string,count int)([]Bar,error){
-	if !slices.Contains(hubPeriods,interval)||count<=0||count>500{return nil,fmt.Errorf("invalid short chart seed page")}
-	h.freshSnapshot=true
-	return h.hubKlinesDepth(withHistoryEndpoint(ctx),symbol,interval,0,count,2)
+func (h Longbridge) freshChartSeedPage(ctx context.Context, symbol, interval string, count int) ([]Bar, error) {
+	if !slices.Contains(hubPeriods, interval) || count <= 0 || count > 500 {
+		return nil, fmt.Errorf("invalid short chart seed page")
+	}
+	h.freshSnapshot = true
+	return h.hubKlinesDepth(withHistoryEndpoint(ctx), symbol, interval, 0, count, 2)
 }
-func groupHubIntraday(in Instrument,g grouping,source []Bar)[]Bar{
-	if len(source)==0{return nil}
+func groupHubIntraday(in Instrument, g grouping, source []Bar) []Bar {
+	if len(source) == 0 {
+		return nil
+	}
 	var bars []Bar
 	if in.Loc == shanghai || in.Loc == hongKong {
 		bars = in.group(source, in.starts(time.Duration(g.iv.Ms())*time.Millisecond, 1))
@@ -732,11 +774,14 @@ func parseHubExtSession(name string) (Session, bool) {
 func (q hubQuote) latest() (hubQuote, bool) {
 	latest := q
 	overnight := strings.EqualFold(q.Session, "overnight")
-	for _, candidate := range []struct{quote *hubQuote;session string}{{q.Pre,"Pre"},{q.Post,"Post"},{q.Overnight,"Overnight"}} {
-		extra:=candidate.quote
+	for _, candidate := range []struct {
+		quote   *hubQuote
+		session string
+	}{{q.Pre, "Pre"}, {q.Post, "Post"}, {q.Overnight, "Overnight"}} {
+		extra := candidate.quote
 		if extra != nil && extra.Last != nil && extra.Time > latest.Time {
 			latest = *extra
-			latest.Session=candidate.session
+			latest.Session = candidate.session
 			overnight = extra == q.Overnight
 		}
 	}
@@ -814,6 +859,11 @@ func (h Longbridge) Extended(ctx context.Context, id string) (ExtQuote, bool, er
 	if f, ok := h.Fallback.(extFeed); ok {
 		return f.Extended(ctx, id)
 	}
+	if y, ok := h.Fallback.(Yahoo); ok {
+		got, err := y.Extended(ctx, []string{id}, time.Now())
+		q, ok := got[id]
+		return q, ok, err
+	}
 	return ExtQuote{}, false, err
 }
 
@@ -849,9 +899,11 @@ func (q hubQuote) ticker(id string) (Ticker, bool) {
 		return Ticker{}, false
 	}
 	t := Ticker{Symbol: id, Last: *latest.Last, ExchangeTime: latest.Time * 1000}
-	if IsUSStock(id)&&latest.Time>0{
-		t.HubSession=latest.Session
-		if t.HubSession==""&&USSession(t.ExchangeTime)==SessionRegular{t.HubSession="Intraday"}
+	if IsUSStock(id) && latest.Time > 0 {
+		t.HubSession = latest.Session
+		if t.HubSession == "" && USSession(t.ExchangeTime) == SessionRegular {
+			t.HubSession = "Intraday"
+		}
 	}
 	if q.Prev != nil && *q.Prev > 0 {
 		t.Open = *q.Prev
@@ -921,8 +973,10 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 		if fresh {
 			params.Set("fresh", "1")
 		}
-		ep,err:=h.getWithEndpoint(ctx,"/v1/quote",params,&r)
-		if err==nil&&!h.endpointCurrent(ep){err=errHubResync}
+		ep, err := h.getWithEndpoint(ctx, "/v1/quote", params, &r)
+		if err == nil && !h.endpointCurrent(ep) {
+			err = errHubResync
+		}
 		if fresh {
 			if err != nil {
 				return nil, err
@@ -948,19 +1002,23 @@ func (h Longbridge) quotes(ctx context.Context, ids []string, fresh bool) ([]Tic
 				}
 			}
 		}
-		refs:=h.referenceCache()
+		refs := h.referenceCache()
 		var pending sync.WaitGroup
-		for i:=range out{
-			if !IsUSStock(out[i].Symbol){continue}
-			out[i].Open=0
-			if fresh{
-				out[i].Open=h.referenceAt(ctx,refs,ep,out[i].Symbol,days[i],true)
+		for i := range out {
+			if !IsUSStock(out[i].Symbol) {
 				continue
 			}
-			pending.Go(func(){out[i].Open=h.referenceAt(ctx,refs,ep,out[i].Symbol,days[i],false)})
+			out[i].Open = 0
+			if fresh {
+				out[i].Open = h.referenceAt(ctx, refs, ep, out[i].Symbol, days[i], true)
+				continue
+			}
+			pending.Go(func() { out[i].Open = h.referenceAt(ctx, refs, ep, out[i].Symbol, days[i], false) })
 		}
 		pending.Wait()
-		if len(out)>0&&!h.endpointCurrent(ep){return nil,errHubResync}
+		if len(out) > 0 && !h.endpointCurrent(ep) {
+			return nil, errHubResync
+		}
 		for _, s := range names {
 			if id, ok := bySymbol[s]; ok {
 				missing = append(missing, id)
@@ -997,26 +1055,34 @@ func (h Longbridge) Symbols(ctx context.Context, names ...string) ([]Symbol, err
 // stream opens a dedicated subscription. The deadline applies only until the
 // server supplies the first snapshot, since quiet markets need no updates.
 func (h Longbridge) stream(ctx context.Context, request any, receive func([]byte) error, ready ...func()) error {
-	ep,err:=h.resolveEndpoint(ctx)
-	if err!=nil{return err}
-	if err:=h.verifyHistoryEndpoint(ctx,ep);err!=nil{return err}
-	return h.streamAt(ctx,ep,request,receive,ready...)
+	ep, err := h.resolveEndpoint(ctx)
+	if err != nil {
+		return err
+	}
+	if err := h.verifyHistoryEndpoint(ctx, ep); err != nil {
+		return err
+	}
+	return h.streamAt(ctx, ep, request, receive, ready...)
 }
 
 // Used only on failed operations, not on the normal streaming hot path.
-func(h Longbridge)hubEndpointStillServing(ctx context.Context,ep LongbridgeEndpoint)bool{
-	if ctx.Err()!=nil||!h.endpointCurrent(ep){return false}
-	_,err:=probeHubMeta(ctx,h.HTTP,ep.Base,ep.Token,2*time.Second)
-	return err==nil
+func (h Longbridge) hubEndpointStillServing(ctx context.Context, ep LongbridgeEndpoint) bool {
+	if ctx.Err() != nil || !h.endpointCurrent(ep) {
+		return false
+	}
+	_, err := probeHubMeta(ctx, h.HTTP, ep.Base, ep.Token, 2*time.Second)
+	return err == nil
 }
 
-func(h Longbridge)streamAt(ctx context.Context,ep LongbridgeEndpoint,request any,receive func([]byte)error,ready ...func())error{
-	err:=h.streamOnce(ctx,ep.Base,ep.Token,request,receive,ready...)
-	if err!=nil&&h.Resolver!=nil&&ctx.Err()==nil&&!errors.Is(err,errHubResync)&&!hubScopedStreamError(err){
+func (h Longbridge) streamAt(ctx context.Context, ep LongbridgeEndpoint, request any, receive func([]byte) error, ready ...func()) error {
+	err := h.streamOnce(ctx, ep.Base, ep.Token, request, receive, ready...)
+	if err != nil && h.Resolver != nil && ctx.Err() == nil && !errors.Is(err, errHubResync) && !hubScopedStreamError(err) {
 		// Quote batches and legacy/grouped candle streams share the same
 		// resolver as strict charts. A stream-scoped failure must not retire
 		// otherwise healthy endpoint identity for all consumers.
-		if h.hubEndpointStillServing(ctx,ep)||ctx.Err()!=nil{return err}
+		if h.hubEndpointStillServing(ctx, ep) || ctx.Err() != nil {
+			return err
+		}
 		h.Resolver.ReportFailure(ep)
 	}
 	return err
@@ -1057,8 +1123,10 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 	defer timer.Stop()
 	var wire hubWireState
 	var traceConnection uint64
-	if traceConfig.path!=""&&traceConfig.symbol!=""{traceConnection=traceConnections.Add(1)}
-	announced:=false
+	if traceConfig.path != "" && traceConfig.symbol != "" {
+		traceConnection = traceConnections.Add(1)
+	}
+	announced := false
 	for {
 		_, msg, err := conn.Read(readctx)
 		if err != nil {
@@ -1068,7 +1136,9 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 		if err = json.Unmarshal(msg, &envelope); err != nil {
 			return err
 		}
-		if traceConnection!=0{traceHubFrame(request,traceConnection,envelope,msg,time.Now().UnixMilli())}
+		if traceConnection != 0 {
+			traceHubFrame(request, traceConnection, envelope, msg, time.Now().UnixMilli())
+		}
 		if err = wire.accept(envelope); err != nil {
 			return err
 		}
@@ -1079,52 +1149,56 @@ func (h Longbridge) streamOnce(ctx context.Context, base, token string, request 
 			timer.Stop()
 		}
 		if envelope.Type == "error" {
-			return hubStreamError{code:envelope.Code,message:envelope.Message}
+			return hubStreamError{code: envelope.Code, message: envelope.Message}
 		}
 		if err = receive(msg); err != nil {
 			return err
 		}
 		// Only an acknowledged subscription or a successfully decoded
 		// data frame establishes readiness, not a TCP connection or ping.
-		if !announced && (hubSubscriptionAcknowledged(request,envelope) ||
-			envelope.Type=="candlesticks_snapshot"||envelope.Type=="candlestick"||
-			envelope.Type=="quote_snapshot"||envelope.Type=="quote"||envelope.Type=="depth"||envelope.Type=="trades"){
-			announced=true
-			if len(ready)>0&&ready[0]!=nil{ready[0]()}
+		if !announced && (hubSubscriptionAcknowledged(request, envelope) ||
+			envelope.Type == "candlesticks_snapshot" || envelope.Type == "candlestick" ||
+			envelope.Type == "quote_snapshot" || envelope.Type == "quote" || envelope.Type == "depth" || envelope.Type == "trades") {
+			announced = true
+			if len(ready) > 0 && ready[0] != nil {
+				ready[0]()
+			}
 		}
 	}
 }
 
 func (h Longbridge) hubStream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview ...func(CandlePricePreview)) error {
-	return h.hubStreamWithRecovery(ctx,symbol,interval,fn,nil,preview...)
+	return h.hubStreamWithRecovery(ctx, symbol, interval, fn, nil, preview...)
 }
 
 func (h Longbridge) hubStreamWithRecovery(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), preview ...func(CandlePricePreview)) error {
-	return h.hubStreamEvents(ctx,symbol,interval,fn,repair,nil,nil,preview...)
+	return h.hubStreamEvents(ctx, symbol, interval, fn, repair, nil, nil, preview...)
 }
 
 func (h Longbridge) hubStreamEvents(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), preview ...func(CandlePricePreview)) error {
-	return h.hubStreamEventsReady(ctx,symbol,interval,fn,repair,corrected,integrity,nil,preview...)
+	return h.hubStreamEventsReady(ctx, symbol, interval, fn, repair, corrected, integrity, nil, preview...)
 }
 
 func (h Longbridge) hubStreamEventsReady(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), preview ...func(CandlePricePreview)) error {
-	return h.hubStreamEventsReadyForming(ctx,symbol,interval,fn,repair,corrected,integrity,ready,nil,preview...)
+	return h.hubStreamEventsReadyForming(ctx, symbol, interval, fn, repair, corrected, integrity, ready, nil, preview...)
 }
 
 // forming receives actual provisional candle frames only, never cached
 // subscription snapshots, quote previews or legacy synthesized callbacks.
-func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, interval string, fn func(Bar,bool,int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar,int64), preview ...func(CandlePricePreview)) error {
-	var ordered func(Bar,int64,CandleStreamOrder)
-	if forming!=nil{ordered=func(b Bar,at int64,_ CandleStreamOrder){forming(b,at)}}
-	return h.hubStreamEventsReadyOrderedForming(ctx,symbol,interval,fn,repair,corrected,integrity,ready,ordered,preview...)
+func (h Longbridge) hubStreamEventsReadyForming(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar, int64), preview ...func(CandlePricePreview)) error {
+	var ordered func(Bar, int64, CandleStreamOrder)
+	if forming != nil {
+		ordered = func(b Bar, at int64, _ CandleStreamOrder) { forming(b, at) }
+	}
+	return h.hubStreamEventsReadyOrderedForming(ctx, symbol, interval, fn, repair, corrected, integrity, ready, ordered, preview...)
 }
 
 // One local identity for each accepted candle subscription. Never compare
 // wire sequences across connections, even when their timestamps coincide.
 var hubCandleStreamConnections atomic.Uint64
 
-func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symbol, interval string, fn func(Bar,bool,int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar,int64,CandleStreamOrder), preview ...func(CandlePricePreview)) error {
-	streamID:=hubCandleStreamConnections.Add(1)
+func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), repair func(), corrected func([]Bar), integrity func(CandleIntegrityNotice), ready func(), forming func(Bar, int64, CandleStreamOrder), preview ...func(CandlePricePreview)) error {
+	streamID := hubCandleStreamConnections.Add(1)
 	hs, ok := hubSymbol(symbol)
 	if !ok {
 		return fmt.Errorf("unsupported stream")
@@ -1210,25 +1284,34 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 	if iv, hasIV := ParseInterval(interval); !h.VendorOHLCV && IsUSStock(symbol) && h.Session == "all" && hasIV && iv.Intraday() {
 		// Legacy quote and REST paths must share the candle socket's scope.
 		bridgeCtx = withHistoryEndpoint(bridgeCtx)
-		if err := h.verifyHistoryEndpoint(bridgeCtx, ep); err != nil { return err }
+		if err := h.verifyHistoryEndpoint(bridgeCtx, ep); err != nil {
+			return err
+		}
 		bridgeWG.Go(func() {
 			h.runUSOvernightBridge(bridgeCtx, symbol, hs, interval, iv, &state, func(b Bar, closed bool, at int64) {
 				repairFence.mu.Lock()
 				defer repairFence.mu.Unlock()
-				if session.Err() == nil && h.endpointCurrent(ep) && !hubManaged.Load() && !repairFence.sealed(b.T) {emit(b,closed,at)}
+				if session.Err() == nil && h.endpointCurrent(ep) && !hubManaged.Load() && !repairFence.sealed(b.T) {
+					emit(b, closed, at)
+				}
 			})
 		})
 	}
 	var hasPreviewCapability, hasRepairCapability bool
 	// Integrity metadata travels with the row as well as a separate notice.
 	// Never rely on ordering between those two independent producers.
-	reportAmbiguous:=func(c hubCandle,nowMs int64){
-		if !c.Ambiguous || integrity==nil{return}
-		iv,ok:=ParseInterval(interval)
-		if !ok||!iv.Intraday(){integrity(CandleIntegrityNotice{Unknown:true});return}
-		integrity(hubIntegrityNotice([]int64{c.Time},false,nil,c.Time,c.Time,nowMs))
+	reportAmbiguous := func(c hubCandle, nowMs int64) {
+		if !c.Ambiguous || integrity == nil {
+			return
+		}
+		iv, ok := ParseInterval(interval)
+		if !ok || !iv.Intraday() {
+			integrity(CandleIntegrityNotice{Unknown: true})
+			return
+		}
+		integrity(hubIntegrityNotice([]int64{c.Time}, false, nil, c.Time, c.Time, nowMs))
 	}
-	var lastPreviewAt,lastPreviewT int64
+	var lastPreviewAt, lastPreviewT int64
 	clearPreview := func(t int64) {
 		if lastPreviewT != 0 && t >= lastPreviewT && len(preview) != 0 && preview[0] != nil {
 			lastPreviewT = 0
@@ -1240,21 +1323,21 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 			return errHubResync
 		}
 		var v struct {
-			Type      string      `json:"type"`
-			Sequence string `json:"sequence"`
-			Candle    hubCandle   `json:"candlestick"`
-			Candles   []hubSnapshotCandle `json:"candlesticks"`
-			Confirmed bool        `json:"isConfirmed"`
-			Preview hubPricePreview `json:"preview"`
-			Features []string `json:"features"`
-			Symbol string `json:"symbol"`
-			Period string `json:"period"`
-			Reason string `json:"reason"`
-			From int64 `json:"from"`
-			To int64 `json:"to"`
-			Repaired []hubCandle `json:"repairedCandles"`
-			PendingTimes []int64 `json:"pendingTimes"`
-			PendingOverflow bool `json:"pendingOverflow"`
+			Type            string              `json:"type"`
+			Sequence        string              `json:"sequence"`
+			Candle          hubCandle           `json:"candlestick"`
+			Candles         []hubSnapshotCandle `json:"candlesticks"`
+			Confirmed       bool                `json:"isConfirmed"`
+			Preview         hubPricePreview     `json:"preview"`
+			Features        []string            `json:"features"`
+			Symbol          string              `json:"symbol"`
+			Period          string              `json:"period"`
+			Reason          string              `json:"reason"`
+			From            int64               `json:"from"`
+			To              int64               `json:"to"`
+			Repaired        []hubCandle         `json:"repairedCandles"`
+			PendingTimes    []int64             `json:"pendingTimes"`
+			PendingOverflow bool                `json:"pendingOverflow"`
 		}
 		if err := json.Unmarshal(msg, &v); err != nil {
 			return err
@@ -1263,8 +1346,8 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 		// streamOnce validated the reliable envelope and its sequence
 		// before invoking this callback. Legacy messages have no sequence.
 		var order CandleStreamOrder
-		if seq,err:=strconv.ParseUint(v.Sequence,10,64);err==nil&&seq>0{
-			order=CandleStreamOrder{Connection:streamID,Sequence:seq}
+		if seq, err := strconv.ParseUint(v.Sequence, 10, 64); err == nil && seq > 0 {
+			order = CandleStreamOrder{Connection: streamID, Sequence: seq}
 		}
 		if v.Type == "capabilities" {
 			hasPreviewCapability = slices.Contains(v.Features, "candle_price_preview")
@@ -1273,37 +1356,49 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 		if v.Type == "candle_reconcile_needed" {
 			if hasRepairCapability && v.Symbol == hs && v.Period == interval &&
 				v.Reason == "closed_bar_mismatch" {
-				if integrity!=nil {
-					integrity(hubIntegrityNotice(v.PendingTimes,v.PendingOverflow,v.Repaired,v.From,v.To,nowMs))
+				if integrity != nil {
+					integrity(hubIntegrityNotice(v.PendingTimes, v.PendingOverflow, v.Repaired, v.From, v.To, nowMs))
 				}
-				if v.From<=0 || v.To<v.From || v.To>nowMs/1000 {
-					if repair!=nil {repair()}
+				if v.From <= 0 || v.To < v.From || v.To > nowMs/1000 {
+					if repair != nil {
+						repair()
+					}
 					return nil
 				}
 				// Historical corrections are never emitted through the live
 				// bar callback. A range hint still requests verification
 				// because it may contain unresolved rows as well.
-				if corrected!=nil && h.adjustForPeriod(symbol,interval)=="none" {
+				if corrected != nil && h.adjustForPeriod(symbol, interval) == "none" {
 					var rows []Bar
 					repairFence.mu.Lock()
 					defer repairFence.mu.Unlock()
-					for _,c:=range v.Repaired {
-						b,ok:=hubRepairBar(c,in,interval,h.Session,v.From,v.To,nowMs)
-						if !ok {continue}
-						accepted,overflow:=repairFence.repair(b.T,c.Revision)
-						if overflow {return errHubResync}
-						if accepted {rows=append(rows,b)}
+					for _, c := range v.Repaired {
+						b, ok := hubRepairBar(c, in, interval, h.Session, v.From, v.To, nowMs)
+						if !ok {
+							continue
+						}
+						accepted, overflow := repairFence.repair(b.T, c.Revision)
+						if overflow {
+							return errHubResync
+						}
+						if accepted {
+							rows = append(rows, b)
+						}
 					}
-					if len(rows)>0 {corrected(rows)}
+					if len(rows) > 0 {
+						corrected(rows)
+					}
 				}
-				if repair!=nil {repair()}
+				if repair != nil {
+					repair()
+				}
 			}
 			return nil
 		}
 		if v.Type == "candle_price_preview" && hasPreviewCapability && len(preview) != 0 && preview[0] != nil {
 			if p, ok := v.Preview.forChart(hs, interval, h.Session, nowMs); ok && p.At >= lastPreviewAt {
-				p.Order=order
-				lastPreviewAt, lastPreviewT = p.At,p.T
+				p.Order = order
+				lastPreviewAt, lastPreviewT = p.At, p.T
 				// Serialize the ownership transition with legacy publication.
 				// Cancel does not join the bridge while holding this lock.
 				repairFence.mu.Lock()
@@ -1317,13 +1412,17 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 		}
 		if v.Type == "candlestick" && v.Candle.Time > 0 {
 			b := v.Candle.bar(in, interval)
-			if validHubBar(b) && !isUSClosedFlatBar(symbol, interval, b) && (!h.VendorOHLCV||validNativeHubSession(b.Session,h.usSession(symbol,interval))) {
+			if validHubBar(b) && !isUSClosedFlatBar(symbol, interval, b) && (!h.VendorOHLCV || validNativeHubSession(b.Session, h.usSession(symbol, interval))) {
 				repairFence.mu.Lock()
 				defer repairFence.mu.Unlock()
-				accepted,overflow:=repairFence.live(b.T,v.Candle.Revision)
-				if overflow {return errHubResync}
-				if !accepted {return nil}
-				reportAmbiguous(v.Candle,nowMs)
+				accepted, overflow := repairFence.live(b.T, v.Candle.Revision)
+				if overflow {
+					return errHubResync
+				}
+				if !accepted {
+					return nil
+				}
+				reportAmbiguous(v.Candle, nowMs)
 				state.lastNativePush.Store(hubNow().Unix())
 				state.mu.Lock()
 				if !state.hasCurBar || b.T >= state.curBar.T {
@@ -1333,8 +1432,8 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 				}
 				state.mu.Unlock()
 				clearPreview(b.T)
-				if forming!=nil && !v.Confirmed && v.Symbol==hs && v.Period==interval{
-					forming(b,nowMs,order)
+				if forming != nil && !v.Confirmed && v.Symbol == hs && v.Period == interval {
+					forming(b, nowMs, order)
 				}
 				emit(b, v.Confirmed && !v.Candle.Ambiguous, nowMs)
 			}
@@ -1345,7 +1444,9 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 			defer repairFence.mu.Unlock()
 			// Also report flagged historical rows in the seed, even though
 			// only its last two rows are emitted to the chart.
-			for _,row:=range v.Candles{reportAmbiguous(row.barData(),nowMs)}
+			for _, row := range v.Candles {
+				reportAmbiguous(row.barData(), nowMs)
+			}
 			state.mu.Lock()
 			for _, row := range v.Candles[max(0, len(v.Candles)-2):] {
 				c := row.barData()
@@ -1353,15 +1454,20 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 					continue
 				}
 				b := c.bar(in, interval)
-				if !validHubBar(b) || isUSClosedFlatBar(symbol, interval, b) || (h.VendorOHLCV&&!validNativeHubSession(b.Session,h.usSession(symbol,interval))) {
+				if !validHubBar(b) || isUSClosedFlatBar(symbol, interval, b) || (h.VendorOHLCV && !validNativeHubSession(b.Session, h.usSession(symbol, interval))) {
 					continue
 				}
 				if state.hasCurBar && b.T < state.curBar.T {
 					continue
 				}
-				accepted,overflow:=repairFence.live(b.T,c.Revision)
-				if overflow {state.mu.Unlock();return errHubResync}
-				if !accepted {continue}
+				accepted, overflow := repairFence.live(b.T, c.Revision)
+				if overflow {
+					state.mu.Unlock()
+					return errHubResync
+				}
+				if !accepted {
+					continue
+				}
 				state.curBar = b
 				state.hasCurBar = true
 				state.curQuoteTime = 0
@@ -1374,7 +1480,7 @@ func (h Longbridge) hubStreamEventsReadyOrderedForming(ctx context.Context, symb
 			}
 		}
 		return nil
-	},ready)
+	}, ready)
 	if ctx.Err() == nil && !h.endpointCurrent(ep) {
 		return errHubResync
 	}
@@ -1388,17 +1494,21 @@ func (h Longbridge) Stream(ctx context.Context, symbol, interval string, fn func
 // and must never enter the Bar callback used by indicators and strategies.
 func (h Longbridge) StreamWithPreview(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview func(CandlePricePreview), repair ...func()) error {
 	var onRepair func()
-	if len(repair)>0 { onRepair=repair[0] }
-	return h.StreamWithCorrections(ctx,symbol,interval,fn,preview,onRepair,nil)
+	if len(repair) > 0 {
+		onRepair = repair[0]
+	}
+	return h.StreamWithCorrections(ctx, symbol, interval, fn, preview, onRepair, nil)
 }
 
 // StreamWithCorrections adds a distinct historical-repair path without
 // changing the upstream Feed interface.
-func (h Longbridge) StreamWithCorrections(ctx context.Context,symbol,interval string,fn func(Bar,bool,int64),preview func(CandlePricePreview),onRepair func(),corrected func([]Bar), notices ...func(CandleIntegrityNotice))error{
+func (h Longbridge) StreamWithCorrections(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64), preview func(CandlePricePreview), onRepair func(), corrected func([]Bar), notices ...func(CandleIntegrityNotice)) error {
 	var integrity func(CandleIntegrityNotice)
-	if len(notices)>0 {integrity=notices[0]}
+	if len(notices) > 0 {
+		integrity = notices[0]
+	}
 	for ctx.Err() == nil {
-		err := h.hubStreamEvents(ctx, symbol, interval, fn, onRepair,corrected,integrity,preview)
+		err := h.hubStreamEvents(ctx, symbol, interval, fn, onRepair, corrected, integrity, preview)
 		if preview != nil {
 			preview(CandlePricePreview{})
 		}
@@ -1428,7 +1538,9 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 	var state hubWatchQuoteState
 	hs, ok := hubSymbol(id)
 	if !ok {
-		if h.Fallback==nil{return fmt.Errorf("unsupported watch symbol %s",id)}
+		if h.Fallback == nil {
+			return fmt.Errorf("unsupported watch symbol %s", id)
+		}
 		return h.quoteFallback().Watch(ctx, []string{id}, fn)
 	}
 	for ctx.Err() == nil {
@@ -1437,16 +1549,28 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 		var retryDay string
 		req := map[string]any{"action": "subscribe", "symbols": []string{hs}, "channels": []string{"quote"}}
 		err := h.stream(ctx, req, func(msg []byte) error {
-			v,err:=decodeHubWatchQuote(msg)
-			if err!=nil{return err}
-			if v.Type!="quote"&&v.Type!="quote_snapshot"{return nil}
-			if q,ok:=state.accept(id,v.Type,v.Data,func(day string)float64{
-				if retryDay!=day{retryDay,retryAfter=day,time.Time{}}
-				if time.Now().Before(retryAfter){return 0}
-				if close,ok:=h.usPreviousClose(ctx,id,day);ok{return close}
-				retryAfter=time.Now().Add(time.Minute)
+			v, err := decodeHubWatchQuote(msg)
+			if err != nil {
+				return err
+			}
+			if v.Type != "quote" && v.Type != "quote_snapshot" {
+				return nil
+			}
+			if q, ok := state.accept(id, v.Type, v.Data, func(day string) float64 {
+				if retryDay != day {
+					retryDay, retryAfter = day, time.Time{}
+				}
+				if time.Now().Before(retryAfter) {
+					return 0
+				}
+				if close, ok := h.usPreviousClose(ctx, id, day); ok {
+					return close
+				}
+				retryAfter = time.Now().Add(time.Minute)
 				return 0
-			});ok{fn(q)}
+			}); ok {
+				fn(q)
+			}
 			return nil
 		})
 		if err == nil || ctx.Err() != nil {
@@ -1462,17 +1586,26 @@ func (h Longbridge) watchOne(ctx context.Context, id string, fn func(Ticker)) er
 				continue
 			}
 		}
-		retryAt:=time.Now().Add(time.Second)
-		if hubCapacityError(err){retryAt=time.Now().Add(30*time.Second)}
-		if h.Fallback!=nil{
-			fallback,cancel:=context.WithTimeout(ctx,30*time.Second)
-			_ = h.quoteFallback().Watch(fallback,[]string{id},func(t Ticker){if fallback.Err()==nil{fn(t)}})
+		retryAt := time.Now().Add(time.Second)
+		if hubCapacityError(err) {
+			retryAt = time.Now().Add(30 * time.Second)
+		}
+		if h.Fallback != nil {
+			fallback, cancel := context.WithTimeout(ctx, 30*time.Second)
+			_ = h.quoteFallback().Watch(fallback, []string{id}, func(t Ticker) {
+				if fallback.Err() == nil {
+					fn(t)
+				}
+			})
 			cancel()
 		}
-		if ctx.Err()!=nil{return ctx.Err()}
-		select{
-		case <-ctx.Done():return ctx.Err()
-		case <-time.After(max(time.Second,time.Until(retryAt))):
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(max(time.Second, time.Until(retryAt))):
 		}
 	}
 	return ctx.Err()
