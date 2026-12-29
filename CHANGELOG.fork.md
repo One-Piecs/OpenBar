@@ -7,7 +7,7 @@
 ### 上游 v0.20.13
 
 - 同步上游 Android Google 登录及 iOS 测试版的源码与构建配置。
-- 本次 Fork 发行提供 macOS Apple Silicon、macOS Intel、Windows x64 和 iPhone / iPad 安装包。iOS IPA 未签名，需要自行签名后安装。桌面版 Google Drive 登录仍需配置 Google OAuth。
+- 本次 Fork 发行提供 macOS Apple Silicon、macOS Intel、Windows x64、Android（arm64）和 iPhone / iPad 安装包。Android APK 使用 Fork 独立发布密钥签名，不能覆盖安装采用上游签名的版本，也不会自动更新；iOS IPA 未签名，需要自行签名后安装。当前 Fork 发行包未配置 Google OAuth，Android 和桌面版的 Google 登录暂不可用。
 
 [上游 v0.20.13 发布说明](https://github.com/margbug01/OpenBar/releases/tag/v0.20.13)
 
