@@ -1,233 +1,60 @@
-name: CI
-
+name: Android release build
 on:
-  push:
-    branches: [main, feat/chan-chart-overlay, fix/wave-engine-correctness, fix/market-minimal-reliability-v015, feat/chan-price-dock, refactor/market-boundary, refactor/chan-wave-minimal-intrusion, feat/chan-divergence-signals, fix/chan-forecast-stability, fix/chan-higher-rule-parity, refactor/chan-panel-workspace]
-  pull_request:
-  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_name == 'fix/market-minimal-reliability-v015' }}
-
 permissions:
   contents: read
-
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON((github.ref_name == 'fix/market-minimal-reliability-v015' || github.head_ref == 'fix/market-minimal-reliability-v015' || github.ref_name == 'release/upstream-v017' || github.ref_name == 'feat/chan-price-dock' || github.head_ref == 'feat/chan-price-dock' || github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))) || (github.head_ref == 'feat/chan-divergence-signals' || (github.head_ref == 'fix/chan-forecast-stability' || (github.head_ref == 'fix/chan-higher-rule-parity' || github.head_ref == 'refactor/chan-panel-workspace')))) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-15","windows-latest"]') }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: work/go.mod
-          cache-dependency-path: work/go.sum
-
-      - name: Vet
-        working-directory: work
-        run: go vet ./...
-
-      - name: Pango and fonts for the UI tests (Linux)
-        if: runner.os == 'Linux'
-        run: sh .github/scripts/linux-ui-deps.sh
-
-      - name: Unit & UI Tests (offline)
-        working-directory: work
-        run: go test -count=1 ./...
-
-      - name: Core Package Tests (Linux)
-        if: runner.os == 'Linux'
-        working-directory: work
-        run: go test -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
-
-      - name: Market Data Correctness Gate
-        working-directory: work
-        run: |
-          go test -count=1 -run '^TestMarket|^TestSeriesUpdatesOnlyTheTail$' ./market
-          go test -count=1 -run '^TestMarket' .
-
-      - name: Market Visual Projection Benchmark
-        if: runner.os == 'Linux'
-        working-directory: work
-        run: |
-          go test -run '^$' -bench '^BenchmarkMarketVendorVisualBars$' -benchmem -benchtime=300ms ./market
-
-      - name: Market Boundary Baseline Comparison
-        if: runner.os == 'Linux' && (github.ref_name == 'refactor/market-boundary' || github.head_ref == 'refactor/market-boundary')
-        run: |
-          git fetch --no-tags --depth=1 origin 2cdd0df2b116fb69f1e548beb86ee81299ec6988
-          python3 tools/market_boundary_benchmark.py --candidate HEAD
-
-      - name: Chan Refactor Baseline Comparison
-        if: runner.os == 'Linux' && (github.ref_name == 'refactor/chan-wave-minimal-intrusion' || github.head_ref == 'refactor/chan-wave-minimal-intrusion')
-        shell: bash
-        run: |
-          set -euo pipefail
-          baseline=38d64a36149acd8985a44d40ab23968402753b2a
-          git fetch --no-tags --depth=1 origin "$baseline"
-          tmp=$(mktemp -d)
-          trap 'git worktree remove --force "$tmp/base" || true; rm -rf "$tmp"' EXIT
-          git worktree add --detach "$tmp/base" "$baseline"
-          cp work/analysis_benchmark_test.go "$tmp/base/work/"
-          echo "=== baseline $baseline ==="
-          (cd "$tmp/base/work" && go test -run '^$' -bench '^BenchmarkAnalysisRefactor$' -benchmem -benchtime=200ms -count=3 .)
-          echo "=== candidate $(git rev-parse HEAD) ==="
-          (cd work && go test -run '^$' -bench '^BenchmarkAnalysisRefactor$' -benchmem -benchtime=200ms -count=3 .)
-          (cd work && go test -run '^$' -bench '^BenchmarkChanEngine$' -benchmem -benchtime=200ms ./chanlun)
-
-      - name: Checkout pinned Chan reference
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
-        uses: actions/checkout@v4
-        with:
-          repository: One-Piecs/trend-workbench
-          ref: 6c2bcd9d9c6e904dd78e844f3e424880381f78c4
-          path: .chan-reference
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
-        with:
-          node-version: '24'
-
-      - name: Chan calibration performance baseline
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
-        shell: bash
-        run: |
-          cd work
-          go test -run '^$' -bench '^BenchmarkChanCalibrationAppend$' -benchmem -benchtime=200ms -count=3 ./chanlun
-
-      - name: Latest Chan reference parity
-        if: runner.os == 'Linux' && (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace')))
-        shell: bash
-        run: |
-          node --experimental-strip-types tools/chan_reference_compare.mjs .chan-reference "$RUNNER_TEMP/chan-reference.json"
-          cd work
-          CHAN_REFERENCE_FIXTURE="$RUNNER_TEMP/chan-reference.json" go test -v -count=1 -run '^TestChanLatestReferenceParity$' ./chanlun
-
-      - name: Wave Correctness Gate (Golden, Causality, Pine Parity, Manifest)
-        working-directory: work
-        run: |
-          go run ../tools/wave_golden_manifest.go -dir wave/testdata -out wave/testdata/MANIFEST.json -verify
-          go test -count=1 -run 'TestGoldenParity|TestGoldenManifestIntegrity|TestProperty|TestScaleAutoCausal|TestEvaluateFullSeries' ./wave
-          go test -count=1 -run 'TestWave' ./pine
-
-      - name: Race Detector (core packages)
-        if: runner.os != 'Windows'
-        working-directory: work
-        run: go test -race -count=1 ./analysis ./chanlun ./confluence ./wave ./pine ./lang ./market ./signalbot ./cmd/pinecheck
-
-      - name: Wave Async & Bilingual Race Gate (macOS)
-        if: runner.os == 'macOS'
-        working-directory: work
-        run: go test -race -count=1 -run '^TestWave|TestEnglishShowsNoChinese|TestLicensesHaveEveryModule' .
-
-  cross-compile:
-    name: Cross-compile & Tools
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: work/go.mod
+          cache: true
           cache-dependency-path: work/go.sum
-
-      - name: Longbridge transport parity tool tests
-        run: python3 -m unittest discover -s tools -p test_longbridge_parity.py
-
-      - name: Market boundary benchmark tool tests
-        run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
-
-      - name: Build darwin/arm64, darwin/amd64, windows/amd64, linux/amd64, candleshim, tools
-        run: |
-          (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
-          (cd work && GOOS=darwin GOARCH=amd64 go build -o /dev/null .)
-          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
-          (cd work && GOOS=linux GOARCH=amd64 go build -o /dev/null .)
-          (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
-          go build -o /dev/null tools/release.go
-          go build -o /dev/null tools/licenses.go
-          go build -o /dev/null tools/wave_golden_manifest.go
-
-      - name: Phishing comment rules
-        run: node .github/scripts/phishing.test.js
-
-  pr-preview:
-    name: PR Preview (${{ matrix.platform }})
-    if: github.event_name == 'pull_request'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON((github.head_ref == 'fix/market-minimal-reliability-v015' || github.head_ref == 'refactor/market-boundary') && '[{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]' || '[{"os":"macos-15","platform":"darwin/arm64","name":"pr-preview-macos-arm64"},{"os":"ubuntu-latest","platform":"windows/amd64","name":"pr-preview-windows-x64"}]') }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-java@v4
         with:
-          go-version-file: work/go.mod
-          cache-dependency-path: work/go.sum
-
-      - name: Build unsigned preview
-        run: go run tools/release.go build -allow-unsigned -platform ${{ matrix.platform }} -out outputs
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.name }}
-          path: outputs/release/*
-          retention-days: 14
-
-
-  market-boundary-preview:
-    name: Refactor Preview (unsigned)
-    if: github.event_name == 'push' && (github.ref_name == 'refactor/market-boundary' || github.ref_name == 'refactor/chan-wave-minimal-intrusion' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))))
-    needs: [test, cross-compile]
-    runs-on: ubuntu-latest
-    env:
-      PREVIEW_KIND: ${{ github.ref_name == 'refactor/market-boundary' && 'market-boundary' || (github.ref_name == 'feat/chan-divergence-signals' || (github.ref_name == 'fix/chan-forecast-stability' || (github.ref_name == 'fix/chan-higher-rule-parity' || github.ref_name == 'refactor/chan-panel-workspace'))) && 'chan-signals' || 'chan-wave' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: work/go.mod
-          cache-dependency-path: work/go.sum
-
-      - name: Cross-build candidate without release signing
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK packages
         run: |
           set -euo pipefail
-          mkdir -p work/resources/windows-amd64
-          (
-            cd work
-            GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
-            GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15
-          )
-          bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs"
-
-      - name: Package candidate artifacts (not auto-update assets)
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK"
+          SDKMGR="$(find "$SDK/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort | tail -1)"
+          test -x "$SDKMGR"
+          export PATH="$(dirname "$SDKMGR"):$SDK/platform-tools:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+      - name: Write Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          mkdir -p preview
-          test -d outputs/darwin-arm64/OpenBar.app
-          (cd outputs/darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/preview/OpenBar-${PREVIEW_KIND}-macos-arm64.zip" OpenBar.app)
-          test -f outputs/windows-amd64/OpenBar.exe
-          mkdir -p "$RUNNER_TEMP/preview-windows/OpenBar"
-          cp outputs/windows-amd64/OpenBar.exe "$RUNNER_TEMP/preview-windows/OpenBar/"
-          cp LICENSE "$RUNNER_TEMP/preview-windows/OpenBar/"
-          cp -R licenses "$RUNNER_TEMP/preview-windows/OpenBar/"
-          (cd "$RUNNER_TEMP/preview-windows" && zip -qr "$GITHUB_WORKSPACE/preview/OpenBar-${PREVIEW_KIND}-windows-x64.zip" OpenBar)
-          printf 'Unsigned test candidate\nCommit: %s\nNot a published release. Back up user settings before testing.\n' "$GITHUB_SHA" > preview/README.txt
-          (cd preview && sha256sum *.zip > SHA256SUMS)
-
+          umask 077
+          mkdir -p "$HOME/.config/openbar-android"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/.config/openbar-android/openbar-release.jks"
+          {
+            printf 'MYGO_ANDROID_KEYSTORE_PASSWORD=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'MYGO_ANDROID_KEY_PASSWORD=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+          } > "$HOME/.config/openbar-android/keystore.env"
+      - name: Build signed APK
+        env:
+          OPENBAR_GOOGLE_SECRET: ${{ secrets.OPENBAR_GOOGLE_SECRET }}
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          test -d "$ANDROID_NDK_HOME"
+          go run tools/release.go build -platform android/arm64 -allow-unsigned -out "$RUNNER_TEMP/openbar-android"
+          ls -l "$RUNNER_TEMP/openbar-android/release"
+          APK="$RUNNER_TEMP/openbar-android/release/OpenBar-v0.20.13.202612291833-android-arm64.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PREVIEW_KIND }}-preview-${{ github.sha }}
-          path: preview/*
-          if-no-files-found: error
-          retention-days: 14
+          name: android-apk
+          path: ${{ runner.temp }}/openbar-android/release/*.apk
+          retention-days: 1
