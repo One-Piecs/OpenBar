@@ -514,7 +514,7 @@ func (c *klineCache) maintain(ctx context.Context, ticks <-chan time.Time) {
 	}
 }
 func (a *application) startKlineCache() {
-	if a.set.KlineCacheSQLite && a.file != "" {
+	if sqliteKlineCacheSupported && a.set.KlineCacheSQLite && a.file != "" {
 		store, err := openSQLiteKlineStore(marketDataPath(a.file))
 		if err != nil {
 			a.sqliteKlineErr = err

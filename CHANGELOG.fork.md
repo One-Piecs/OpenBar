@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 0.20.13.202612291833 (基于上游 v0.20.13)
+
+### 修复
+
+- 修复 iOS 启动闪退：将沙盒目录初始化移到 `main` 启动阶段并改为静态缓冲与自动释放池，避免在 Go 包初始化阶段跨线程调用 Foundation；iOS 暂不启用 SQLite K 线缓存（`modernc.org/sqlite` 不支持 iOS），继续使用原有 JSON 缓存。
+
 ## 0.20.13.202612291731 (基于上游 v0.20.13)
 
 ### 修复

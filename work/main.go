@@ -26,6 +26,7 @@ func main() {
 		return
 	}
 	hideAppFiles()
+	prepareMobilePaths()
 	file := settingsPath()
 	if file != "" {
 		if vault = secret.System(filepath.Dir(file)); onDevice {
