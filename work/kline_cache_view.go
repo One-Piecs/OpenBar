@@ -99,6 +99,9 @@ func (a *application) clearKlineCache(id klineCacheIdentity) {
 
 func (a *application) klineCachePage(t *ui.Theme, k palette) {
 	section(t, "本地 K 线缓存")
+	if a.cacheStorageErr {
+		sectionNote(t, "无法迁移本地 K 线缓存，旧文件已保留。")
+	}
 	sectionNote(t, "上限按每个品种、每个周期的文件分别算，不是整个缓存目录的总上限。超出时保留最新的 K 线，淘汰的历史仍可按需下载。")
 	cacheInput := ui.NewSignal(a.klineCacheInput)
 	row("单文件上限", func() {

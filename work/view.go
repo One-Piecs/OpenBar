@@ -1228,7 +1228,7 @@ func (a *application) scaleButtons(k palette, near *ui.Signal[bool]) {
 		auto = cornerButton(k, "自动", "价格轴跟着 K 线自动缩放", !a.scale.manual)
 		log = cornerButton(k, "对数", "对数坐标", st.Scale == "log")
 	})
-	if st.Buttons == "" {
+	if st.Buttons == "" && !a.phone {
 		hover := ui.NewSignal(false)
 		buttons.OnHover(hover.Set).Style(ui.LiveOpacity(func() float32 {
 			if near.Get() || hover.Get() {

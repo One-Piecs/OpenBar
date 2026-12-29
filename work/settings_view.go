@@ -336,6 +336,7 @@ func (a *application) startHubOAuth() {
 				}
 				return
 			}
+			a.backupMobileLongbridge()
 			a.hubOAuthErr = ""
 			a.hubAuthChanged = true
 			if a.hubResolver != nil {
@@ -353,6 +354,7 @@ func (a *application) logoutHubOAuth() {
 	a.cancelHubOAuth()
 	a.hubOAuthErr = ""
 	emb := a.embeddedHub
+	removeBackup := a.mobileLongbridgeLogoutCleanup()
 	a.spawn(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err := emb.LogoutOAuth(ctx)
@@ -363,6 +365,7 @@ func (a *application) logoutHubOAuth() {
 				a.hubOAuthErr = err.Error()
 				return
 			}
+			removeBackup()
 			a.hubAuthChanged = true
 			if a.hubResolver != nil {
 				a.hubResolver.Invalidate()
@@ -1094,6 +1097,9 @@ func (a *application) hubStatusControls(t *ui.Theme, k palette) {
 		}
 	})
 
+	if a.longbridgeStorageErr {
+		sectionNote(t, "已启用长桥当前登录路径，覆盖安装后可能仍需重新登录。")
+	}
 	if a.hubOAuthErr != "" {
 		ui.Text(lang.F("OAuth 登录失败：%s", shorten(a.hubOAuthErr, 80))).Style(s.FontSize(12), s.TextColor(k.down), s.MaxWidth(440))
 	}

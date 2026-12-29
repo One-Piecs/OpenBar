@@ -63,6 +63,7 @@ type hubConfig struct {
 // application is the window's state. Everything here belongs to the main
 // thread: background work hands its results over with post.
 type application struct {
+	mobileStorage
 	analysisRevision *ui.Signal[uint64]
 	postModel        func(func()) // dispatch on the main thread without requesting a window frame
 	bin              market.Binance
@@ -1263,7 +1264,7 @@ func (a *application) loadOlder() {
 		feed = a.barFeed(a.symbol)
 	}
 	a.spawn(func() {
-		got, err := marketHistoryPage(ctx, feed, sym, iv, end, fullPageBars, sourceEpoch, a.sqliteStore())
+		got, err := marketHistoryPage(ctx, feed, sym, iv, end, fullPageBars, sourceEpoch, a.chartStore())
 		a.postStream(sym, c, func() {
 			if gen != c.gen || (f != nil && c.marketSource != sourceEpoch) {
 				return

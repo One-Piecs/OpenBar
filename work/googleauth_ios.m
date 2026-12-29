@@ -1,9 +1,10 @@
 #import <UIKit/UIKit.h>
 #import <AuthenticationServices/AuthenticationServices.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-extern void openbarGoogleAuthDone(char *raw, char *err);
+extern void openbarGoogleAuthDone(uint64_t sessionID, char *raw, int failed);
 
 @interface OpenBarAuthPresenter : NSObject <ASWebAuthenticationPresentationContextProviding>
 @end
@@ -25,69 +26,58 @@ extern void openbarGoogleAuthDone(char *raw, char *err);
 
 static ASWebAuthenticationSession *gSession = nil;
 static OpenBarAuthPresenter *gPresenter = nil;
-static int gGeneration = 0;
+static uint64_t gSessionID = 0;
 
-static void openbar_finish(char *raw, char *err) {
-    openbarGoogleAuthDone(raw, err);
-    if (raw) free(raw);
-    if (err) free(err);
+static void openbar_web_auth_stop(void) {
+    ASWebAuthenticationSession *old = gSession;
+    gSessionID = 0;
+    gSession = nil;
+    [old cancel];
 }
 
-static void openbar_web_auth_begin(NSString *urlString, NSString *scheme) {
+static void openbar_web_auth_begin(uint64_t sessionID, NSString *urlString, NSString *scheme) {
+    openbar_web_auth_stop();
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
-        openbar_finish(NULL, strdup("google auth: invalid URL"));
+        openbarGoogleAuthDone(sessionID, NULL, 1);
         return;
     }
     if (!gPresenter) gPresenter = [[OpenBarAuthPresenter alloc] init];
-    if (gSession) {
-        ASWebAuthenticationSession *old = gSession;
-        gSession = nil;
-        [old cancel];
-    }
-    int gen = ++gGeneration;
+    gSessionID = sessionID;
     gSession = [[ASWebAuthenticationSession alloc] initWithURL:url callbackURLScheme:scheme completionHandler:^(NSURL *callbackURL, NSError *error) {
-        if (gen != gGeneration) return;
-        gSession = nil;
-        if (callbackURL) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (sessionID != gSessionID) return;
+            gSessionID = 0;
+            gSession = nil;
             const char *raw = callbackURL.absoluteString.UTF8String;
-            openbar_finish(raw ? strdup(raw) : NULL, NULL);
-            return;
-        }
-        if (error && [error.domain isEqualToString:ASWebAuthenticationSessionErrorDomain] && error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin) {
-            openbar_finish(NULL, NULL);
-            return;
-        }
-        const char *desc = error ? error.localizedDescription.UTF8String : NULL;
-        openbar_finish(NULL, strdup(desc ? desc : "google auth failed"));
+            BOOL canceled = [error.domain isEqualToString:ASWebAuthenticationSessionErrorDomain] &&
+                            error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin;
+            openbarGoogleAuthDone(sessionID, (char *)raw, !raw && !canceled);
+        });
     }];
     gSession.presentationContextProvider = gPresenter;
     gSession.prefersEphemeralWebBrowserSession = NO;
     if (![gSession start]) {
+        gSessionID = 0;
         gSession = nil;
-        openbar_finish(NULL, strdup("google auth: cannot start browser session"));
+        openbarGoogleAuthDone(sessionID, NULL, 1);
     }
 }
 
-void openbar_web_auth(const char *url, const char *scheme) {
-    char *u = strdup(url ? url : "");
-    char *s = strdup(scheme ? scheme : "");
+void openbar_web_auth(uint64_t sessionID, const char *url, const char *scheme) {
+    char *u = strdup(url);
+    char *s = strdup(scheme);
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *us = [NSString stringWithUTF8String:u];
         NSString *ss = [NSString stringWithUTF8String:s];
         free(u);
         free(s);
-        openbar_web_auth_begin(us, ss);
+        openbar_web_auth_begin(sessionID, us, ss);
     });
 }
 
-void openbar_web_auth_cancel(void) {
+void openbar_web_auth_cancel(uint64_t sessionID) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        gGeneration++;
-        if (gSession) {
-            ASWebAuthenticationSession *s = gSession;
-            gSession = nil;
-            [s cancel];
-        }
+        if (sessionID == gSessionID) openbar_web_auth_stop();
     });
 }

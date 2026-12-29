@@ -85,6 +85,12 @@ type cachedBarFeed struct {
 }
 
 func sqliteIdentity(key klineCacheKey) sqliteSeriesIdentity {
+	if adjustment, session, schema, ok := jsonChartProfile(key.Profile); ok {
+		return sqliteSeriesIdentity{
+			Provider: key.Source, Market: key.Market, Symbol: key.Symbol,
+			Interval: key.Interval, Adjustment: adjustment, Session: session, Schema: schema,
+		}
+	}
 	return sqliteSeriesIdentity{
 		Provider: key.Source, Market: key.Market, Symbol: key.Symbol,
 		Interval: key.Interval, Adjustment: key.Profile, Session: key.Profile,

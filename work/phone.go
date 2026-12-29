@@ -137,7 +137,7 @@ func (a *application) phoneHeader(t *ui.Theme, k palette, wide bool) {
 				})
 			})
 			if wide {
-				a.intervalBar(t, k)
+				a.phoneIntervalBar(t, k)
 			}
 			ui.DynamicOn(modelValue(a, func() string { return a.set.Chart.Type }).Get, func(string) { a.chartTypeButton(t, k) })
 			a.indicatorsButton(t, k)
@@ -192,10 +192,14 @@ func (a *application) phoneMoreMenu(m *ui.Menu) {
 
 // phoneIntervals is the row of bar sizes under the chart, within a thumb's reach.
 func (a *application) phoneIntervals(t *ui.Theme, k palette) {
-	sizes := modelValue(a, func() [2]string { return [2]string{a.symbol, a.interval} })
 	ui.Row().Key("phone-intervals").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneRowH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.DynamicOn(sizes.Get, func([2]string) { a.intervalBar(t, k) })
+		a.phoneIntervalBar(t, k)
 	})
+}
+
+func (a *application) phoneIntervalBar(t *ui.Theme, k palette) {
+	current := modelValue(a, func() [2]string { return [2]string{a.symbol, a.interval} })
+	ui.DynamicOn(current.Get, func([2]string) { a.intervalBar(t, k) })
 }
 
 func (a *application) phoneWatchPage(t *ui.Theme, k palette) {

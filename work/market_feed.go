@@ -22,9 +22,9 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	if lb, ok := feed.(market.ChartFeed); ok {
 		lb = lb.WithChartVendorOHLCV(lb.UseVendorOHLCV(sym, providerInterval))
 		feed = lb // chart-local copy; Watch/other Feed consumers are unchanged.
-		if a.sqliteStore() != nil {
+		if store := a.chartStore(); store != nil {
 			for _, id := range chartSQLiteCandidates(feed, sym, providerInterval) {
-				cached, cacheErr := a.sqliteStore().readLatest(ctx, id, firstPageBars, false)
+				cached, cacheErr := store.readLatest(ctx, id, firstPageBars, false)
 				if cacheErr != nil || len(cached) == 0 {
 					continue
 				}
@@ -49,13 +49,13 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		endpoint := &market.ChartEndpointScope{}
 		bars, source, verified, err = lb.ChartSeedWithStatus(endpoint.Context(ctx), sym, providerInterval, func(reason string) { f.marketDiagnostic.Store(&reason) })
 		if err == nil {
-			if a.sqliteStore() != nil {
+			if store := a.chartStore(); store != nil && len(bars) > 0 {
 				if id, valid := chartSQLiteIdentity(feed, sym, providerInterval, source); valid {
 					state := cachePending
 					if verified {
 						state = cacheVerified
 					}
-					_ = a.sqliteStore().upsert(ctx, id, bars, state, bars[0].T, bars[len(bars)-1].T)
+					_ = store.upsert(ctx, id, bars, state, bars[0].T, bars[len(bars)-1].T)
 				}
 			}
 			initialSource = f.beginMarketSourceAt(source, endpoint, lb.ChartVendorOHLCV(), !verified)
@@ -350,13 +350,13 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 				},
 				Diagnostic: func(reason string) { f.marketDiagnostic.Store(&reason) },
 				SwitchEpoch: func(source market.ChartSource, rows []market.Bar, verified bool, endpoint *market.ChartEndpointScope) {
-					if a.sqliteStore() != nil {
-						if id, valid := chartSQLiteIdentity(feed, sym, providerInterval, source); valid && len(rows) > 0 {
+					if store := a.chartStore(); store != nil && len(rows) > 0 {
+						if id, valid := chartSQLiteIdentity(feed, sym, providerInterval, source); valid {
 							state := cachePending
 							if verified {
 								state = cacheVerified
 							}
-							_ = a.sqliteStore().upsert(ctx, id, rows, state, rows[0].T, rows[len(rows)-1].T)
+							_ = store.upsert(ctx, id, rows, state, rows[0].T, rows[len(rows)-1].T)
 						}
 					}
 					if source == market.ChartHub && verified {

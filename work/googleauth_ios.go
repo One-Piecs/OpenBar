@@ -4,21 +4,26 @@ package main
 
 /*
 #cgo LDFLAGS: -framework AuthenticationServices -framework UIKit -framework Foundation
+#include <stdint.h>
 #include <stdlib.h>
 
-void openbar_web_auth(const char *url, const char *scheme);
-void openbar_web_auth_cancel(void);
+void openbar_web_auth(uint64_t sessionID, const char *url, const char *scheme);
+void openbar_web_auth_cancel(uint64_t sessionID);
 */
 import "C"
 
 import (
 	"errors"
+	"net/http"
 	"sync"
 	"unsafe"
+
+	"candle/market"
 )
 
 var (
 	googleAuthMu       sync.Mutex
+	googleAuthID       C.uint64_t
 	googleAuthCallback func(string, error)
 )
 
@@ -26,12 +31,13 @@ func openGoogleAuthSession(authURL, scheme string, done func(string, error)) err
 	if authURL == "" || scheme == "" {
 		return errors.New("google auth: missing URL or callback scheme")
 	}
-	googleAuthMu.Lock()
-	googleAuthCallback = done
-	googleAuthMu.Unlock()
 	cu := C.CString(authURL)
 	cs := C.CString(scheme)
-	C.openbar_web_auth(cu, cs)
+	googleAuthMu.Lock()
+	googleAuthID++
+	googleAuthCallback = done
+	C.openbar_web_auth(googleAuthID, cu, cs)
+	googleAuthMu.Unlock()
 	C.free(unsafe.Pointer(cu))
 	C.free(unsafe.Pointer(cs))
 	return nil
@@ -39,33 +45,43 @@ func openGoogleAuthSession(authURL, scheme string, done func(string, error)) err
 
 func cancelGoogleAuthSession() {
 	googleAuthMu.Lock()
-	googleAuthCallback = nil
+	if googleAuthCallback != nil {
+		googleAuthCallback = nil
+		C.openbar_web_auth_cancel(googleAuthID)
+	}
 	googleAuthMu.Unlock()
-	C.openbar_web_auth_cancel()
 }
 
 //export openbarGoogleAuthDone
-func openbarGoogleAuthDone(raw *C.char, errMsg *C.char) {
-	var rawURL, errText string
-	if raw != nil {
-		rawURL = C.GoString(raw)
-	}
-	if errMsg != nil {
-		errText = C.GoString(errMsg)
-	}
+func openbarGoogleAuthDone(id C.uint64_t, raw *C.char, failed C.int) {
 	googleAuthMu.Lock()
+	if id != googleAuthID {
+		googleAuthMu.Unlock()
+		return
+	}
 	done := googleAuthCallback
 	googleAuthCallback = nil
 	googleAuthMu.Unlock()
 	if done == nil {
 		return
 	}
-	if errText != "" {
-		done("", errors.New(errText))
+	if failed != 0 {
+		done("", errors.New("google auth: browser session failed"))
 		return
 	}
-	done(rawURL, nil)
+	done(C.GoString(raw), nil)
 }
 
 var googleAuthOpen = openGoogleAuthSession
 var googleAuthCancel = cancelGoogleAuthSession
+
+func configureGoogleTransport(client *http.Client) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = market.GoogleProxy
+	client.CheckRedirect = blockGoogleRedirect
+	client.Transport = googleTransport{
+		goHTTP:     transport,
+		foundation: googleFoundationTransport{},
+		override:   market.HasGoogleProxyOverride,
+	}
+}

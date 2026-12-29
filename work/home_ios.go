@@ -8,6 +8,10 @@ package main
 #include <stdlib.h>
 #include <string.h>
 
+static const char *openbar_ios_fixed_home(void) { return getenv("CFFIXED_USER_HOME"); }
+static const char *openbar_ios_env_home(void) { return getenv("HOME"); }
+static const char *openbar_ios_env_tmp(void) { return getenv("TMPDIR"); }
+
 static char openbarIOSHome[4096];
 static char openbarIOSTmp[4096];
 
@@ -31,47 +35,30 @@ static const char *openbar_ios_tmp(void) {
 */
 import "C"
 
-import (
-	"os"
-	"path/filepath"
-)
+import "os"
 
-// prepareMobilePaths gives Go the sandbox's home and temporary directories.
-// The iOS host does not export HOME to the process, which leaves
-// os.UserConfigDir, the Longbridge OAuth token path and the SQLite cache
-// without a directory.
 func prepareMobilePaths() {
+	// The host may set the guest environment after process startup. In
+	// LiveContainer the temporary directory can belong to the host.
+	fixedHome := C.GoString(C.openbar_ios_fixed_home())
+	envHome := C.GoString(C.openbar_ios_env_home())
+	tmp := C.GoString(C.openbar_ios_env_tmp())
+	if tmp == "" {
+		tmp = os.Getenv("TMPDIR")
+	}
+
 	sanitizeGoEnviron()
-	if home, ok := homeFromTempDir(); ok {
+	home := selectIOSHome(fixedHome, envHome, tmp)
+	if home == "" {
+		home = C.GoString(C.openbar_ios_home())
+	}
+	if home != "" {
 		_ = os.Setenv("HOME", home)
-		return
 	}
-	setPathFromC("HOME", C.openbar_ios_home())
-	setPathFromC("TMPDIR", C.openbar_ios_tmp())
-}
-
-// homeFromTempDir derives the app container from TMPDIR, when the host sets
-// it to <container>/tmp. It avoids Objective-C on the common path.
-func homeFromTempDir() (string, bool) {
-	tmp := filepath.Clean(os.Getenv("TMPDIR"))
-	if !filepath.IsAbs(tmp) || tmp == string(filepath.Separator) {
-		return "", false
+	if tmp == "" {
+		tmp = C.GoString(C.openbar_ios_tmp())
 	}
-	home := filepath.Dir(tmp)
-	if home == string(filepath.Separator) || home == tmp {
-		return "", false
-	}
-	if info, err := os.Stat(filepath.Join(home, "Library")); err != nil || !info.IsDir() {
-		return "", false
-	}
-	return home, true
-}
-
-func setPathFromC(name string, value *C.char) {
-	if value == nil {
-		return
-	}
-	if dir := C.GoString(value); dir != "" {
-		_ = os.Setenv(name, dir)
+	if tmp != "" {
+		_ = os.Setenv("TMPDIR", tmp)
 	}
 }

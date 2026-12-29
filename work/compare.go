@@ -457,7 +457,7 @@ func (a *application) loadOlderCompares() {
 			if _, pinned := feed.(market.ChartFeed); pinned && sourceEpoch == nil {
 				err = context.Canceled
 			} else {
-				got, err = marketHistoryPage(ctx, feed, sym, iv, end, 1000, sourceEpoch, a.sqliteStore())
+				got, err = marketHistoryPage(ctx, feed, sym, iv, end, 1000, sourceEpoch, a.chartStore())
 			}
 			if ctx.Err() != nil {
 				return

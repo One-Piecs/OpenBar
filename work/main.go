@@ -29,7 +29,6 @@ func main() {
 	hideAppFiles()
 	prepareMobilePaths()
 	file := settingsPath()
-	ensureLongbridgeStorage(file)
 	if file != "" {
 		if vault = secret.System(filepath.Dir(file)); onDevice {
 			vault = secret.Memoize(deviceSecrets{})
@@ -51,7 +50,7 @@ func main() {
 	a.applyProxy()
 	a.east.MinuteHistory = true
 	a.upd = myGoUpdates()
-	a.icons.dir = mobileCacheDir(file)
+	a.prepareMobileStorage()
 	a.notifyDesktop = func(title, body string) {
 		mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
 	}
@@ -60,7 +59,10 @@ func main() {
 	a.openOS = openWindow
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 	if onDevice { // the system ends the app in the background without shutdown
-		mygo.App.OnDidResignActive(func() { saveSettings(a.file, a.current()) })
+		mygo.App.OnDidResignActive(func() {
+			a.backupMobileLongbridge()
+			saveSettings(a.file, a.current())
+		})
 	}
 	a.openBrowser = mygo.Shell.OpenExternal
 	a.openGoogleAuth, a.cancelGoogleAuth = googleAuthOpen, googleAuthCancel
@@ -71,6 +73,7 @@ func main() {
 		}
 	}
 	a.syncer.client, a.syncer.hasGoogle = googleClientHere()
+	configureGoogleTransport(a.syncer.http)
 	mygo.App.OnOpenURL(func(raw string) { mygo.App.WhenReady(func() { a.googleBack(raw) }) })
 	a.openExternal = mygo.Shell.OpenExternal
 	mygo.App.OnQuit(func() { a.close() })

@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -155,12 +156,12 @@ func googleDo(c *http.Client, req *http.Request) (int, []byte, error) {
 }
 
 // tokenRequest asks for tokens with v, a code or a refresh token.
-func (g *googleDrive) tokenRequest(v url.Values) (access, refresh, scope string, life time.Duration, err error) {
+func (g *googleDrive) tokenRequest(ctx context.Context, v url.Values) (access, refresh, scope string, life time.Duration, err error) {
 	v.Set("client_id", g.client.id)
 	if g.client.secret != "" {
 		v.Set("client_secret", g.client.secret)
 	}
-	req, err := http.NewRequest("POST", g.api.token, strings.NewReader(v.Encode()))
+	req, err := http.NewRequestWithContext(ctx, "POST", g.api.token, strings.NewReader(v.Encode()))
 	if err != nil {
 		return "", "", "", 0, err
 	}
@@ -189,7 +190,7 @@ func (g *googleDrive) tokenRequest(v url.Values) (access, refresh, scope string,
 func (g *googleDrive) call(method, address, contentType string, body []byte) ([]byte, int, error) {
 	for try := 0; ; try++ {
 		if g.access == "" || time.Now().After(g.expires) {
-			access, _, _, life, err := g.tokenRequest(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {g.tok.Refresh}})
+			access, _, _, life, err := g.tokenRequest(context.Background(), url.Values{"grant_type": {"refresh_token"}, "refresh_token": {g.tok.Refresh}})
 			if err != nil {
 				return nil, 0, err
 			}
@@ -388,6 +389,8 @@ type googleLogin struct {
 	state, verifier, redirect string
 	back                      chan url.Values
 	cancel                    context.CancelFunc
+	native                    bool
+	received                  atomic.Bool
 }
 
 // take is an answer from the browser: whether it is this sign-in's.
@@ -395,9 +398,9 @@ func (l *googleLogin) take(v url.Values) bool {
 	if v.Get("state") != l.state || v.Get("code") == "" && v.Get("error") == "" {
 		return false
 	}
-	select {
-	case l.back <- v:
-	default:
+	if l.received.CompareAndSwap(false, true) {
+		l.trace("callback accepted")
+		l.back <- v
 	}
 	return true
 }
@@ -439,9 +442,9 @@ func (a *application) googleAccount() *googleDrive {
 // keepGoogle keeps g as the account signed in, nil for none. Google is not
 // told of a sign-out: it would sign out the user's other machines with it.
 func (a *application) keepGoogle(g *googleDrive) error {
-	a.syncer.drive, a.syncer.driveRead = g, true
 	path := a.googleTokenPath()
 	if g == nil {
+		a.syncer.drive, a.syncer.driveRead = nil, true
 		if vault != nil {
 			vault.Delete(googleTokenName)
 		}
@@ -454,10 +457,16 @@ func (a *application) keepGoogle(g *googleDrive) error {
 	if err != nil {
 		return err
 	}
-	if vault != nil && vault.Set(googleTokenName, string(data)) == nil || path == "" {
-		return nil
+	if vault == nil || vault.Set(googleTokenName, string(data)) != nil {
+		if path == "" {
+			return errors.New(lang.T("无法保存谷歌登录，请重试"))
+		}
+		if err := writeAtomic(path, data, 0o600); err != nil {
+			return err
+		}
 	}
-	return writeAtomic(path, data, 0o600)
+	a.syncer.drive, a.syncer.driveRead = g, true
+	return nil
 }
 
 // googleSignIn opens Google's sign-in in the browser and syncs through the
@@ -471,6 +480,7 @@ func (a *application) googleSignIn() {
 	sy.googleErr = ""
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	l := &googleLogin{state: rand.Text(), verifier: rand.Text() + rand.Text(), redirect: sy.client.redirect, back: make(chan url.Values, 1), cancel: cancel}
+	l.native = a.openGoogleAuth != nil && l.redirect != ""
 	var srv *http.Server
 	if l.redirect == "" {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -509,11 +519,16 @@ func (a *application) googleSignIn() {
 			was := a.googleAccount()
 			if err == nil {
 				err = a.keepGoogle(g)
+				if err != nil && l.native {
+					l.trace("credential persistence failed")
+					err = errors.New(lang.T("无法保存谷歌登录，请重试"))
+				}
 			}
 			if err != nil {
 				sy.googleErr = googleTrouble(err)
 				return
 			}
+			l.trace("credential saved")
 			if a.set.SyncTo == googleTarget && was != nil && was.tok.Email == g.tok.Email && a.lastSync() != nil {
 				sy.err, sy.mod, sy.signedOut = "", "", false // the same account again: what changed here meanwhile goes to it
 				sy.unwatch()
@@ -522,6 +537,14 @@ func (a *application) googleSignIn() {
 			} else {
 				a.startSync(googleTarget)
 			}
+			if l.native {
+				if saveSettings(a.file, a.current()) != nil {
+					l.trace("settings persistence failed")
+					sy.googleErr = lang.T("无法保存谷歌登录，请重试")
+				} else {
+					l.trace("account published")
+				}
+			}
 			if a.toFront != nil {
 				a.toFront()
 			}
@@ -529,26 +552,11 @@ func (a *application) googleSignIn() {
 	}
 	openURL := sy.google.auth + "?" + q.Encode()
 	var openErr error
-	if a.openGoogleAuth != nil && l.redirect != "" {
+	if l.native {
+		l.trace("opening browser session")
 		scheme, _, _ := strings.Cut(l.redirect, ":")
 		openErr = a.openGoogleAuth(openURL, scheme, func(raw string, authErr error) {
-			a.post(func() {
-				switch {
-				case authErr != nil:
-					if sy.login == l {
-						sy.login = nil
-						l.cancel()
-						sy.googleErr = googleTrouble(authErr)
-						a.publishUI()
-					}
-				case raw == "":
-					if sy.login == l {
-						a.cancelGoogle()
-					}
-				default:
-					a.googleBack(raw)
-				}
-			})
+			a.post(func() { a.googleNativeResult(l, raw, authErr) })
 		})
 	} else {
 		openErr = a.openBrowser(openURL)
@@ -561,6 +569,7 @@ func (a *application) googleSignIn() {
 		sy.login, sy.googleErr = nil, openErr.Error()
 		return
 	}
+	settingsFile := a.file
 	a.spawn(func() {
 		defer cancel()
 		var v url.Values
@@ -574,10 +583,14 @@ func (a *application) googleSignIn() {
 			stop()
 		}
 		if v == nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				l.trace("callback timed out")
+			}
 			done(nil, errors.New(lang.T("登录超时，请重试")))
 			return
 		}
 		if e := v.Get("error"); e != "" {
+			l.trace("authorization declined")
 			if e == "access_denied" {
 				e = lang.T("你取消了授权")
 			}
@@ -585,14 +598,36 @@ func (a *application) googleSignIn() {
 			return
 		}
 		g := a.newGoogleDrive(googleToken{})
-		access, refresh, scope, life, err := g.tokenRequest(url.Values{"grant_type": {"authorization_code"}, "code": {v.Get("code")},
-			"code_verifier": {l.verifier}, "redirect_uri": {l.redirect}})
-		if err == nil && (refresh == "" || !slices.Contains(strings.Fields(scope), googleScope)) {
+		l.trace("exchanging authorization code")
+		access, refresh, scope, life, err := l.exchangeCode(g, url.Values{"grant_type": {"authorization_code"}, "code": {v.Get("code")},
+			"code_verifier": {l.verifier}, "redirect_uri": {l.redirect}}, settingsFile)
+		switch {
+		case l.native && googleResponseInterrupted(err):
+			l.trace("token exchange interrupted")
+			err = errors.New(lang.T("令牌交换时连接谷歌中断，请重新登录"))
+		case err != nil:
+			l.trace("token exchange failed")
+		case refresh == "" || !slices.Contains(strings.Fields(scope), googleScope):
+			l.trace("permission or refresh credential missing")
 			err = errors.New(lang.T("没有拿到云端硬盘的权限，请重新登录并勾选它"))
-		}
-		if err == nil {
+		default:
 			g.tok.Refresh, g.access, g.expires = refresh, access, time.Now().Add(life-time.Minute)
 			g.tok.Email, err = g.email()
+			if l.native && googleResponseInterrupted(err) {
+				if ctx.Err() == nil {
+					l.trace("retrying interrupted account lookup")
+					g.tok.Email, err = g.email()
+				}
+				if googleResponseInterrupted(err) {
+					err = errors.New(lang.T("读取谷歌账号信息时连接中断，请重新登录"))
+				}
+			}
+			if err != nil || g.tok.Email == "" {
+				l.trace("account lookup failed")
+				if err == nil {
+					err = errors.New(lang.T("谷歌未返回账号信息，请重试"))
+				}
+			}
 		}
 		done(g, err)
 	})
@@ -613,11 +648,8 @@ func (a *application) cancelGoogle() {
 // or a tablet.
 func (a *application) googleBack(raw string) {
 	l := a.syncer.login
-	if l == nil || !strings.HasPrefix(raw, l.redirect) {
-		return
-	}
-	if u, err := url.Parse(raw); err == nil {
-		l.take(u.Query())
+	if l != nil && !l.takeURL(raw) {
+		l.trace("ignored app URL")
 	}
 }
 
