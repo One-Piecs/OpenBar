@@ -395,6 +395,9 @@ type application struct {
 	openBrowser     func(url string) error
 	toFront         func() // brings the main window back over the browser
 
+	openGoogleAuth   func(url, scheme string, done func(string, error)) error
+	cancelGoogleAuth func()
+
 	// Per-symbol chart notes / trade journal: see notes.go.
 	notesOpen  bool
 	notesInput string

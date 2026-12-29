@@ -77,6 +77,7 @@ git diff --name-status --diff-filter=M "$upstream_version" "$fork_version" -- ':
 - **macOS 桌面通知签名**：签名中的应用标识与 `CFBundleIdentifier` 保持一致。Linux 发布构建使用 `rcodesign`，并在打包前校验主程序签名标识；macOS 本机构建使用系统 `codesign`。见 `work/sign-macos.sh`、`tools/ci-build-platforms.sh` 和 `.github/workflows/release.yml`。
 - **主界面行情状态提示**：显示主图已应用的长桥、降级供应商或显式选择的 A 股数据源。切换来源时，即使状态文字相同，提示也随之刷新。来源未确认时显示等待状态。见 `work/market_diagnostic.go`、`work/market_status.go` 和 `work/market_source_tooltip_test.go`。
 - **iOS 内嵌 OAuth**：iOS 在 `main` 启动阶段从 TMPDIR 或系统沙盒读取 HOME/TMPDIR 写入 Go 环境，并清理宿主环境里缺少 `=` 的异常条目；设置、OAuth 凭据与缓存因此使用可写目录，Longbridge SDK 也能正常解析环境配置。Longbridge 授权页在应用内窗口打开，经 `127.0.0.1` 回调完成授权，避免切到 Safari 后应用挂起。iOS 不使用 SQLite K 线缓存，继续使用 JSON 缓存。见 `work/home_ios.go`、`work/home_other.go`、`work/env.go`、`work/hub_auth_ios.go`、`work/hub_auth_other.go`、`work/kline_sqlite_ios.go` 和 `work/settings_view.go`。
+- **iOS Google 登录**：iOS/iPadOS 使用系统 `ASWebAuthenticationSession` 打开 Google OAuth 授权页，并通过插件清单链接 `AuthenticationServices`；授权回调、取消与超时都会同步清理登录状态。见 `work/googleauth_ios.go`、`work/googleauth_ios.m`、`work/googleauth_other.go`、`work/iosauth/` 和 `work/sync_google.go`。
 - **切换 Hub 开关后全量换源**：确认设置时若 Longbridge Hub 开关发生变化，先停止美股、A 股、港股图表原有的共享行情源，再重新加载所有标签页的相关图表。同周期的多个图表或未显示的标签页不会再沿用旧开关下的数据源。见 `work/hub_route.go`（`dropHubFeeds`）与 `work/hub_toggle_test.go`。
 - **「设置 › 数据源」面板扩展**：支持 Longbridge Hub 总开关（`HubOff`）、手工地址与 Token、内嵌开关（`HubEmbeddedOff`）与上游区域选择（Global / CN，`HubRegion`）、一键 OAuth 2.0 网页授权/退出登录、连通性测试及实时市场权限/行情包展示卡片。
 - **美股扩展时段与夜盘**：

@@ -502,6 +502,9 @@ func (a *application) googleSignIn() {
 			if sy.login != l {
 				return // canceled
 			}
+			if a.cancelGoogleAuth != nil {
+				a.cancelGoogleAuth()
+			}
 			sy.login = nil
 			was := a.googleAccount()
 			if err == nil {
@@ -524,12 +527,38 @@ func (a *application) googleSignIn() {
 			}
 		})
 	}
-	if err := a.openBrowser(sy.google.auth + "?" + q.Encode()); err != nil {
+	openURL := sy.google.auth + "?" + q.Encode()
+	var openErr error
+	if a.openGoogleAuth != nil && l.redirect != "" {
+		scheme, _, _ := strings.Cut(l.redirect, ":")
+		openErr = a.openGoogleAuth(openURL, scheme, func(raw string, authErr error) {
+			a.post(func() {
+				switch {
+				case authErr != nil:
+					if sy.login == l {
+						sy.login = nil
+						l.cancel()
+						sy.googleErr = googleTrouble(authErr)
+						a.publishUI()
+					}
+				case raw == "":
+					if sy.login == l {
+						a.cancelGoogle()
+					}
+				default:
+					a.googleBack(raw)
+				}
+			})
+		})
+	} else {
+		openErr = a.openBrowser(openURL)
+	}
+	if openErr != nil {
 		cancel()
 		if srv != nil {
 			srv.Close()
 		}
-		sy.login, sy.googleErr = nil, err.Error()
+		sy.login, sy.googleErr = nil, openErr.Error()
 		return
 	}
 	a.spawn(func() {
@@ -570,6 +599,9 @@ func (a *application) googleSignIn() {
 }
 
 func (a *application) cancelGoogle() {
+	if a.cancelGoogleAuth != nil {
+		a.cancelGoogleAuth()
+	}
 	if l := a.syncer.login; l != nil {
 		a.syncer.login = nil
 		l.cancel()

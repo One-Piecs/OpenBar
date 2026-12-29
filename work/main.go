@@ -19,6 +19,7 @@ import (
 	"candle/lang"
 	"candle/market"
 	"candle/secret"
+	_ "candle/iosauth"
 )
 
 func main() {
@@ -61,6 +62,7 @@ func main() {
 		mygo.App.OnDidResignActive(func() { saveSettings(a.file, a.current()) })
 	}
 	a.openBrowser = mygo.Shell.OpenExternal
+	a.openGoogleAuth, a.cancelGoogleAuth = googleAuthOpen, googleAuthCancel
 	a.toFront = func() {
 		if win != nil {
 			win.Show()

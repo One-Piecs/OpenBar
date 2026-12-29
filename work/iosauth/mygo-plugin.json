@@ -1,0 +1,10 @@
+{
+  "mobile": {
+    "id": "openbar_auth",
+    "ios": {
+      "sources": ["OAuthPlugin.swift"],
+      "class": "OpenBarAuthPlugin",
+      "frameworks": ["AuthenticationServices"]
+    }
+  }
+}

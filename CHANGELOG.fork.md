@@ -2,6 +2,12 @@
 
 本文件按版本时间线记录当前 fork 仓库（相对上游 `margbug01/OpenBar`）的独立发版改动；按功能域维护的全量差异与合并基线对照见 [FEATURES.fork.md](FEATURES.fork.md)，上游的 [CHANGELOG.md](CHANGELOG.md) 保持与上游仓库一致。
 
+## 0.20.13.202612292027 (基于上游 v0.20.13)
+
+### 修复
+
+- 修复 iOS/iPadOS 谷歌账号登录点击后不打开浏览器的问题：改用系统 `ASWebAuthenticationSession` 打开 Google 授权页，授权完成后通过回调 URL 自动回到 OpenBar；取消或超时会清理登录状态。
+
 ## 0.20.13.202612291848 (基于上游 v0.20.13)
 
 ### 修复
