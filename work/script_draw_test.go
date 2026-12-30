@@ -204,6 +204,21 @@ if barstate.islast
 	}
 }
 
+func TestScriptLinePlotScrolledPastLastBar(t *testing.T) {
+	a, dir := customApp(t)
+	a.set.Chart.RightBars = 200
+	a.view.offset = 200
+	write(t, filepath.Join(dir, "RightMargin.pine"), `//@version=5
+indicator("RightMargin", overlay = true)
+plot(close, "line", color = color.rgb(255, 0, 255))
+`)
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, false)
+	tt := newTester(a, true)
+	defer tt.Close()
+	tt.Frame()
+}
+
 func TestScriptOffsetPlotPastLastBar(t *testing.T) {
 	a, dir := customApp(t)
 	a.set.Chart.RightBars = 40

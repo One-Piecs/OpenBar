@@ -159,6 +159,9 @@ func scriptWidth(ind *indicator, s *series, j int) float32 {
 // from to bar to, and one past each end. With the newest bar in sight they go
 // on to the last, past it.
 func barSpan(n, from, to, off int) (int, int) {
+	if n <= 0 {
+		return 0, -1
+	}
 	if to >= n-1 {
 		return max(from-1-off, 0), n - 1
 	}
@@ -1160,6 +1163,9 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 // styles. A bar without a color draws nothing into it.
 func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, i1 int, w float32) {
 	vals, off := s.out[j], plotShift(s, j)
+	if len(vals) == 0 || i0 > i1 {
+		return
+	}
 	breaks := style == pine.StyleLineBr || style == pine.StyleStepBr || style == pine.StyleAreaBr
 	step := style == pine.StyleStep || style == pine.StyleStepBr
 	l := liner{p: cv.p, w: w}
