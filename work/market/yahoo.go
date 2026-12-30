@@ -369,6 +369,44 @@ func halfDay(n time.Time) bool {
 	return false
 }
 
+// usHoliday is whether New York's stock exchanges are closed all of n's day
+// for a holiday. One on a Sunday is kept on Monday, one on a Saturday on
+// Friday, but for New Year's Day, whose Friday trades.
+func usHoliday(n time.Time) bool {
+	y, m, d := n.Date()
+	wd := n.Weekday()
+	on := func(month time.Month, day int) bool {
+		return m == month && (d == day || d == day+1 && wd == time.Monday || d == day-1 && wd == time.Friday)
+	}
+	// Good Friday is two days before Easter (the anonymous Gregorian computus).
+	a, b, c := y%19, y/100, y%100
+	h := (19*a + b - b/4 - (b-(b+8)/25+1)/3 + 15) % 30
+	l := (32 + 2*(b%4) + 2*(c/4) - h - c%4) % 7
+	e := h + l - 7*((a+11*h+22*l)/451) + 114
+	if m == time.April || m == time.March {
+		friday := time.Date(y, time.Month(e/31), e%31-1, 0, 0, 0, 0, time.UTC)
+		return m == friday.Month() && d == friday.Day()
+	}
+	switch wd {
+	case time.Monday:
+		if m == time.January && d >= 15 && d <= 21 || m == time.February && d >= 15 && d <= 21 || m == time.May && d >= 25 || m == time.September && d <= 7 {
+			return true // Martin Luther King's, Washington's, Memorial and Labor Day
+		}
+	case time.Thursday:
+		if m == time.November && d >= 22 && d <= 28 {
+			return true // Thanksgiving
+		}
+	}
+	return on(time.January, 1) || on(time.June, 19) || on(time.July, 4) || on(time.December, 25)
+}
+
+// USOpen is whether New York's stock exchanges are in their regular session
+// at now.
+func USOpen(now time.Time) bool {
+	n := now.In(newYork)
+	return n.Weekday() != time.Saturday && n.Weekday() != time.Sunday && !usHoliday(n) && USSession(now.UnixMilli()) == SessionRegular
+}
+
 // IsUSStock is whether id is a stock or an ETF listed in New York.
 func IsUSStock(id string) bool { return strings.HasPrefix(id, "US:") }
 

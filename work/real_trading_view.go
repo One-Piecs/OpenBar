@@ -255,6 +255,9 @@ func (a *application) realStatus() string {
 		return s.MappingErr
 	}
 	if s.BalanceErr != "" || s.PositionErr != "" || s.OrderErr != "" {
+		if !s.RetryAt.IsZero() {
+			return lang.F("请求太频繁被限流，交易已暂停，%s 自动重试", s.RetryAt.Local().Format("15:04:05"))
+		}
 		return lang.T("账户查询失败，交易已暂停")
 	}
 	if s.Updated.IsZero() {
@@ -277,6 +280,8 @@ func (a *application) realStatusShort() string {
 		return lang.T("提交中")
 	case s.Querying && s.Updated.IsZero():
 		return lang.T("查询中")
+	case s.MappingErr == "" && !s.RetryAt.IsZero():
+		return lang.F("限流，%s 重试", s.RetryAt.Local().Format("15:04:05"))
 	case s.MappingErr != "" || s.BalanceErr != "" || s.PositionErr != "" || s.OrderErr != "":
 		return lang.T("账户异常")
 	case s.Updated.IsZero():

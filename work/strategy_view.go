@@ -297,7 +297,7 @@ func (a *application) strategyPicker(t *ui.Theme, k palette, key, tip string, op
 		*open = !shown.Peek()
 		shown.Set(*open)
 	})
-	ui.Popover(b, shown, func(ui.Element) {
+	a.popover(b, shown, func(_ ui.Element, m *menuKeys) {
 		choices := a.strategyChoices()
 		ui.Column().Style(mygostyle.Width(300), mygostyle.Padding(6), mygostyle.Gap(2)).Children(func() {
 			for _, group := range []struct {
@@ -323,7 +323,7 @@ func (a *application) strategyPicker(t *ui.Theme, k palette, key, tip string, op
 					if ch.indID == 0 {
 						name = lang.T("添加") + " · " + name
 					}
-					paperChoice(t, k, menuKey, name, ch.indID > 0 && ch.indID == currentID, false).OnClick(func() {
+					m.row(paperChoice(t, k, menuKey, name, ch.indID > 0 && ch.indID == currentID, false)).OnClick(func() {
 						*open = false
 						shown.Set(false)
 						a.chooseStrategy(ch, live)

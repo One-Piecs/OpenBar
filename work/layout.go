@@ -598,12 +598,12 @@ func (a *application) layoutButton(t *ui.Theme, k palette) {
 		a.setPopup(&a.layoutMenu, !a.layoutMenu)
 		a.tabsSub = false // the ways a new tab starts are asked for again
 	})
-	ui.Popover(b, open, func(panel ui.Element) { a.layoutChoices(t, k) })
+	a.popover(b, open, func(panel ui.Element, m *menuKeys) { a.layoutChoices(t, k, m) })
 }
 
 // layoutChoices are the layout menu: TradingView's layouts by how many
 // charts they show, and what the charts sync.
-func (a *application) layoutChoices(t *ui.Theme, k palette) {
+func (a *application) layoutChoices(t *ui.Theme, k palette, m *menuKeys) {
 	id := a.layoutID()
 	ui.Column().Style(mygostyle.Padding(6, 4), mygostyle.Gap(2)).Children(func() {
 		for n, kinds := range layoutKinds {
@@ -612,8 +612,8 @@ func (a *application) layoutChoices(t *ui.Theme, k palette) {
 				for _, lk := range kinds {
 					root, _ := layoutOf(lk.id)
 					chosen := lk.id == id
-					b := ui.ButtonBase().Key("layout-"+lk.id).Style(mygostyle.Width(34), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
-						Label(lang.F("布局 %s", lk.id))
+					b := m.row(ui.ButtonBase().Key("layout-"+lk.id).Style(mygostyle.Width(34), mygostyle.Height(28), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).
+						Label(lang.F("布局 %s", lk.id)))
 					switch {
 					case chosen:
 						b.Style(mygostyle.Background(k.chosen))
@@ -665,8 +665,8 @@ func (a *application) layoutChoices(t *ui.Theme, k palette) {
 				a.joinReplays()
 			}).Key("sync-回放").Tooltip(lang.T("回放一个图表，其他品种的图表也一起回放到同一时间"))
 		})
-		a.tabsMenu(t, k)
-		a.workspaces(t, k)
+		a.tabsMenu(t, k, m)
+		a.workspaces(t, k, m)
 	})
 }
 

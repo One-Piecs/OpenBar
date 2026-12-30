@@ -1012,3 +1012,27 @@ func TestExtQuoteOver(t *testing.T) {
 		}
 	}
 }
+
+// New York trades from 9:30 to 16:00 on weekdays, to 13:00 on a half day, and
+// not at all on the exchanges' holidays, kept on a weekday next to a weekend's.
+func TestUSOpen(t *testing.T) {
+	for at, want := range map[string]bool{
+		"2026-12-29 09:29": false, "2026-12-29 09:30": true, "2026-12-29 15:59": true, "2026-12-29 16:00": false,
+		"2026-12-26 12:00": false, "2026-12-27 12:00": false, // a weekend
+		"2026-12-24 12:59": true, "2026-12-24 13:00": false, // a half day
+		"2026-01-01 12:00": false, "2026-01-19 12:00": false, "2026-02-16 12:00": false, "2026-04-03 12:00": false,
+		"2026-05-25 12:00": false, "2026-06-19 12:00": false, "2026-07-03 12:00": false, "2026-09-07 12:00": false,
+		"2026-11-26 12:00": false, "2026-12-25 12:00": false,
+		"2027-03-26 12:00": false, "2027-07-05 12:00": false, "2027-12-24 12:00": false,
+		"2027-12-31 12:00": true, // New Year's Day on a Saturday
+		"2026-04-06 12:00": true, "2026-05-18 12:00": true, "2026-11-19 12:00": true,
+	} {
+		now, err := time.ParseInLocation("2006-01-02 15:04", at, newYork)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := USOpen(now); got != want {
+			t.Errorf("%s: open %v, want %v", at, got, want)
+		}
+	}
+}

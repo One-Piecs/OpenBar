@@ -725,7 +725,7 @@ func (a *application) accountButton(t *ui.Theme, k palette) {
 		})
 	})
 	b.OnClick(func() { a.setPopup(&a.accountMenu, !a.accountMenu) })
-	ui.Popover(b, open, func(ui.Element) {
+	a.popover(b, open, func(_ ui.Element, m *menuKeys) {
 		w := float32(320)
 		if a.phone && a.winW > 0 {
 			w = min(w, a.winW-24)

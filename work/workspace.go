@@ -265,17 +265,17 @@ func (a *application) templateRows(t *ui.Theme, k palette) {
 // workspaces, in the layout menu, are the layouts kept: a click shows one,
 // the + beside it opens a new tab with it, and 保存当前布局 names the one
 // shown to keep.
-func (a *application) workspaces(t *ui.Theme, k palette) {
+func (a *application) workspaces(t *ui.Theme, k palette, m *menuKeys) {
 	type workspaceState struct {
 		naming  bool
 		current string
 		count   int
 	}
 	state := modelValue(a, func() workspaceState { return workspaceState{a.wsNaming, a.set.Workspace, len(a.set.Workspaces)} })
-	ui.DynamicOn(state.Get, func(workspaceState) { a.workspaceRows(t, k) })
+	ui.DynamicOn(state.Get, func(workspaceState) { a.workspaceRows(t, k, m) })
 }
 
-func (a *application) workspaceRows(t *ui.Theme, k palette) {
+func (a *application) workspaceRows(t *ui.Theme, k palette, m *menuKeys) {
 	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Margin(6, 0), mygostyle.Background(k.line))
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 6, 4, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.Text(lang.T("保存的布局")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
@@ -310,7 +310,7 @@ func (a *application) workspaceRows(t *ui.Theme, k palette) {
 	for i, w := range a.set.Workspaces {
 		root, _ := layoutOf(w.Layout)
 		current := w.Name == a.set.Workspace
-		row := ui.Row().Key(fmt.Sprintf("ws-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Padding(0, 6), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("打开布局 %s", w.Name))
+		row := m.row(ui.Row().Key(fmt.Sprintf("ws-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Padding(0, 6), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("打开布局 %s", w.Name)))
 		switch {
 		case current:
 			row.Style(mygostyle.Background(k.chosen))

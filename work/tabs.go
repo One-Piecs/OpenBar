@@ -299,9 +299,25 @@ func (a *application) tabFrom(w workspace) tabSettings {
 	return ts
 }
 
-// addTab appends a tab with ts, its charts built to show, and shows it. It
-// starts with the watchlist shown now.
-func (a *application) addTab(ts tabSettings) int {
+// cloneTab puts a copy of the tab shown right after it, and shows it: its
+// layout, charts and watchlist, but not the name the user gave it. A key held
+// makes one.
+func (a *application) cloneTab() {
+	if ui.Current().ShortcutRepeated() {
+		return
+	}
+	a.setPopup(&a.tabMenu, false)
+	a.captureTab()
+	a.insertTab(a.set.Tab+1, a.tabShown())
+	a.watchQuotes()
+}
+
+// addTab puts a tab with ts at the strip's end, as insertTab does.
+func (a *application) addTab(ts tabSettings) int { return a.insertTab(len(a.tabs), ts) }
+
+// insertTab makes a tab with ts the one at i, its charts built to show, and
+// shows it. It starts with the watchlist shown now.
+func (a *application) insertTab(i int, ts tabSettings) int {
 	if len(ts.Charts) == 0 {
 		ts.Charts = []chartSettings{{Symbol: a.symbol, Interval: a.interval}}
 	}
@@ -311,13 +327,13 @@ func (a *application) addTab(ts tabSettings) int {
 	for _, cs := range ts.Charts {
 		t.cells = append(t.cells, newCell(cloneChart(cs), a.set.Chart))
 	}
-	a.tabs = append(a.tabs, t)
-	a.set.Tabs = append(slices.Clone(a.set.Tabs), ts)
+	a.tabs = slices.Insert(a.tabs, i, t)
+	a.set.Tabs = slices.Insert(slices.Clone(a.set.Tabs), i, ts)
 	a.opening = true // its charts ask for their bars: nothing new to keep yet
-	a.showCaptured(len(a.tabs) - 1)
+	a.showCaptured(i)
 	a.opening = false
 	a.save()
-	return len(a.tabs) - 1
+	return i
 }
 
 // closeTab drops tab i, its charts stopping their feeds unless another
@@ -672,7 +688,7 @@ func (a *application) tabText(t *ui.Theme, k palette, i int, sym string) {
 // after that answer.
 func (a *application) tabAddButton(t *ui.Theme, k palette) {
 	// Level with the tabs' text, on the room above the tab shown's foot.
-	b := ui.ButtonBase().Key("tab-add").Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Margin(mygostyle.Pad(0, 0, 4+(tabHeight-4-28)/2, 6).Logical()), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("新建标签")).Tooltip(a.tip(lang.T("新建标签"), cmdNewTab))
+	b := ui.ButtonBase().Key("tab-add").Style(mygostyle.Width(28), mygostyle.Height(28), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Margin(mygostyle.Pad(0, 0, 4+(tabHeight-4-28)/2, 6).Logical()), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("新建标签")).Tooltip(lang.T("新建标签"))
 	open := a.popup(&a.tabMenu)
 	b.Style(popupButtonStyle(k, open.Get))
 	b.Children(func() {
@@ -681,19 +697,19 @@ func (a *application) tabAddButton(t *ui.Theme, k palette) {
 	b.OnClick(func() {
 		a.setPopup(&a.tabMenu, !a.tabMenu)
 	})
-	ui.Popover(b, open, func(panel ui.Element) { a.tabAddMenu(t, k) })
+	a.popover(b, open, func(panel ui.Element, m *menuKeys) { a.tabAddMenu(t, k, m) })
 }
 
 // tabAddMenu asks what a new tab starts as: a blank chart in the default
 // layout, 快速创建 with the tab shown's layout and charts, or the layout and
 // charts of one the user saved. The market is asked next, either way.
-func (a *application) tabAddMenu(t *ui.Theme, k palette) {
+func (a *application) tabAddMenu(t *ui.Theme, k palette, m *menuKeys) {
 	ui.Column().Style(mygostyle.Width(286), mygostyle.Padding(4), mygostyle.Gap(2)).Children(func() {
-		a.tabStartItem(t, k, "tab-blank", "全新空白图表", "默认空白图表，随后选品种", "", func() {
+		a.tabStartItem(t, k, m, "tab-blank", "全新空白图表", "默认空白图表，随后选品种", "", func() {
 			a.setPopup(&a.tabMenu, false)
 			a.tabAddBlank()
 		})
-		a.tabStartItem(t, k, "tab-quick", "快速创建", "沿用当前标签的布局和图表", a.set.Layout, func() {
+		a.tabStartItem(t, k, m, "tab-quick", "快速创建", "沿用当前标签的布局和图表", a.set.Layout, func() {
 			a.setPopup(&a.tabMenu, false)
 			a.tabAdd()
 		})
@@ -705,7 +721,7 @@ func (a *application) tabAddMenu(t *ui.Theme, k palette) {
 		}
 		for i, w := range a.set.Workspaces {
 			root := tabLayoutOf(w.Layout).root
-			row := ui.Row().Key(fmt.Sprintf("tab-ws-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Padding(0, 10), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("用布局 %s 新建", w.Name))
+			row := m.row(ui.Row().Key(fmt.Sprintf("tab-ws-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Padding(0, 10), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("用布局 %s 新建", w.Name)))
 			row.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 			row.Children(func() {
 				layoutIcon(root, t.TextMuted)
@@ -723,8 +739,8 @@ func (a *application) tabAddMenu(t *ui.Theme, k palette) {
 // tabStartItem is one way a new tab starts, in the strip's + and in the
 // layout menu's 新标签页: the layout drawn small, its name and what it brings.
 // click does the adding and closes the menu it came from.
-func (a *application) tabStartItem(t *ui.Theme, k palette, key, label, sub, layout string, click func()) {
-	row := ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.Padding(0, 10), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T(label)).Tooltip(lang.T(sub))
+func (a *application) tabStartItem(t *ui.Theme, k palette, m *menuKeys, key, label, sub, layout string, click func()) {
+	row := m.row(ui.Row().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.Padding(0, 10), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T(label)))
 	row.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 	row.Children(func() {
 		root := tabLayoutOf(layout).root
@@ -742,7 +758,7 @@ func (a *application) tabStartItem(t *ui.Theme, k palette, key, label, sub, layo
 // tabsMenu is the layout menu's tabs, under the sync: 新标签页 asks first how
 // the tab starts, as the strip's + does, and the tabs under it switch. With
 // the one tab it is all that adds a second, the strip coming with it.
-func (a *application) tabsMenu(t *ui.Theme, k palette) {
+func (a *application) tabsMenu(t *ui.Theme, k palette, m *menuKeys) {
 	expanded := ui.NewSignal(a.tabsSub)
 	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Margin(6, 0), mygostyle.Background(k.line))
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 6, 4, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
@@ -754,25 +770,25 @@ func (a *application) tabsMenu(t *ui.Theme, k palette) {
 	})
 	ui.Show(expanded, func() {
 		ui.Column().Style(mygostyle.Padding(0, 10, 2, 10), mygostyle.Gap(2)).Children(func() {
-			a.tabStartItem(t, k, "menu-tab-blank", "全新空白图表", "默认空白图表，随后选品种", "", func() {
+			a.tabStartItem(t, k, m, "menu-tab-blank", "全新空白图表", "默认空白图表，随后选品种", "", func() {
 				a.tabsSub, a.layoutMenu = false, false
 				a.tabAddBlank()
 			})
-			a.tabStartItem(t, k, "menu-tab-quick", "快速创建", "沿用当前标签的布局和图表", a.set.Layout, func() {
+			a.tabStartItem(t, k, m, "menu-tab-quick", "快速创建", "沿用当前标签的布局和图表", a.set.Layout, func() {
 				a.tabsSub, a.layoutMenu = false, false
 				a.tabAdd()
 			})
 		})
 	})
-	a.tabsList(t, k)
+	a.tabsList(t, k, m)
 }
 
 // tabsList is the layout menu's line for each tab, the one shown marked.
-func (a *application) tabsList(t *ui.Theme, k palette) {
+func (a *application) tabsList(t *ui.Theme, k palette, m *menuKeys) {
 	for i := range a.tabs {
 		name := a.tabLabel(i)
 		chosen := i == a.set.Tab
-		row := ui.Row().Key(fmt.Sprintf("menu-tab-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 6), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", name))
+		row := m.row(ui.Row().Key(fmt.Sprintf("menu-tab-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Padding(0, 6), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("显示标签 %s", name)))
 		switch {
 		case chosen:
 			row.Style(mygostyle.Background(k.chosen))

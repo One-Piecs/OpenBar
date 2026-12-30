@@ -1564,10 +1564,10 @@ func suffix(quote string) string {
 // volumeCap is the volume the bars' volume stands up to: the bars' largest,
 // unless that is more than volCapTimes their 95th percentile, as a burst of
 // trade in a quiet night makes it. Then the cap is there, so the rest still
-// read; on liquid markets the largest of 110 bars runs 2 to 5 times that
-// percentile, so the cap seldom bites.
+// read. A busy hour among quiet ones runs to 5 or 10 times that percentile,
+// more the further out the chart zooms, and keeps its proportions (#287).
 func volumeCap(bars []market.Bar) float64 {
-	const volCapTimes = 4
+	const volCapTimes = 12
 	vols := make([]float64, len(bars))
 	for i, b := range bars {
 		vols[i] = b.V

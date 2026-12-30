@@ -1604,15 +1604,15 @@ func (a *application) plusButton(k palette) func(float32, float32, bool) {
 			a.plus.menu = on
 		}
 	})
-	ui.Popover(b, open, func(panel ui.Element) {
+	a.popover(b, open, func(panel ui.Element, m *menuKeys) {
 		price, sym := a.plus.price, cl.symbol
 		ui.Column().Style(mygostyle.Width(240), mygostyle.Padding(4), mygostyle.Gap(2)).Children(func() {
 			text := a.commaPrice(sym, price)
-			menuItem(k, "plus-alert", alarmIcon, lang.F("在 %s 添加警报", text)).OnClick(func() {
+			m.row(menuItem(k, "plus-alert", alarmIcon, lang.F("在 %s 添加警报", text))).OnClick(func() {
 				open.Set(false)
 				a.on(cl, func() { a.addAlert(priceAlert{Symbol: sym, Price: price, Cond: "cross", Once: true}) })
 			})
-			menuItem(k, "plus-hline", hlineIcon, lang.F("在 %s 画水平线", text)).OnClick(func() { open.Set(false); a.on(cl, func() { a.addHLine(price) }) })
+			m.row(menuItem(k, "plus-hline", hlineIcon, lang.F("在 %s 画水平线", text))).OnClick(func() { open.Set(false); a.on(cl, func() { a.addHLine(price) }) })
 		})
 	})
 	return func(hx, hy float32, over bool) {

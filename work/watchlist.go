@@ -1224,7 +1224,7 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 				read := func() detail {
 					var d detail
 					d.desc = a.describe(a.symbol)
-					d.status, d.ink = a.streamState(t, k)
+					d.status, d.ink = a.marketState(t, k)
 					d.source, d.sourceTip = a.marketSourceLabel(false), a.marketSourceTooltip()
 					d.last, d.from, d.ok, d.moved = a.watchDetailPrice()
 					copy(d.stats[:], a.detailStats(d.from, d.moved))

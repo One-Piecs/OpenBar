@@ -88,6 +88,18 @@ func (cv canvas) holds(forced bool) bool { return onCandles(cv.scriptPane, force
 // is drawn over the candles: forced there or not.
 func onCandles(pane, forced bool) bool { return !pane || forced }
 
+// column is where bar i's column starts and how wide it is: the room the bar
+// takes, in whole pixels, but for one left as a gap where that is two or more.
+func (cv canvas) column(i int) (left, w float32) {
+	// A bar ends where the next starts, reckoned alike, or the two round apart.
+	start := func(i int) float32 { return float32(math.Round(float64((cv.x(i)-cv.sp/2)/cv.px))) * cv.px }
+	left, right := start(i), start(i+1)
+	if cv.sp >= 2*cv.px {
+		right -= cv.px
+	}
+	return left, max(right-left, cv.px)
+}
+
 func toColor(v float64) (mygostyle.Color, bool) {
 	c, ok := packedColor(v)
 
@@ -1128,11 +1140,12 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 			}
 			xc, yy := cv.mid(cv.x(i+off)), cv.y(v)
 			top, h := min(base, yy), max(float32(math.Abs(float64(yy-base))), cv.px)
-			bw := cv.bw
-			if pl.Style == pine.StyleHistogram {
-				bw = max(w*cv.px, cv.px)
+			bw := max(w*cv.px, cv.px)
+			left := xc - bw/2
+			if pl.Style == pine.StyleColumns {
+				left, bw = cv.column(i + off)
 			}
-			p.Fill(ui.Rect{X: xc - bw/2, Y: top, W: bw, H: h}, c, 0)
+			p.Fill(ui.Rect{X: left, Y: top, W: bw, H: h}, c, 0)
 		}
 	case pine.StyleCircles, pine.StyleCross:
 		r := 1.5 + w
@@ -1154,20 +1167,23 @@ func (a *application) drawPlot(cv canvas, ind *indicator, k *indKind, s *series,
 		if pl.Style == pine.StyleArea || pl.Style == pine.StyleAreaBr {
 			a.fillArea(cv, ind, k, s, j, pl, i0, i1, base)
 		}
+		if pl.Style == pine.StyleStep || pl.Style == pine.StyleStepBr {
+			strokeSteps(cv, ind, k, s, j, pl.Style == pine.StyleStepBr, i0, i1, w)
+			return
+		}
 		strokePlot(cv, ind, k, s, j, pl.Style, i0, i1, w)
 	}
 }
 
 // strokePlot draws plot j as a line, in runs of one color: over bars
-// without a value unless the style breaks there, stepping for the step
-// styles. A bar without a color draws nothing into it.
+// without a value unless the style breaks there. A bar without a color draws
+// nothing into it.
 func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, i1 int, w float32) {
 	vals, off := s.out[j], plotShift(s, j)
 	if len(vals) == 0 || i0 > i1 {
 		return
 	}
-	breaks := style == pine.StyleLineBr || style == pine.StyleStepBr || style == pine.StyleAreaBr
-	step := style == pine.StyleStep || style == pine.StyleStepBr
+	breaks := style == pine.StyleLineBr || style == pine.StyleAreaBr
 	l := liner{p: cv.p, w: w}
 	l.on, l.off = dashOf(ind.lineStyle(j), w)
 	open := false // a run in l.c has begun
@@ -1201,9 +1217,6 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 				l.c, open = c, true
 				l.moveTo(px, py)
 			}
-			if step {
-				l.lineTo(x, py)
-			}
 			l.lineTo(x, y)
 		} else {
 			flush()
@@ -1219,6 +1232,52 @@ func strokePlot(cv canvas, ind *indicator, k *indKind, s *series, j, style, i0, 
 			cv.p.Fill(ui.Rect{X: cv.x(i0+off) - w, Y: cv.y(vals[i0]) - w, W: 2 * w, H: 2 * w}, c, w)
 		}
 	}
+}
+
+// strokeSteps draws plot j as steps, each as wide as the room its bar takes
+// and in its bar's color. A step holds over bars without a value until the
+// next one's, unless breaks. A bar without a color draws nothing.
+func strokeSteps(cv canvas, ind *indicator, k *indKind, s *series, j int, breaks bool, i0, i1 int, w float32) {
+	vals, off := s.out[j], plotShift(s, j)
+	// Start from the last value before the span, so the step held comes in.
+	if !breaks {
+		for i := i0 - 1; i >= firstShown(s.vm, fmt.Sprintf("plot:%d", j)); i-- {
+			if !math.IsNaN(vals[i]) {
+				i0 = i
+				break
+			}
+		}
+	}
+	l := liner{p: cv.p, w: w}
+	l.on, l.off = dashOf(ind.lineStyle(j), w)
+	held := false // there is a step to go on from, ended at px, py
+	px, py := float32(0), float32(0)
+	for i := i0; i <= i1; i++ {
+		if math.IsNaN(vals[i]) {
+			held = held && !breaks
+			continue
+		}
+		x, y := cv.x(i+off), cv.y(vals[i])
+		left, right := x-cv.sp/2, x+cv.sp/2
+		if c, ok := plotColor(ind, k, s, j, i); !ok {
+			l.lift()
+		} else {
+			if !held || !l.at || c != l.c {
+				l.lift()
+				l.c = c
+				if held {
+					l.moveTo(px, py)
+				}
+			}
+			if held {
+				l.lineTo(left, py)
+			}
+			l.lineTo(left, y)
+			l.lineTo(right, y)
+		}
+		held, px, py = true, right, y
+	}
+	l.flush()
 }
 
 func (a *application) fillArea(cv canvas, ind *indicator, k *indKind, s *series, j int, pl pine.Plot, i0, i1 int, base float32) {

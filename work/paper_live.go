@@ -378,7 +378,7 @@ func (a *application) paperMenuButton[V ui.StringValue](t *ui.Theme, k palette, 
 		}
 		shown.Set(*open)
 	})
-	ui.Popover(b, shown, func(ui.Element) { menu() })
+	a.popover(b, shown, func(_ ui.Element, m *menuKeys) { menu() })
 }
 
 // paperChoice is a row of a menu of the bar's, checked when chosen.

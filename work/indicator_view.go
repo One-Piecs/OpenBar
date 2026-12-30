@@ -725,6 +725,64 @@ func (a *application) setPopup(open *bool, value bool) {
 	}
 }
 
+// menuKeys are the rows of the popover showing, which ↑ and ↓ go through.
+type menuKeys struct{ rows []ui.Element }
+
+// row makes el a row of the menu: it takes the focus, and Enter then clicks it.
+func (m *menuKeys) row(el ui.Element) ui.Element {
+	m.rows = append(m.rows, el.Focusable())
+	return el
+}
+
+// step moves the focus by rows, around from the last to the first.
+func (m *menuKeys) step(by int) {
+	m.rows = slices.DeleteFunc(m.rows, func(el ui.Element) bool { return !el.Valid() }) // made anew since
+	n := len(m.rows)
+	if n == 0 {
+		return
+	}
+	slices.SortStableFunc(m.rows, func(x, y ui.Element) int { // as they show: some come later
+		p, q := x.Bounds(), y.Bounds()
+		return cmp.Or(cmp.Compare(p.Y, q.Y), cmp.Compare(p.X, q.X))
+	})
+	at := slices.IndexFunc(m.rows, ui.Element.FocusWithin)
+	if at < 0 && by < 0 {
+		at = 0
+	}
+	m.rows[(at+by+n)%n].Focus(ui.FocusOptions{FocusVisible: true})
+}
+
+// popover is ui.Popover with the keyboard: ui.Popover leaves the focus and the
+// window's keys as they were, so that ↓ in a menu would step the watchlist.
+// The panel takes the focus, back where it was as it closes, ↑ and ↓ go through
+// m's rows, and the watchlist's keys wait (navShortcuts).
+func (a *application) popover(anchor ui.Element, open *ui.Signal[bool], fn func(panel ui.Element, m *menuKeys)) {
+	w := a.readerWindow()
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		m := &menuKeys{}
+		if w != nil {
+			w.menu = m
+			ui.OnCleanup(func() {
+				if w.menu == m {
+					w.menu = nil
+				}
+			})
+		}
+		panel.TabStop(false).FocusRing(false).AutoFocus().OnKey(func(ev ui.KeyEvent) bool {
+			switch {
+			case ev.Mods == 0 && ev.Key == ui.KeyDown:
+				m.step(1)
+			case ev.Mods == 0 && ev.Key == ui.KeyUp:
+				m.step(-1)
+			default:
+				return false
+			}
+			return true
+		})
+		fn(panel, m)
+	})
+}
+
 func dialogBase(open *bool, fn func(backdrop, panel ui.Element), dismiss ...func()) {
 	signal := ui.NewSignal(*open)
 	ui.Watch(signal.Get, func(v, was bool) {

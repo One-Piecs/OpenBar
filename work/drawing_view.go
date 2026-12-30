@@ -17,7 +17,8 @@ import (
 // The drawing tools, after TradingView's: a column of tools on the left of
 // the chart, and, over the chart, a bar for the selected drawing's color,
 // width, text, price, a copy, the lock, and to delete it. A tool draws one
-// drawing, by clicks or by a drag, then the cursor comes back. Drawings
+// drawing, by clicks or by a drag, then the cursor comes back; the brush
+// stays, for stroke after stroke. Drawings
 // belong to a market and keep to their moments on every bar size. What
 // changes them can be undone (Ctrl+Z) and redone (Ctrl+Y, Ctrl+Shift+Z).
 
@@ -50,11 +51,11 @@ type toolGroup struct {
 
 func (a *application) toolGroups() []toolGroup {
 	return []toolGroup{
-		{"line", "更多线条工具", "趋势线、射线、水平线和垂直线", []string{"trend", "ray", "hline", "hray", "vline"}, &a.set.LineTool, &a.lineMenu},
+		{"line", "更多线条工具", "趋势线、射线、水平线、垂直线和十字线", []string{"trend", "ray", "hline", "hray", "vline", "cross"}, &a.set.LineTool, &a.lineMenu},
 		{"proj", "更多预测和测量工具", "盈亏比、价格和日期区间、锚定 VWAP 和固定范围成交量分布", []string{"long", "short", "range", "date_range", "date_price_range", "avwap", "vprange"}, &a.set.ProjTool, &a.projMenu},
 		{"brush", "更多画笔工具", "画笔和路径", []string{"brush", "path"}, &a.set.BrushTool, &a.brushMenu},
 		{"shape", "更多形状工具", "矩形、旋转矩形、圆形、椭圆、三角形、曲线和双曲线", []string{"rect", "rotrect", "circle", "ellipse", "triangle", "curve", "double_curve"}, &a.set.ShapeTool, &a.shapeMenu},
-		{"fib", "更多斐波那契工具", "斐波那契回撤、趋势扩展、通道和江恩箱", []string{"fib", "fib_ext", "fib_channel", "gann_box"}, &a.set.FibTool, &a.fibMenu},
+		{"fib", "更多斐波那契工具", "斐波那契回撤、趋势扩展、通道、时间周期、趋势时间和江恩箱", []string{"fib", "fib_ext", "fib_channel", "fib_time", "fib_time_ext", "gann_box"}, &a.set.FibTool, &a.fibMenu},
 		{"text", "更多文字工具", "文字、标注和箭头", []string{"text", "callout", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
 	}
 }
@@ -220,11 +221,12 @@ func (a *application) add(d drawing) {
 }
 
 // finish keeps a drawing just drawn, selects it and goes back to the
-// cursor, or keeps the tool in hand with 保持绘图模式 on.
+// cursor, or keeps the tool in hand: with 保持绘图模式 on, and the brush
+// always, as writing or sketching takes many strokes.
 func (a *application) finish(d drawing) {
 	a.add(d)
 	a.creating, a.drag, a.justDrawn = nil, dragNone, d.ID
-	if !a.set.StayDrawing {
+	if !a.set.StayDrawing && d.Kind != "brush" {
 		a.tool = ""
 	}
 	a.editText = textFirst(d.Kind)
@@ -641,7 +643,7 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 			a.save()
 		})
 		a.magnetButton(t, k)
-		stayTip := "保持绘图模式：关（画完一条回到光标）"
+		stayTip := "保持绘图模式：关（画完一条回到光标，画笔除外）"
 		if a.set.StayDrawing {
 			stayTip = "保持绘图模式：开（画完接着画，Esc 退出）"
 		}
@@ -717,11 +719,11 @@ func (a *application) groupButton(t *ui.Theme, k palette, g toolGroup) {
 	ui.Box().Key(g.key+"-tools").Style(s.Width(toolBtn), s.Height(toolBtn), s.NoShrink(true)).Children(func() {
 		a.toolWithStar(t, k, shown)
 		more := a.cornerMore(t, k, g.key+"-tools-more", g.more, g.tip, g.menu)
-		ui.Popover(more, a.popup(g.menu), func(panel ui.Element) {
+		a.popover(more, a.popup(g.menu), func(panel ui.Element, m *menuKeys) {
 			ui.Column().Style(s.Width(236), s.Padding(4), s.Gap(2)).Children(func() {
 				for _, kind := range g.tools {
 					tl, _ := toolOf(kind)
-					row := ui.Row().Key(g.key+"-tool-"+kind).Style(s.Width(s.Fill), s.Height(32), s.Padding(s.Pad(0, 4, 0, 10).Logical()), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(tl.label))
+					row := m.row(ui.Row().Key(g.key+"-tool-"+kind).Style(s.Width(s.Fill), s.Height(32), s.Padding(s.Pad(0, 4, 0, 10).Logical()), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(tl.label)))
 					ink := t.Text
 					switch {
 					case a.tool == kind:
@@ -733,6 +735,9 @@ func (a *application) groupButton(t *ui.Theme, k palette, g toolGroup) {
 					row.Children(func() {
 						ui.Icon(tl.icon).Style(s.Width(18), s.Height(18), s.TextColor(ink))
 						ui.Text(lang.T(tl.label)).Style(s.FontSize(13), s.TextColor(ink), s.Grow(1), s.SingleLine(true))
+						if key := a.toolKey(kind); key != "" {
+							ui.Text(key).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.NoShrink(true), s.SingleLine(true))
+						}
 						fav := a.isFav(kind)
 						label, icon, scol := lang.T("加入常用工具栏"), starIcon, t.TextMuted
 						if fav {
@@ -819,10 +824,10 @@ func (a *application) magnetButton(t *ui.Theme, k palette) {
 			a.save()
 		})
 		more := a.cornerMore(t, k, "magnet-more", "磁吸选项", "弱磁铁、强磁铁和吸附到指标", &a.magnetMenu)
-		ui.Popover(more, a.popup(&a.magnetMenu), func(panel ui.Element) {
+		a.popover(more, a.popup(&a.magnetMenu), func(panel ui.Element, m *menuKeys) {
 			ui.Column().Style(s.Width(184), s.Padding(4), s.Gap(2)).Children(func() {
 				row := func(key, label string, icon *ui.SVG, on bool, pick func()) {
-					r := ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(label))
+					r := m.row(ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Gap(10), s.Align(s.Center), s.Radius(4), s.Cursor(s.CursorPointer)).Label(lang.T(label)))
 					ink := t.Text
 					if on {
 						r.Style(s.Background(k.chosen))
@@ -999,7 +1004,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				}
 			}
 		}
-		if d.Kind == "hline" || d.Kind == "hray" {
+		if d.Kind == "hline" || d.Kind == "hray" || d.Kind == "cross" {
 			step := math.Pow(10, -float64(a.drawingDecimals(d, d.Pts[0].P)))
 			pValue := ui.NewSignal(d.Pts[0].P)
 			ui.NumberInput(pValue, -1e15, 1e15, step, preciseInput).OnChange(func() {
@@ -1101,7 +1106,11 @@ func (a *application) drawingShortcuts() {
 		})
 	}
 	if d := a.creating; d != nil && d.Kind == "path" {
-		keyEndPath.on(a.endPath)
+		keyEndPath.on(func() {
+			if a.chartWindow.menu == nil {
+				a.endPath()
+			}
+		})
 	}
 	if a.sel != 0 {
 		keyDelete.on(a.deleteSelected)

@@ -37,6 +37,7 @@ type chartWindow struct {
 	onCharts     bool    // the pointer is over the charts, no dialog on top of them
 	chartContext *ui.Context
 	legendLayout *ui.Signal[int]
+	menu         *menuKeys // the popover showing, nil for none
 
 	// link has the window follow the main one's market, and it this one's.
 	link bool
