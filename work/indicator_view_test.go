@@ -158,6 +158,49 @@ func TestAddIndicatorsFromTheList(t *testing.T) {
 	}
 }
 
+// Adding or deleting a kind from the list keeps the list where it was
+// scrolled: only the row's buttons and count change.
+func TestIndicatorListKeepsScrollOnAddDelete(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "指标")
+	click(t, tt, lang.T(indPageAll))
+	tt.Frame()
+	tt.Frame()
+	panel := findBounds(t, tt, "添加指标")
+	tt.Wheel(testPoint(panel.X+panel.W*0.65, panel.Y+panel.H*0.6), 0, 600, false, 0)
+	tt.Frame()
+	tt.Frame()
+	var pick *indKind
+	var before ui.Rect
+	for _, kind := range searchKinds("") {
+		if _, ok := a.liveHint(kind); !ok {
+			continue
+		}
+		if r, ok := tt.Find(lang.F("添加 %s", kindDisplayName(kind))); ok && containsBounds(panel, r) {
+			pick, before = kind, r
+			break
+		}
+	}
+	if pick == nil || before.Y <= panel.Y+100 {
+		t.Fatalf("no scrolled row to pick: %v at %v in %v", pick, before, panel)
+	}
+	name := lang.F("添加 %s", kindDisplayName(pick))
+	a.addIndicator(pick)
+	tt.Frame()
+	tt.Frame()
+	if after, ok := tt.Find(name); !ok || math.Abs(float64(after.Y-before.Y)) > 1 {
+		t.Fatalf("adding %s moved its row from %v to %v (found %v)", pick.key, before, after, ok)
+	}
+	id := a.indicators[len(a.indicators)-1].ID
+	a.deleteIndicator(id)
+	tt.Frame()
+	tt.Frame()
+	if after, ok := tt.Find(name); !ok || math.Abs(float64(after.Y-before.Y)) > 1 {
+		t.Fatalf("deleting %s moved its row from %v to %v (found %v)", pick.key, before, after, ok)
+	}
+}
+
 // A custom kind already on the chart shows "已添加 N", delete and edit in
 // its last column at once. That column must fit all three: the edit button
 // must not spill past the row and cover the pane column beside it.

@@ -907,7 +907,13 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 	c := ui.Current()
 	if !a.indList {
 		a.indSeen, a.indIdx, a.indReveal, a.indPage = "", 0, false, ""
+		if a.indScroll != nil {
+			a.indScroll.ScrollTo(0, 0)
+		}
 		return
+	}
+	if a.indScroll == nil {
+		a.indScroll = ui.NewScrollState()
 	}
 	if a.indPage == "" {
 		a.indPage = a.indPageOf()
@@ -983,6 +989,7 @@ func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 				if seen := a.indPage + "\x00" + a.indQuery; a.indSeen != seen {
 					// Enter adds the first hit the market can have.
 					a.indSeen, a.indIdx, a.indReveal = seen, 0, true
+					a.indScroll.ScrollTo(0, 0)
 					for i, kind := range hits {
 						if _, ok := a.liveHint(kind); ok {
 							a.indIdx = i
@@ -1111,7 +1118,7 @@ func (a *application) indPane(t *ui.Theme, k palette, hits []*indKind, searching
 		head("位置", indPaneW)
 		ui.Box().Style(mygostyle.Width(indAddedW), mygostyle.NoShrink(true))
 	})
-	ui.ScrollView().Key("ind-kinds").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
+	ui.ScrollView().Key("ind-kinds").TrackScroll(a.indScroll).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 0, 16, 0)).Children(func() {
 			cat := ""
 			for i, kind := range hits {
