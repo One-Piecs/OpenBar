@@ -369,6 +369,53 @@ func TestPhoneTradingPagesFit(t *testing.T) {
 	}
 }
 
+// More starred bar sizes than an upright phone is wide scroll sideways under
+// the chart: a swipe brings the last one on, and a tap takes it.
+func TestPhoneIntervalsScrollSideways(t *testing.T) {
+	a, tt := phoneApp(393, 759)
+	a.set.FavIntervals = []string{"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"}
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	last := lang.F("顶栏周期 %s", "月线")
+	r, ok := tt.Find(last)
+	if !ok || r.X+r.W <= 393 {
+		t.Fatalf("the last bar size is at %+v, found %v: the row should run past the screen", r, ok)
+	}
+	first := findBounds(t, tt, lang.F("顶栏周期 %s", "1分"))
+	if first.X < 0 {
+		t.Fatalf("the first bar size is cut off at %+v", first)
+	}
+	y := r.Y + r.H/2
+	for range 3 {
+		tt.FingerDown(ui.Point{X: 360, Y: y})
+		for x := float32(340); x >= 40; x -= 20 {
+			tt.FingerMove(ui.Point{X: x, Y: y})
+		}
+		tt.FingerUp(ui.Point{X: 40, Y: y})
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	r = findBounds(t, tt, last)
+	if r.X < 0 || r.X+r.W > 393 {
+		t.Fatalf("after swiping, the last bar size is at %+v, off a screen 393 wide", r)
+	}
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Frame()
+	if a.interval != "1M" {
+		t.Fatalf("tapped the last bar size, the chart shows %q", a.interval)
+	}
+	// A few fit, and sit in the middle as before.
+	a.set.FavIntervals = []string{"15m", "1h"}
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	m := findBounds(t, tt, lang.F("顶栏周期 %s", "15分"))
+	if m.X < 100 {
+		t.Errorf("two bar sizes start at %+v, not centred", m)
+	}
+}
+
 // onScreen fails for each of labels missing from a phone's screen w wide,
 // past a side of it, or shorter than a finger.
 func onScreen(t *testing.T, tt *ui.Tester, w float32, labels ...string) {

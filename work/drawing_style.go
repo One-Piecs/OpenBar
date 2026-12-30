@@ -395,9 +395,9 @@ func strokeLine(p *ui.Painter, x0, y0, x1, y1, w float32, c mygostyle.Color, sty
 func dashOf(style int, w float32) (on, off float32) {
 	switch style {
 	case lineDashed:
-		return max(4, 3*w), max(3, 2*w)
+		return 4*w + 2, 3*w + 2
 	case lineDotted:
-		return w, max(2, 1.6*w)
+		return w, 3*w + 1
 	}
 	return 0, 0
 }

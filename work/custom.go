@@ -402,8 +402,8 @@ func (a *application) writeStatus() {
 	}{Updated: time.Now().Format(time.RFC3339), Files: map[string]entry{}}
 	for _, k := range customList() {
 		e := entry{Key: k.key, Title: k.name, OK: k.broken == "", Error: k.broken, Overlay: !k.pane}
-		for _, p := range k.params {
-			e.Inputs = append(e.Inputs, p.name)
+		for _, j := range k.order() {
+			e.Inputs = append(e.Inputs, k.param(j).name)
 		}
 		for _, p := range k.plots {
 			e.Plots = append(e.Plots, p.name)

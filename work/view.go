@@ -1359,6 +1359,11 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 	st := &a.set.Chart
 	if d := a.drawingByID(a.menuDrawing); d != nil {
 		a.stackMenu(m, d.ID)
+		owner, id, label := a.cell, d.ID, "锁定画线"
+		if d.Locked {
+			label = "解锁画线"
+		}
+		m.Item(lang.T(label)).ID("lock").OnClick(func() { a.on(owner, func() { a.toggleLock(id) }) })
 		if id := d.ID; alertable(d) {
 			m.Item(lang.T("给这条线添加警报…")).ID("line-alert").OnClick(func() { a.openLineAlert(id) })
 		}
@@ -1439,8 +1444,8 @@ func (a *application) chartMenu(m *ui.Menu, price float64, x, y float32) {
 		a.set.HideDrawings, a.sel, a.creating = !a.set.HideDrawings, 0, nil
 		a.save()
 	})
-	if n := len(a.set.Drawings[a.symbol]); n > 0 {
-		m.Item(lang.F("删除全部画线（%d）", n)).ID("clear").OnClick(a.clearDrawings)
+	if n := a.clearable(); n > 0 {
+		m.Item(lang.F("删除画线（%d）", n)).ID("clear").OnClick(a.clearDrawings)
 	}
 	m.Item(lang.T("对象树…")).ID("tree").OnClick(func() {
 		a.openTree()

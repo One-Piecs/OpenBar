@@ -84,8 +84,7 @@ type cell struct {
 	editText       bool
 	textPick       choice[string]
 	textBox        map[int64]ui.Rect // texts as the last frame drew them
-	trashArmed     time.Time
-	barFor         int64 // the drawing the bar showed last frame
+	barFor         int64             // the drawing the bar showed last frame
 	pricePick      choice[float64]
 	accountPick    choice[float64]
 	riskPick       choice[float64]

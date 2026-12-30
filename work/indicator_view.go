@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	mygostyle "github.com/egoist/mygo/style"
@@ -95,26 +96,28 @@ func (a *application) addIndicator(k *indKind) {
 	a.save()
 }
 
-func (a *application) deleteIndicator(id int64) {
-	if s := a.series[id]; s != nil {
-		s.pineWaveBusy = false
-		if s.wave != nil {
-			s.wave.detached = true
-			s.wave.pendingRequest = nil
-			if s.wave.cancel != nil {
-				s.wave.cancel()
-				s.wave.cancel = nil
+func (a *application) deleteIndicator(ids ...int64) {
+	a.indicators = slices.DeleteFunc(slices.Clone(a.indicators), func(ind indicator) bool { return slices.Contains(ids, ind.ID) })
+	for _, id := range ids {
+		if s := a.series[id]; s != nil {
+			s.pineWaveBusy = false
+			if s.wave != nil {
+				s.wave.detached = true
+				s.wave.pendingRequest = nil
+				if s.wave.cancel != nil {
+					s.wave.cancel()
+					s.wave.cancel = nil
+				}
 			}
 		}
-	}
-	a.indicators = slices.DeleteFunc(slices.Clone(a.indicators), func(ind indicator) bool { return ind.ID == id })
-	delete(a.series, id)
-	delete(a.paneViews, id)
-	if a.indEdit == id {
-		a.indDialog, a.indEditing, a.indEdit, a.indTab = false, false, 0, 0
-	}
-	if a.stratID == id {
-		a.stratID = 0
+		delete(a.series, id)
+		delete(a.paneViews, id)
+		if a.indEdit == id {
+			a.indDialog, a.indEditing, a.indEdit, a.indTab = false, false, 0, 0
+		}
+		if a.stratID == id {
+			a.stratID = 0
+		}
 	}
 	a.save()
 }
@@ -1537,9 +1540,9 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 func (a *application) indicatorInputsPage(t *ui.Theme, kind *indKind, ind *indicator, id string) {
 	group := "\x00" // the one headed last, none yet
 	hasParams := false
-	for _, line := range paramLines(kind.params) {
+	for _, line := range kind.paramLines() {
 		hasParams = true
-		if g := kind.params[line[0]].group; g != group {
+		if g := kind.param(line[0]).group; g != group {
 			section(t, cmp.Or(g, "参数"))
 			group = g
 		}
@@ -2038,17 +2041,18 @@ var tipIcon = svg("<circle cx='8' cy='8' r='6.2'/><path d='M8 4.6v4.2'/><circle 
 
 // paramRow sets parameter j of ind as its kind has it: a number, a check
 // box, a choice or a color.
-// paramLines are the places of params as the settings lay them out: a line
-// each, or those of one inline in a group on one, as TradingView's; the
+// paramLines are the places of k's inputs as the settings lay them out: a
+// line each, or those of one inline in a group on one, as TradingView's; the
 // text inputs not set left out.
-func paramLines(params []paramDef) [][]int {
+func (k *indKind) paramLines() [][]int {
 	var lines [][]int
-	for j, pd := range params {
+	for _, j := range k.order() {
+		pd := k.param(j)
 		if pd.kind == paramFixed {
 			continue
 		}
 		if n := len(lines); n > 0 && pd.inline != "" {
-			if prev := params[lines[n-1][0]]; prev.inline == pd.inline && prev.group == pd.group {
+			if prev := k.param(lines[n-1][0]); prev.inline == pd.inline && prev.group == pd.group {
 				lines[n-1] = append(lines[n-1], j)
 				continue
 			}
@@ -2061,7 +2065,7 @@ func paramLines(params []paramDef) [][]int {
 // paramRow is a line of the settings' inputs: the first one's name, then
 // the controls, each but the first after its own name.
 func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []int) {
-	first := kind.params[line[0]]
+	first := kind.param(line[0])
 	if len(line) == 1 && first.kind == paramBool {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
 			a.paramControl(kind, ind, id, line[0], true)
@@ -2088,11 +2092,11 @@ func (a *application) paramRow(kind *indKind, ind *indicator, id string, line []
 		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.GapX(12), mygostyle.GapY(6), mygostyle.Padding(6, 0), mygostyle.Align(mygostyle.Center)).Children(func() {
 			for n, j := range line {
 				ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-					if pd := kind.params[j]; n > 0 && pd.name != "" && pd.kind != paramBool {
+					if pd := kind.param(j); n > 0 && pd.name != "" && pd.kind != paramBool {
 						ui.Text(lang.T(pd.name)).Style(mygostyle.FontSize(13), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
 					a.paramControl(kind, ind, id, j, false)
-					paramTip(kind.params[j])
+					paramTip(kind.param(j))
 				})
 			}
 		})
@@ -2113,7 +2117,7 @@ func paramTip(pd paramDef) {
 
 // paramControl is input j's control, full width when alone on its line.
 func (a *application) paramControl(kind *indKind, ind *indicator, id string, j int, alone bool) {
-	pd := kind.params[j]
+	pd := kind.param(j)
 	key := "ind-param-" + id + "-" + strconv.Itoa(j)
 	name := lang.T(pd.name)
 	short := kindDisplayName(kind)
@@ -2155,6 +2159,8 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 		a.well(key, func() (mygostyle.Color, hexColor) { col, _ := toColor(ind.Params[j]); return col, hexColor(col) }, func(h hexColor) {
 			ind.Params[j] = pine.Pack(h.R, h.G, h.B, h.A)
 		}).Label(label)
+	case paramTime:
+		a.timeControl(kind, ind, key, label, j-len(kind.params))
 	default:
 		if !alone {
 			narrow = 144 // the field's own width, and the − and + beside it
@@ -2162,6 +2168,59 @@ func (a *application) paramControl(kind *indKind, ind *indicator, id string, j i
 		paramsValue := ui.NewSignal(ind.Params[j])
 		ui.NumberInput(paramsValue, pd.lo, pd.hi, pd.step, ui.NumberInputOptions{KeepPrecision: !pd.whole}).OnChange(func() { setParam(paramsValue.Peek()) }).Key(key).Style(mygostyle.Width(narrow), mygostyle.NoShrink(true)).Label(label)
 	}
+}
+
+// timeInUse is input.time n of the indicator id as it is worked out, in ms:
+// NaN for na, and before there are bars.
+func (a *application) timeInUse(id int64, n int) float64 {
+	ind := a.indicatorByID(id)
+	if ind == nil {
+		return nan
+	}
+	if n < len(ind.Times) && ind.Times[n] != pine.DefaultTime {
+		return ind.Times[n]
+	}
+	if vm := a.seriesFor(ind).vm; vm != nil {
+		for _, in := range vm.FixedInputs() {
+			if in.Kind != "time" {
+				continue
+			}
+			if n == 0 {
+				return in.Time
+			}
+			n--
+		}
+	}
+	return nan
+}
+
+// timeControl sets input.time n of ind: its day and its time of day in the
+// exchange's zone, which is named after them. One that is na starts at today.
+func (a *application) timeControl(kind *indKind, ind *indicator, key, label string, n int) {
+	id := ind.ID
+	env, _ := a.pineEnv()
+	at := modelValue(a, func() time.Time {
+		if ms := a.timeInUse(id, n); !math.IsNaN(ms) {
+			return time.UnixMilli(int64(ms)).In(env.Loc)
+		}
+		y, m, d := time.Now().In(env.Loc).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, env.Loc)
+	})
+	zone := modelValue(a, func() string {
+		ms := a.timeInUse(id, n)
+		if math.IsNaN(ms) {
+			return "na"
+		}
+		return zoneLabel(env.Loc, time.UnixMilli(int64(ms)))
+	})
+	set := func() {
+		ind.setTime(kind, n, at.Peek().UnixMilli())
+		a.refreshIndicator()
+		a.publishUI()
+	}
+	ui.DateInput(at).OnChange(set).Key(key).Label(label)
+	ui.TimeInput(at).OnChange(set).Key(key + "-time").Label(lang.F("%s 时间", label))
+	ui.Text(zone).Style(mygostyle.FontSize(13), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.SingleLine(true))
 }
 
 // customButtons, under the search, make a script of the user's, take one

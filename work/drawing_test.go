@@ -168,7 +168,7 @@ func TestDrawTrendLineByClicks(t *testing.T) {
 	if a.tool != "" || a.creating != nil || a.sel != ds[0].ID {
 		t.Fatalf("after drawing: tool %q, creating %v, selected %d", a.tool, a.creating != nil, a.sel)
 	}
-	if !tt.HasText("删除画线") {
+	if !tt.HasExactText("删除画线") {
 		t.Fatal("no bar for the selected drawing")
 	}
 	// Beside the bar, across the top of the plot, the pointer reaches the chart.
@@ -444,17 +444,67 @@ func TestDrawingsAreKeptByMarket(t *testing.T) {
 	os.Remove(a.file)
 }
 
-func TestTrashAsksTwice(t *testing.T) {
+// The bin opens a menu of what to remove (#298). A locked drawing stays,
+// unless the menu says locked ones go too, and 撤销 brings back what went.
+func TestTrashMenu(t *testing.T) {
 	a, tt := drawApp(t)
-	clickTool(t, tt, "水平线")
-	clickPlot(tt, a, 300, 200)
-	click(t, tt, "删除全部画线")
-	if len(drawings(a)) != 1 {
-		t.Fatal("one click on the bin deleted the drawings")
+	a.indicators = fixIndicators([]indicator{{ID: 1, Kind: "ema"}, {ID: 2, Kind: "rsi"}})
+	choose := func(label string) {
+		t.Helper()
+		click(t, tt, "删除画线或指标")
+		click(t, tt, label)
 	}
-	click(t, tt, "删除全部画线")
-	if len(drawings(a)) != 0 {
-		t.Fatal("two clicks on the bin left the drawings")
+	left := func(when string, ids []int64, inds int) {
+		t.Helper()
+		var got []int64
+		for _, d := range drawings(a) {
+			got = append(got, d.ID)
+		}
+		if !slices.Equal(got, ids) || len(a.indicators) != inds {
+			t.Fatalf("%s: drawings %v and %d indicators, want %v and %d", when, got, len(a.indicators), ids, inds)
+		}
+	}
+	draw := func() {
+		a.setDrawings(sampleDrawings(a)[:3])
+		drawings(a)[1].Locked = true
+		a.publishUI()
+		tt.Frame()
+	}
+
+	draw()
+	choose("删除画线（2）")
+	left("drawings", []int64{2}, 2)
+	a.undoDrawings()
+	left("undone", []int64{1, 2, 3}, 2)
+	choose("删除指标（2）")
+	left("indicators", []int64{1, 2, 3}, 0)
+
+	a.indicators = fixIndicators([]indicator{{ID: 1, Kind: "ema"}})
+	draw()
+	choose("删除画线（2）和指标（1）")
+	left("both", []int64{2}, 0)
+	choose("总是删除锁定的画线")
+	left("the switch alone", []int64{2}, 0)
+	choose("删除画线（1）")
+	left("with locked ones", nil, 0)
+}
+
+// A right-click on a drawing locks it, and then unlocks it.
+func TestDrawingMenuLocks(t *testing.T) {
+	a, tt := drawApp(t)
+	clickTool(t, tt, "趋势线")
+	clickPlot(tt, a, 300, 200)
+	clickPlot(tt, a, 500, 260)
+	id := drawings(a)[0].ID
+	for _, locked := range []bool{true, false} {
+		tt.RightClickAt(a.onLine(id))
+		label := map[bool]string{true: "锁定画线", false: "解锁画线"}[locked]
+		if err := tt.ChooseMenuItem(label); err != nil {
+			t.Fatal(err)
+		}
+		if drawings(a)[0].Locked != locked {
+			t.Fatalf("%s left it locked: %v", label, !locked)
+		}
 	}
 }
 

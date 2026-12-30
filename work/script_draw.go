@@ -330,9 +330,8 @@ func (a *application) drawScript(cv canvas, ind *indicator, k *indKind, s *serie
 		if !ok {
 			continue
 		}
-		pattern := map[int]string{pine.LineSolid: "solid", pine.LineDashed: "", pine.LineDotted: "dotted"}[h.Style]
 		yy := cv.mid(cv.y(v))
-		dash(p, cv.r.X, yy, cv.r.X+cv.r.W, yy, float32(max(h.Width, 1))*cv.px, c, pattern)
+		strokeLine(p, cv.r.X, yy, cv.r.X+cv.r.W, yy, float32(max(h.Width, 1))*cv.px, c, strokeStyle(h.Style))
 	}
 	// The bars and areas first, behind the lines, which they would cut.
 	for pass := 0; pass < 2; pass++ {
@@ -593,11 +592,8 @@ func drawPolylines(cv canvas, ind *indicator, polylines []pine.Polyline) {
 		}
 		if c, ok := toColor(drawColorOf(ind, "polylines", pl.LineColor)); ok {
 			w := float32(min(max(pl.LineWidth, 1), 10))
-			switch pl.LineStyle {
-			case pine.LineDashed:
-				path.Dash(0, max(4, 3*w), max(3, 2*w))
-			case pine.LineDotted:
-				path.Dash(0, w, max(2, 1.6*w))
+			if on, off := dashOf(strokeStyle(pl.LineStyle), w); on > 0 {
+				path.Dash(0, on, off)
 			}
 			cv.p.StrokePath(&path, w, c)
 			if pl.LineStyle == pine.LineArrowLeft || pl.LineStyle == pine.LineArrowBoth {

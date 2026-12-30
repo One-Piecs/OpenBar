@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -232,6 +231,15 @@ func (a *application) finish(d drawing) {
 	a.editText = textFirst(d.Kind)
 }
 
+// toggleLock locks the drawing id, or unlocks it.
+func (a *application) toggleLock(id int64) {
+	if d := a.drawingByID(id); d != nil {
+		a.remember("")
+		d.Locked = !d.Locked
+		a.save()
+	}
+}
+
 func (a *application) deleteSelected() {
 	if a.selected() == nil {
 		return
@@ -242,13 +250,51 @@ func (a *application) deleteSelected() {
 	a.save()
 }
 
-func (a *application) clearDrawings() {
-	if len(a.set.Drawings[a.symbol]) > 0 {
-		a.remember("")
+// clears is whether removing all the drawings takes d: not one locked itself,
+// unless the bin's menu says so.
+func (a *application) clears(d drawing) bool { return a.set.ClearLocked || !d.Locked }
+
+// clearable is how many of the market's drawings clearDrawings removes.
+func (a *application) clearable() (n int) {
+	for _, d := range a.set.Drawings[a.symbol] {
+		if a.clears(d) {
+			n++
+		}
 	}
-	delete(a.set.Drawings, a.symbol)
+	return n
+}
+
+func (a *application) clearDrawings() {
+	if a.clearable() > 0 {
+		a.remember("")
+		a.setDrawings(slices.DeleteFunc(a.set.Drawings[a.symbol], a.clears))
+	}
 	a.sel, a.creating = 0, nil
 	a.save()
+}
+
+func (a *application) clearIndicators() {
+	var ids []int64
+	for _, ind := range a.indicators {
+		ids = append(ids, ind.ID)
+	}
+	a.deleteIndicator(ids...)
+}
+
+// trashMenu is the bin's: what to remove from the chart.
+func (a *application) trashMenu(m *ui.Menu) {
+	ds, inds := a.clearable(), len(a.indicators)
+	m.Item(lang.F("删除画线（%d）", ds)).ID("drawings").Disabled(ds == 0).OnClick(a.clearDrawings)
+	m.Item(lang.F("删除指标（%d）", inds)).ID("indicators").Disabled(inds == 0).OnClick(a.clearIndicators)
+	m.Item(lang.F("删除画线（%d）和指标（%d）", ds, inds)).ID("both").Disabled(ds == 0 || inds == 0).OnClick(func() {
+		a.clearDrawings()
+		a.clearIndicators()
+	})
+	m.Separator()
+	m.Item(lang.T("总是删除锁定的画线")).ID("locked").Checked(a.set.ClearLocked).OnClick(func() {
+		a.set.ClearLocked = !a.set.ClearLocked
+		a.save()
+	})
 }
 
 // duplicate adds a copy of src, unlocked, three bars right of it and 16
@@ -607,7 +653,6 @@ func (a *application) toolsColumn(t *ui.Theme, k palette) {
 }
 
 func (a *application) toolControls(t *ui.Theme, k palette) {
-	c := ui.Current()
 	ui.Column().Style(s.Width(s.Fill), s.Padding(6, 0), s.Align(s.Center)).Children(func() {
 		toolButton(t, k, "tool-cursor", "光标", cursorIcon, a.tool == "" && a.creating == nil).OnClick(func() {
 			a.pickTool("")
@@ -674,33 +719,8 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 		toolButton(t, k, "tool-tree", "对象树", layersIcon, a.treeOpen).Tooltip(a.tip(lang.T("对象树：图上的指标、画线和警报"), cmdTree)).OnClick(func() {
 			a.openTree()
 		})
-		armed := ui.NewSignal(false)
-		var cancel func()
-		ui.OnCleanup(func() {
-			if cancel != nil {
-				cancel()
-			}
-		})
-		trash := toolButton(t, k, "tool-trash", "删除全部画线", trashIcon, false)
-		trash.Style(s.When(armed, s.Background(k.down.Alpha(.25)))).Tooltip(func() string {
-			if armed.Get() {
-				return lang.T("再点一次，删除这个交易对的全部画线")
-			}
-			return lang.T("删除全部画线")
-		})
-		trash.OnClick(func() {
-			if cancel != nil {
-				cancel()
-			}
-			if armed.Peek() {
-				a.clearDrawings()
-				a.trashArmed = time.Time{}
-				armed.Set(false)
-			} else if len(a.set.Drawings[a.symbol]) > 0 {
-				a.trashArmed = c.Now()
-				armed.Set(true)
-				cancel = c.After(3*time.Second, func() { armed.Set(false); a.trashArmed = time.Time{} })
-			}
+		toolButton(t, k, "tool-trash", "删除画线或指标", trashIcon, false).PopoverMenuButton(a.menu(a.trashMenu), ui.PopoverMenuButtonOptions{
+			Placement: ui.Placement{Side: ui.SideRight, Align: s.End},
 		})
 	})
 }
@@ -1039,9 +1059,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			lockLabel, lockTip, icon = "解锁画线", "已锁定，点一下解锁", lockIcon
 		}
 		barButton(t, k, "drawing-lock", lockLabel, lockTip, icon, d.Locked).OnClick(func() {
-			a.remember("")
-			d.Locked = !d.Locked
-			a.save()
+			a.toggleLock(d.ID)
 		})
 		barButton(t, k, "drawing-delete", "删除画线", withKey(lang.T("删除画线"), keyDelete.keys[0].String()), trashIcon, false).OnClick(func() {
 			a.deleteSelected()

@@ -170,7 +170,7 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## OpenBar vs. TradingView Desktop
 
-| Criterion | OpenBar (v0.20.15) | TradingView Desktop (Free tier) |
+| Criterion | OpenBar (v0.20.16) | TradingView Desktop (Free tier) |
 |---|---|---|
 | **Runtime & package size** | Native Go + MyGo binary (5.5 MB macOS DMG / 7.2 MB Windows ZIP) | Electron / Chromium wrapper with larger footprint |
 | **Account & pricing** | MIT open-source, free, no login or API key for charting, no ads | Account required; paid plans unlock core charting limits |
@@ -202,13 +202,13 @@ The exchange validates tick size, quantity precision, minimum notional, permissi
 
 ## Download & Quick Start
 
-Download `v0.20.15` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
+Download `v0.20.16` from [GitHub Releases](https://github.com/margbug01/OpenBar/releases/latest):
 
-- **macOS 13+**: Download `OpenBar-v0.20.15-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.15-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
-- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.15-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
-- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.15-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
-- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.15-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.15-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.15-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
+- **macOS 13+**: Download `OpenBar-v0.20.16-macos-arm64.dmg` (Apple Silicon) or `OpenBar-v0.20.16-macos-amd64.dmg` (Intel) and drag `OpenBar.app` into **Applications** before opening.
+- **Android 8+ (64-bit, beta)**: Download `OpenBar-v0.20.16-android-arm64.apk` and install it. It does not update itself: install a new version over the old one, and your settings and data stay.
+- **iPhone / iPad (iOS 17+, beta)**: `OpenBar-v0.20.16-ios-unsigned.ipa` is not signed, so it does not install by itself: sign and install it with your own Apple account through a tool such as AltStore or Sideloadly. A free account's signature lasts 7 days, then it has to be signed again. It does not update itself.
+- **Windows 10 / 11 (x64)**: Download `OpenBar-v0.20.16-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
+- **Linux (x64, GTK 4.14+)**: Install `OpenBar-v0.20.16-linux-amd64.deb` (Debian 13+, Ubuntu 24.04+) or `OpenBar-v0.20.16-linux-amd64.rpm` (Fedora, openSUSE), which pull in GTK and add the `openbar` command; on Arch Linux, download `PKGBUILD` and run `makepkg -si`; or install for your user in `~/.local`, where in-app updates work, with `curl -fsSL https://github.com/margbug01/OpenBar/releases/latest/download/install.sh | sh`. Packages from deb, rpm or the PKGBUILD update with the next package, not in the app.
 - **Language & self-updates**: Follows OS locale automatically (English, Simplified or Traditional Chinese; switchable under **Settings › Appearance › Language**, which also has Spanish and right-to-left Arabic in beta: what is not translated yet shows in English). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### MetaTrader 5

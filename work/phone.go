@@ -191,9 +191,13 @@ func (a *application) phoneMoreMenu(m *ui.Menu) {
 }
 
 // phoneIntervals is the row of bar sizes under the chart, within a thumb's reach.
+// More than the screen is wide scroll sideways; fewer sit in the middle.
 func (a *application) phoneIntervals(t *ui.Theme, k palette) {
-	ui.Row().Key("phone-intervals").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneRowH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-		a.phoneIntervalBar(t, k)
+	size := ui.Current().Size()
+	ui.ScrollView().Key("phone-intervals").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(phoneRowH), mygostyle.NoShrink(true), mygostyle.Overflow(mygostyle.ScrollX), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.MinWidth(func() float32 { return size.Get().Width }), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+			a.phoneIntervalBar(t, k)
+		})
 	})
 }
 

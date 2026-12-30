@@ -11,7 +11,8 @@ import (
 // The request is keyed by the entire closed input, parameters, and chart
 // generation. A repaint or a forming tick must never start a new scan.
 func (a *application) syncNativeBacktest(ind *indicator, k *indKind, s *series, bars []market.Bar, env pine.Env, envKey string) {
-	key := fmt.Sprintf("%d|%d|%s|%s|%s|%v|%x|%s", a.gen, a.analysisReplayGen, a.symbol, a.interval, k.key, ind.Params, chanBarsHash(bars), envKey)
+	params := k.inputs(ind.Params, ind.Times)
+	key := fmt.Sprintf("%d|%d|%s|%s|%s|%v|%x|%s", a.gen, a.analysisReplayGen, a.symbol, a.interval, k.key, params, chanBarsHash(bars), envKey)
 	if s.nativeKey != key {
 		s.nativeKey = key
 		s.nativeDone = ""
@@ -24,7 +25,7 @@ func (a *application) syncNativeBacktest(ind *indicator, k *indKind, s *series, 
 	s.nativeBusy = true
 	cell, id, script := a.cell, ind.ID, k.script
 	generation, replayGeneration := a.gen, a.analysisReplayGen
-	input, params := slices.Clone(bars), slices.Clone(ind.Params)
+	input, params := slices.Clone(bars), slices.Clone(params)
 	env.LastClosed = true
 	a.spawn(func() {
 		vm := script.Run(nil, input, params, 0, env)

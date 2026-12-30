@@ -140,6 +140,8 @@ type settings struct {
 	// kept for when it is off. Both are switched in the column of tools.
 	StayDrawing  bool `json:",omitzero"`
 	LockDrawings bool `json:",omitzero"`
+	// ClearLocked has the bin remove the drawings with a lock of their own too.
+	ClearLocked bool `json:",omitzero"`
 
 	// DrawDefaults are how the tools draw, by kind: the look a drawing of
 	// the kind was last given, not its points.
@@ -304,8 +306,10 @@ type autoRunState struct {
 
 // chartSettings are a chart's: its market, its bars, its indicators and its comparisons.
 type chartSettings struct {
-	Symbol     string
-	Interval   string
+	Symbol string
+	// Interval is the bar size shown; it is this machine's own: see
+	// intervalPrefix.
+	Interval   string `json:",omitempty"`
 	Indicators []indicator
 	Compares   []compareSpec `json:",omitempty"`
 	// IndCollapsed folds away the rows of the indicators over the candles;
