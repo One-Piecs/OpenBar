@@ -105,7 +105,7 @@ func fixTabs(s *settings) {
 	s.ActiveDeck = *s.tabDeck(&s.ActiveDeck)
 	if len(s.Tabs) == 0 {
 		s.Tabs = tabsOf(*s)
-		s.Tab = 0
+		s.Tab, s.Workspace = 0, ""
 		return
 	}
 	s.Tab = min(max(s.Tab, 0), len(s.Tabs)-1)
@@ -128,6 +128,10 @@ func fixTabs(s *settings) {
 	s.Tabs[s.Tab].Active, s.Tabs[s.Tab].Sync = s.Active, s.Sync
 	s.Tabs[s.Tab].Splits = s.Splits[layoutIDOf(s.Layout)]
 	s.Tabs[s.Tab].Deck = s.tabDeck(nil)
+	// But for the saved layout: a file from before the tabs had theirs names
+	// the one opened last, which the charts may have left since, and autosave
+	// would write over it.
+	s.Workspace = s.Tabs[s.Tab].Workspace
 }
 
 // fix fits t's charts to its layout, as fixTabs says.
@@ -187,7 +191,7 @@ func (a *application) captureTab() {
 	t := a.tabs[i]
 	deck := a.set.ActiveDeck
 	t.Layout, t.Active, t.Sync, t.Deck = a.set.Layout, a.active, a.set.Sync, &deck
-	t.Splits = slices.Clone(a.set.Splits[a.layoutID()])
+	t.Splits, t.Workspace = slices.Clone(a.set.Splits[a.layoutID()]), a.set.Workspace
 	t.Charts = make([]chartSettings, len(a.cells))
 	for j, c := range a.cells {
 		t.Charts[j] = c.saved()
@@ -235,7 +239,7 @@ func (a *application) showCaptured(i int) {
 		}
 	}
 	a.set.Tab = i
-	a.set.Layout, a.set.Sync, a.active = t.Layout, t.Sync, t.Active
+	a.set.Layout, a.set.Sync, a.set.Workspace, a.active = t.Layout, t.Sync, t.Workspace, t.Active
 	a.setSplitsOf(a.layoutID(), t.Splits)
 	a.naming = naming{} // a name being typed was for the list or the tab left
 	if t.Deck != nil && *t.Deck != a.set.ActiveDeck {

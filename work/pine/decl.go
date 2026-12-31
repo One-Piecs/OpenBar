@@ -911,6 +911,41 @@ func init() {
 			return (2*b.C - b.L - b.H) / (b.H - b.L) * b.V
 		}))
 	}
+	builtinVars["ta.iii"] = func(*compiler) cx {
+		return numX(func(m *Machine) float64 {
+			b := m.bars[m.i]
+			return quotient(2*b.C-b.H-b.L, b.H-b.L) * b.V
+		})
+	}
+	builtinVars["ta.wvad"] = func(*compiler) cx {
+		return numX(func(m *Machine) float64 {
+			b := m.bars[m.i]
+			return quotient(b.C-b.O, b.H-b.L) * b.V
+		})
+	}
+	builtinVars["ta.pvt"] = func(c *compiler) cx {
+		return c.cum(numX(func(m *Machine) float64 {
+			if m.i == 0 {
+				return nan
+			}
+			b, pc := m.bars[m.i], m.bars[m.i-1].C
+			return quotient(b.C-pc, pc) * b.V
+		}))
+	}
+	builtinVars["ta.wad"] = func(c *compiler) cx {
+		return c.cum(numX(func(m *Machine) float64 {
+			if m.i == 0 {
+				return 0
+			}
+			switch b, pc := m.bars[m.i], m.bars[m.i-1].C; {
+			case b.C > pc:
+				return b.C - min(b.L, pc)
+			case b.C < pc:
+				return b.C - max(b.H, pc)
+			}
+			return 0
+		}))
+	}
 	builtinVars["ta.vwap"] = func(c *compiler) cx { return c.vwap(barX("hlc3"), cx{k: kMissing}, cx{k: kMissing}) }
 	builtinVars["ta.nvi"] = func(c *compiler) cx { return c.volumeIndex(-1) }
 	builtinVars["ta.pvi"] = func(c *compiler) cx { return c.volumeIndex(1) }
@@ -961,22 +996,23 @@ ta.bb(series, length, mult) =>
 ta.bbw(series, length, mult) =>
     basis = ta.sma(series, length)
     dev = mult * ta.stdev(series, length)
-    ((basis + dev) - (basis - dev)) / basis
+    ((basis + dev) - (basis - dev)) / basis * 100
 ta.kc(series, length, mult, useTrueRange = true) =>
     basis = ta.ema(series, length)
-    span = useTrueRange ? ta.tr(true) : high - low
+    span = useTrueRange ? ta.tr : high - low
     rangeEma = ta.ema(span, length)
     [basis, basis + rangeEma * mult, basis - rangeEma * mult]
 ta.kcw(series, length, mult, useTrueRange = true) =>
     basis = ta.ema(series, length)
-    span = useTrueRange ? ta.tr(true) : high - low
+    span = useTrueRange ? ta.tr : high - low
     rangeEma = ta.ema(span, length)
     (rangeEma * mult * 2) / basis
 ta.mfi(series, length) =>
     ch = ta.change(series)
     upper = math.sum(volume * (ch <= 0.0 ? 0.0 : series), length)
     lower = math.sum(volume * (ch >= 0.0 ? 0.0 : series), length)
-    100.0 - (100.0 / (1.0 + upper / lower))
+    total = math.sum(volume, length)
+    lower == 0.0 ? (total == 0.0 ? na : 100.0) : 100.0 - (100.0 / (1.0 + upper / lower))
 ta.wpr(length) =>
     hi = ta.highest(length)
     lo = ta.lowest(length)

@@ -72,6 +72,26 @@ func win(m *Machine, b, n int) []float64 {
 	return m.buf[b][m.i-n+1 : m.i+1]
 }
 
+// winValues is win passing over na: the last n values buffer b had, nil while
+// fewer.
+func winValues(m *Machine, b, n int) []float64 {
+	w := win(m, b, n)
+	if w == nil || !anyNaN(w) {
+		return w
+	}
+	out := make([]float64, n)
+	for j := m.i; j >= 0; j-- {
+		if v := m.buf[b][j]; !math.IsNaN(v) {
+			n--
+			if out[n] = v; n == 0 {
+				m.takes(b, m.i-j+1)
+				return out
+			}
+		}
+	}
+	return nil
+}
+
 func past(m *Machine, b, k int) float64 {
 	m.takes(b, k+1)
 	if k < 0 || k > m.i {
@@ -100,6 +120,24 @@ func rolling(def string, f func(w []float64) float64) *bfn {
 				return nan
 			}
 			return f(w)
+		}), nil
+	}}
+}
+
+// rollingValues is rolling on the source's last length values that are not na.
+func rollingValues(f func(w []float64) float64) *bfn {
+	params := []string{"source", "length"}
+	return &bfn{params: params, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+		if err := need(x, a, params, params...); err != nil {
+			return cx{}, err
+		}
+		rec, b := c.record(a[0])
+		return numX(func(m *Machine) float64 {
+			rec(m)
+			if w := winValues(m, b, length(a[1].f(m))); w != nil {
+				return f(w)
+			}
+			return nan
 		}), nil
 	}}
 }
@@ -142,6 +180,54 @@ func anyNaN(w []float64) bool {
 		}
 	}
 	return false
+}
+
+// quotient is a/b, na by zero.
+func quotient(a, b float64) float64 {
+	if b == 0 {
+		return nan
+	}
+	return a / b
+}
+
+// mode is the value w has most often, the smallest of those as often.
+func mode(w []float64) float64 {
+	best, times := nan, 0
+	s := sorted(w)
+	for i := 0; i < len(s); {
+		j := i
+		for j < len(s) && s[j] == s[i] {
+			j++
+		}
+		if j-i > times {
+			best, times = s[i], j-i
+		}
+		i = j
+	}
+	return best
+}
+
+// rankCorrelation is how well the order of w's values goes with time, from
+// -100 to 100: Spearman's correlation, values alike sharing their mean rank.
+func rankCorrelation(w []float64) float64 {
+	if anyNaN(w) {
+		return nan
+	}
+	middle := float64(len(w)-1) / 2
+	var rt, rr, tt float64
+	for j, v := range w {
+		rank := 0.0
+		for i, u := range w {
+			if u < v {
+				rank++
+			} else if u == v && i != j {
+				rank += 0.5
+			}
+		}
+		t, r := float64(j)-middle, rank-middle
+		rt, rr, tt = rt+r*t, rr+r*r, tt+t*t
+	}
+	return quotient(100*rt, math.Sqrt(rr*tt))
 }
 
 func mean(w []float64) float64 {
@@ -493,19 +579,67 @@ func init() {
 				return s[rank-1]
 			}), nil
 		}},
-		"ta.percentrank": rolling("", func(w []float64) float64 {
-			cur := w[len(w)-1]
-			if math.IsNaN(cur) {
-				return nan
+		"ta.percentile_linear_interpolation": {params: []string{"source", "length", "percentage"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length", "percentage"}, "source", "length", "percentage"); err != nil {
+				return cx{}, err
 			}
-			k := 0
-			for _, v := range w[:len(w)-1] {
-				if v <= cur {
-					k++
+			window := c.window(a[0], a[1])
+			return numX(func(m *Machine) float64 {
+				w, p := window(m), a[2].f(m)
+				if w == nil || p < 0 || p > 100 {
+					return nan
 				}
+				return percentileLinear(w, p)
+			}), nil
+		}},
+		"ta.mode": rollingValues(mode),
+		"ta.cog": rollingValues(func(w []float64) float64 {
+			num, sum := 0.0, 0.0
+			for j, v := range w {
+				num += v * float64(len(w)-j)
+				sum += v
 			}
-			return 100 * float64(k) / float64(len(w)-1)
+			return quotient(-num, sum)
 		}),
+		"ta.rci": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			window := c.window(a[0], a[1])
+			return numX(func(m *Machine) float64 {
+				w := window(m)
+				if w == nil || m.i < len(w) { // from the bar after the first full window on
+					return nan
+				}
+				return rankCorrelation(w)
+			}), nil
+		}},
+		// How many of the length values before the newest are no higher, in percent.
+		"ta.percentrank": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			ln := a[1]
+			with := numX(func(m *Machine) float64 { return ln.f(m) + 1 }) // the newest too
+			if ln.konst {
+				with = konstX(ln.kv + 1)
+			}
+			window := c.window(a[0], with)
+			return numX(func(m *Machine) float64 {
+				w := window(m)
+				if len(w) < 2 || math.IsNaN(w[len(w)-1]) {
+					return nan
+				}
+				before, cur := w[:len(w)-1], w[len(w)-1]
+				k := 0
+				for _, v := range before {
+					if v <= cur {
+						k++
+					}
+				}
+				return 100 * float64(k) / float64(len(before))
+			}), nil
+		}},
 		"ta.vwma": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 				return cx{}, err
@@ -529,7 +663,7 @@ func init() {
 			half := c.wma(a[0], numX(func(m *Machine) float64 { return math.Floor(ln.f(m) / 2) }))
 			full := c.wma(a[0], ln)
 			diff := numX(func(m *Machine) float64 { return 2*half.f(m) - full.f(m) })
-			return c.wma(diff, numX(func(m *Machine) float64 { return math.Round(math.Sqrt(ln.f(m))) })), nil
+			return c.wma(diff, numX(func(m *Machine) float64 { return math.Floor(math.Sqrt(ln.f(m))) })), nil
 		}},
 		"ta.alma": {params: []string{"series", "length", "offset", "sigma", "floor"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"series", "length", "offset", "sigma"}, "series", "length", "offset", "sigma"); err != nil {
@@ -691,7 +825,7 @@ func init() {
 			return c.allTime(a[0], math.Min), nil
 		}},
 		"ta.cross": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-			return c.cross(a, x, func(p, q float64) bool { return p > 0 && q <= 0 || p < 0 && q >= 0 })
+			return c.crossed(a, x)
 		}},
 		"ta.crossover": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			return c.cross(a, x, func(p, q float64) bool { return p > 0 && q <= 0 })
@@ -1207,19 +1341,45 @@ func (c *compiler) cross(a []cx, x *callX, f func(now, before float64) bool) (cx
 	}), nil
 }
 
+// crossed is ta.cross: source1 is on the other side of source2 than when they
+// last differed. A touch that turns back is no cross.
+func (c *compiler) crossed(a []cx, x *callX) (cx, error) {
+	if err := need(x, a, []string{"source1", "source2"}, "source1", "source2"); err != nil {
+		return cx{}, err
+	}
+	side := c.previousSlot() // 1 above, -1 below, na before they first differ
+	return numX(func(m *Machine) float64 {
+		before := nan
+		if m.i > 0 {
+			before = m.history(side, 1)
+		}
+		now := before
+		switch d := a[0].f(m) - a[1].f(m); {
+		case d > 0:
+			now = 1
+		case d < 0:
+			now = -1
+		}
+		m.regs[side] = now
+		return boolF(now*before < 0)
+	}), nil
+}
+
+// trend is ta.rising (sign 1) or ta.falling (-1): each of the last length bars
+// is above, or below, the one before it.
 func (c *compiler) trend(a []cx, x *callX, sign float64) (cx, error) {
 	if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 		return cx{}, err
 	}
 	rec, b := c.record(a[0])
 	return numX(func(m *Machine) float64 {
-		v := rec(m)
+		rec(m)
 		n := length(a[1].f(m))
-		if m.i < n || math.IsNaN(v) {
+		if n < 1 || m.i < n {
 			return 0
 		}
-		for k := 1; k <= n; k++ {
-			if (v-past(m, b, k))*sign <= 0 {
+		for k := range n {
+			if step := (past(m, b, k) - past(m, b, k+1)) * sign; !(step > 0) {
 				return 0
 			}
 		}

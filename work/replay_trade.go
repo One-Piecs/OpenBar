@@ -300,11 +300,12 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 			side = 12
 		}
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
-			header := dialogHeader
+			closeReport := func() { sim.ReportOpen = false; a.publishUI() }
 			if a.phone {
-				header = phoneDialogHeader
+				phoneDialogHeader(t, k, title, "关闭交易统计", closeReport)
+			} else {
+				dialogHeader(t, k, title, "关闭交易统计", closeReport)
 			}
-			header(t, k, title, "关闭交易统计", func() { sim.ReportOpen = false; a.publishUI() })
 			// The chart's market: the replay's, and that of a live trade from
 			// before trades kept theirs. The account is valued with it at
 			// price, the replay's market being "".

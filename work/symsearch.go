@@ -141,6 +141,19 @@ func europeVenues() []searchVenue {
 	return out
 }
 
+// indexKind is the search's category of the indices, which no section of the
+// watchlist is: each goes under its market's.
+const indexKind = "index"
+
+// offers is whether v has markets of the search's category kind.
+func (v searchVenue) offers(kind string) bool {
+	if kind == indexKind {
+		return v.key == "Oanda" || v.key == "Biquote" ||
+			slices.ContainsFunc(market.Indices, func(in market.Instrument) bool { return symbolExchange(in.ID) == v.key })
+	}
+	return kind == "" || slices.Contains(strings.Fields(v.kinds), kind)
+}
+
 func symbolExchange(sym string) string {
 	if market.IsOanda(sym) {
 		return "Oanda"
@@ -205,18 +218,18 @@ func (a *application) searchGroups(f searchFilter) []hitGroup {
 	}
 	var filtered []hitGroup
 	for _, g := range groups {
-		if f.kind != "" && g.sec.key != f.kind {
+		whole := g.sec.key == f.kind || f.kind == indexKind && (g.sec.key == "oanda_index" || g.sec.key == "bq_index")
+		if f.kind != "" && f.kind != indexKind && !whole {
 			continue
 		}
-		if f.exchange != "" {
-			var hits []market.Ticker
-			for _, h := range g.hits {
-				if symbolExchange(h.Symbol) == f.exchange {
-					hits = append(hits, h)
-				}
+		var hits []market.Ticker
+		for _, h := range g.hits {
+			in, _ := market.InstrumentOf(h.Symbol)
+			if (f.kind != indexKind || whole || in.Index) && (f.exchange == "" || symbolExchange(h.Symbol) == f.exchange) {
+				hits = append(hits, h)
 			}
-			g.hits = hits
 		}
+		g.hits = hits
 		if len(g.hits) > 0 {
 			filtered = append(filtered, g)
 		}
@@ -256,6 +269,9 @@ func (a *application) symbolFilters(t *ui.Theme, k palette, field ui.Element) {
 		category("", "全部")
 		for _, sec := range sections {
 			category(sec.key, sec.label)
+			if sec.key == "fx" {
+				category(indexKind, "指数|分类")
+			}
 		}
 	}
 	if !a.phone {
@@ -273,7 +289,7 @@ func (a *application) exchangeMenu(t *ui.Theme, k palette, field ui.Element) {
 	c := ui.Current()
 	var venues []option
 	for _, ex := range searchVenues {
-		if a.set.SearchKind == "" || slices.Contains(strings.Fields(ex.kinds), a.set.SearchKind) {
+		if ex.offers(a.set.SearchKind) {
 			venues = append(venues, ex.option)
 		}
 	}
@@ -602,7 +618,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 // being typed, from a menu or from a drawing being drawn, moved or edited.
 func (a *application) navShortcuts() {
 	state := modelValue(a, func() [2]bool {
-		return [2]bool{a.modalOpen(), a.naming.what != "" || a.tplNaming || a.wsNaming || a.sel != 0 || a.creating != nil || a.drag != dragNone}
+		return [2]bool{a.modalOpen(), a.naming.what != "" || a.tplNaming || a.wsNaming != wsNone || a.sel != 0 || a.creating != nil || a.drag != dragNone}
 	})
 	ui.DynamicOn(state.Get, func(block [2]bool) {
 		if block[0] {
@@ -636,6 +652,13 @@ func (a *application) navShortcuts() {
 		}
 		keyNextSymbol.on(func() { step(1) })
 		keyPrevSymbol.on(func() { step(-1) })
+		extend := func(by int) {
+			if a.chartWindow.menu == nil {
+				a.extendPick(by)
+			}
+		}
+		keyPickNext.on(func() { extend(1) })
+		keyPickPrev.on(func() { extend(-1) })
 		typed := func(mods ui.Modifiers, key ui.Key, s string) {
 			ui.Shortcut(mods, key, func() {
 				if a.chartWindow.menu == nil {
@@ -668,5 +691,5 @@ func (a *application) modalOpen() bool {
 // typing is whether text is being typed outside a dialog: in the search,
 // or a name for a list, a section, a template or a workspace.
 func (a *application) typing() bool {
-	return a.symSearch && a.qb.focused || a.naming.what != "" || a.tplNaming || a.wsNaming
+	return a.symSearch && a.qb.focused || a.naming.what != "" || a.tplNaming || a.wsNaming != wsNone
 }

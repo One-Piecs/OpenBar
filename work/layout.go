@@ -579,17 +579,22 @@ func (a *application) maximize(i int) {
 // layoutButton, in the top bar, shows the layout and opens the menu of
 // them, with what the charts sync.
 func (a *application) layoutButton(t *ui.Theme, k palette) {
-	layout := modelValue(a, a.layoutID)
+	type shownLayout struct{ id, name string }
+	layout := modelValue(a, func() shownLayout { return shownLayout{a.layoutID(), a.set.Workspace} })
+	named := a.bar.fold < foldWords && !a.phone
 	open := a.popup(&a.layoutMenu)
 	b := ui.ButtonBase().Key("layouts").Style(mygostyle.Height(28), mygostyle.Padding(0, 8), mygostyle.Margin(mygostyle.Pad(0, 6, 0, 0).Logical()), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T("选择布局")).Tooltip(lang.T("选择布局：一个窗口看多个图表"))
 	b.Style(mygostyle.Hover(mygostyle.Background(k.hover)), mygostyle.When(open, mygostyle.Background(k.chosen)))
 	b.Children(func() {
-		ui.DynamicOn(layout.Get, func(id string) {
-			root, n := layoutOf(id)
+		ui.DynamicOn(layout.Get, func(l shownLayout) {
+			root, n := layoutOf(l.id)
 			ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 				layoutIcon(root, t.Text)
 				if n > 1 {
 					ui.Text(strconv.Itoa(n)).Style(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true))
+				}
+				if named && l.name != "" {
+					ui.Text(l.name).Style(mygostyle.FontSize(13), mygostyle.FontWeight(500), mygostyle.TextColor(t.Text), mygostyle.MaxWidth(110), mygostyle.SingleLine(true))
 				}
 			})
 		})
@@ -598,13 +603,22 @@ func (a *application) layoutButton(t *ui.Theme, k palette) {
 		a.setPopup(&a.layoutMenu, !a.layoutMenu)
 		a.tabsSub = false // the ways a new tab starts are asked for again
 	})
-	a.popover(b, open, func(panel ui.Element, m *menuKeys) { a.layoutChoices(t, k, m) })
+	// The menu scrolls in what the window has below the button.
+	c := ui.Current()
+	room := func() float32 {
+		under := b.Bounds()
+		return max(c.Size().Get().Height-under.Y-under.H-16, 160)
+	}
+	a.popover(b, open, func(panel ui.Element, m *menuKeys) {
+		ui.ScrollView().Key("layout-menu").Style(mygostyle.MaxHeight(room)).Children(func() { a.layoutChoices(t, k, m) })
+	})
 }
 
 // layoutChoices are the layout menu: TradingView's layouts by how many
 // charts they show, and what the charts sync.
 func (a *application) layoutChoices(t *ui.Theme, k palette, m *menuKeys) {
 	id := a.layoutID()
+	ui.OnCleanup(func() { a.wsNaming = wsNone }) // closed on a name half typed
 	ui.Column().Style(mygostyle.Padding(6, 4), mygostyle.Gap(2)).Children(func() {
 		for n, kinds := range layoutKinds {
 			ui.Row().Style(mygostyle.Gap(2), mygostyle.Align(mygostyle.Center)).Children(func() {

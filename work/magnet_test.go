@@ -187,3 +187,24 @@ func TestMagnetMenuEnglish(t *testing.T) {
 		}
 	}
 }
+
+// A level dragged by its line, away from its point, snaps to the bar under
+// the pointer (#310).
+func TestMagnetDraggingALevel(t *testing.T) {
+	for _, kind := range []string{"hline", "hray", "cross"} {
+		a, tt := drawApp(t)
+		m := a.mapper()
+		n := len(m.bars)
+		from, to := m.bars[n-60], m.bars[n-20]
+		a.set.Drawings = map[string][]drawing{a.symbol: {{ID: 1, Kind: kind, Pts: []point{{T: from.T, P: from.C}}}}}
+		a.set.Magnet = true
+		x, y := m.xy(point{T: from.T, P: from.C})
+		tx, ty := m.v.x(n-20, m.w, n), m.y(to.H)-6
+		feedPlot(tt, a, ui.PointerEvent{Kind: ui.PointerPress, X: x + 60, Y: y, Clicks: 1})
+		feedPlot(tt, a, ui.PointerEvent{Kind: ui.PointerMove, X: tx, Y: ty})
+		feedPlot(tt, a, ui.PointerEvent{Kind: ui.PointerRelease, X: tx, Y: ty})
+		if got := drawings(a)[0].Pts[0].P; got != to.H {
+			t.Errorf("%s dragged to 6 DIPs above a high: %v, want %v", kind, got, to.H)
+		}
+	}
+}

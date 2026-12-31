@@ -31,7 +31,7 @@ func main() {
 	file := settingsPath()
 	if file != "" {
 		if vault = secret.System(filepath.Dir(file)); onDevice {
-			vault = secret.Memoize(deviceSecrets{})
+			vault = deviceVault(deviceSecrets{})
 		}
 	}
 	// MyGo's updater asks GitHub with http.DefaultClient: the proxy for it too.

@@ -3,8 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // 存为模板 keeps the chart's indicators by name; on a chart with none, a
@@ -62,13 +65,14 @@ func TestSavedLayout(t *testing.T) {
 	a.on(a.cells[1], func() { a.addIndicator(k) })
 	tt := newTester(a, true)
 	click(t, tt, "选择布局")
-	click(t, tt, "把现在的布局和每个图表存下来")
+	click(t, tt, "保存当前布局")
 	shot(t, tt, "layout-naming")
 	click(t, tt, "保存")
 	shot(t, tt, "saved-layouts")
 	if len(a.set.Workspaces) != 1 || a.set.Workspaces[0].Name != "我的布局 1" || len(a.set.Workspaces[0].Charts) != 2 {
 		t.Fatalf("workspaces after saving: %+v", a.set.Workspaces)
 	}
+	a.set.NoAutosave = true
 	a.setLayout("s")
 	a.open("SOLUSDT", "1d")
 	tt.Frame()
@@ -92,17 +96,101 @@ func TestSavedLayout(t *testing.T) {
 	if s := loadSettings(a.file); s.Layout != "2h" || len(s.Workspaces) != 1 || s.Workspaces[0].Charts[1].Symbol != "ETHUSDT" || s.Workspace != "我的布局 1" {
 		t.Fatalf("read back %q %+v, current %q", s.Layout, s.Workspaces, s.Workspace)
 	}
-	// Changed and saved again, the layout opened is saved over, not twice.
-	a.on(a.cells[1], func() { a.open("SOLUSDT", "4h") })
-	tt.Frame()
-	if !a.layoutMenu {
-		click(t, tt, "选择布局")
+}
+
+// The charts being a saved layout, a change to them is written to it as it is
+// made, and a tab beside them is not; with autosave off, ⌘S writes it.
+func TestLayoutAutosave(t *testing.T) {
+	a := layoutApp("2h", [2]string{"ETHUSDT", "5m"})
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	press(tt, ui.Cmd, ui.KeyS) // no name yet: asks for one
+	shot(t, tt, "ws-naming")
+	click(t, tt, "保存")
+	a.setPopup(&a.layoutMenu, false)
+	saved := func() string {
+		w := loadSettings(a.file).Workspaces[0]
+		return w.Layout + " " + w.Charts[0].Symbol + " " + w.Charts[0].Interval
 	}
-	click(t, tt, "把现在的布局和每个图表存下来")
-	shot(t, tt, "layout-overwrite")
-	click(t, tt, "覆盖")
-	if len(a.set.Workspaces) != 1 || a.set.Workspaces[0].Charts[1].Symbol != "SOLUSDT" {
-		t.Fatalf("saved over: %+v", a.set.Workspaces)
+	a.open("SOLUSDT", "4h")
+	if got := saved(); got != "2h SOLUSDT 4h" {
+		t.Fatalf("autosaved %q", got)
+	}
+	k, _ := kindOf("rsi")
+	a.addIndicator(k)
+	a.indicators[0].Params[0] = 33
+	a.save()
+	if inds := loadSettings(a.file).Workspaces[0].Charts[0].Indicators; len(inds) != 1 || inds[0].Params[0] != 33 {
+		t.Fatalf("autosaved indicators %+v", inds)
+	}
+
+	// Another tab is no saved layout: what it shows stays out of this one.
+	press(tt, ui.Cmd, ui.KeyT)
+	a.setLayout("s")
+	a.open("XRPUSDT", "1d")
+	if got := saved(); a.set.Workspace != "" || got != "2h SOLUSDT 4h" {
+		t.Fatalf("from another tab: %q, tab is %q", got, a.set.Workspace)
+	}
+	a.showTab(0)
+	if s := loadSettings(a.file); s.Workspace != "我的布局 1" || saved() != "2h SOLUSDT 4h" {
+		t.Fatalf("back on its tab: %q, %q", s.Workspace, saved())
+	}
+
+	a.setPopup(&a.layoutMenu, true)
+	tt.Frame()
+	click(t, tt, "自动保存")
+	a.setPopup(&a.layoutMenu, false)
+	a.open("BTCUSDT", "1h")
+	if got := saved(); got != "2h SOLUSDT 4h" {
+		t.Fatalf("saved with autosave off: %q", got)
+	}
+	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyS)
+	if got := saved(); got != "2h BTCUSDT 1h" {
+		t.Fatalf("after ⌘S: %q", got)
+	}
+}
+
+// The layout menu starts, copies, renames and deletes saved layouts, the
+// charts being the one started or copied from then on.
+func TestLayoutMenuManages(t *testing.T) {
+	a := layoutApp("2h", [2]string{"ETHUSDT", "5m"})
+	a.saveWorkspace("早盘")
+	tt := newTester(a, true)
+	do := func(item, name string, want ...string) {
+		t.Helper()
+		a.setPopup(&a.layoutMenu, true)
+		tt.Frame()
+		click(t, tt, item)
+		if name != "" {
+			a.wsName = name
+			click(t, tt, "保存")
+		}
+		var names []string
+		for _, w := range a.set.Workspaces {
+			names = append(names, w.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Fatalf("%s: %v, want %v", item, names, want)
+		}
+	}
+	do("创建副本…", "副本", "早盘", "副本")
+	a.open("SOLUSDT", "4h")
+	if ws := a.set.Workspaces; a.set.Workspace != "副本" || ws[0].Charts[0].Symbol != "BTCUSDT" || ws[1].Charts[0].Symbol != "SOLUSDT" {
+		t.Fatalf("the copy, shown as %q, is not on its own: %+v", a.set.Workspace, ws)
+	}
+	do("重命名布局…", "晚盘", "早盘", "晚盘")
+	if a.set.Workspace != "晚盘" {
+		t.Fatalf("renamed, the charts are %q", a.set.Workspace)
+	}
+	do("新建布局…", "新的", "早盘", "晚盘", "新的")
+	if a.set.Workspace != "新的" || a.shownCells() != 1 || a.symbol != "SOLUSDT" || a.set.Workspaces[1].Layout != "2h" {
+		t.Fatalf("new layout %q, %d charts of %s", a.set.Workspace, a.shownCells(), a.symbol)
+	}
+	shot(t, tt, "ws-menu")
+	do("删除布局 新的", "", "早盘", "晚盘")
+	if a.set.Workspace != "" {
+		t.Fatalf("deleted, the charts are still %q", a.set.Workspace)
 	}
 }
 

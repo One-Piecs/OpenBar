@@ -32,3 +32,33 @@ func (deviceSecrets) Set(key, value string) error {
 func (deviceSecrets) Delete(key string) error { return mygo.Secrets.Delete(key) }
 func (deviceSecrets) BackendName() string     { return "device" }
 func (deviceSecrets) IsOSProtected() bool     { return true }
+
+// deviceVault is s, a phone's store, as the app uses it. Asked on the main
+// goroutine, MyGo handles the window's events until the store answers: one
+// that saves the settings, as leaving the app does, would then wait for the
+// lock Memoize holds for the call under way, for ever. Asked on another
+// goroutine, it only waits.
+func deviceVault(s secret.Store) secret.Store { return secret.Memoize(offMain{s}) }
+
+type offMain struct{ secret.Store }
+
+func (o offMain) Get(key string) (v string, err error) {
+	wait(func() { v, err = o.Store.Get(key) })
+	return v, err
+}
+
+func (o offMain) Set(key, value string) (err error) {
+	wait(func() { err = o.Store.Set(key, value) })
+	return err
+}
+
+func (o offMain) Delete(key string) (err error) {
+	wait(func() { err = o.Store.Delete(key) })
+	return err
+}
+
+func wait(fn func()) {
+	done := make(chan struct{})
+	go func() { defer close(done); fn() }()
+	<-done
+}

@@ -102,6 +102,11 @@ type cell struct {
 	grab      paperGrab
 	alertGrab alertGrab
 
+	// The indicator selected, whose input.time's the chart shows to drag, and
+	// which of them is dragged.
+	indSel   int64
+	timeGrab int
+
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).
 	pendingFit string
@@ -122,6 +127,7 @@ type cell struct {
 	waveDetailTab             int // 0: quote+both/wave, 1: chan, 2: wave, 3: confluence
 	analysisReplayGen         int
 	indCollapsed              bool         // the rows of those over the candles folded away
+	barsHidden                bool         // the bars left off the chart
 	legendBox                 ui.Rect      // the legend over the candles in the chart, as the last frame had it
 	legendRows                []ui.Element // its rows, each as wide as what it shows
 	legendRects               []ui.Rect    // and their boxes in the chart
@@ -167,7 +173,7 @@ func newCell(cs chartSettings, st style) *cell {
 	}
 	return &cell{
 		symbol: cs.Symbol, interval: cs.Interval, indicators: cs.Indicators, compares: compares,
-		indCollapsed: cs.IndCollapsed, compareAutoPct: cs.CompareAutoPct,
+		indCollapsed: cs.IndCollapsed, barsHidden: cs.BarsHidden, compareAutoPct: cs.CompareAutoPct,
 		view: view{spacing: zoom, offset: offset}, awayZoom: zoom,
 		scaleMode: st.Scale, homeShown: float32(st.RightBars),
 		series: map[int64]*series{}, paneViews: map[int64]*paneView{}, textBox: map[int64]ui.Rect{},
@@ -202,7 +208,7 @@ func (c *cell) saved() chartSettings {
 		offset = &o
 	}
 	return chartSettings{Symbol: c.symbol, Interval: c.interval, Indicators: c.indicators, Compares: compares,
-		IndCollapsed: c.indCollapsed, CompareAutoPct: c.compareAutoPct, Spacing: spacing, Offset: offset}
+		IndCollapsed: c.indCollapsed, BarsHidden: c.barsHidden, CompareAutoPct: c.compareAutoPct, Spacing: spacing, Offset: offset}
 }
 
 // on runs fn with c as the cell, as for building, drawing or handling it.

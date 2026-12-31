@@ -467,3 +467,84 @@ func TestWatchShots(t *testing.T) {
 	shot(t, tt, "deck-menu-light")
 	press(tt, 0, ui.KeyEscape)
 }
+
+// Shift and ⌘/Ctrl select rows of the watchlist by clicks, Shift+↑/↓ by the
+// keys, the chart staying as it is; Escape and a plain click clear them.
+// The rows selected drag, and move to a section, together and in order.
+func TestWatchMultiSelect(t *testing.T) {
+	a := testApp()
+	a.set.WatchDecks = []watchDeck{{Name: "波段", Groups: []watchGroup{{Name: "主力", Symbols: []string{"BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT"}}, {Name: "观察"}}}}
+	a.set.ActiveDeck = "波段"
+	tt := newTester(a, true)
+	pick := func(sym string, mods ui.Modifiers) {
+		t.Helper()
+		r := findBounds(t, tt, rowLabel(a, sym))
+		tt.Press(testPoint(r.X+60, r.Y+r.H/2), mods)
+		tt.Release(testPoint(r.X+60, r.Y+r.H/2))
+		tt.Frame()
+		tt.Frame()
+	}
+	picked := func(want ...string) {
+		t.Helper()
+		if got := a.shownPicks(); !slices.Equal(got, want) || a.symbol != "BTCUSDT" {
+			t.Fatalf("selected %v with %s on the chart, want %v", got, a.symbol, want)
+		}
+	}
+	pick("SOLUSDT", ui.Shift)
+	picked("BTCUSDT", "ETHUSDT", "SOLUSDT")
+	press(tt, ui.Shift, ui.KeyDown)
+	picked("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT")
+	press(tt, ui.Shift, ui.KeyUp)
+	press(tt, ui.Shift, ui.KeyUp)
+	picked("BTCUSDT", "ETHUSDT")
+	pick("XRPUSDT", ui.Cmd)
+	pick("ETHUSDT", ui.Cmd)
+	picked("BTCUSDT", "XRPUSDT")
+	shot(t, tt, "watch-multi")
+
+	from, to := findBounds(t, tt, "XRP/USDT"), findBounds(t, tt, "BNB/USDT")
+	tt.Drag(testPoint(from.X+60, from.Y+from.H/2), testPoint(to.X+60, to.Y+to.H-2))
+	tt.Frame()
+	groups := func() [][]string { return [][]string{a.deck().Groups[0].Symbols, a.deck().Groups[1].Symbols} }
+	if g := groups(); !slices.Equal(g[0], []string{"ETHUSDT", "SOLUSDT", "BNBUSDT", "BTCUSDT", "XRPUSDT"}) {
+		t.Fatalf("dragged below BNB: %v", g)
+	}
+	rightClick(t, tt, "XRP/USDT")
+	click(t, tt, "移到分区")
+	click(t, tt, "观察")
+	if g := groups(); !slices.Equal(g[1], []string{"BTCUSDT", "XRPUSDT"}) || len(g[0]) != 3 {
+		t.Fatalf("moved to 观察: %v", g)
+	}
+	press(tt, 0, ui.KeyEscape)
+	picked()
+	pick("SOLUSDT", ui.Shift)
+	pick("ETHUSDT", 0)
+	if len(a.shownPicks()) != 0 || a.symbol != "ETHUSDT" {
+		t.Fatalf("a plain click left %v selected, %s on the chart", a.shownPicks(), a.symbol)
+	}
+}
+
+// The menu of several rows selected has a check box for each list, which
+// puts them all on it, each once, or takes them off, and stays open.
+func TestWatchAddSelectedToLists(t *testing.T) {
+	a := testApp()
+	a.set.WatchDecks = []watchDeck{{Name: "甲", Groups: []watchGroup{{Name: "自选", Symbols: []string{"ETHUSDT"}}}}, {Name: "乙", Groups: []watchGroup{{Name: "自选"}}}}
+	tt := newTester(a, true)
+	a.picked = []string{"BTCUSDT", "ETHUSDT"}
+	a.refreshWatch()
+	tt.Frame()
+	rightClick(t, tt, "ETH/USDT")
+	click(t, tt, "将选中项添加到")
+	tt.Frame()
+	list := func(i int) []string { return a.set.WatchDecks[i].Groups[0].Symbols }
+	click(t, tt, "甲")
+	shot(t, tt, "watch-lists")
+	click(t, tt, "乙")
+	if !slices.Equal(list(0), []string{"ETHUSDT", "BTCUSDT"}) || !slices.Equal(list(1), []string{"BTCUSDT", "ETHUSDT"}) {
+		t.Fatalf("checked both: %v %v", list(0), list(1))
+	}
+	click(t, tt, "甲")
+	if len(list(0)) != 0 || len(list(1)) != 2 || !tt.HasText("乙") {
+		t.Fatalf("甲 unchecked: %v %v, menu %v", list(0), list(1), tt.Menu())
+	}
+}

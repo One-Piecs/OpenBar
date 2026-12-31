@@ -346,6 +346,94 @@ func TestEditorMakesAScript(t *testing.T) {
 	}
 }
 
+// A click on the error under the editor, or on any of the warnings, puts the
+// caret at its place, its line in view and filled until the text changes (#315).
+func TestEditorGoesToTheProblemClicked(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	a.openEditor("", "")
+	filler := strings.Repeat("// 填充\n", 100)
+	at := func(label string, line, col int) {
+		t.Helper()
+		click(t, tt, label)
+		st := a.ed.st
+		first, last := st.VisibleLines()
+		if p := st.CursorPos(); p.Line != line || p.Col != col || line < first || line > last || !st.Focused() {
+			t.Fatalf("%s: caret at %+v, lines %d to %d in view, focused %v", label, p, first, last, st.Focused())
+		}
+		if b := st.LineBackgrounds; len(b) != 1 || b[0].First != line || b[0].Last != line {
+			t.Fatalf("%s: lines filled %+v", label, b)
+		}
+	}
+	a.ed.st.Buffer.Set("//@version=6\nindicator(\"t\")\n" + filler + "plot(ta.nosuch(close))\n")
+	tt.Frame()
+	tt.Frame()
+	at(a.ed.err, 102, 5)
+	shot(t, tt, "editor-error")
+
+	a.ed.st.Buffer.Set("//@version=6\nindicator(\"t\")\nlabel.set_x2(label(na), 1)\n" + filler + "label.set_y2(label(na), 1)\nplot(close)\n")
+	tt.Frame()
+	tt.Frame()
+	if len(a.ed.st.LineBackgrounds) != 0 {
+		t.Fatal("the line is still filled after an edit")
+	}
+	if len(a.ed.problems) != 2 {
+		t.Fatalf("warnings %v", a.ed.problems)
+	}
+	for i, line := range []int{103, 2} {
+		at(errorText(a.ed.script.Source(), a.ed.problems[1-i]), line, 0)
+		shot(t, tt, "editor-warning-"+itoa(i))
+	}
+}
+
+// Cmd+F and the button over the code open the find bar in the editor: Enter
+// goes to the next match, one or every match is replaced, and Escape closes
+// the bar alone (#316).
+func TestEditorFindsAndReplaces(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	a.openEditor("", "len = 5\na = len\nb = len\n")
+	tt.Frame()
+	tt.Frame()
+	press(tt, ui.Cmd, ui.KeyF)
+	tt.Type("len")
+	tt.Frame()
+	matches := func(count, current int) {
+		t.Helper()
+		if n, i := a.ed.st.FindMatches(); n != count || i != current {
+			t.Fatalf("at match %d of %d, want %d of %d", i, n, current, count)
+		}
+	}
+	matches(3, 0)
+	press(tt, 0, ui.KeyEnter)
+	matches(3, 1)
+	click(t, tt, "Previous match")
+	matches(3, 0)
+	shot(t, tt, "editor-find")
+
+	in, _ := tt.AccessByRole(ui.RoleTextField, "Replace")
+	tt.ClickAt(testPoint(in.Bounds.X+in.Bounds.W/2, in.Bounds.Y+in.Bounds.H/2))
+	tt.Type("size")
+	tt.Frame()
+	press(tt, 0, ui.KeyEnter) // in the replacement: this one
+	if got := a.ed.st.Buffer.String(); got != "size = 5\na = len\nb = len\n" {
+		t.Fatalf("one replaced: %q", got)
+	}
+	click(t, tt, "Replace All")
+	if got := a.ed.st.Buffer.String(); got != "size = 5\na = size\nb = size\n" {
+		t.Fatalf("all replaced: %q", got)
+	}
+
+	press(tt, 0, ui.KeyEscape)
+	if _, ok := tt.Find("Replace All"); ok || a.ed == nil {
+		t.Fatalf("Escape: bar open %v, editor %v", ok, a.ed != nil)
+	}
+	click(t, tt, "查找和替换")
+	if _, ok := tt.Find("Replace All"); !ok {
+		t.Fatal("the button did not open the bar")
+	}
+}
+
 // The editor opened from the indicator list tells a warning with its line,
 // and 取消 or 保存并关闭 go back to the list.
 func TestEditorFromListWarnsWithLineAndGoesBack(t *testing.T) {

@@ -55,7 +55,7 @@ func (a *application) toolGroups() []toolGroup {
 		{"brush", "更多画笔工具", "画笔和路径", []string{"brush", "path"}, &a.set.BrushTool, &a.brushMenu},
 		{"shape", "更多形状工具", "矩形、旋转矩形、圆形、椭圆、三角形、曲线和双曲线", []string{"rect", "rotrect", "circle", "ellipse", "triangle", "curve", "double_curve"}, &a.set.ShapeTool, &a.shapeMenu},
 		{"fib", "更多斐波那契工具", "斐波那契回撤、趋势扩展、通道、时间周期、趋势时间和江恩箱", []string{"fib", "fib_ext", "fib_channel", "fib_time", "fib_time_ext", "gann_box"}, &a.set.FibTool, &a.fibMenu},
-		{"text", "更多文字工具", "文字、标注和箭头", []string{"text", "callout", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
+		{"text", "更多文字工具", "文字、标注、价格标签和箭头", []string{"text", "callout", "price_label", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
 	}
 }
 
@@ -133,7 +133,7 @@ func (a *application) newID() int64 {
 // pickTool takes up a tool, or puts it down when it is the one in hand.
 func (a *application) pickTool(kind string) {
 	defer a.publishUI()
-	a.creating, a.sel = nil, 0
+	a.creating, a.sel, a.indSel = nil, 0, 0
 	if a.tool == kind {
 		kind = ""
 	}
@@ -427,7 +427,7 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			a.sel = 0
 			return false
 		}
-		a.sel = d.ID
+		a.sel, a.indSel = d.ID, 0
 		// Its settings, as TradingView opens them; not for the press that
 		// comes on the click that just drew it, to drag it.
 		if ev.Clicks >= 2 && !justDrawn {
@@ -547,8 +547,8 @@ func (a *application) endPath() {
 
 // dragTo moves the selected drawing's point being dragged to x, y, or the
 // whole drawing by whole bars along and as far up or down as the pointer
-// went. With shift, an end of a line stays across, down or at 45° from the
-// other.
+// went; a level across the chart snaps to the bar under the pointer. With
+// shift, an end of a line stays across, down or at 45° from the other.
 func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 	d := a.selected()
 	if d == nil || a.drawingLocked(d) {
@@ -572,6 +572,9 @@ func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 	}
 	bars := int(math.Round(float64((x - a.pressX) / m.v.spacing)))
 	copy(d.Pts, m.move(a.orig, bars, y-a.pressY))
+	if d.Kind == "hline" || d.Kind == "hray" || d.Kind == "cross" { // held anywhere along it, its price is what moves
+		d.Pts[0].P = m.snap(x, m.y(d.Pts[0].P), mg).P
+	}
 	if d.Kind == "avwap" {
 		clampAVWAPAnchor(d, m.bars)
 	}
@@ -630,17 +633,17 @@ func (a *application) toolsToggle(t *ui.Theme, k palette) ui.Element {
 // toolsColumn is the column of drawing tools on the left of the chart.
 func (a *application) toolsColumn(t *ui.Theme, k palette) {
 	type railState struct {
-		tool, favorites                                   string
-		last                                              [6]string
-		creating, magnet, stay, hidden, locked, fav, tree bool
-		strong, snapInd                                   bool
+		tool, favorites                              string
+		last                                         [6]string
+		creating, magnet, stay, hidden, locked, tree bool
+		strong, snapInd                              bool
 	}
 	state := modelValue(a, func() railState {
 		return railState{
 			tool: a.tool, favorites: strings.Join(a.set.FavTools, "|"),
 			last:     [6]string{a.set.LineTool, a.set.ProjTool, a.set.BrushTool, a.set.FibTool, a.set.TextTool, a.set.ShapeTool},
 			creating: a.activeCell().creating != nil, magnet: a.set.Magnet, stay: a.set.StayDrawing,
-			hidden: a.set.HideDrawings, locked: a.set.LockDrawings, fav: a.set.FavBar, tree: a.treeOpen,
+			hidden: a.set.HideDrawings, locked: a.set.LockDrawings, tree: a.treeOpen,
 			strong: a.set.StrongMagnet, snapInd: a.set.SnapIndicators,
 		}
 	})
@@ -648,7 +651,25 @@ func (a *application) toolsColumn(t *ui.Theme, k palette) {
 		ui.ScrollView().Key("tools").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.DynamicOn(state.Get, func(railState) { a.toolControls(t, k) })
 		})
+		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 0), s.Justify(s.Center)).Children(func() {
+			ui.DynamicOn(modelValue(a, func() bool { return a.set.FavBar }).Get, func(bool) { a.favBarButton(t, k) })
+		})
 		a.toolsToggle(t, k).Style(s.Width(s.Fill))
+	})
+}
+
+// favBarButton shows the bar of favorites or hides it. It stays at the
+// column's foot, out of the tools that scroll in a low window.
+func (a *application) favBarButton(t *ui.Theme, k palette) {
+	favTip := "常用工具栏：显示（工具上点 ☆ 加入）"
+	if a.set.FavBar {
+		favTip = "常用工具栏：隐藏"
+	}
+	fb := toolButton(t, k, "tool-favbar", "常用工具栏", starIcon, a.set.FavBar).Tooltip(lang.T(favTip) + "\n" + lang.T("右键可固定到顶栏"))
+	fb.ContextMenu(a.menu(a.favPlaceMenu))
+	fb.OnClick(func() {
+		a.set.FavBar = !a.set.FavBar
+		a.save()
 	})
 }
 
@@ -677,16 +698,6 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 		ruler, _ := starToolOf("measure")
 		a.toolWithStar(t, k, ruler).Tooltip(lang.T("测量（光标下按住 Shift 拖动也行）"))
 		toolSeparator(k)
-		favTip := "常用工具栏：显示（工具上点 ☆ 加入）"
-		if a.set.FavBar {
-			favTip = "常用工具栏：隐藏"
-		}
-		fb := toolButton(t, k, "tool-favbar", "常用工具栏", starIcon, a.set.FavBar).Tooltip(lang.T(favTip) + "\n" + lang.T("右键可固定到顶栏"))
-		fb.ContextMenu(a.menu(a.favPlaceMenu))
-		fb.OnClick(func() {
-			a.set.FavBar = !a.set.FavBar
-			a.save()
-		})
 		a.magnetButton(t, k)
 		stayTip := "保持绘图模式：关（画完一条回到光标，画笔除外）"
 		if a.set.StayDrawing {
@@ -974,6 +985,12 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				d.Size, _ = strconv.ParseFloat(v, 64)
 				a.saveDrawingStyle(d)
 			}).Style(s.Width(76), s.MinWidth(76)).Tooltip(lang.T(tip)) // Select keeps 140 at least otherwise
+		case "price_label":
+			a.dropdown("文字大小", drawTextSizes, strconv.Itoa(int(textSize(d))), func(v string) {
+				a.remember("")
+				d.Size, _ = strconv.ParseFloat(v, 64)
+				a.saveDrawingStyle(d)
+			}).Style(s.Width(76), s.MinWidth(76)).Tooltip(lang.T("文字大小"))
 		case "range", "date_range", "date_price_range":
 		case "long", "short":
 			// Readers outlive the bar until it rebuilds: deleting the drawing
@@ -1046,6 +1063,14 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		if id := d.ID; alertable(d) {
 			barButton(t, k, "drawing-alert", "添加警报", "价格穿过这条线时提醒", alarmIcon, false).OnClick(func() { a.openLineAlert(id) })
 		}
+		b := barButton(t, k, "drawing-templates", "画线模板", "画线模板", templateIcon, false)
+		a.drawingTemplates(t, k, b, d, func(style drawing) {
+			a.remember("")
+			*d = style
+			// Rebind the toolbar's controls to the newly applied style.
+			a.setDrawings(slices.Clone(a.set.Drawings[a.symbol]))
+			a.saveDrawingStyle(d)
+		})
 		barButton(t, k, "drawing-settings", "画线设置", "设置（双击画线也能打开）", gearIcon, false).OnClick(func() {
 			id := d.ID
 			a.openDrawing(id)
@@ -1102,7 +1127,7 @@ func (a *application) putDown() {
 	if d := a.creating; d != nil && d.Kind == "path" { // kept as far as it was placed
 		a.endPath()
 	}
-	a.creating, a.tool, a.sel = nil, "", 0
+	a.creating, a.tool, a.sel, a.indSel = nil, "", 0, 0
 	if a.drag == dragCreate || a.drag == dragDrawing {
 		a.drag = dragNone
 	}
@@ -1117,7 +1142,7 @@ func (a *application) drawingShortcuts() {
 	if a.modalOpen() || a.typing() {
 		return
 	}
-	if (a.creating != nil || a.tool != "" || a.sel != 0 || a.ruler.state != rulerOff || a.stratPick != nil) && !a.replay.picking {
+	if (a.creating != nil || a.tool != "" || a.sel != 0 || a.indSel != 0 || a.ruler.state != rulerOff || a.stratPick != nil) && !a.replay.picking {
 		keyDrawEsc.on(func() {
 			a.pickStrategyTrade(nil)
 			a.putDown()

@@ -96,6 +96,8 @@ func (a *application) closeDrawing(keep bool) {
 		for _, before := range a.drawOpened {
 			if before.ID == d.ID && !reflect.DeepEqual(styleOf(before), styleOf(*d)) {
 				a.rememberDrawingStyle(d)
+				// A new style may replace several toolbar controls at once.
+				a.setDrawings(slices.Clone(a.set.Drawings[a.symbol]))
 				break
 			}
 		}
@@ -174,14 +176,28 @@ func (a *application) drawingDialog(t *ui.Theme, k palette) {
 					})
 				})
 			})
-			a.drawDialogButtons(k, d, func() { reset.Set(reset.Peek() + 1) })
+			a.drawDialogButtons(t, k, d, func() { reset.Set(reset.Peek() + 1) })
 		})
 	}, func() { a.closeDrawing(false) })
 }
 
-func (a *application) drawDialogButtons(k palette, d *drawing, reset func()) {
+func (a *application) drawDialogButtons(t *ui.Theme, k palette, d *drawing, reset func()) {
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(64), mygostyle.NoShrink(true), mygostyle.Padding(0, 20), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.Button(lang.T("恢复默认")).Key("drawing-reset").Tooltip(lang.T("换回默认的样式，位置不变")).OnClick(func() {
+		b := ui.Button(lang.T("模板")).Key("drawing-template")
+		var place []ui.Placement
+		if ui.Current().Size().Get().Width >= 1120 {
+			place = []ui.Placement{{Side: ui.SideLeft, Align: mygostyle.End, Offset: 28}}
+		}
+		a.drawingTemplates(t, k, b, d, func(style drawing) {
+			*d = style
+			reset()
+			a.previewDrawing()
+		}, place...)
+		resetLabel := lang.T("恢复默认")
+		if narrow() {
+			resetLabel = lang.T("重置")
+		}
+		ui.Button(resetLabel).Key("drawing-reset").Tooltip(lang.T("换回默认的样式，位置不变")).OnClick(func() {
 			fresh := builtinDrawing(d.Kind) // the style kept is this one's, as last confirmed
 			fresh.ID, fresh.Pts, fresh.Locked, fresh.Text = d.ID, d.Pts, d.Locked, d.Text
 			*d = fresh
@@ -248,10 +264,16 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 			a.dropdown("箭头大小", arrowSizes, strconv.Itoa(int(arrowSize(d))), func(v string) { d.Size, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(96), mygostyle.MinWidth(96))
 		})
 		return
-	case d.Kind == "callout":
+	case d.Kind == "callout" || d.Kind == "price_label":
 		row("边框", func() {
 			a.well(key("颜色"), func() (mygostyle.Color, hexColor) { return drawColor(d, k), d.Color }, func(h hexColor) { d.Color = h }).Label(lang.T("边框颜色")).Tooltip(lang.T("颜色"))
 		})
+		if d.Kind == "price_label" { // a callout's are on its text's page
+			row("文字", func() {
+				a.well(key("文字颜色"), func() (mygostyle.Color, hexColor) { return textColor(d, k.text), d.TextColor }, func(h hexColor) { d.TextColor = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
+				a.dropdown("文字字号", drawTextSizes, strconv.Itoa(int(textSize(d))), func(v string) { d.Size, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(80), mygostyle.MinWidth(80)).Tooltip(lang.T("字号"))
+			})
+		}
 	case isRange(d.Kind):
 		price, date := rangeAxes(d.Kind)
 		row("颜色", func() {
@@ -563,7 +585,7 @@ func pointNames(d *drawing) (names []string, price, when []bool) {
 		return []string{lang.T("时间")}, []bool{false}, []bool{true}
 	case "avwap":
 		return []string{lang.T("锚点")}, []bool{false}, []bool{true}
-	case "hray", "cross", "text", "arrow_up", "arrow_down":
+	case "hray", "cross", "text", "arrow_up", "arrow_down", "price_label":
 		return []string{lang.T("位置")}, []bool{true}, []bool{true}
 	case "callout":
 		return []string{lang.T("指向"), lang.T("文字框")}, []bool{true, true}, []bool{true, true}

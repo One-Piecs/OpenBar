@@ -237,6 +237,9 @@ func tokenize(s string, base int) ([]token, error) {
 			if op == "" && strings.IndexByte(ops1, c) >= 0 {
 				op = s[i : i+1]
 			}
+			if op == "" && c == ';' {
+				return nil, &Error{Start: base + i, End: base + i + 1, Msg: lang.T("Pine Script 里没有 ;，这可能是别的平台的脚本（如 AmiBroker 的 AFL、MQL）")}
+			}
 			if op == "" {
 				r, n := utf8.DecodeRuneInString(s[i:])
 				return nil, &Error{Start: base + i, End: base + i + n, Msg: lang.F("看不懂的符号 %q", r)}

@@ -27,21 +27,35 @@ const (
 
 func (a *application) isFav(kind string) bool { return slices.Contains(a.set.FavTools, kind) }
 
-// toggleFav stars a tool, or takes its star away. The bar keeps the order
-// of the column.
+// toggleFav stars a tool, or takes its star away. A new one goes before the
+// first that comes after it in the column; the rest stay as they were dragged.
 func (a *application) toggleFav(kind string) {
 	if a.isFav(kind) {
 		a.set.FavTools = slices.DeleteFunc(slices.Clone(a.set.FavTools), func(k string) bool { return k == kind })
 	} else {
-		var out []string
-		for _, tl := range starTools {
-			if tl.kind == kind || a.isFav(tl.kind) {
-				out = append(out, tl.kind)
-			}
+		place := func(kind string) int {
+			return slices.IndexFunc(starTools, func(tl drawTool) bool { return tl.kind == kind })
 		}
-		a.set.FavTools = out
+		at := slices.IndexFunc(a.set.FavTools, func(k string) bool { return place(k) > place(kind) })
+		if at < 0 {
+			at = len(a.set.FavTools)
+		}
+		a.set.FavTools = slices.Insert(slices.Clone(a.set.FavTools), at, kind)
 		a.set.FavBar = true
 	}
+	a.save()
+}
+
+// favDrag is a tool being dragged to another place on the bar.
+type favDrag struct{ kind string }
+
+// moveFavTool puts a tool in the place of another on the bar.
+func (a *application) moveFavTool(kind, to string) {
+	from, at := slices.Index(a.set.FavTools, kind), slices.Index(a.set.FavTools, to)
+	if from < 0 || at < 0 || from == at {
+		return
+	}
+	a.set.FavTools = slices.Insert(slices.Delete(slices.Clone(a.set.FavTools), from, from+1), at, kind)
 	a.save()
 }
 
@@ -239,9 +253,12 @@ func (a *application) favButtons(t *ui.Theme, k palette, size, icon, tradeW floa
 			continue
 		}
 		b := ui.ButtonBase().Key("fav-"+kind).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Cursor(s.CursorPointer)).
-			Label(lang.F("常用 %s", lang.T(tl.label))).Tooltip(a.toolTip(tl))
+			Label(lang.F("常用 %s", lang.T(tl.label))).Tooltip(a.toolTip(tl)).Drag(favDrag{kind})
+		over := ui.NewSignal(false)
+		b.OnDragOver(func(_ favDrag, in bool) { over.Set(in) })
+		b.OnDrop(func(got favDrag, _ ui.Point) { a.moveFavTool(got.kind, kind) })
 		on := func() bool { return selected.Get() == kind }
-		b.Style(s.Hover(s.Background(k.hover)), s.When(on, s.Background(k.chosen)))
+		b.Style(s.Hover(s.Background(k.hover)), s.When(on, s.Background(k.chosen)), s.When(over.Get, s.Background(k.hover)))
 		glyph := tl.icon
 		if icon >= toolIcon {
 			glyph = fine(glyph)

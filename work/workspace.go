@@ -70,9 +70,6 @@ func fixKept(s *settings) {
 		}
 		w.Active = min(max(w.Active, 0), n-1)
 	}
-	if !slices.ContainsFunc(s.Workspaces, func(w workspace) bool { return w.Name == s.Workspace }) {
-		s.Workspace = ""
-	}
 }
 
 // keepNamed drops those with no name and, of those named alike, the earlier.
@@ -131,12 +128,8 @@ func (a *application) applyTemplate(tp indTemplate, adding bool) {
 	a.save()
 }
 
-// saveWorkspace keeps the layout as name: the charts it shows and how.
-func (a *application) saveWorkspace(name string) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return
-	}
+// layoutNow is the layout as it is, by name: the charts it shows and how.
+func (a *application) layoutNow(name string) workspace {
 	n := a.shownCells()
 	w := workspace{Name: name, Layout: a.set.Layout, Active: min(a.active, n-1), Sync: a.set.Sync,
 		Splits: slices.Clone(a.set.Splits[a.layoutID()])}
@@ -145,9 +138,138 @@ func (a *application) saveWorkspace(name string) {
 		cs.Spacing, cs.Offset = 0, nil // kept layouts sync, and the zoom fits this machine's screen
 		w.Charts = append(w.Charts, cs)
 	}
-	a.set.Workspaces = putNamed(a.set.Workspaces, w, workspaceName)
-	a.set.Workspace = name
+	return w
+}
+
+// saveWorkspace keeps the layout as name, which the charts then are.
+func (a *application) saveWorkspace(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	a.takeWorkspace(name)
+	a.kept = a.layoutNow(name)
+	a.set.Workspaces = putNamed(a.set.Workspaces, a.kept, workspaceName)
 	a.save()
+}
+
+// autosave writes what changed on the charts to the saved layout they are.
+// save calls it, on every change.
+func (a *application) autosave() {
+	name := a.set.Workspace
+	if name == "" || a.opening || a.indEditing {
+		return
+	}
+	if !a.hasWorkspace(name) { // deleted on another machine
+		a.set.Workspace = ""
+		return
+	}
+	if a.set.NoAutosave {
+		return
+	}
+	if w := a.layoutNow(name); !sameJSON(w, a.kept) {
+		a.kept = w
+		a.set.Workspaces = putNamed(a.set.Workspaces, w, workspaceName)
+	}
+}
+
+func (a *application) hasWorkspace(name string) bool {
+	return slices.ContainsFunc(a.set.Workspaces, func(w workspace) bool { return w.Name == name })
+}
+
+// takeWorkspace makes the charts at hand the saved layout name, and any other
+// tab or window that was it none: autosaving both would mix them up.
+func (a *application) takeWorkspace(name string) {
+	a.moveWorkspace(name, "")
+	a.set.Workspace = name
+}
+
+// moveWorkspace has the tab or window that is the saved layout from be to.
+func (a *application) moveWorkspace(from, to string) {
+	move := func(name *string) {
+		if *name == from {
+			*name = to
+		}
+	}
+	move(&a.set.Workspace)
+	for i, t := range a.tabs {
+		move(&t.Workspace)
+		move(&a.set.Tabs[i].Workspace)
+	}
+	for _, w := range a.windows {
+		move(&w.away.Workspace)
+	}
+}
+
+func (a *application) deleteWorkspace(name string) {
+	a.set.Workspaces = slices.DeleteFunc(slices.Clone(a.set.Workspaces), func(o workspace) bool { return o.Name == name })
+	a.moveWorkspace(name, "")
+}
+
+// renameWorkspace calls the saved layout the charts are name, in its place in
+// the list; another of that name goes.
+func (a *application) renameWorkspace(name string) {
+	name = strings.TrimSpace(name)
+	from := a.set.Workspace
+	if name == from {
+		return
+	}
+	a.deleteWorkspace(name)
+	i := slices.IndexFunc(a.set.Workspaces, func(w workspace) bool { return w.Name == from })
+	if i < 0 {
+		return
+	}
+	a.set.Workspaces = slices.Clone(a.set.Workspaces)
+	a.set.Workspaces[i].Name = name
+	a.kept.Name = name
+	a.moveWorkspace(from, name)
+	a.save()
+}
+
+// newWorkspace starts the saved layout name: one chart of the market and the
+// bars at hand, with no indicators.
+func (a *application) newWorkspace(name string) {
+	c := a.activeCell()
+	a.loadWorkspace(workspace{Name: strings.TrimSpace(name), Sync: defaultSettings().Sync,
+		Charts: []chartSettings{{Symbol: c.symbol, Interval: c.interval}}})
+	a.saveWorkspace(name)
+}
+
+// saveLayoutKey, ⌘S, saves the layout again, or asks for a name first.
+func (a *application) saveLayoutKey() {
+	switch {
+	case a.set.Workspace != "":
+		a.saveWorkspace(a.set.Workspace)
+		a.notify(lang.F("已保存布局「%s」", a.set.Workspace), "")
+	case a.chartWindow == a.mainWindow(): // the layout menu is its
+		a.nameWorkspace(wsSave, a.freeWorkspaceName(lang.F("我的布局 %d", len(a.set.Workspaces)+1)))
+		a.setPopup(&a.layoutMenu, true)
+	}
+}
+
+// freeWorkspaceName is name, numbered when a saved layout has it.
+func (a *application) freeWorkspaceName(name string) string {
+	free := name
+	for i := 2; a.hasWorkspace(free); i++ {
+		free = fmt.Sprintf("%s (%d)", name, i)
+	}
+	return free
+}
+
+// wsAction is what a layout's name is being typed for.
+type wsAction int
+
+const (
+	wsNone wsAction = iota
+	wsSave          // keep the charts under it, a copy when they are a saved layout
+	wsNew
+	wsRename
+)
+
+// nameWorkspace asks for a name in the layout menu, starting from name.
+func (a *application) nameWorkspace(what wsAction, name string) {
+	a.wsNaming, a.wsName, a.wsFocus = what, name, true
+	a.publishUI()
 }
 
 // loadWorkspace shows the charts w keeps in place of those there: the
@@ -157,17 +279,19 @@ func (a *application) loadWorkspace(w workspace) {
 	for _, c := range a.cells[:a.shownCells()] {
 		a.on(c, a.park)
 	}
+	a.takeWorkspace(w.Name)
 	a.cells = a.cells[:0:0]
 	for _, cs := range w.Charts {
 		a.cells = append(a.cells, newCell(cloneChart(cs), a.set.Chart))
 	}
-	a.set.Layout, a.set.Sync, a.set.Workspace, a.maxed = w.Layout, w.Sync, w.Name, -1
+	a.set.Layout, a.set.Sync, a.maxed = w.Layout, w.Sync, -1
 	a.setSplitsOf(a.layoutID(), w.Splits)
 	a.active = w.Active
 	a.cell = a.activeCell()
 	for _, c := range a.cells[:a.shownCells()] {
 		a.on(c, func() { a.open(c.symbol, c.interval) })
 	}
+	a.kept = a.layoutNow(w.Name)
 	a.save()
 }
 
@@ -262,54 +386,83 @@ func (a *application) templateRows(t *ui.Theme, k palette) {
 	}
 }
 
-// workspaces, in the layout menu, are the layouts kept: a click shows one,
-// the + beside it opens a new tab with it, and 保存当前布局 names the one
-// shown to keep.
+// workspaces, in the layout menu, are the layouts kept: saving the one shown,
+// starting, copying and renaming one, then a line for each. A click shows it,
+// the + beside it opens a new tab with it.
 func (a *application) workspaces(t *ui.Theme, k palette, m *menuKeys) {
 	type workspaceState struct {
-		naming  bool
-		current string
-		count   int
+		naming        wsAction
+		current, rows string
 	}
-	state := modelValue(a, func() workspaceState { return workspaceState{a.wsNaming, a.set.Workspace, len(a.set.Workspaces)} })
+	state := modelValue(a, func() workspaceState {
+		var rows strings.Builder
+		for _, w := range a.set.Workspaces {
+			fmt.Fprintln(&rows, w.Name, w.Layout, a.workspaceSummary(w))
+		}
+		return workspaceState{a.wsNaming, a.set.Workspace, rows.String()}
+	})
 	ui.DynamicOn(state.Get, func(workspaceState) { a.workspaceRows(t, k, m) })
 }
 
+// workspaceSummary is the market and the bar size of w's active chart.
+func (a *application) workspaceSummary(w workspace) string {
+	c := w.Charts[w.Active]
+	base, quote := a.names(c.Symbol)
+	iv, _ := intervalOf(c.Interval)
+	return base + suffix(quote) + " · " + iv.name()
+}
+
 func (a *application) workspaceRows(t *ui.Theme, k palette, m *menuKeys) {
+	current := a.set.Workspace
 	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Margin(6, 0), mygostyle.Background(k.line))
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 6, 4, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
-		ui.Text(lang.T("保存的布局")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
-		ui.Box().Style(mygostyle.Grow(1)) // the button at the end, level with each layout's + and ×
-		if !a.wsNaming {
-			ui.Button(lang.T("保存当前布局")).Label(lang.T("把现在的布局和每个图表存下来")).OnClick(func() {
-				// The one opened last, to save it again as it is now; else a new one.
-				name := a.set.Workspace
-				if name == "" {
-					name = lang.F("我的布局 %d", len(a.set.Workspaces)+1)
-				}
-				a.wsNaming, a.wsName, a.wsFocus = true, name, true
-				a.publishUI()
+		ui.Text(lang.T("保存的布局")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1))
+		auto := ui.NewSignal(!a.set.NoAutosave)
+		ui.Checkbox(auto, lang.T("自动保存")).OnChange(func() {
+			a.set.NoAutosave = !auto.Peek()
+			a.save()
+		}).Key("ws-auto").Tooltip(lang.T("图表一有改动，就存进当前打开的布局"))
+	})
+	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Columns(mygostyle.Repeat(2, mygostyle.Fr(1))), mygostyle.Gap(2)).Children(func() {
+		m.row(menuItem(k, "ws-save", saveIcon, lang.T("保存当前布局"))).OnClick(a.saveLayoutKey)
+		m.row(menuItem(k, "ws-create", plusIcon, lang.T("新建布局…"))).OnClick(func() {
+			a.nameWorkspace(wsNew, a.freeWorkspaceName(lang.F("我的布局 %d", len(a.set.Workspaces)+1)))
+		})
+		if current != "" {
+			m.row(menuItem(k, "ws-copy", copyIcon, lang.T("创建副本…"))).OnClick(func() {
+				a.nameWorkspace(wsSave, a.freeWorkspaceName(lang.F("%s 副本", current)))
+			})
+			m.row(menuItem(k, "ws-rename", editIcon, lang.T("重命名布局…"))).OnClick(func() {
+				a.nameWorkspace(wsRename, current)
 			})
 		}
 	})
-	if a.wsNaming {
+	if what := a.wsNaming; what != wsNone {
 		taken := func(name string) bool {
-			return slices.ContainsFunc(a.set.Workspaces, func(o workspace) bool { return o.Name == strings.TrimSpace(name) })
+			name = strings.TrimSpace(name)
+			return a.hasWorkspace(name) && !(what == wsRename && name == current)
 		}
 		nameRow(k, "ws-name", &a.wsName, &a.wsFocus, "布局名称", taken, func(keep bool) {
+			a.wsNaming = wsNone
 			if keep {
-				a.saveWorkspace(a.wsName)
+				switch what {
+				case wsSave:
+					a.saveWorkspace(a.wsName)
+				case wsNew:
+					a.newWorkspace(a.wsName)
+				case wsRename:
+					a.renameWorkspace(a.wsName)
+				}
 			}
-			a.wsNaming = false
 			a.publishUI()
 		})
 	}
-	if len(a.set.Workspaces) == 0 && !a.wsNaming {
+	if len(a.set.Workspaces) == 0 && a.wsNaming == wsNone {
 		ui.Text(lang.T("存下布局、每个图表的品种、周期和指标，以后一点就回来。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 6, 4, 6), mygostyle.MaxWidth(300))
 	}
 	for i, w := range a.set.Workspaces {
 		root, _ := layoutOf(w.Layout)
-		current := w.Name == a.set.Workspace
+		current := w.Name == current
 		row := m.row(ui.Row().Key(fmt.Sprintf("ws-%d", i)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(32), mygostyle.Padding(0, 6), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.F("打开布局 %s", w.Name)))
 		switch {
 		case current:
@@ -323,27 +476,23 @@ func (a *application) workspaceRows(t *ui.Theme, k palette, m *menuKeys) {
 				col = k.accent
 			}
 			layoutIcon(root, col)
-			ui.Text(w.Name).Style(mygostyle.FontSize(13), mygostyle.MinWidth(0), mygostyle.MaxWidth(220), mygostyle.SingleLine(true))
-			ui.Box().Style(mygostyle.Grow(1)) // the + and the × sit at the row's end, however long the name
+			ui.Text(w.Name).Style(mygostyle.FontSize(13), mygostyle.NoShrink(true), mygostyle.MaxWidth(130), mygostyle.SingleLine(true))
+			// Growing, it keeps the + and the × at the row's end.
+			ui.Text(a.workspaceSummary(w)).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
 			// A new tab from this layout, as the strip's + asks; the row itself
 			// opens it here.
 			legendButton(t, k, fmt.Sprintf("ws-new-%d", i), lang.F("用布局 %s 新建", w.Name), plusIcon).OnClick(func() {
-				saved := w
 				a.setPopup(&a.layoutMenu, false)
-				a.tabAddAs(saved)
+				a.tabAddAs(a.set.Workspaces[i])
 			})
 			legendButton(t, k, fmt.Sprintf("ws-del-%d", i), lang.F("删除布局 %s", w.Name), trashIcon).OnClick(func() {
-				name := w.Name
-				a.set.Workspaces = slices.DeleteFunc(slices.Clone(a.set.Workspaces), func(o workspace) bool { return o.Name == name })
-				if a.set.Workspace == name {
-					a.set.Workspace = ""
-				}
+				a.deleteWorkspace(w.Name)
 				a.save()
 			})
 		})
 		row.OnClick(func() {
 			a.setPopup(&a.layoutMenu, false)
-			a.loadWorkspace(w)
+			a.loadWorkspace(a.set.Workspaces[i]) // as autosave has it by now
 		})
 	}
 }

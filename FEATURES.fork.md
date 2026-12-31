@@ -9,13 +9,15 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.16`（`c54b6e0d`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.17`（`fb95be9e`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.15.202612302002](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.15.202612302002)（`b5d9de29`） |
+| 上一版 Fork | [v0.20.16.202612310222](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.16.202612310222)（`3e1cad7f`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
 | 最后校准日期 | 2026-12-31 |
 
 合并 v0.20.12 时，桌面外壳保留缠论和波浪停靠面板，配置导出继续隔离长桥凭据，长桥盘前盘后和夜盘报价与上游批量报价分别接入。关键接入见 `work/view.go`、`work/bundle.go` 和 `work/extended.go`。
+
+合并 v0.20.17 时，自选详情的价格闪烁沿用 Fork 的行情源提示与延长时段报价，指标列表保留页签和增删时的滚动位置。主图 K 线显隐沿用 Fork 的高低点标记布局。
 
 合并 v0.20.16 时，指标批量删除沿用波浪任务清理，Pine 时间参数接入 Fork 原生回测。短历史缓存保留 SQLite 写入，手机竖屏周期栏加入横向滚动。
 

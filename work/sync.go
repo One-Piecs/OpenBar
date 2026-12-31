@@ -166,9 +166,10 @@ type shownChart struct {
 
 // tabItem is t as its item has it: its name and the charts its layout shows,
 // without their bar size, zoom or right margin, which stay each machine's own,
-// or the watchlist beside them, which each machine picks.
+// or the watchlist beside them and the saved layout they are, which each
+// machine picks.
 func tabItem(t tabSettings) tabSettings {
-	t.ID, t.Active, t.Deck = 0, 0, nil
+	t.ID, t.Active, t.Deck, t.Workspace = 0, 0, nil, ""
 	t.Charts = slices.Clone(t.Charts[:min(len(t.Charts), layoutCells(t.Layout))])
 	for i := range t.Charts {
 		t.Charts[i].Indicators = append([]indicator{}, t.Charts[i].Indicators...)
@@ -1166,7 +1167,10 @@ func (a *application) applySynced(items map[string]syncItem) error {
 		}
 	}
 	a.fixTabDecks("", "") // a list may be gone
-	a.in(a.mainWindow(), func() { a.syncer.waits = a.applyTabs(items) })
+	a.in(a.mainWindow(), func() {
+		a.syncer.waits = a.applyTabs(items)
+		a.kept = a.layoutNow(a.set.Workspace) // theirs, not a change here to autosave
+	})
 	a.syncer.behind = a.syncer.waits
 	a.nextID = max(a.nextID, maxDrawingID(a.set.Drawings, a.set.Alerts))
 	a.alertID, a.noteID = max(a.alertID, maxAlertID(a.set.Alerts)), max(a.noteID, maxNoteID(a.set.Notes))
@@ -1235,7 +1239,7 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 			a.on(c, func() {
 				a.stopCompares()
 				c.indicators, c.compares = fresh.indicators, fresh.compares
-				c.indCollapsed, c.compareAutoPct = fresh.indCollapsed, fresh.compareAutoPct
+				c.indCollapsed, c.barsHidden, c.compareAutoPct = fresh.indCollapsed, fresh.barsHidden, fresh.compareAutoPct
 				clear(a.series)
 				clear(a.paneViews)
 				if moved {
@@ -1251,7 +1255,7 @@ func (a *application) applyTabs(items map[string]syncItem) (wait bool) {
 				a.bars = nil // loaded again when it shows
 			})
 		}
-		ts.Active, ts.Deck = min(t.Active, len(ts.Charts)-1), t.Deck
+		ts.Active, ts.Deck, ts.Workspace = min(t.Active, len(ts.Charts)-1), t.Deck, t.Workspace
 		if ts.Name == nil { // from a version without names
 			ts.Name = t.Name
 		}

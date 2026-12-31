@@ -1739,9 +1739,11 @@ func (a *application) alertLines(al priceAlert) (out []alertGrab) {
 	return out
 }
 
-// draggingLine is whether a line across the chart is dragged, an alert's or a
-// paper position's stop.
-func (a *application) draggingLine() bool { return a.drag == dragAlert || a.drag == dragPaper }
+// draggingLine is whether a line of the chart's is dragged, an alert's, a
+// paper position's stop or an input.time's.
+func (a *application) draggingLine() bool {
+	return a.drag == dragAlert || a.drag == dragPaper || a.drag == dragTime
+}
 
 // alertLineAt is the alert's line to drag at x, y on the candles, where no
 // drawing is.

@@ -18,7 +18,7 @@ type vkind uint8
 const (
 	kFloat   vkind = iota // numbers, bools (1, 0), colors (packed RGBA) and ids
 	kStr                  // strings
-	kTuple                // [a, b, …] of floats
+	kTuple                // [a, b, …] of floats, a text by its number (see intern)
 	kVoid                 // what plot's siblings that give nothing give
 	kPlot                 // a plot, for fill
 	kHline                // a level, for fill
@@ -71,6 +71,12 @@ const (
 func (r ref) or(o ref) ref {
 	return ref{arr: r.arr || o.arr, coll: cmp.Or(r.coll, o.coll), key: cmp.Or(r.key, o.key), elem: cmp.Or(r.elem, o.elem), obj: cmp.Or(r.obj, o.obj)}
 }
+
+// textRef is the ref of a tuple's number that stands for a text.
+var textRef = ref{elem: "string"}
+
+// textAt is whether number j of the tuple v stands for a text.
+func (v cx) textAt(j int) bool { return j < len(v.refs) && v.refs[j] == textRef }
 
 // elemRef is what an element of the array r refers to.
 func (r ref) elemRef() ref {
@@ -339,8 +345,13 @@ func (c *compiler) value(x expr, sc *scope) (cx, error) {
 			if err != nil {
 				return cx{}, err
 			}
+			if v.k == kStr {
+				s := v.s
+				v = numX(func(m *Machine) float64 { return m.intern(s(m)) })
+				v.ref = textRef
+			}
 			if v.k != kFloat {
-				return cx{}, errAt(e.at(), "[ ] 里只能放数值")
+				return cx{}, errAt(e.at(), "[ ] 里只能放数值或文字")
 			}
 			parts[i] = v
 			past = past && v.past
@@ -426,6 +437,11 @@ func (c *compiler) stmt(st stmt, sc *scope) (func(*Machine), error) {
 			if _, ok := sc.vars[n.text]; ok {
 				return nil, errAt(n, "%s 已经声明过了，要改它的值请用 :=", n.text)
 			}
+			if v.textAt(i) {
+				slots[i] = c.newStr()
+				sc.vars[n.text] = &variable{k: kStr, slot: slots[i], tok: n}
+				continue
+			}
 			slots[i] = c.newLocal(false)
 			sc.vars[n.text] = &variable{k: kFloat, slot: slots[i], tok: n}
 			if i < len(v.refs) {
@@ -438,7 +454,11 @@ func (c *compiler) stmt(st stmt, sc *scope) (func(*Machine), error) {
 		return func(m *Machine) {
 			vals := v.tu(m)
 			for i, s := range slots {
-				if s >= 0 {
+				switch {
+				case s < 0:
+				case v.textAt(i):
+					m.str[s] = m.text(vals[i])
+				default:
 					m.regs[s] = vals[i]
 				}
 			}

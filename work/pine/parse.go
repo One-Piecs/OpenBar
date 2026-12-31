@@ -800,12 +800,17 @@ func (p *parser) funcDef(level int, method bool) (stmt, error) {
 		f.body = body
 		return f, nil
 	}
-	x, err := p.valueExpr(level)
-	if err != nil {
-		return nil, err
+	for {
+		s, err := p.stmt(level)
+		if err != nil {
+			return nil, err
+		}
+		f.body = append(f.body, s)
+		if !p.more {
+			return f, nil
+		}
+		p.more = false
 	}
-	f.body = []stmt{&exprS{x}}
-	return f, nil
 }
 
 // containerType reads a container's type before a name, array<int>, int[],

@@ -224,7 +224,7 @@ func textV(d *drawing) int {
 // textSpan is d's text, as its settings have it, in c.
 func textSpan(d *drawing, text string, c mygostyle.Color) ui.Span {
 	w := 400
-	if d.Kind == "text" || d.Kind == "callout" {
+	if d.Kind == "text" || d.Kind == "callout" || d.Kind == "price_label" {
 		w = 500
 	}
 	if d.Bold {
@@ -239,13 +239,13 @@ func textSpan(d *drawing, text string, c mygostyle.Color) ui.Span {
 
 func hasLineStyle(kind string) bool {
 	_, arrow := arrowKind(kind)
-	return kind != "text" && !isRange(kind) && kind != "callout" && !arrow && !isPosition(kind)
+	return kind != "text" && !isRange(kind) && kind != "callout" && kind != "price_label" && !arrow && !isPosition(kind)
 }
 func hasExtend(kind string) bool {
 	return kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_ext" || kind == "fib_channel"
 }
 func hasBack(kind string) bool {
-	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || isRange(kind) || kind == "callout"
+	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || isRange(kind) || kind == "callout" || kind == "price_label"
 }
 func hasMid(kind string) bool { return kind == "channel" || kind == "rect" }
 func hasLabels(kind string) bool {

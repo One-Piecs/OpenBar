@@ -42,6 +42,7 @@ const (
 	dragMeasure  // the measure being stretched
 	dragPaper    // a paper position's stop-loss or take-profit (grab)
 	dragAlert    // an alert's line (alertGrab)
+	dragTime     // an input.time of the indicator selected (timeGrab)
 )
 
 type detailTab uint8
@@ -129,6 +130,10 @@ type application struct {
 	naming      naming                   // a list's or a section's name being typed
 	openTickers func() ([]byte, error)   // a file of markets to add to the watchlist, nil for none
 	reveal      string                   // the market the watchlist scrolls to, stepped to by the keys
+	// The watchlist's markets selected together, and the ends of the range
+	// Shift selects: where it starts and where it is now.
+	picked            []string
+	pickFrom, pickEnd string
 	// The symbol search over the charts: open, shown last frame, and whether
 	// it is adding a comparison overlay instead of switching the main symbol.
 	symSearch, symShown, symSearchCompare bool
@@ -273,7 +278,7 @@ type application struct {
 	indReveal  bool
 	indFocus   bool
 	indScroll  *ui.ScrollState // keeps the indicator list scrolled across add/delete rebuilds
-	indPage    string          // the dialog's page: indPageFav, a category…; "" until it opens
+	indPage    string          // the dialog's page: indPageFav, a category…; "" until it first opens
 	indDialog  bool
 	indEditing bool
 	indEdit    int64
@@ -292,7 +297,8 @@ type application struct {
 	// A template or a workspace being named, to keep.
 	tplNaming, tplFocus bool
 	tplName             string
-	wsNaming, wsFocus   bool
+	wsNaming            wsAction
+	wsFocus             bool
 	wsName              string
 
 	// A drawing's settings: the dialog, the drawing and its market's
@@ -829,6 +835,7 @@ func (a *application) save() {
 	}
 	defer a.publishUI()
 	a.refreshWatch()
+	a.autosave()
 	if err := saveSettings(a.file, a.current()); err != nil {
 		a.saveErr = err.Error()
 		if !a.saveRetry {
@@ -2365,8 +2372,8 @@ func (a *application) syncClock() {
 
 // watch keeps sym on the watchlist shown, new at the bottom of its market's
 // section, or in a list of the user's own of its first, as the import adds
-// them, and opens the section it is in and scrolls to it, to show where it
-// went.
+// them, and opens the section it is in. The list stays where it is scrolled:
+// who adds several in a row keeps their place.
 func (a *application) watch(sym string) {
 	sec := sectionOf(sym)
 	d := a.deck()
@@ -2389,32 +2396,12 @@ func (a *application) watch(sym string) {
 	if a.watched(sym) {
 		return
 	}
-	if d != nil {
-		groups := cloneGroups(d.Groups)
-		groups[0].Symbols = append(groups[0].Symbols, sym)
-		d.Groups = groups
-	} else {
-		a.set.Watch = append(slices.Clone(a.set.Watch), sym)
-	}
-	a.reveal = sym
-	a.save()
-	a.watchQuotes()
+	a.setListed(a.set.ActiveDeck, []string{sym}, true)
 }
 
 // unwatch takes sym off the watchlist shown, from every section of it.
 func (a *application) unwatch(sym string) {
-	drop := func(s string) bool { return s == sym }
-	if d := a.deck(); d != nil {
-		groups := cloneGroups(d.Groups)
-		for i := range groups {
-			groups[i].Symbols = slices.DeleteFunc(groups[i].Symbols, drop)
-		}
-		d.Groups = groups
-	} else {
-		a.set.Watch = slices.DeleteFunc(slices.Clone(a.set.Watch), drop)
-	}
-	a.save()
-	a.watchQuotes()
+	a.setListed(a.set.ActiveDeck, []string{sym}, false)
 }
 
 // openSymSearch opens the symbol search over the charts, typed seed in it.

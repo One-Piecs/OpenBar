@@ -72,6 +72,7 @@ func TestErrors(t *testing.T) {
 		{"indicator(\"x\")\ntype p\n    float a\nx = p.new()\nplot(x.b)", "5:p 没有字段 b"},
 		{"indicator(\"x\")\ntype p\n    foo a", "3:不认识类型 foo"},
 		{"indicator(\"x\")\nbreak", "2:循环"},
+		{"// AFL\n_SECTION_BEGIN( \"x\" );", "2:别的平台的脚本"},
 	} {
 		_, err := Compile(c.src)
 		if err == nil {
@@ -90,6 +91,30 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c.src, msg, c.msg)
 		}
 	}
+}
+
+// A tuple holds texts beside numbers, through functions, branches and
+// request.security.
+func TestTupleTexts(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+f(up) =>
+    string s = up ? "up" : "down"
+    [s, close, up ? color.green : color.red]
+[a, n, _] = f(close > 1)
+[b, _, _] = if close > 1
+    f(false)
+[c, k] = request.security(syminfo.tickerid, timeframe.period, [close > 1 ? "hi" : "lo", close])
+[lo, ks] = request.security_lower_tf(syminfo.tickerid, timeframe.period, ["t" + str.tostring(close), close])
+plot(a == "up" ? n : -n)
+plot(b == "down" ? 1 : b == "" ? 0 : na)
+plot(c == "hi" ? k : -k)
+plot(array.size(lo) == 0 ? na : array.get(lo, 0) == "t" + str.tostring(array.get(ks, 0)) ? 1 : 0)
+`, closes(1, 2, 3))
+	checkPlot(t, m, 0, -1, 2, 3)
+	checkPlot(t, m, 1, 0, 1, 1)
+	checkPlot(t, m, 2, -1, 2, 3)
+	checkPlot(t, m, 3, 1, 1, na)
 }
 
 // What OpenBar does not draw is skipped, with a warning, not an error.
@@ -287,6 +312,22 @@ func TestSwitchArmReassignEndsLine(t *testing.T) {
 			t.Errorf("compiled a comma after a reassigning arm:\n%s", arms)
 		}
 	}
+}
+
+// A one-line function may run several statements split by commas, and
+// returns the last one's value.
+func TestOneLineFunctionStatements(t *testing.T) {
+	_, m := run(t, `//@version=5
+indicator("x")
+var a = array.new<float>(2, 0)
+method push(float[] b, float x) => b.unshift(x), b.pop()
+twice(x) => a.set(0, x), x * 2
+a.push(close)
+plot(twice(close))
+plot(a.get(1))
+`, closes(4, 5, 6))
+	checkPlot(t, m, 0, 8, 10, 12)
+	checkPlot(t, m, 1, 0, 4, 5)
 }
 
 // Each call of a function keeps its own history: two moving averages in one

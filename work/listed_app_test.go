@@ -152,20 +152,20 @@ func TestSearchFindsListed(t *testing.T) {
 		{"szzs", nil, []string{"SSE:000001"}},
 		{"000001", found[:1], []string{"SSE:000001", "SZSE:000001"}},
 		{"600795", found[1:], []string{"SSE:600795"}},
-		{"nz", nil, []string{"CME:NQ", "CME:MNQ", "FX:NZDUSD", "US:QQQ", "US:TQQQ", "US:SQQQ"}}, // as before, and NZD/USD by its code
+		{"nz", nil, []string{"CME:NQ", "CME:MNQ", "FX:NZDUSD", "US:QQQ", "US:TQQQ", "US:SQQQ", "FX:EURNZD"}}, // as before, and the kiwi's pairs by their codes
 		{"eurusd", nil, []string{"FX:EURUSD"}},
 		{"eur/usd", nil, []string{"FX:EURUSD"}},
 		{"欧元/美元", nil, []string{"FX:EURUSD"}},
-		{"欧元", nil, []string{"FX:EURUSD", "FX:EURJPY", "FX:EURGBP", "FX:EURCHF", "FX:EURAUD", "FX:EURRON"}},
+		{"欧元", nil, []string{"FX:EURUSD", "FX:EURJPY", "FX:EURGBP", "FX:EURCHF", "FX:EURAUD", "FX:EURCAD", "FX:EURNZD", "FX:EURNOK", "FX:EURSEK", "FX:EURCNY"}},
 		{"oymy", nil, []string{"FX:EURUSD"}},
-		{"rmb", nil, []string{"FX:USDCNH", "FX:USDCNY"}},
+		{"rmb", nil, []string{"FX:USDCNH", "FX:USDCNY", "FX:EURCNY"}},
 		{"usdron", nil, []string{"FX:USDRON"}},
 		{"usd/ron", nil, []string{"FX:USDRON"}},
 		{"eurron", nil, []string{"FX:EURRON"}},
 		{"spx", nil, []string{"TVC:SPX", "BVB:SPX", "LSE:CSPX"}},               // the index, Bucharest's SPX, and the UCITS fund holding it in its code
 		{"s&p", nil, []string{"TVC:SPX", "XETR:SXR8", "LSE:CSPX", "LSE:VUAA"}}, // the index, then the S&P 500 UCITS ETFs
 		{"sp500", nil, []string{"TVC:SPX"}},
-		{"nasdaq", nil, []string{"TVC:IXIC"}},
+		{"nasdaq", nil, []string{"TVC:IXIC", "TVC:NDX"}},
 		{"dow", nil, []string{"TVC:DJI"}},
 		{"ibovespa", nil, []string{"BMFBOVESPA:IBOV"}},
 		{"dji", nil, []string{"TVC:DJI"}},
@@ -685,6 +685,38 @@ func TestTaiwanOnTheChart(t *testing.T) {
 			if !strings.Contains(texts, w) {
 				t.Errorf("%q: no %q", l, w)
 			}
+		}
+	}
+}
+
+// The 指数 category has the indices of every market and nothing else, the
+// ones of #309 among them, each and the euro's new pairs by Yahoo's name.
+func TestSearchIndices(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	a.openSymSearch("")
+	tt.Frame()
+	click(t, tt, "指数")
+	tt.Frame()
+	shot(t, tt, "search-indices")
+	var ids []string
+	for _, h := range a.visibleSearchHits {
+		if in, _ := market.InstrumentOf(h.Symbol); !in.Index {
+			t.Errorf("%s is no index", h.Symbol)
+		}
+		ids = append(ids, h.Symbol)
+	}
+	for id, ticker := range map[string]string{"TVC:NDX": "^NDX", "TVC:CAC40": "^FCHI", "XETR:DAX": "^GDAXI", "SIX:SMI": "^SSMI", "TVC:IBEX35": "^IBEX", "TVC:SX5E": "^STOXX50E"} {
+		if in, _ := market.InstrumentOf(id); !slices.Contains(ids, id) || in.Ticker != ticker {
+			t.Errorf("%s: %q, in %v", id, in.Ticker, ids)
+		}
+	}
+	a.set.SearchKind = "fx"
+	for _, quote := range []string{"CNY", "NOK", "SEK", "NZD", "CAD"} {
+		id := "FX:EUR" + quote
+		in, _ := market.InstrumentOf(id)
+		if g := a.searchGroups(a.filter("eur" + quote)); len(g) != 1 || g[0].hits[0].Symbol != id || in.Ticker != "EUR"+quote+"=X" {
+			t.Errorf("%s: %q, found %v", id, in.Ticker, g)
 		}
 	}
 }

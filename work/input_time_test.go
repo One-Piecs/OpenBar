@@ -319,3 +319,93 @@ plot(from)
 		t.Errorf("the input added is %v, want its default", got)
 	}
 }
+
+// Its legend row clicked, an indicator shows its input.time's on the chart:
+// each dragged alone moves what the script draws, as it goes, and is the date
+// the settings have, saved; 恢复默认 takes the script's own back.
+func TestInputTimeDrags(t *testing.T) {
+	a, ind := scriptApp(t, strings.Replace(inputTimeScript, "2026-01-01", "2025-01-06", 1))
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	defer tt.Close()
+	a.view = view{spacing: 4, offset: -100}
+	click(t, tt, "Test input.time")
+	if n := len(a.timeAnchors(a.mapper())); n != 2 {
+		t.Fatalf("%d times on the chart", n)
+	}
+	ends := func() (out [2]int) {
+		l := a.seriesFor(ind).vm.Lines()[0]
+		return [2]int{int(l.X1), int(l.X2)}
+	}
+	was, offset := ends(), a.view.offset
+	drag := func(n, bars int) {
+		an := a.timeAnchors(a.mapper())[n]
+		at := func(dx float32) ui.Point { x, y := win(a, an.x+dx, an.y); return testPoint(x, y) }
+		far := float32(bars) * a.view.spacing
+		tt.MoveTo(at(0))
+		tt.PressButton(at(0), 0, 1)
+		tt.MoveTo(at(far / 2))
+		tt.MoveTo(at(far))
+		tt.Frame()
+		if want := a.bars[was[n]+bars].T; a.timeInUse(ind.ID, n) != float64(want) || a.bars[ends()[n]].T != want {
+			t.Errorf("time %d dragged %d bars: it is %v, the line's ends %v, was %v", n, bars, a.timeInUse(ind.ID, n), ends(), was)
+		}
+		tt.ReleaseButton(at(far), 0)
+		tt.Frame()
+	}
+	drag(0, 30)
+	drag(1, -20)
+	want := [2]int{was[0] + 30, was[1] - 20}
+	if ends() != want || a.view.offset != offset {
+		t.Errorf("the line's ends %v, want %v; the chart panned %v", ends(), want, a.view.offset-offset)
+	}
+	tt.KeyPress(0, ui.KeyEscape)
+	tt.Frame()
+	if a.indSel != 0 {
+		t.Error("Escape leaves it selected")
+	}
+
+	id := ind.ID
+	b := testAppFrom(loadSettings(a.file))
+	b.bars = a.bars
+	ind = b.indicatorByID(id)
+	if got := lineStart(t, b, ind); got != "2025-01-02 06:00" {
+		t.Errorf("after a restart the line starts %s", got)
+	}
+	click(t, openInputs(b, ind), "恢复默认")
+	if got := lineStart(t, b, ind); got != "2025-01-01 00:00" {
+		t.Errorf("reset, the line starts %s", got)
+	}
+}
+
+// Where an input.time is, the chart pans as elsewhere while its indicator is
+// not selected: before the click on it, after one on the chart, or hidden.
+func TestInputTimeLeavesTheChart(t *testing.T) {
+	a, ind := scriptApp(t, inputTimeScript)
+	tt := newTester(a, true)
+	defer tt.Close()
+	pans := func(when string) {
+		t.Helper()
+		x, y := win(a, a.mapper().x(a.bars[300].T), (a.boxH-timeH)/3)
+		offset := a.view.offset
+		tt.Drag(testPoint(x, y), testPoint(x+80, y))
+		tt.Frame()
+		if a.view.offset == offset || ind.Times != nil {
+			t.Errorf("%s: panned %v, times %v", when, a.view.offset-offset, ind.Times)
+		}
+	}
+	// The bar is in sight, off the drawn legend.
+	a.view.offset = -250
+	tt.Frame()
+	pans("not selected")
+	click(t, tt, "Test input.time")
+	clickPlot(tt, a, a.mapper().x(a.bars[300].T)+60, a.plotH/2)
+	if a.indSel != 0 {
+		t.Error("a click on the chart leaves it selected")
+	}
+	pans("unselected")
+	click(t, tt, "Test input.time")
+	ind.Hidden = true
+	tt.Frame()
+	pans("hidden")
+}

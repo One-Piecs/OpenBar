@@ -1,6 +1,7 @@
 package pine
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"slices"
@@ -49,7 +50,7 @@ type secCall struct {
 	gaps         func(*Machine) bool
 	ignoreSymbol func(*Machine) bool
 	ignoreTF     func(*Machine) bool
-	text         bool
+	text         []bool // by slot, whether it holds texts, by their numbers in the sub script's run
 }
 
 // secRun is a secCall worked out on the bars of a run.
@@ -203,20 +204,20 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 		if kind != secLowerTF {
 			return cx{}, errAt(ex.at(), "%s 的表达式要是数或 [a, b] 这样的几个数", fn)
 		}
-		call.text = true
+		call.text = []bool{true}
 		slot := cc.slot(seriesBuffer, false)
 		call.slots = []int{slot}
 		sub.run = append(cc.preRun, func(m *Machine) { m.buf[slot][m.i] = m.intern(v.s(m)) })
 	case kFloat:
 		slot := cc.slot(seriesBuffer, false)
-		call.slots = []int{slot}
+		call.slots, call.text = []int{slot}, []bool{false}
 		sub.run = append(cc.preRun, func(m *Machine) { m.buf[slot][m.i] = v.f(m) })
 	case kTuple:
-		slots := make([]int, v.n)
+		slots, text := make([]int, v.n), make([]bool, v.n)
 		for j := range slots {
-			slots[j] = cc.slot(seriesBuffer, false)
+			slots[j], text[j] = cc.slot(seriesBuffer, false), v.textAt(j)
 		}
-		call.slots = slots
+		call.slots, call.text = slots, text
 		sub.run = append(cc.preRun, func(m *Machine) {
 			for j, t := range v.tu(m) {
 				m.buf[slots[j]][m.i] = t
@@ -237,21 +238,18 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 	call.sub = sub
 	if kind == secLowerTF {
 		c.s.arrays = true
-		elem := "float"
-		if call.text {
-			elem = "string"
-		} else if v.lit != "" {
-			elem = v.lit
+		refs := make([]ref, len(call.slots))
+		for j := range refs {
+			elem := cmp.Or(v.lit, "float")
+			if call.text[j] {
+				elem = "string"
+			}
+			refs[j] = ref{arr: true, elem: elem}
 		}
-		r := ref{arr: true, elem: elem}
 		if v.k != kTuple {
 			out := numX(func(m *Machine) float64 { return m.secArrays(call)[0] })
-			out.ref = r
+			out.ref = refs[0]
 			return out, nil
-		}
-		refs := make([]ref, v.n)
-		for j := range refs {
-			refs[j] = r
 		}
 		return cx{k: kTuple, n: v.n, refs: refs, tu: func(m *Machine) []float64 { return m.secArrays(call) }}, nil
 	}
@@ -264,6 +262,9 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 		out := make([]float64, v.n)
 		for j := range out {
 			out[j] = m.secValue(call, j)
+			if call.text[j] {
+				out[j] = m.intern(m.securityRun(call).sub.text(out[j]))
+			}
 		}
 		return out
 	}}, nil
@@ -395,7 +396,7 @@ func (m *Machine) secArrays(call *secCall) []float64 {
 				continue
 			}
 			v := r.sub.buf[slot][k]
-			if call.text {
+			if call.text[j] {
 				v = m.intern(r.sub.text(v))
 			}
 			values = append(values, v)

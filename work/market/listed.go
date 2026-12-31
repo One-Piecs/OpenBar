@@ -78,12 +78,19 @@ var Indices = []Instrument{
 		Loc: newYork, Opens: hm(9, 30), Venue: "标普道琼斯指数"},
 	{ID: "TVC:IXIC", Code: "IXIC", Name: "纳斯达克综合指数", Alias: "Nasdaq Composite", Pinyin: "na si da ke", Ticker: "^IXIC", Tick: 0.01, Index: true,
 		Loc: newYork, Opens: hm(9, 30), Venue: "纳斯达克"},
+	{ID: "TVC:NDX", Code: "NDX", Name: "纳斯达克100", Alias: "Nasdaq-100 NASDAQ100 NAS100 US100", Pinyin: "na si da ke", Ticker: "^NDX", Tick: 0.01, Index: true,
+		Loc: newYork, Opens: hm(9, 30), Venue: "纳斯达克"},
 	{ID: "TVC:DJI", Code: "DJI", Name: "道琼斯工业平均指数", Alias: "Dow Jones Industrial Average", Pinyin: "dao qiong si", Ticker: "^DJI", Tick: 0.01, Index: true,
 		Loc: newYork, Opens: hm(9, 30), Venue: "标普道琼斯指数"},
 	{ID: "TVC:DXY", Code: "DXY", Name: "美元指数", Alias: "US Dollar Index", Pinyin: "mei yuan zhi shu", Ticker: "DX-Y.NYB", Tick: 0.001, Index: true,
 		Loc: newYork, Delay: 30 * time.Minute, Venue: "ICE"},
 	{ID: "TVC:UKX", Code: "UKX", Name: "英国富时100", Alias: "FTSE 100", Pinyin: "fu shi", Ticker: "^FTSE", Tick: 0.01, Index: true,
 		Loc: london, Opens: hm(8, 0), Delay: 15 * time.Minute, Venue: "富时罗素"},
+	euIndex("TVC:SX5E", "SX5E", "^STOXX50E", "欧洲斯托克50", "EURO STOXX 50 STOXX50E EU50", "ou zhou si tuo ke", "Europe/Zurich", "STOXX", "EUR"),
+	euIndex("TVC:CAC40", "CAC40", "^FCHI", "法国 CAC 40", "CAC PX1 FCHI", "fa guo", "Europe/Paris", "泛欧交易所巴黎", "EUR"),
+	euIndex("XETR:DAX", "DAX", "^GDAXI", "德国 DAX", "GDAXI DAX40 DE40", "de guo", "Europe/Berlin", "Xetra", "EUR"),
+	euIndex("SIX:SMI", "SMI", "^SSMI", "瑞士 SMI", "SSMI Swiss Market Index", "rui shi", "Europe/Zurich", "瑞士证券交易所", "CHF"),
+	euIndex("TVC:IBEX35", "IBEX35", "^IBEX", "西班牙 IBEX 35", "IBEX", "xi ban ya", "Europe/Madrid", "马德里证券交易所", "EUR"),
 	{ID: "BMFBOVESPA:IBOV", Code: "IBOV", Name: "巴西 Ibovespa 指数", Alias: "Ibovespa BVSP", Pinyin: "ba xi", Ticker: "^BVSP", Tick: 1, Index: true,
 		Loc: saoPaulo, Opens: hm(10, 0), Delay: 15 * time.Minute, Venue: "B3"},
 	psxIndex("KSE100", "巴基斯坦 KSE-100 指数", "KSE-100"),
@@ -117,6 +124,13 @@ var Indices = []Instrument{
 		Loc: athens, Opens: hm(10, 30), Closes: hm(17, 20), Delay: 15 * time.Minute, Venue: "雅典证券交易所", Currency: "EUR"},
 }
 
+// euIndex is an index of the continent's shares, by the hours its exchange
+// trades: 9:00 to 17:30.
+func euIndex(id, code, ticker, name, alias, pinyin, clock, venue, currency string) Instrument {
+	return Instrument{ID: id, Code: code, Name: name, Alias: alias, Pinyin: pinyin, Ticker: ticker, Tick: 0.01, Index: true,
+		Loc: zone(clock, 1), Opens: hm(9, 0), Closes: hm(17, 30), Delay: euDelay, Venue: venue, Currency: currency}
+}
+
 // gpwIndex is an index of Warsaw's exchange. Yahoo has their hours, but no
 // days but the newest.
 func gpwIndex(code, name string) Instrument {
@@ -142,10 +156,15 @@ var Forex = []Instrument{
 	fx("AUD", "JPY", "澳元/日元", "ao yuan ri yuan"),
 	fx("EUR", "CHF", "欧元/瑞郎", "ou yuan rui lang"),
 	fx("EUR", "AUD", "欧元/澳元", "ou yuan ao yuan"),
+	fx("EUR", "CAD", "欧元/加元", "ou yuan jia yuan"),
+	fx("EUR", "NZD", "欧元/纽元", "ou yuan niu yuan"),
+	fx("EUR", "NOK", "欧元/挪威克朗", "ou yuan nuo wei ke lang"),
+	fx("EUR", "SEK", "欧元/瑞典克朗", "ou yuan rui dian ke lang"),
 	fx("CAD", "JPY", "加元/日元", "jia yuan ri yuan"),
 	fx("CHF", "JPY", "瑞郎/日元", "rui lang ri yuan"),
 	fx("USD", "CNH", "美元/离岸人民币", "mei yuan li an ren min bi"),
 	fx("USD", "CNY", "美元/人民币", "mei yuan ren min bi"),
+	fx("EUR", "CNY", "欧元/人民币", "ou yuan ren min bi"),
 	fx("USD", "HKD", "美元/港元", "mei yuan gang yuan"),
 	fx("USD", "RON", "美元/罗马尼亚列伊", "mei yuan luo ma ni ya lie yi"),
 	fx("EUR", "RON", "欧元/罗马尼亚列伊", "ou yuan luo ma ni ya lie yi"),

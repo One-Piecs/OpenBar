@@ -15,8 +15,8 @@ import (
 
 // The object tree, as TradingView's: what is on the chart, by kind. The
 // indicators with an eye, their settings and a delete each, those on the
-// candles topmost first with the candles among them, all with a step up or
-// down; the drawings,
+// candles topmost first with the candles, with an eye too, among them, all
+// with a step up or down; the drawings,
 // the topmost first, with an eye, a lock, their settings, a step up or down
 // the stack and a delete, a click on one selecting it on the chart; and the
 // market's alerts, with a pause and a delete. Changes to the drawings can be
@@ -110,6 +110,18 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 			changed()
 		})
 	}
+	candles := func() {
+		treeRow(t, k, "tree-candles", lang.T("K线"), candleIcon, lang.T("K线"), "", a.barsHidden, func() {
+			if len(stack) > 1 {
+				steps(candlesID)
+			}
+			label, icon := a.barsEye()
+			legendButton(t, k, "tree-candles-eye", label, icon).OnClick(func() {
+				a.toggleBars()
+				changed()
+			})
+		})
+	}
 	treeSection(t, "指标", len(a.indicators), "还没有指标。顶栏「指标」里添加", func() {
 		order := slices.Clone(stack)
 		slices.Reverse(order)
@@ -120,9 +132,7 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 		}
 		for _, id := range order {
 			if id == candlesID {
-				if len(stack) > 1 {
-					treeRow(t, k, "tree-candles", lang.T("K线"), candleIcon, lang.T("K线"), "", false, func() { steps(id) })
-				}
+				candles()
 				continue
 			}
 			ind := a.indicatorByID(id)
@@ -172,6 +182,9 @@ func (a *application) treeIndicators(t *ui.Theme, k palette, changed func()) {
 			})
 		}
 	})
+	if len(a.indicators) == 0 {
+		candles()
+	}
 }
 
 // drawingSummary is what the tree says of d beside its name: its text, or

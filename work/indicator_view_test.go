@@ -991,7 +991,7 @@ func TestIndicatorShots(t *testing.T) {
 }
 
 // The indicators dialog as TradingView's: a page for each category, a star
-// that keeps a kind in 收藏 without adding it, which the dialog opens on
+// that keeps a kind in 收藏 without adding it, which the dialog first opens on
 // once it has some, and a search over every page.
 func TestIndicatorsDialogPages(t *testing.T) {
 	a := testApp()
@@ -1026,6 +1026,13 @@ func TestIndicatorsDialogPages(t *testing.T) {
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	click(t, tt, "指标")
+	if !shown("EMA") || !shown("MA") || shown("MACD") {
+		t.Fatal("the dialog did not open again on 均线, the page picked")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	a.indPage = "" // as OpenBar starts
 	click(t, tt, "指标")
 	if !shown("EMA") || shown("MA") || shown("MACD") {
 		t.Fatal("the dialog did not open on 收藏")
@@ -1565,5 +1572,39 @@ func TestFloatInputBehavior(t *testing.T) {
 	tt.Frame()
 	if v.Peek() != 0 {
 		t.Fatalf("KeyDown from 0.02 with step 0.1: got %v, want 0", v.Peek())
+	}
+}
+
+// The list stays on the page picked as indicators are added, by a click or
+// through the editor, and opens on it again; it is not back on 收藏 (#313).
+func TestIndicatorListKeepsItsPage(t *testing.T) {
+	a, dir := customApp(t)
+	a.set.FavKinds = []string{"ma"}
+	for _, name := range []string{"甲", "乙", "丙"} {
+		write(t, filepath.Join(dir, name+".pine"), "//@version=6\nindicator(\""+name+"\", overlay = true)\nplot(close)\n")
+	}
+	files, _ := readScripts(dir, nil)
+	a.takeScripts(files, true)
+	tt := newTester(a, true)
+	click(t, tt, "指标")
+	click(t, tt, indPageMine)
+	onMine := func(after string) {
+		t.Helper()
+		if !tt.HasText("脚本名称") {
+			t.Fatalf("after %s the list is on %q", after, a.indPage)
+		}
+	}
+	click(t, tt, "添加 甲")
+	onMine("adding 甲")
+	click(t, tt, "添加 乙")
+	onMine("adding 乙")
+	click(t, tt, "编辑 丙")
+	click(t, tt, "保存并加到图上")
+	onMine("adding 丙 from the editor")
+	click(t, tt, "关闭指标列表")
+	click(t, tt, "指标")
+	onMine("opening the list again")
+	if len(a.indicators) != 3 {
+		t.Fatalf("%d indicators on the chart, want 3", len(a.indicators))
 	}
 }

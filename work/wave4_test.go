@@ -121,6 +121,60 @@ func TestCallout(t *testing.T) {
 	}
 }
 
+// A price label takes one click, says the price it points at, and says the
+// new one as it is dragged by its bubble.
+func TestDrawingPriceLabel(t *testing.T) {
+	a := savedApp(t)
+	a.set.Magnet = false
+	tt := newTester(a, false)
+	pickTextTool(t, tt, "价格标签")
+	want := a.mapper().snap(300, 260, magnet{})
+	clickPlot(tt, a, 300, 260)
+	tt.Frame()
+	ds := drawings(a)
+	if len(ds) != 1 || ds[0].Kind != "price_label" || !equalPts(ds[0].Pts, []point{want}) || a.tool != "" {
+		t.Fatalf("drew %+v, want a label at %+v", ds, want)
+	}
+	shot(t, tt, "price-label")
+	// What the bubble says: it is opaque, so the bars do not show in it.
+	said := func() (ink []bool) {
+		tt.MoveTo(testPoint(1319, 819)) // the crosshair off it
+		tt.Frame()
+		b := a.textBox[drawings(a)[0].ID]
+		x, y := win(a, 318, b.Y+4)
+		img := tt.Image()
+		for py := int(y); py < int(y)+18; py++ {
+			for px := int(x); px < int(x)+60; px++ {
+				ink = append(ink, near8(img.RGBAAt(px, py), paletteFor(false).text, 60))
+			}
+		}
+		return ink
+	}
+	before := said()
+	if !slices.Contains(before, true) {
+		t.Fatal("no price in the bubble")
+	}
+	dragPlot(tt, a, 345, 225, 0, 60)
+	tt.Frame()
+	shot(t, tt, "price-label-dragged")
+	got := drawings(a)[0].Pts[0]
+	if got.P >= want.P {
+		t.Fatalf("dragged down from %+v to %+v", want, got)
+	}
+	changed := 0
+	for i, on := range said() {
+		if on != before[i] {
+			changed++
+		}
+	}
+	if changed < 30 { // the same digits differ by a few pixels, off the pixel grid
+		t.Fatalf("the bubble still says the old price: %d pixels changed", changed)
+	}
+	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || !equalPts(kept[0].Pts, []point{got}) {
+		t.Fatalf("kept %+v", kept)
+	}
+}
+
 // The brush draws where the pointer goes, a point every 4 DIPs or more,
 // smooth with no magnet; a tap leaves nothing. The stroke drags whole, and
 // a saved stroke of fewer than two points is dropped as it loads.

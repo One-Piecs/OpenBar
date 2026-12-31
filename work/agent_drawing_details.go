@@ -249,19 +249,19 @@ func drawingStyleApplicable(kind, field string) bool {
 	case "color", "locked", "hidden", "behind", "hideOn":
 		return true
 	case "width":
-		return kind != "text" && kind != "callout" && !arrow && !isPosition(kind)
+		return kind != "text" && kind != "callout" && kind != "price_label" && !arrow && !isPosition(kind)
 	case "style":
 		return hasLineStyle(kind)
 	case "text", "italic":
 		return hasText(kind)
 	case "textColor":
-		return hasText(kind) && kind != "text"
+		return hasText(kind) && kind != "text" || kind == "price_label"
 	case "bold":
 		return hasText(kind) && !arrow
 	case "textH", "textV":
 		return hasText(kind) && kind != "text" && kind != "callout" && !arrow
 	case "size":
-		return hasText(kind) || hasLevels(kind) || isRange(kind)
+		return hasText(kind) || kind == "price_label" || hasLevels(kind) || isRange(kind)
 	case "account", "risk", "riskAmt", "points":
 		return isPosition(kind)
 	case "extL", "extR":

@@ -23,14 +23,16 @@ import (
 type scriptEditor struct {
 	key      string // the script edited; "" for a new one
 	st       *editor.State
+	view     ui.Element
 	ver      uint64
 	err      string // why it does not run, with the line
 	script   *pine.Script
-	saved    string    // what the file holds, to tell unsaved changes
-	armed    time.Time // when 取消 or 删除 asked to be clicked again
-	arming   string    // which
-	message  string    // what the last save did
-	fromList bool      // opened from the indicator list, which it goes back to as it closes
+	problems []*pine.Error // err's place, or the script's warnings, to go to
+	saved    string        // what the file holds, to tell unsaved changes
+	armed    time.Time     // when 取消 or 删除 asked to be clicked again
+	arming   string        // which
+	message  string        // what the last save did
+	fromList bool          // opened from the indicator list, which it goes back to as it closes
 }
 
 // openEditor opens the script keyed key, or a new one holding src.
@@ -52,7 +54,8 @@ func (a *application) openEditor(key, src string) {
 	if key == "" {
 		ed.saved = ""
 	}
-	ed.st = &editor.State{Buffer: buf, Label: lang.T("Pine 代码"), TabSize: 4, Indent: editor.IndentSpaces, SoftWrap: true, NoScrollPastEnd: true}
+	ed.st = &editor.State{Buffer: buf, Label: lang.T("Pine 代码"), TabSize: 4, Indent: editor.IndentSpaces, SoftWrap: true, NoScrollPastEnd: true,
+		Bindings: []editor.Binding{{Mods: ui.Cmd, Key: ui.KeyF, Command: editor.FindReplace}}} // Find alone by default
 	ed.st.OnCompletion = func(r editor.CompletionRequest) { ed.st.ShowCompletions(r.Offset-len(r.Prefix), completions(r.Prefix)) }
 	ed.fromList = a.indList
 	a.ed, a.indList = ed, false
@@ -105,19 +108,31 @@ func (ed *scriptEditor) check() {
 	ed.ver = v
 	src := ed.st.Buffer.String()
 	s, err := pine.Compile(src)
-	ed.script, ed.err = s, ""
-	var diags []editor.Diagnostic
+	ed.script, ed.err, ed.problems = s, "", nil
+	severity := editor.SeverityWarning
 	if err != nil {
-		ed.err = errorText(src, err)
+		ed.err, severity = errorText(src, err), editor.SeverityError
 		if e, ok := err.(*pine.Error); ok {
-			diags = append(diags, editor.Diagnostic{Start: e.Start, End: max(e.End, e.Start+1), Severity: editor.SeverityError, Message: e.Msg})
+			ed.problems = []*pine.Error{e}
 		}
 	} else {
-		for _, w := range s.Warnings {
-			diags = append(diags, editor.Diagnostic{Start: w.Start, End: max(w.End, w.Start+1), Severity: editor.SeverityWarning, Message: w.Msg})
-		}
+		ed.problems = s.Warnings
 	}
+	var diags []editor.Diagnostic
+	for _, e := range ed.problems {
+		diags = append(diags, editor.Diagnostic{Start: e.Start, End: max(e.End, e.Start+1), Severity: severity, Message: e.Msg})
+	}
+	ed.st.LineBackgrounds = nil // its line may be another now
 	ed.st.SetDiagnostics(v, diags)
+}
+
+// goTo puts the caret where e is, its line in view and filled with ink until
+// the text changes.
+func (ed *scriptEditor) goTo(e *pine.Error, ink mygostyle.Color) {
+	pos := ed.st.Buffer.Pos(e.Start)
+	ed.st.LineBackgrounds = []editor.LineBackground{{First: pos.Line, Last: pos.Line, Color: ink.Alpha(0.22)}}
+	ed.st.GoTo(pos)
+	ed.view.Focus()
 }
 
 func (a *application) editorDialog(t *ui.Theme, k palette) {
@@ -138,9 +153,18 @@ func (a *application) editorDialog(t *ui.Theme, k palette) {
 
 		panel.Style(mygostyle.Width(func() float32 { return min(980, size.Get().Width-60) })).Style(mygostyle.Height(func() float32 { return min(760, size.Get().Height-40) })).Style(mygostyle.Radius(10), mygostyle.Background(k.bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Shadow(mygostyle.BoxShadow{Y: 12, Blur: 40, Color: mygostyle.RGBA(0, 0, 0, 0.35)})).Label(title)
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
-			dialogHeader(t, k, title, "关闭编辑器", func() { a.closeEditor(false) })
+			dialogHeader(t, k, title, "关闭编辑器", func() { a.closeEditor(false) }, func() {
+				find := func() { ed.st.Run(editor.FindReplace) }
+				ui.Shortcut(ui.Cmd, ui.KeyF, find) // with the keyboard out of the text
+				label := lang.T("查找和替换")
+				b := ui.ButtonBase().Key("ed-find").Label(label).Tooltip(withKey(label, chord(ui.Cmd, ui.KeyF).String())).OnClick(find)
+				b.Style(mygostyle.Width(30), mygostyle.Height(30), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(k.hover)))
+				b.Children(func() {
+					ui.Icon(searchIcon).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.TextColor(t.TextMuted))
+				})
+			})
 			ui.Box().Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Margin(0, 16), mygostyle.Radius(6), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line), mygostyle.Overflow(mygostyle.Clip)).Children(func() {
-				editor.View(ed.st).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
+				ed.view = editor.View(ed.st).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
 			})
 			state := modelValue(a, func() [3]string { return [3]string{ed.key, ed.message, ed.arming} })
 			ui.Dynamic(func() { ed.st.Version(); state.Get(); ed.check(); a.editorStatus(t, k, ed); a.editorButtons(t, k, ed) })
@@ -152,33 +176,49 @@ func (a *application) editorDialog(t *ui.Theme, k palette) {
 
 }
 
+// editorStatus says whether the script runs, over its error or its warnings: a
+// click on one goes to its line.
 func (a *application) editorStatus(t *ui.Theme, k palette, ed *scriptEditor) {
-	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(34), mygostyle.Padding(8, 20, 0, 20), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-		switch {
-		case ed.err != "":
-			ui.Text(ed.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down), mygostyle.Grow(1), mygostyle.MinWidth(0))
-		case ed.script != nil:
-			s := ed.script
-			where := lang.T("画在 K 线上")
-			if !s.Overlay {
-				where = lang.T("画在 K 线下方单独一栏")
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(8, 12, 0, 12)).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(26), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+			switch {
+			case len(ed.problems) > 0 && ed.err != "":
+				ed.problem(k, ed.problems[0], ed.err, k.down)
+			case ed.err != "":
+				ui.Text(ed.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.down), mygostyle.Padding(0, 8), mygostyle.Grow(1), mygostyle.MinWidth(0))
+			case ed.script != nil:
+				s := ed.script
+				where := lang.T("画在 K 线上")
+				if !s.Overlay {
+					where = lang.T("画在 K 线下方单独一栏")
+				}
+				text := lang.F("能运行 · %s", where)
+				if n := len(s.Inputs) + len(s.Times()); n > 0 {
+					text += " · " + lang.F("%d 个参数", n)
+				}
+				ui.Text(text).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(0, 8), mygostyle.Grow(1), mygostyle.MinWidth(0))
 			}
-			text := lang.F("能运行 · %s", where)
-			if n := len(s.Inputs) + len(s.Times()); n > 0 {
-				text += " · " + lang.F("%d 个参数", n)
+			if ed.message != "" {
+				ui.Text(ed.message).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.accent), mygostyle.Padding(0, 8), mygostyle.NoShrink(true))
 			}
-			if len(s.Warnings) > 0 {
-				text += " · " + errorText(s.Source(), s.Warnings[0])
-			}
-			if n := len(s.Warnings) - 1; n > 0 {
-				text += lang.F("（还有 %d 条提示）", n)
-			}
-			ui.Text(text).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Grow(1), mygostyle.MinWidth(0))
-		}
-		if ed.message != "" {
-			ui.Text(ed.message).Style(mygostyle.FontSize(12), mygostyle.TextColor(k.accent), mygostyle.NoShrink(true))
+		})
+		if ed.err == "" && len(ed.problems) > 0 {
+			ui.ScrollView().Key("ed-warnings").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(78)).Children(func() {
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
+					for _, w := range ed.problems {
+						ed.problem(k, w, errorText(ed.script.Source(), w), k.amber)
+					}
+				})
+			})
 		}
 	})
+}
+
+// problem is e as text says it, in ink; a click goes to it.
+func (ed *scriptEditor) problem(k palette, e *pine.Error, text string, ink mygostyle.Color) {
+	ui.ButtonBase().Label(text).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(4, 8), mygostyle.Radius(4), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(k.hover))).Children(func() {
+		ui.Text(text).Style(mygostyle.FontSize(12), mygostyle.TextColor(ink), mygostyle.Width(mygostyle.Fill))
+	}).OnClick(func() { ed.goTo(e, ink) })
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

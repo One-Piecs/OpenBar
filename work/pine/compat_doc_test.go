@@ -21,7 +21,7 @@ const compatDoc = "../../docs/pine-compatibility.md"
 // pineReference are names of TradingView's Pine reference, by namespace: a
 // function's ends with "(".
 var pineReference = []struct{ ns, names string }{
-	{"ta", "accdist alma( atr( barssince( bb( bbw( cci( change( cmo( cog( correlation( cross( crossover( crossunder( cum( dev( dmi( ema( falling( highest( highestbars( hma( iii kc( kcw( linreg( lowest( lowestbars( macd( max( median( mfi( min( mode( mom( nvi obv percentile_linear_interpolation( percentile_nearest_rank( percentrank( pivot_point_levels( pivothigh( pivotlow( pvi pvt range( rising( rma( roc( rsi( sar( sma( stdev( stoch( supertrend( swma( tr tr( tsi( valuewhen( variance( vwap vwap( vwma( wad wma( wpr( wvad"},
+	{"ta", "accdist alma( atr( barssince( bb( bbw( cci( change( cmo( cog( correlation( cross( crossover( crossunder( cum( dev( dmi( ema( falling( highest( highestbars( hma( iii kc( kcw( linreg( lowest( lowestbars( macd( max( median( mfi( min( mode( mom( nvi obv percentile_linear_interpolation( percentile_nearest_rank( percentrank( pivot_point_levels( pivothigh( pivotlow( pvi pvt range( rci( rising( rma( roc( rsi( sar( sma( stdev( stoch( supertrend( swma( tr tr( tsi( valuewhen( variance( vwap vwap( vwma( wad wma( wpr( wvad"},
 	{"math", "abs( acos( asin( atan( avg( ceil( cos( e exp( floor( log( log10( max( min( phi pi pow( random( round( round_to_mintick( rphi sign( sin( sqrt( sum( tan( todegrees( toradians("},
 	{"str", "contains( endswith( format( format_time( length( lower( match( pos( repeat( replace( replace_all( split( startswith( substring( tonumber( tostring( trim( upper("},
 	{"array", "abs( avg( binary_search( clear( concat( copy( covariance( every( fill( first( from( get( includes( indexof( insert( join( last( lastindexof( max( median( min( mode( new_bool( new_box( new_color( new_float( new_int( new_label( new_line( new_string( percentile_linear_interpolation( percentrank( pop( push( range( remove( reverse( set( shift( size( slice( some( sort( sort_indices( standardize( stdev( sum( unshift( variance("},
@@ -151,9 +151,9 @@ records what it says. ` + "`go test ./pine`" + ` fails while this file and the c
   ` + "`TVC:DXY`" + ` and ` + "`US:SPY`" + ` are used as written.
 - A Bar Replay gives ` + "`request.security`" + ` only the bars closed by the replay's bar.
 - ` + "`request.security_lower_tf`" + ` evaluates a scalar number, bool, color or string,
-  or a numeric tuple, on real requested bars. It returns one array per expression
+  or a tuple of them, on real requested bars. It returns one array per expression
   component, ordered by opening time, containing only intrabars wholly within
-  that chart bar. Numeric tuples returned by user functions are supported;
+  that chart bar. Tuples returned by user functions are supported;
   collections and object IDs cannot cross machines. Strings are interned in the
   parent machine. Dynamic timeframes are supported; an empty or equal timeframe
   on the chart's own symbol uses the chart's bars.

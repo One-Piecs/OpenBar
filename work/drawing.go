@@ -28,7 +28,7 @@ type drawing struct {
 	Color  hexColor // unset, the accent
 	Width  float64
 	Text   string  // a text's, a callout's, an arrow's label
-	Size   float64 // a text's, 0 for 14; an arrow's height, 0 for 18
+	Size   float64 // a text's or a price label's, 0 for 14; an arrow's height, 0 for 18
 	Locked bool    // kept from being moved
 	Hidden bool    `json:",omitzero"` // hidden from the chart by the object tree's eye
 	Behind bool    `json:",omitzero"` // drawn under the candles, sent there by 视觉顺序 (stack.go)
@@ -133,6 +133,7 @@ var drawTools = []drawTool{
 	{"arrow_up", "向上箭头", 1, svg("<path d='M8 2.5 13 8h-3v5.5H6V8H3z'/>")},
 	{"arrow_down", "向下箭头", 1, svg("<path d='M8 13.5 13 8h-3V2.5H6V8H3z'/>")},
 	{"callout", "标注", 2, svg("<path d='M3.5 2.5h9a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H8l-3 3v-3H3.5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z'/><path d='M5.5 5.5h5'/>")},
+	{"price_label", "价格标签", 1, svg("<path d='M5.5 2.5h8a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H7l-3.2 3.2'/><path d='M4.5 11.5v-8a1 1 0 0 1 1-1'/><circle cx='2.9' cy='13.2' r='1.3'/>")},
 	{"brush", "画笔", 0, svg("<path d='M13.5 2.5 7.8 8.2'/><path d='M7.2 8.8c-1.6-.3-3 .7-3.1 2.2-.1 1.3-.9 2-1.6 2.5 2.4.5 5.5-.3 5.9-2.8z'/>")},
 	{"path", "路径", manyPoints, svg("<path d='M2.5 13 6 7.5l3.5 3L13.5 3'/><path d='M10.2 3.4l3.3-.4-.4 3.3'/>")},
 }
@@ -411,7 +412,7 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		return math.Abs(float64(y-y0)) <= float64(tol) || math.Abs(float64(x-x0)) <= float64(tol)
 	case "avwap":
 		return a.hitAVWAP(m, d, x, y)
-	case "text", "arrow_up", "arrow_down":
+	case "text", "arrow_up", "arrow_down", "price_label":
 		r, ok := a.textBox[d.ID]
 		return ok && x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H
 	case "brush", "path":
@@ -907,6 +908,13 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 	case "arrow_up", "arrow_down":
 		box := drawArrow(p, d, x0, y0, col)
 		a.textBox[d.ID] = ui.Rect{X: box.X - plot.X, Y: box.Y - plot.Y, W: box.W, H: box.H}
+		return
+	case "price_label": // a callout up and right of its point, saying its price
+		shown, size := *d, float32(textSize(d))
+		shown.Text = formatPrice(d.Pts[0].P, a.drawingDecimals(d, d.Pts[0].P))
+		box := drawCallout(p, &shown, x0, y0, x0+3.5*size, y0-2.5*size, col, a.set.Chart.Background.or(k.bg), k.text)
+		l := min(box.X, x0)
+		a.textBox[d.ID] = ui.Rect{X: l - plot.X, Y: box.Y - plot.Y, W: box.X + box.W - l, H: y0 - box.Y} // down to its point
 		return
 	case "brush":
 		l := liner{p: p, w: w, c: col}

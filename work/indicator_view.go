@@ -118,6 +118,9 @@ func (a *application) deleteIndicator(ids ...int64) {
 		if a.stratID == id {
 			a.stratID = 0
 		}
+		if a.indSel == id {
+			a.indSel = 0
+		}
 	}
 	a.save()
 }
@@ -175,9 +178,9 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 		cl.legendRows = cl.legendRows[:0]
 		row := func(e ui.Element) { cl.legendRows = append(cl.legendRows, e) }
 		legend.Children(func() {
-			if len(title) > 0 && !a.phone { // a phone's header names the market
+			if len(title)+len(values) > 0 && !a.phone { // a phone's header names the market
 				row(ui.Row().Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Gap(6), mygostyle.Margin(mygostyle.Pad(0, 0, 2, 4).Logical()), mygostyle.Align(mygostyle.Center)).PassThrough(true).Children(func() {
-					if a.set.Chart.Logo {
+					if a.set.Chart.Logo && len(title) > 0 {
 						a.symIcon(a.symbol, 20).PassThrough(true)
 					}
 					ui.Spans(func() (title []ui.Span) {
@@ -185,6 +188,8 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 						a.on(cl, func() { title, _ = a.legendSpans(k, cl.hoveredBar.Peek()) })
 						return
 					}).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true)).PassThrough(true)
+					label, icon := a.barsEye()
+					a.legendRowButton(t, k, "bars-eye", label, icon).OnClick(func() { a.on(cl, a.toggleBars) })
 				}))
 			}
 			if len(values) > 0 {
@@ -230,6 +235,20 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 	if len(panes) > 1 {
 		a.paneDrops(k, panes, dragging)
 	}
+}
+
+// barsEye is what the button hiding the chart's bars, or showing them again,
+// says and shows: in the legend and in the object tree.
+func (a *application) barsEye() (string, *ui.SVG) {
+	if a.barsHidden {
+		return "显示K线", eyeOffIcon
+	}
+	return "隐藏K线", eyeIcon
+}
+
+func (a *application) toggleBars() {
+	a.barsHidden = !a.barsHidden
+	a.save()
 }
 
 // paneDrag is an indicator's pane dragged by its legend row, to go above
@@ -349,6 +368,31 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		}))
 	}
 	hovered := a.legendHeld(k, row, fmt.Sprintf("ind-%d", id), ind.Hidden)
+	if len(kind.times) > 0 {
+		sel := func() {
+			a.on(owner, func() {
+				a.indSel, a.sel = id, 0
+				a.repaintData()
+				a.publishUI()
+			})
+		}
+		if a.mobile { // the tap that brings its buttons out
+			ui.WatchFunc(hovered.Get, func(open, _ bool) {
+				if open {
+					sel()
+				}
+			}, nil)
+		} else {
+			row.OnClick(sel)
+		}
+		tip := lang.T("点击后可在图上拖动时间")
+		if drag {
+			tip += " · " + lang.T("拖动可上下调整副图顺序")
+		} else {
+			row.Style(mygostyle.Cursor(mygostyle.CursorPointer))
+		}
+		row.Tooltip(tip)
+	}
 	button := func(key, label string, icon *ui.SVG) ui.Element {
 		return a.legendRowButton(t, k, key, label, icon)
 	}
@@ -759,7 +803,7 @@ func (m *menuKeys) step(by int) {
 // window's keys as they were, so that ↓ in a menu would step the watchlist.
 // The panel takes the focus, back where it was as it closes, ↑ and ↓ go through
 // m's rows, and the watchlist's keys wait (navShortcuts).
-func (a *application) popover(anchor ui.Element, open *ui.Signal[bool], fn func(panel ui.Element, m *menuKeys)) {
+func (a *application) popover(anchor ui.Element, open *ui.Signal[bool], fn func(panel ui.Element, m *menuKeys), place ...ui.Placement) {
 	w := a.readerWindow()
 	ui.Popover(anchor, open, func(panel ui.Element) {
 		m := &menuKeys{}
@@ -783,7 +827,7 @@ func (a *application) popover(anchor ui.Element, open *ui.Signal[bool], fn func(
 			return true
 		})
 		fn(panel, m)
-	})
+	}, place...)
 }
 
 func dialogBase(open *bool, fn func(backdrop, panel ui.Element), dismiss ...func()) {
@@ -821,9 +865,9 @@ func clampTo(v, lo, hi float32) float32 {
 }
 
 // dialogHeader is a dialog's title and its close button, named closeLabel,
-// both in Chinese and said in the language shown. Dragging it moves the
-// dialogBase it is in.
-func dialogHeader(t *ui.Theme, k palette, title, closeLabel string, close func()) {
+// both in Chinese and said in the language shown, with the dialog's own tools
+// before the button. Dragging it moves the dialogBase it is in.
+func dialogHeader(t *ui.Theme, k palette, title, closeLabel string, close func(), tools ...func()) {
 	h := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(56), mygostyle.NoShrink(true), mygostyle.Padding(mygostyle.Pad(0, 14, 0, 24).Logical()), mygostyle.Align(mygostyle.Center))
 	if p := movingPanel; p != nil {
 		h.Style(mygostyle.Cursor(mygostyle.CursorMove))
@@ -836,6 +880,9 @@ func dialogHeader(t *ui.Theme, k palette, title, closeLabel string, close func()
 	}
 	h.Children(func() {
 		ui.Text(lang.T(title)).Style(mygostyle.FontSize(18), mygostyle.FontWeight(600), mygostyle.Grow(1))
+		for _, tool := range tools {
+			tool()
+		}
 		x := ui.ButtonBase().Key(closeLabel).Style(mygostyle.Width(30), mygostyle.Height(30), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(6), mygostyle.Cursor(mygostyle.CursorPointer)).Label(lang.T(closeLabel))
 		x.Style(mygostyle.Hover(mygostyle.Background(k.hover)))
 		x.Children(func() {
@@ -895,7 +942,7 @@ var indPageIcons = map[string]*ui.SVG{
 	"订单流":             svg("<path d='M2.5 4h7M2.5 7h10M2.5 10h5.5M2.5 13h11'/>"),
 }
 
-// indPageOf is the page the dialog opens on: the starred kinds when there
+// indPageOf is the page the dialog first opens on: the starred kinds when there
 // are some, else every kind.
 func (a *application) indPageOf() string {
 	if len(a.set.FavKinds) > 0 {
@@ -967,7 +1014,7 @@ const (
 func (a *application) indicatorsDialog(t *ui.Theme, k palette) {
 	c := ui.Current()
 	if !a.indList {
-		a.indSeen, a.indIdx, a.indReveal, a.indPage = "", 0, false, ""
+		a.indSeen, a.indIdx, a.indReveal = "", 0, false // indPage stays, for the next time
 		if a.indScroll != nil {
 			a.indScroll.ScrollTo(0, 0)
 		}

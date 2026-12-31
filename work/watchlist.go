@@ -29,7 +29,8 @@ var sections = []watchSection{{"crypto", "加密货币"}, {"perp", "永续合约
 
 // indexSections are the sections of the indices named on TradingView's TVC:
 // their markets'.
-var indexSections = map[string]string{"TVC:NI225": "jp", "TVC:SPX": "us", "TVC:IXIC": "us", "TVC:DJI": "us", "TVC:DXY": "fx", "TVC:UKX": "uk"}
+var indexSections = map[string]string{"TVC:NI225": "jp", "TVC:SPX": "us", "TVC:IXIC": "us", "TVC:DJI": "us", "TVC:DXY": "fx", "TVC:UKX": "uk",
+	"TVC:NDX": "us", "TVC:SX5E": "eu", "TVC:CAC40": "eu", "TVC:IBEX35": "eu"}
 
 // venueSections are the data sources that are no asset class of their own: a
 // market of theirs goes into a section of the source, which shows while one of
@@ -376,35 +377,37 @@ func (a *application) sortWatch(syms []string) {
 	})
 }
 
-// moveWatch moves the market of row from to before row to (len(rows) for
-// the end), keeping it in its section: dropped above it, it goes to the top,
-// below it to the bottom. The other sections' markets stay as they are. In
-// a list of the user's own it goes into the section it drops in.
-func (a *application) moveWatch(rows []watchRow, from, to int) {
-	if d := a.deck(); d != nil {
-		to = min(to, len(rows))
-		a.moveTo(rows[from].sym, rows[max(to-1, 0)].sec.key, rows[:to])
+// moveWatch moves syms, in this order, to before row to (len(rows) for the
+// end), keeping each in its section: dropped above it, it goes to the top,
+// below it to the bottom. The other markets stay as they are. In a list of
+// the user's own they go into the section they drop in.
+func (a *application) moveWatch(rows []watchRow, syms []string, to int) {
+	above := rows[:min(to, len(rows))]
+	if a.deck() != nil {
+		a.moveTo(syms, rows[max(to-1, 0)].sec.key, above)
 		return
 	}
-	sym, key := rows[from].sym, rows[from].sec.key
-	at := 0 // the section's other markets above where it drops
-	for _, r := range rows[:min(to, len(rows))] {
-		if r.sec.key == key && r.sym != "" && r.sym != sym {
-			at++
+	at := map[string]int{} // each section's other markets above where they drop
+	for _, r := range above {
+		if r.sym != "" && !slices.Contains(syms, r.sym) {
+			at[r.sec.key]++
 		}
 	}
-	var mine []string
+	mine := map[string][]string{}
 	for _, w := range a.set.Watch {
-		if sectionOf(w) == key && w != sym {
-			mine = append(mine, w)
+		if !slices.Contains(syms, w) {
+			mine[sectionOf(w)] = append(mine[sectionOf(w)], w)
 		}
 	}
-	mine = slices.Insert(mine, at, sym)
-	watch, j := slices.Clone(a.set.Watch), 0
+	for _, s := range syms {
+		key := sectionOf(s)
+		mine[key] = slices.Insert(mine[key], at[key], s)
+		at[key]++
+	}
+	watch := slices.Clone(a.set.Watch)
 	for i, w := range watch {
-		if sectionOf(w) == key {
-			watch[i], j = mine[j], j+1
-		}
+		key := sectionOf(w)
+		watch[i], mine[key] = mine[key][0], mine[key][1:]
 	}
 	a.set.Watch = watch
 	a.save()
@@ -434,34 +437,75 @@ func (a *application) moveItems(m *ui.Menu, sym string) {
 		to    int
 		can   bool
 	}{{"置顶", top, in(at - 1)}, {"上移", at - 1, in(at - 1)}, {"下移", at + 2, in(at + 1)}} {
-		m.Item(lang.T(o.label)).Disabled(!o.can).OnClick(func() { a.moveWatch(rows, at, o.to) })
+		m.Item(lang.T(o.label)).Disabled(!o.can).OnClick(func() { a.moveWatch(rows, []string{sym}, o.to) })
 	}
 }
 
-// moveTo moves sym, in the user's own list, into its section group, after
+// moveTo moves syms, in the user's own list, into its section group, after
 // the section's markets among above (all of them for nil).
-func (a *application) moveTo(sym, group string, above []watchRow) {
+func (a *application) moveTo(syms []string, group string, above []watchRow) {
 	d := a.deck()
 	groups := cloneGroups(d.Groups)
 	g := slices.IndexFunc(groups, func(g watchGroup) bool { return g.Name == group })
 	if g < 0 {
 		return
 	}
+	moved := func(s string) bool { return slices.Contains(syms, s) }
+	for i := range groups {
+		groups[i].Symbols = slices.DeleteFunc(groups[i].Symbols, moved)
+	}
 	at := 0
 	for _, r := range above {
-		if r.sec.key == group && r.sym != "" && r.sym != sym {
+		if r.sec.key == group && r.sym != "" && !moved(r.sym) {
 			at++
 		}
 	}
 	if above == nil {
 		at = len(groups[g].Symbols)
 	}
-	for i := range groups {
-		groups[i].Symbols = slices.DeleteFunc(groups[i].Symbols, func(s string) bool { return s == sym })
-	}
-	groups[g].Symbols = slices.Insert(groups[g].Symbols, min(at, len(groups[g].Symbols)), sym)
+	groups[g].Symbols = slices.Insert(groups[g].Symbols, min(at, len(groups[g].Symbols)), syms...)
 	d.Groups = groups
 	a.save()
+}
+
+// setListed puts syms on the list name, "" for the one by market, those not
+// on it yet at the end of its first section, or takes them off it.
+func (a *application) setListed(name string, syms []string, on bool) {
+	drop := func(s string) bool { return slices.Contains(syms, s) }
+	add := func(list, had []string) []string {
+		for _, s := range syms {
+			if !slices.Contains(had, s) {
+				list = append(list, s)
+			}
+		}
+		return list
+	}
+	i := slices.IndexFunc(a.set.WatchDecks, func(d watchDeck) bool { return d.Name == name })
+	switch {
+	case i < 0 && on:
+		a.set.Watch = add(slices.Clone(a.set.Watch), a.set.Watch)
+	case i < 0:
+		a.set.Watch = slices.DeleteFunc(slices.Clone(a.set.Watch), drop)
+	default:
+		d := &a.set.WatchDecks[i]
+		groups := cloneGroups(d.Groups)
+		if on {
+			if len(groups) == 0 {
+				groups = []watchGroup{{Name: lang.T("自选")}}
+			}
+			groups[0].Symbols = add(groups[0].Symbols, deckSymbols(d, nil))
+		} else {
+			for g := range groups {
+				groups[g].Symbols = slices.DeleteFunc(groups[g].Symbols, drop)
+			}
+		}
+		d.Groups = groups
+	}
+	if !on && name == a.set.ActiveDeck && len(a.picked) > 0 {
+		a.picked = slices.DeleteFunc(a.picked, drop)
+	}
+	a.save()
+	a.watchQuotes()
 }
 
 // moveSection puts the section key where the section to is: after it,
@@ -504,6 +548,7 @@ func (a *application) fold(key string) {
 
 // showDeck shows the user's list name, "" for the one by market.
 func (a *application) showDeck(name string) {
+	a.picked = nil
 	a.set.ActiveDeck = name
 	a.save()
 	a.watchQuotes()
@@ -667,15 +712,96 @@ func (a *application) commitName() {
 	a.save()
 }
 
-// stepWatch shows on the chart the market by rows down the watchlist as it
-// shows, around from the bottom to the top: -1 for the one above.
-func (a *application) stepWatch(by int) {
-	var syms []string
+// shownSyms are the watchlist's markets as its rows show them.
+func (a *application) shownSyms() (syms []string) {
 	for _, r := range a.watchRows() {
 		if r.sym != "" {
 			syms = append(syms, r.sym)
 		}
 	}
+	return syms
+}
+
+// shownPicks are the markets selected, in the order of their rows.
+func (a *application) shownPicks() []string {
+	return slices.DeleteFunc(a.shownSyms(), func(s string) bool { return !slices.Contains(a.picked, s) })
+}
+
+// picks are the markets a command on sym's row is for: those selected when it
+// is one of several, else sym.
+func (a *application) picks(sym string) []string {
+	syms := a.shownPicks()
+	if len(syms) > 1 && slices.Contains(syms, sym) {
+		return syms
+	}
+	return []string{sym}
+}
+
+// pick selects by a click on sym's row with mods held: with Shift the rows
+// from the last one clicked to it, with ⌘/Ctrl it besides those selected, or
+// no longer. Without either it clears the selection and reports false, for
+// the click to show sym.
+func (a *application) pick(sym string, mods ui.Modifiers) bool {
+	if len(a.picked) == 0 {
+		a.pickFrom = a.symbol
+	}
+	switch {
+	case mods&ui.Shift != 0:
+		a.pickThrough(sym)
+	case mods&ui.Cmd != 0:
+		if len(a.picked) == 0 && slices.Contains(a.shownSyms(), a.symbol) {
+			a.picked = []string{a.symbol}
+		}
+		if i := slices.Index(a.picked, sym); i >= 0 {
+			a.picked = slices.Delete(a.picked, i, i+1)
+		} else {
+			a.picked = append(a.picked, sym)
+		}
+		a.pickFrom, a.pickEnd = sym, sym
+	default:
+		if len(a.picked) > 0 {
+			a.picked = nil
+			a.refreshWatch()
+		}
+		return false
+	}
+	a.refreshWatch()
+	return true
+}
+
+// pickThrough selects the rows from pickFrom to end, end alone when pickFrom
+// does not show.
+func (a *application) pickThrough(end string) {
+	syms := a.shownSyms()
+	to := slices.Index(syms, end)
+	from := slices.Index(syms, a.pickFrom)
+	if from < 0 {
+		from, a.pickFrom = to, end
+	}
+	a.picked, a.pickEnd = slices.Clone(syms[min(from, to):max(from, to)+1]), end
+}
+
+// extendPick moves the end of the range selected by rows down the watchlist,
+// from the chart's market when none is.
+func (a *application) extendPick(by int) {
+	syms := a.shownSyms()
+	if len(a.picked) == 0 {
+		a.pickFrom, a.pickEnd = a.symbol, a.symbol
+	}
+	i := slices.Index(syms, a.pickEnd)
+	if i < 0 {
+		return
+	}
+	a.reveal = syms[min(max(i+by, 0), len(syms)-1)]
+	a.pickThrough(a.reveal)
+	a.refreshWatch()
+}
+
+// stepWatch shows on the chart the market by rows down the watchlist as it
+// shows, around from the bottom to the top: -1 for the one above.
+func (a *application) stepWatch(by int) {
+	a.picked = nil
+	syms := a.shownSyms()
 	if len(syms) == 0 {
 		return
 	}
@@ -731,12 +857,25 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 		e.TabStop(false)
 		for _, k := range keyUnwatch.keys {
 			e.OnShortcut(k.Mods, k.Key, func() {
-				if a.watched(a.symbol) {
+				if syms := a.shownPicks(); len(syms) > 0 {
+					a.setListed(a.set.ActiveDeck, syms, false)
+				} else if a.watched(a.symbol) {
 					a.unwatch(a.symbol)
 				}
 			})
 		}
 	}
+	ui.Show(func() bool { a.watchRevision.Get(); return len(a.picked) > 0 }, func() {
+		// The system's menus close at every click; one the window draws stays
+		// for the check boxes of listsMenu.
+		c := ui.Current()
+		c.SetMenuPresentation(ui.PopoverMenus)
+		ui.OnCleanup(func() { c.SetMenuPresentation(ui.SystemMenus) })
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			a.picked = nil
+			a.refreshWatch()
+		})
+	})
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		if cols > 1 {
 			grid := ui.ScrollView().Key("watch-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0))
@@ -776,7 +915,7 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 				list.Reorder(func(from []int, to int) {
 					current := rows.Peek()
 					if len(from) == 1 && from[0] >= 0 && from[0] < len(current) && current[from[0]].sym != "" {
-						a.moveWatch(current, from[0], to)
+						a.moveWatch(current, a.picks(current[from[0]].sym), to)
 					}
 				})
 			}
@@ -1044,11 +1183,18 @@ func (a *application) flagFilterButton(t *ui.Theme, k palette) {
 }
 
 // rowMenu is a watchlist row's right-click menu: its flag, the section it
-// is in, in a list of the user's own, and taking it off.
+// is in, in a list of the user's own, and taking it off. On one of several
+// rows selected it is for all of them, and puts them on other lists.
 func (a *application) rowMenu(m *ui.Menu, sym string) {
 	if a.mobile && a.watchMovable() {
 		a.moveItems(m, sym)
 		m.Separator()
+	}
+	syms := a.picks(sym)
+	flag := func(key string) {
+		for _, s := range syms {
+			a.setFlag(s, key)
+		}
 	}
 	now := a.set.Flags[sym]
 	for _, f := range flagColors {
@@ -1057,26 +1203,30 @@ func (a *application) rowMenu(m *ui.Menu, sym string) {
 			key = ""
 		}
 		m.Item(lang.T(f.label)).Checked(now == f.key).OnClick(func() {
-			a.setFlag(sym, key)
+			flag(key)
 		})
 	}
-	m.Item(lang.T("清除旗标")).Disabled(now == "").OnClick(func() {
-		a.setFlag(sym, "")
+	m.Item(lang.T("清除旗标")).Disabled(!slices.ContainsFunc(syms, func(s string) bool { return a.set.Flags[s] != "" })).OnClick(func() {
+		flag("")
 	})
+	if len(syms) > 1 {
+		m.Separator()
+		m.Submenu(lang.T("将选中项添加到"), func(m *ui.Menu) { a.listsMenu(m, syms) })
+	}
 	if d := a.deck(); d != nil && len(d.Groups) > 1 {
 		m.Separator()
 		m.Submenu(lang.T("移到分区"), func(m *ui.Menu) {
 			for _, g := range d.Groups {
-				name, in := g.Name, slices.Contains(g.Symbols, sym)
+				name, in := g.Name, holds(g.Symbols, syms)
 				m.Item(lang.T(name)).Checked(in).Disabled(in).OnClick(func() {
-					a.moveTo(sym, name, nil)
+					a.moveTo(syms, name, nil)
 				})
 			}
 		})
 	}
 	m.Separator()
 	m.Item(lang.T("移出自选")).OnClick(func() {
-		a.unwatch(sym)
+		a.setListed(a.set.ActiveDeck, syms, false)
 	})
 }
 
@@ -1145,6 +1295,29 @@ func (a *application) watchDetailTabs(t *ui.Theme, k palette, tabs []detailTabSp
 			}).OnClick(func() { a.askNews(a.symbol, true); a.publishUI() })
 		}
 	})
+}
+
+// holds is whether every one of syms is in list.
+func holds(list, syms []string) bool {
+	return !slices.ContainsFunc(syms, func(s string) bool { return !slices.Contains(list, s) })
+}
+
+// listsMenu has a check box for each watchlist, on when it holds all of
+// syms. The box takes the click, not the menu's item, which would close the
+// menu: several lists are checked in one go.
+func (a *application) listsMenu(m *ui.Menu, syms []string) {
+	m.ItemStyle(mygostyle.Padding(0))
+	list := func(name, label string, had []string) {
+		on := ui.NewSignal(holds(had, syms))
+		m.Item(label).Content(func(ui.MenuItemContent) {
+			ui.Checkbox(on, label).OnChange(func() { a.setListed(name, syms, on.Peek()) }).
+				Key("list-"+name).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 10))
+		}).OnClick(func() { a.setListed(name, syms, !on.Peek()) })
+	}
+	list("", lang.T("默认自选"), a.set.Watch)
+	for _, d := range a.set.WatchDecks {
+		list(d.Name, d.Name, deckSymbols(&d, nil))
+	}
 }
 
 // watchDetail, under the watchlist, is the chart's market, as TradingView's:
@@ -1220,13 +1393,21 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 					stats                           [4][2]string
 					ext                             market.ExtQuote
 					extended                        bool
+					flash                           priceFlash
 				}
+				var flash priceFlash
 				read := func() detail {
 					var d detail
 					d.desc = a.describe(a.symbol)
 					d.status, d.ink = a.marketState(t, k)
 					d.source, d.sourceTip = a.marketSourceLabel(false), a.marketSourceTooltip()
 					d.last, d.from, d.ok, d.moved = a.watchDetailPrice()
+					text := ""
+					if d.ok {
+						text = a.commaPrice(m.symbol, d.last)
+					}
+					flash.note(d.last, text, c.Now())
+					d.flash = flash
 					copy(d.stats[:], a.detailStats(d.from, d.moved))
 					d.ext, d.extended = a.extQuote(a.symbol)
 					return d
@@ -1240,11 +1421,16 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 					}
 					return [2]uint64{uint64(a.watchRevision.Get()), revision}
 				}, func(_, _ [2]uint64) { data.Set(read()) })
+				tick := flashTicks(func() flashRun { return data.Get().flash.run() })
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 					ui.Text(func() string { return data.Get().desc }).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 14))
 					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 14, 0, 14), mygostyle.Gap(6), mygostyle.Align(mygostyle.End), mygostyle.Wrap(true)).Children(func() {
 						ui.Show(func() bool { return data.Get().ok }, func() {
-							ui.Text(func() string { return a.commaPrice(m.symbol, data.Get().last) }).Style(mygostyle.FontSize(26), mygostyle.FontWeight(700), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(k.text), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
+							ui.Spans(func() []ui.Span {
+								tick.Get()
+								d := data.Get()
+								return d.flash.spans(a.commaPrice(m.symbol, d.last), k.text, k.up, k.down, c.Now())
+							}).PassThrough(true).Style(mygostyle.FontSize(26), mygostyle.FontWeight(700), mygostyle.FontFeatures("tnum"), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 							if quote != "" {
 								ui.Text(quote).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.Margin(0, 0, 5, 0))
 							}

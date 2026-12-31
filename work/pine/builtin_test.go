@@ -159,3 +159,77 @@ plot(tm)
 	checkPlot(t, m, 0, na, na, na, 1)
 	checkPlot(t, m, 1, na, na, na, 2*3_600_000)
 }
+
+// The ta functions whose definition is easily taken for another, against what
+// TradingView's gives by hand.
+func TestTaDefinitions(t *testing.T) {
+	for _, c := range []struct {
+		name, expr string
+		bars       []market.Bar
+		want       []float64
+	}{
+		{"the length values before the newest", "ta.percentrank(close, 3)", closes(1, 3, 2, 2, 5, 0), []float64{na, na, na, 200.0 / 3, 100, 0}},
+		{"length 3 is smoothed over 1", "ta.hma(close, 3)", closes(1, 2, 6), []float64{na, na, 2*6 - (1+2*2+3*6)/6.0}},
+		{"in percent", "ta.bbw(close, 2, 2)", closes(9, 11), []float64{na, 40}},
+		{"the first bar has no true range", "upper", closes(10, 12, 11), []float64{na, na, 11 + 2.5}},
+		{"nor in the width", "ta.kcw(close, 2, 1)", closes(10, 12, 11), []float64{na, na, 5.0 / 11}},
+		{"nothing flows out", "ta.mfi(close, 2)", closes(1, 2, 3, 3), []float64{na, 100 - 100/(1+50.0/10), 100, 100}},
+		{"a touch is no cross", "ta.cross(close, 2) ? 1 : 0", closes(1, 3, 2, 3, 2, 2, 1), []float64{0, 1, 0, 0, 0, 0, 1}},
+		{"each bar above the one before", "ta.rising(close, 3) ? 1 : 0", closes(1, 4, 3, 5, 6, 7), []float64{0, 0, 0, 0, 0, 1}},
+		{"each bar below the one before", "ta.falling(close, 2) ? 1 : 0", closes(5, 2, 3, 1, 0), []float64{0, 0, 0, 0, 1}},
+		{"na is no step", "ta.rising(close[2], 2) ? 1 : 0", closes(1, 2, 3, 4, 5), []float64{0, 0, 0, 0, 1}},
+	} {
+		t.Run(c.expr, func(t *testing.T) {
+			_, m := run(t, "//@version=6\nindicator(\"x\")\n[basis, upper, lower] = ta.kc(close, 2, 1)\nplot("+c.expr+")\n", c.bars)
+			for i, w := range c.want {
+				if !near(m.Plots[0][i], w) {
+					t.Fatalf("%s: %v, want %v", c.name, m.Plots[0], c.want)
+				}
+			}
+		})
+	}
+	quiet := closes(1, 2, 3, 3)
+	for i := range quiet {
+		quiet[i].V = 0
+	}
+	_, m := run(t, "//@version=6\nindicator(\"x\")\nplot(ta.mfi(close, 2))\n", quiet)
+	checkPlot(t, m, 0, na, na, na, na)
+	checkIncremental(t, "cross", "//@version=6\nindicator(\"x\")\nplot(ta.cross(close, ta.sma(close, 5)) ? 1 : 0)\nplot(ta.percentrank(close, 20))\nplot(ta.rising(close, 2) ? 1 : 0)\n")
+}
+
+// ta.cog, mode, percentile_linear_interpolation and rci, and the ta variables
+// made of a bar's prices and volume, against what they are by hand.
+func TestTaOfTheReference(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+some = close == 8 ? na : close
+plot(ta.cog(close, 3))
+plot(ta.mode(close, 4))
+plot(ta.percentile_linear_interpolation(close, 4, 50))
+plot(ta.rci(close, 3))
+plot(ta.cog(some, 2))
+plot(ta.mode(some, 3))
+`, closes(5, 3, 8, 3, 5, 5, 4))
+	cog := func(old, mid, now float64) float64 { return -(3*old + 2*mid + now) / (old + mid + now) }
+	checkPlot(t, m, 0, na, na, cog(5, 3, 8), cog(3, 8, 3), cog(8, 3, 5), cog(3, 5, 5), cog(5, 5, 4))
+	checkPlot(t, m, 1, na, na, na, 3, 3, 5, 5)
+	checkPlot(t, m, 2, na, na, na, 4, 4, 5, 4.5)
+	alike := 100 * math.Sqrt(3) / 2 // two of the three alike
+	checkPlot(t, m, 3, na, na, na, 0, -50, alike, -alike)
+	two := func(old, now float64) float64 { return -(2*old + now) / (old + now) }
+	checkPlot(t, m, 4, na, two(5, 3), two(5, 3), two(3, 3), two(3, 5), two(5, 5), two(5, 4))
+	checkPlot(t, m, 5, na, na, na, 3, 3, 5, 5)
+
+	bars := []market.Bar{
+		{T: 0, O: 10, H: 12, L: 8, C: 11, V: 100},
+		{T: 3_600_000, O: 13, H: 14, L: 12, C: 13, V: 50}, // opens above the close before
+		{T: 7_200_000, O: 13, H: 13, L: 9, C: 10, V: 200},
+		{T: 10_800_000, O: 10, H: 10, L: 10, C: 10, V: 0},
+	}
+	_, m = run(t, "//@version=6\nindicator(\"x\")\nplot(ta.iii)\nplot(ta.wvad)\nplot(ta.pvt)\nplot(ta.wad)\n", bars)
+	checkPlot(t, m, 0, 50, 0, -100, na)
+	checkPlot(t, m, 1, 25, 0, -150, na)
+	checkPlot(t, m, 2, 0, 2.0/11*50, 2.0/11*50-3.0/13*200, 2.0/11*50-3.0/13*200)
+	checkPlot(t, m, 3, 0, 13-11, 2+10-13, -1)
+	checkIncremental(t, "reference", "//@version=6\nindicator(\"x\")\nsome = close > open ? close : na\nplot(ta.cog(some, 10))\nplot(ta.mode(math.round(some), 9))\nplot(ta.percentile_linear_interpolation(close, 20, 30))\nplot(ta.rci(close, 9))\nplot(ta.pvt)\nplot(ta.wad)\n")
+}

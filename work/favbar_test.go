@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -54,6 +55,29 @@ func TestStarATool(t *testing.T) {
 	}
 }
 
+// The star showing the bar stays at the column's foot, right above the button
+// folding the column, however low the window and far the tools scroll.
+func TestFavBarButtonAtTheFoot(t *testing.T) {
+	for _, h := range []float32{820, 480} {
+		a := testApp()
+		tt := ui.NewTesterWith(a.render, 1320, h, ui.TesterOptions{Dark: true})
+		tt.Frame()
+		tt.Frame()
+		shot(t, tt, fmt.Sprintf("favbar-foot-%v", h))
+		star, fold := findBounds(t, tt, "常用工具栏"), findBounds(t, tt, "画图工具栏：收起")
+		if gap := fold.Y - (star.Y + star.H); gap < 0 || gap > 8 {
+			t.Fatalf("%v high: the star ends %v above the fold button", h, gap)
+		}
+		if trash := findBounds(t, tt, "删除画线或指标"); h == 820 && trash.Y+trash.H > star.Y {
+			t.Fatalf("the star at %v is not under the bin at %v", star, trash)
+		}
+		click(t, tt, "常用工具栏")
+		if a.set.FavBar {
+			t.Fatalf("%v high: a click does not hide the bar", h)
+		}
+	}
+}
+
 // A tool on the bar is taken up as from the column, and draws.
 func TestDrawFromTheBar(t *testing.T) {
 	a, tt := drawApp(t)
@@ -68,6 +92,43 @@ func TestDrawFromTheBar(t *testing.T) {
 	if _, ok := tt.Find("常用工具栏"); !ok {
 		t.Fatal("the bar went")
 	}
+}
+
+// A tool dragged onto another takes its place, floating or in the top bar,
+// and is not taken up; a click still takes it up, and a star added after
+// keeps the order.
+func TestFavToolsReorder(t *testing.T) {
+	a := testApp()
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	a.set.FavTools = []string{"trend", "hline", "rect", "fib"}
+	tt := newTester(a, true)
+	drag := func(from, to string, want ...string) {
+		t.Helper()
+		f, _ := tt.Find(from)
+		g, _ := tt.Find(to)
+		tt.Drag(testPoint(center(f)), testPoint(center(g)))
+		tt.Frame()
+		if a.tool != "" || !slices.Equal(a.set.FavTools, want) || !slices.Equal(loadSettings(a.file).FavTools, want) {
+			t.Fatalf("tool %q, favorites %v, want %v", a.tool, a.set.FavTools, want)
+		}
+	}
+	drag("常用 趋势线", "常用 矩形", "hline", "rect", "trend", "fib")
+	shot(t, tt, "favbar-reordered")
+	moved, _ := tt.Find("常用 趋势线")
+	if before, _ := tt.Find("常用 矩形"); moved.X <= before.X {
+		t.Fatal("the bar shows the old order")
+	}
+	click(t, tt, "常用 趋势线")
+	if a.tool != "trend" {
+		t.Fatalf("a click took up %q", a.tool)
+	}
+	click(t, tt, "常用 趋势线")
+	a.toggleFav("channel")
+	a.set.FavTop = true
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	drag("常用 斐波那契回撤", "常用 水平线", "fib", "hline", "channel", "rect", "trend")
 }
 
 // The bar goes where its grip is dragged, no further than the chart's
@@ -116,8 +177,8 @@ func TestMoveTheBar(t *testing.T) {
 	if a.set.FavX != 1 || a.set.FavY != 1 {
 		t.Fatalf("past the corner: %v, %v", a.set.FavX, a.set.FavY)
 	}
-	bar, _ := tt.Find("常用工具栏")
-	if bar.X+bar.W > chartLeft(a)+a.plotW+1 || bar.Y+bar.H > chartBottom(a)-timeH+1 {
+	bar := a.favRect()
+	if bar.W == 0 || bar.X+bar.W > chartLeft(a)+a.plotW+1 || bar.Y+bar.H > chartBottom(a)-timeH+1 {
 		t.Fatalf("the bar %+v is off the chart", bar)
 	}
 	click(t, tt, "常用工具栏")
