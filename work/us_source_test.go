@@ -19,13 +19,14 @@ func TestUSSourcePicker(t *testing.T) {
 	a.set.StocksETH = true
 	tt := newTester(a, true)
 	defer tt.Close()
-	tt.Resize(1320, 720)
+	tt.Resize(1320, 620)
 	pick := func(label, button string) {
 		click(t, tt, "图表设置")
 		click(t, tt, "数据源")
 		if picker, ok := selectAccess(tt, lang.T("美股数据源")); ok && (picker.Offscreen || picker.Bounds.H < 24) {
 			box := picker.UnclippedBounds
-			tt.Scroll(testPoint(box.X+box.W/2, box.Y-160), 0, -200)
+			tt.Wheel(testPoint(box.X+box.W/2, box.Y-160), 0, 220, false, 0)
+			tt.Frame()
 		}
 		selectComboOption(t, tt, "美股数据源", label)
 		a.save()
