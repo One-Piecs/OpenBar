@@ -24,7 +24,11 @@ const (
 
 // gexNear is how far from the price a strike counts: the table lists those
 // within it, and the key levels are picked from them.
-const gexNear = 0.15
+const (
+	gexNear  = 0.15
+	gexReach = 0.30
+	gexSteps = 240
+)
 
 var gexBucketNames = [gexBuckets]string{"0DTE", "1DTE", "2-7DTE", "8-30", "31-90", "90+"}
 
@@ -45,7 +49,7 @@ func gexBucketOf(left time.Duration) int {
 	return gexLater
 }
 
-// gexStrike is one strike's dealer gamma exposure, in dollars per 1% move:
+// gexStrike is one strike's modeled gamma exposure, in dollars per 1% move:
 // the calls' (positive), the puts' (negative), the net in each expiry group
 // and in all.
 type gexStrike struct {
@@ -71,18 +75,40 @@ type gexLevel struct {
 	gex   float64
 }
 
-// gexReport is everything the panel and the chart show of one Deribit
-// snapshot: the coin's index price, each strike (ascending), the key levels,
-// the dealers' total gamma at the index price, the price where it turns from
-// positive to negative (0 for none within ±30%), and when it was taken.
+// gexExposure is signed (calls minus puts) and gross (calls plus puts)
+// exposure, at the same hypothetical underlying price, in USD per 1% move.
+type gexExposure struct {
+	net, gross float64
+}
+
+type gexPoint struct {
+	price float64
+	gexExposure
+}
+
+type gexCrossing struct {
+	price  float64
+	rising bool // negative to positive as scenario price increases
+}
+
+type gexScenario struct {
+	count        int
+	floored      int // live options with less than an hour to expiry
+	profile      []gexPoint
+	crossings    []gexCrossing
+	ivDown, ivUp float64 // net at reference price with relative IV shocks of ±10%
+}
+
 type gexReport struct {
-	currency string
-	spot     float64
-	strikes  []gexStrike
-	levels   []gexLevel
-	atPrice  float64
-	flip     float64
-	at       time.Time
+	currency  string
+	spot      float64
+	strikes   []gexStrike
+	levels    []gexLevel
+	atPrice   float64
+	flip      float64 // legacy nearest negative-to-positive crossing
+	at        time.Time
+	scenarios [gexBuckets + 1]gexScenario // all, then each maturity bucket
+	settled   int
 }
 
 // bsGamma is Black–Scholes gamma with no interest: φ(d1) / (S σ √T).
@@ -100,10 +126,13 @@ func yearsLeft(expiry, now time.Time) float64 {
 	return max(expiry.Sub(now), time.Hour).Hours() / (365 * 24)
 }
 
-// optionGEX is the dollars dealers trade per 1% move of the price s to stay
-// hedged on o, assuming they are long the calls and short the puts: calls
-// count positive, puts negative.
+// optionGEX is a signed gamma exposure proxy, not observed dealer positioning.
+// OI already includes the contract multiplier; call-positive/put-negative
+// assumes dealers are long all calls and short all puts.
 func optionGEX(o market.Option, s float64, now time.Time) float64 {
+	if !o.Expiry.After(now) {
+		return 0
+	}
 	g := bsGamma(s, o.Strike, o.IV, yearsLeft(o.Expiry, now)) * o.OI * s * s * 0.01
 	if o.Call {
 		return g
@@ -138,9 +167,15 @@ func gexSpot(opts []market.Option) float64 {
 // buildGEX sums opts by strike and expiry group, each at its own
 // underlying's price, and picks the levels.
 func buildGEX(currency string, opts []market.Option, now time.Time) gexReport {
-	r := gexReport{currency: currency, spot: gexSpot(opts), at: now}
+	// A provider snapshot can straddle settlement. Do not use those rows
+	// for the index price, strikes or scenario profile.
+	n := len(opts)
+	opts = slices.DeleteFunc(slices.Clone(opts), func(o market.Option) bool { return !o.Expiry.After(now) })
+	r := gexReport{currency: currency, spot: gexSpot(opts), at: now, settled: n - len(opts)}
+	var groups [gexBuckets][]market.Option
 	byStrike := make(map[float64]int)
 	for _, o := range opts {
+		groups[gexBucketOf(o.Expiry.Sub(now))] = append(groups[gexBucketOf(o.Expiry.Sub(now))], o)
 		i, ok := byStrike[o.Strike]
 		if !ok {
 			i = len(r.strikes)
@@ -160,8 +195,16 @@ func buildGEX(currency string, opts []market.Option, now time.Time) gexReport {
 	slices.SortFunc(r.strikes, func(a, b gexStrike) int { return cmp.Compare(a.strike, b.strike) })
 	r.levels = gexLevels(r.strikes, r.spot)
 	if r.spot > 0 {
-		r.atPrice = totalGEXAt(opts, r.spot, now)
-		r.flip = gexFlip(opts, r.spot, now)
+		r.scenarios[0] = buildGEXScenario(opts, r.spot, now)
+		r.atPrice = r.scenarios[0].profile[gexSteps/2].net
+		for _, c := range r.scenarios[0].crossings {
+			if c.rising && (r.flip == 0 || math.Abs(c.price-r.spot) < math.Abs(r.flip-r.spot)) {
+				r.flip = c.price
+			}
+		}
+		for i, group := range groups {
+			r.scenarios[i+1] = buildGEXScenario(group, r.spot, now)
+		}
 	}
 	return r
 }
@@ -210,23 +253,73 @@ func gexLevels(strikes []gexStrike, spot float64) []gexLevel {
 	return out
 }
 
-// gexFlip is the price within ±30% of spot nearest to it where the total GEX
-// turns from positive above to negative below, linearly between steps of
-// 0.25%; 0 where it does not.
-func gexFlip(opts []market.Option, spot float64, now time.Time) float64 {
-	const steps, reach = 240, 0.30
-	prevP, prevG := 0.0, 0.0
-	best := 0.0
-	for i := 0; i <= steps; i++ {
-		p := spot * (1 - reach + 2*reach*float64(i)/steps)
-		g := totalGEXAt(opts, p, now)
-		if i > 0 && prevG < 0 && g >= 0 {
-			x := prevP + (p-prevP)*(-prevG)/(g-prevG)
-			if best == 0 || math.Abs(x-spot) < math.Abs(best-spot) {
-				best = x
-			}
-		}
-		prevP, prevG = p, g
+// exposureAt holds OI and mark IV fixed across spot scenarios; ivScale is
+// a relative shock to every mark IV, not a fitted surface or sticky-delta model.
+func exposureAt(opts []market.Option, spot float64, now time.Time, ivScale float64) gexExposure {
+	var e gexExposure
+	for _, o := range opts {
+		o.IV *= ivScale
+		g := optionGEX(o, spot, now)
+		e.net += g
+		e.gross += math.Abs(g)
 	}
-	return best
+	return e
+}
+
+func buildGEXScenario(opts []market.Option, spot float64, now time.Time) gexScenario {
+	s := gexScenario{count: len(opts)}
+	if len(opts) == 0 {
+		// The all-chain caller always has live options. Empty buckets are marked
+		// explicitly rather than drawing an apparently measured zero profile.
+		return s
+	}
+	for _, o := range opts {
+		if o.Expiry.Sub(now) < time.Hour {
+			s.floored++
+		}
+	}
+	s.profile = make([]gexPoint, gexSteps+1)
+	for i := range s.profile {
+		price := spot * (1 + gexReach*float64(2*i-gexSteps)/gexSteps)
+		s.profile[i] = gexPoint{price, exposureAt(opts, price, now, 1)}
+	}
+	s.ivDown = exposureAt(opts, spot, now, .9).net
+	s.ivUp = exposureAt(opts, spot, now, 1.1).net
+	s.crossings = gexCrossings(s.profile, func(p float64) float64 {
+		return totalGEXAt(opts, p, now)
+	})
+	return s
+}
+
+// gexCrossings finds every sign reversal bracketed by the sampled points
+// (in either direction). Skip exact zeros until the next nonzero sign so
+// zero tails and tangencies are not reported as flips. Refine brackets by
+// bisection; roots narrower than the sampling interval may be missed.
+func gexCrossings(profile []gexPoint, netAt func(float64) float64) []gexCrossing {
+	var out []gexCrossing
+	var prev gexPoint
+	for _, pt := range profile {
+		if pt.net == 0 {
+			continue
+		}
+		if prev.net != 0 && (prev.net < 0) != (pt.net < 0) {
+			lo, hi := prev.price, pt.price
+			for i := 0; i < 32; i++ {
+				mid := lo + (hi-lo)/2
+				g := netAt(mid)
+				if g == 0 {
+					lo, hi = mid, mid
+					break
+				}
+				if (g < 0) == (prev.net < 0) {
+					lo = mid
+				} else {
+					hi = mid
+				}
+			}
+			out = append(out, gexCrossing{lo + (hi-lo)/2, prev.net < 0})
+		}
+		prev = pt
+	}
+	return out
 }

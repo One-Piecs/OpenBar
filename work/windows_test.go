@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -205,6 +206,29 @@ func TestLinkedWindowFollows(t *testing.T) {
 	a.in(other, func() { a.openSynced("ETHUSDT", "1h") })
 	if got := a.mainWindow().cells[0].symbol; got != "ETHUSDT" {
 		t.Fatalf("the main window shows %s", got)
+	}
+}
+
+func TestPriceScreen(t *testing.T) {
+	a, main, opened := windowsApp(t, defaultSettings())
+	defer main.Close()
+	a.dayOpens[a.symbol] = dayOpen{day: a.dayStart(time.Now()), price: 80000}
+	r := findBounds(t, main, "双击放大最新价")
+	main.ClickCount(testPoint(r.X+32, r.Y+r.H/2), 2)
+	main.Frame()
+	w := opened["price"]
+	if w == nil || !w.HasText(a.commaPrice(a.symbol, a.bars[599].C)) {
+		t.Fatal("double click did not show the live price")
+	}
+	a.bars[599].C = 84000
+	a.cell.repaintData()
+	w.Frame()
+	if !w.HasText("84,000.00") || !w.HasText("+5.00%") {
+		t.Fatal("price and daily change did not update")
+	}
+	w.Key(0, ui.KeyEscape)
+	if !w.closed {
+		t.Fatal("Esc did not close the price window")
 	}
 }
 

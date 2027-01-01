@@ -63,6 +63,13 @@ func (r *yahooRest) resting() bool {
 	return time.Now().Before(r.until)
 }
 
+// ends is when the cool-off is over, in the past when there is none.
+func (r *yahooRest) ends() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.until
+}
+
 func (r *yahooRest) fail() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -531,7 +538,7 @@ func (in Instrument) SessionStart(t int64) int64 {
 		}
 		return s.UnixMilli()
 	}
-	if !in.Future {
+	if !in.Future || (IsHistory(in.ID) && in.Loc != nil) {
 		loc, opens := newYork, hm(9, 30)
 		if in.Loc != nil {
 			loc, opens = in.Loc, in.Opens
@@ -732,22 +739,36 @@ func (y Yahoo) chart(ctx context.Context, in Instrument, yi yahooInterval, from,
 }
 
 // Stream calls fn with the newest bars as Yahoo has them, every few seconds,
-// until ctx ends or a request fails. Yahoo has no stream to follow; this
-// asks for the last few bars again and again, from a few days back the
-// first time, so that a closed market has its last bar too.
+// until ctx ends or a request fails that the backup cannot stand in for.
+// Yahoo has no stream to follow; this asks for the last few bars again and
+// again, from a few days back the first time, so that a closed market has its
+// last bar too. The backup streams only while Yahoo cools off: an open chart
+// then goes back to asking Yahoo.
 func (y Yahoo) Stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {
-	if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {
-		return y.backup().Stream(ctx, symbol, interval, fn)
+	for {
+		if y.onBackup() && y.Backup != nil && y.Backup.Has(symbol) {
+			rest, cancel := context.WithDeadline(ctx, y.rest.ends())
+			err := y.backup().Stream(rest, symbol, interval, fn)
+			over := rest.Err() != nil
+			cancel()
+			if ctx.Err() != nil || !over { // the caller left, or the backup itself gave up
+				return err
+			}
+			continue
+		}
+		err := y.stream(ctx, symbol, interval, fn)
+		if y.failedOver(ctx, err) && y.Backup.Has(symbol) {
+			if y.rest == nil { // no cool-off to wait out
+				return y.backup().Stream(ctx, symbol, interval, fn)
+			}
+			y.failed()
+			continue
+		}
+		if err == nil || ctx.Err() != nil {
+			y.passed()
+		}
+		return err
 	}
-	err := y.stream(ctx, symbol, interval, fn)
-	if y.failedOver(ctx, err) && y.Backup.Has(symbol) {
-		y.failed()
-		return y.backup().Stream(ctx, symbol, interval, fn)
-	}
-	if err == nil || ctx.Err() != nil {
-		y.passed()
-	}
-	return err
 }
 
 func (y Yahoo) stream(ctx context.Context, symbol, interval string, fn func(bar Bar, closed bool, at int64)) error {

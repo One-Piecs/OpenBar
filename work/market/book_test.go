@@ -172,3 +172,32 @@ func TestStreamBook(t *testing.T) {
 		})
 	}
 }
+
+func TestDepthRejectsInvalidLevels(t *testing.T) {
+	for _, tc := range []struct{ price, qty string }{
+		{"NaN", "2"}, {"Inf", "2"}, {"-Inf", "2"}, {"0", "2"}, {"-1", "2"},
+		{"100", "NaN"}, {"100", "Inf"}, {"100", "-Inf"}, {"100", "-1"},
+	} {
+		t.Run(tc.price+"/"+tc.qty, func(t *testing.T) {
+			rows := fmt.Sprintf(`[[%q,%q]]`, tc.price, tc.qty)
+			if b, err := parseBookSnapshot([]byte(`{"lastUpdateId":1,"bids":`+rows+`,"asks":[["101","1"]]}`), false); err == nil {
+				t.Errorf("snapshot accepted invalid level: %+v", b)
+			}
+			if d, err := parseDepthDiff([]byte(`{"e":"depthUpdate","U":2,"u":2,"b":[["99","1"]],"a":` + rows + `}`)); err == nil {
+				t.Errorf("diff accepted invalid level: %+v", d)
+			}
+		})
+	}
+	// Zero quantity remains a legitimate removal from a local depth book.
+	b, err := parseBookSnapshot([]byte(`{"lastUpdateId":1,"bids":[["100","2"]],"asks":[["101","1"]]}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := parseDepthDiff([]byte(`{"e":"depthUpdate","U":2,"u":2,"b":[["100","0"]],"a":[["101","3.5"]]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Apply(d); err != nil || len(b.Bids) != 0 || b.Asks[101] != 3.5 {
+		t.Fatalf("valid diff: book=%+v err=%v", b, err)
+	}
+}

@@ -76,8 +76,10 @@ type cell struct {
 	creating       *drawing
 	stage          int
 	sel            int64
-	handle         int   // the grip being dragged, -1 for the whole drawing
-	justDrawn      int64 // the drawing the last click finished, till the next press
+	group          []int64 // the drawings selected together, sel one of them (drawing_group.go)
+	onClick        []int64 // what a press with Alt or Cmd selects if let go in place, nil for a plain one
+	handle         int     // the grip being dragged, -1 for the whole drawing
+	justDrawn      int64   // the drawing the last click finished, till the next press
 	pressX, pressY float32
 	dragged        bool
 	orig           []point
@@ -111,6 +113,7 @@ type cell struct {
 	// key, and a time to go to (Unix ms, 0 for none).
 	pendingFit string
 	gotoAt     int64
+	leftAt     int64   // left edge to restore after an interval change
 	ivFit      int     // the gen whose session 分时 fitted the view to
 	ivRef      float64 // the close 分时's prices are spread around, 0 for none
 
@@ -366,6 +369,9 @@ func (a *application) feedKey(sym, iv string) string {
 	}
 	if market.IsAShare(sym) && a.east.AShareSource != market.AShareAuto {
 		key += " " + string(a.east.AShareSource)
+	}
+	if a.sinaServes(sym) {
+		key += " sina"
 	}
 	if a.twelveServes(sym) {
 		key += " twelve"

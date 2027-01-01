@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"candle/lang"
+	"candle/market"
 	"candle/pine"
 )
 
@@ -14,6 +16,7 @@ type strategyReport struct {
 	strategyEntry
 	params      []float64
 	first, last int64
+	vm          *pine.Machine
 }
 
 // activeStrategyResult resolves the strategy shown in the report dialog and
@@ -32,12 +35,12 @@ func (a *application) activeStrategyResult() strategyReport {
 	}
 	a.stratID = active.ind.ID
 	s := a.series[active.ind.ID]
-	out := strategyReport{active, s.params, s.first, s.last.T}
+	out := strategyReport{strategyEntry: active, params: s.params, first: s.first, last: s.last.T, vm: s.vm}
 	bars, _ := a.displayBars()
 	if from, to, ok := a.strategyRangeBounds(bars); ok {
 		if ranged := a.strategyRangedResult(active, from, to); ranged != nil || active.kind.script.BacktestOnly {
 			r := &a.stratRange
-			out.res, out.params, out.first, out.last = ranged, r.params, r.first, r.last
+			out.res, out.params, out.first, out.last, out.vm = ranged, r.params, r.first, r.last, r.vm
 		}
 	}
 	if out.res == nil && active.kind.script.BacktestOnly {
@@ -62,7 +65,11 @@ func (a *application) exportStrategyExcel() {
 	base, _ := a.names(a.symbol)
 	iv, _ := intervalOf(a.interval)
 	name := fmt.Sprintf("backtest-%s-%s-%s.xlsx", base, iv.name(), time.Now().Format("20060102-150405"))
-	sheets := strategyReportSheets(report.strategyEntry, report.res, len(bars), a.set.Chart.loc())
+	sheets, err := strategyReportSheets(report.strategyEntry, report.res, bars, a.set.Chart.loc())
+	if err != nil {
+		a.notify(lang.F("Excel 没导出上：%s", err), "")
+		return
+	}
 	data, err := buildXLSX(append(sheets, a.strategyInputsSheet(report)))
 	if err != nil {
 		a.notify(lang.F("Excel 没导出上：%s", err), "")
@@ -98,15 +105,20 @@ func (a *application) strategyInputsSheet(r strategyReport) xlsxSheet {
 		{},
 		{lang.T("参数|表头"), lang.T("数值|表头")},
 	}
-	for _, in := range strategyInputs(r.kind, r.params, a.series[r.ind.ID].vm) {
+	for _, in := range strategyInputs(r.kind, r.params, r.vm) {
 		rows = append(rows, []any{in.name, in.value})
 	}
 	return xlsxSheet{Name: lang.T("参数|工作表"), Rows: rows}
 }
 
 // strategyReportSheets builds the workbook's sheets from a backtest result,
-// with its times in loc.
-func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, barCount int, loc *time.Location) []xlsxSheet {
+// with trade and signal times in loc and exact bar timestamps in UTC.
+func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, bars []market.Bar, loc *time.Location) ([]xlsxSheet, error) {
+	first, barCount := res.FirstBar, len(res.EquityCurve)
+	if first < 0 || first > len(bars) || barCount > len(bars)-first {
+		return nil, errors.New(lang.T("回测与图表 K 线不一致"))
+	}
+	barTime := func(i int) string { return time.UnixMilli(bars[i].T).UTC().Format(time.RFC3339Nano) }
 	summary := xlsxSheet{Name: lang.T("绩效摘要"), Rows: [][]any{
 		{lang.T("指标"), lang.T("数值")},
 		{lang.T("策略"), lang.T(e.kind.name)},
@@ -128,7 +140,11 @@ func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, barCount in
 		{lang.T("平均盈利"), res.AvgWin},
 		{lang.T("平均亏损"), res.AvgLoss},
 		{lang.T("K 线数量"), barCount},
+		{lang.T("预热 K 线数量"), first},
 	}}
+	if barCount > 0 {
+		summary.Rows = append(summary.Rows, []any{lang.T("回测数据起始时间（UTC）"), barTime(0)})
+	}
 
 	trades := xlsxSheet{Name: lang.T("交易记录"), Rows: [][]any{
 		{lang.T("序号"), lang.T("方向"), lang.T("数量"), lang.T("开仓时间"), lang.T("平仓时间"), lang.T("开仓价"), lang.T("平仓价"), lang.T("手续费"), lang.T("盈亏"), lang.T("收益率 %"), lang.T("累计权益"), lang.T("开仓信号"), lang.T("平仓信号")},
@@ -164,11 +180,12 @@ func strategyReportSheets(e strategyEntry, res *pine.StrategyResult, barCount in
 	}
 
 	equity := xlsxSheet{Name: lang.T("权益曲线"), Rows: [][]any{
-		{lang.T("K 线序号"), lang.T("权益")},
+		{lang.T("K 线序号"), lang.T("权益"), lang.T("K 线时间（UTC）")},
 	}}
 	for i, v := range res.EquityCurve {
-		equity.Rows = append(equity.Rows, []any{res.FirstBar + i, v})
+		at := first + i
+		equity.Rows = append(equity.Rows, []any{at, v, barTime(at)})
 	}
 
-	return []xlsxSheet{summary, trades, signals, equity}
+	return []xlsxSheet{summary, trades, signals, equity}, nil
 }

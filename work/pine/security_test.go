@@ -10,6 +10,47 @@ import (
 	"candle/market"
 )
 
+func TestWatchlistMarketCap(t *testing.T) {
+	const src = `indicator("Cap")
+plot(syminfo.market_cap_basic)
+plot(request.security("ETHUSDT", "60", syminfo.market_cap_basic))`
+	env := extEnv(map[string][]market.Bar{"ETHUSDT 60": ramp(2, hourMs, 100)}, nil)
+	env.MarketCap = 1.5e12
+	m := runEnv(t, src, ramp(2, hourMs, 10), env)
+	checkPlot(t, m, 0, 1.5e12, 1.5e12)
+	checkPlot(t, m, 1, na, na)
+}
+
+func TestSecuritySeriesParameter(t *testing.T) {
+	_, m := run(t, `indicator("x")
+value = close + 1
+higher(src) => request.security("", "120", src)
+plot(higher(value))`, closes(1, 2, 3, 4))
+	checkPlot(t, m, 0, na, 3, 3, 5)
+}
+
+func TestSecurityOuterFields(t *testing.T) {
+	_, m := run(t, `indicator("x")
+type data
+    float b = close
+b = data.new()
+a = data.new()
+read() =>
+    a.b := b.b + 1
+    a.b
+plot(request.security("", "120", read()))`, closes(1, 2))
+	checkPlot(t, m, 0, na, 3)
+}
+
+func TestSecurityPersistentUpdates(t *testing.T) {
+	_, m := run(t, `indicator("x")
+var n = 1
+if close > 1
+    n += 1
+plot(request.security("", "120", n))`, closes(1, 2, 3, 4))
+	checkPlot(t, m, 0, na, 2, 2, 3)
+}
+
 // request.security on the chart's market at a longer bar size gives each
 // bar the values of the day it is in, as TradingView does on bars past:
 // with lookahead the day's last, without it the day before's until the

@@ -299,9 +299,16 @@ plot(w)
 	checkPlot(t, m, 1, 0, 4, 6)
 }
 
-// A one-line switch arm ends at its line's end. A comma after a
-// reassignment is an error, as after a value, and must not leave the rest of
-// the line to run outside the switch on every bar.
+func TestSwitchArmCalls(t *testing.T) {
+	_, m := run(t, `indicator("x")
+a = array.new_float(2, 0)
+switch
+    close > 1 => a.set(0, 1), a.set(1, 2)
+plot(a.sum())`, closes(1, 2))
+	checkPlot(t, m, 0, 0, 3)
+}
+
+// A reassignment must still end the arm.
 func TestSwitchArmReassignEndsLine(t *testing.T) {
 	for _, arms := range []string{
 		"    close > 9 => a := 1, b := 2\n    => a := -1",
@@ -312,6 +319,14 @@ func TestSwitchArmReassignEndsLine(t *testing.T) {
 			t.Errorf("compiled a comma after a reassigning arm:\n%s", arms)
 		}
 	}
+}
+
+func TestFunctionReturnsDeclaration(t *testing.T) {
+	_, m := run(t, `indicator("x")
+minutes() =>
+    float n = timeframe.multiplier * 2
+plot(minutes())`, closes(1))
+	checkPlot(t, m, 0, 120)
 }
 
 // A one-line function may run several statements split by commas, and

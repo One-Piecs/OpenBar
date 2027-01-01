@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"candle/market"
 	"candle/pine"
 	"candle/wave"
 )
@@ -222,11 +221,12 @@ func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, strin
 	iv, _ := intervalOf(ivKey)
 	bg := a.set.Chart.Background.or(a.pal.bg)
 	fg := onColor(bg)
+	capUSD, _ := a.marketCap(sym)
 	session := waveMarketSessionTag(a, sym)
-	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Session: session, Loc: time.UTC,
+	env := pine.Env{Tick: a.tick(sym), MarketCap: capUSD, Ticker: sym, IntervalMs: iv.ms, Period: tvPeriod(iv.ms), WaveInterval: ivKey, Calendar: wave.CalendarForSymbol(sym), Session: session, Loc: time.UTC,
 		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
 		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars, ChartTransformed: a.set.Chart.Type == "heikin" || a.set.Chart.Type == "renko"}
-	if in, ok := market.InstrumentOf(sym); ok {
+	if in, ok := a.instrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
 		switch {
 		case in.Loc != nil:
@@ -235,7 +235,7 @@ func (a *application) indEnvFor(sym, ivKey string, closed bool) (pine.Env, strin
 			env.Loc = chicago
 		}
 	}
-	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG), a.secRev, env.ChartTransformed)
+	return env, fmt.Sprint(sym, iv.ms, session, env.Tick, capUSD, closed, uint32(env.ChartBG), uint32(env.ChartFG), a.secRev, env.ChartTransformed, env.Loc.String())
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.

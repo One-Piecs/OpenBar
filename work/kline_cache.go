@@ -104,6 +104,9 @@ func (a *application) klineProfile(sym string) (source, kind, profile string) {
 		source, kind, profile = "TwelveData", strings.ToLower(strings.SplitN(sym, ":", 2)[0]), "user-key"
 	case market.IsYahoo(sym):
 		source, kind, profile = "Yahoo", strings.ToLower(strings.SplitN(sym, ":", 2)[0]), "default"
+		if a.sinaServes(sym) {
+			source = "Sina"
+		}
 		if strings.HasPrefix(sym, "CME:") && a.set.FuturesRTH {
 			profile = "regular-hours"
 		} else if market.IsUSStock(sym) && a.set.StocksETH {

@@ -85,7 +85,7 @@ func TestGEXPanel(t *testing.T) {
 	}
 	k0 := math.Round(spot/1000) * 1000
 	for _, want := range []string{
-		"期权 Gamma（GEX）", "BTC · Deribit · 刚刚更新", "正 Gamma · 波动被压制", "零 Gamma 价",
+		"期权 Gamma（GEX）", "BTC · Deribit · 刚刚更新", "估算净 Gamma 为正", "最近负转正 Gamma 价",
 		"看涨阻力", "看跌支撑", "磁吸", "行权价", "0DTE", "2-7DTE", "90+", "合计",
 		commas(formatPrice(k0, 0)), commas(formatPrice(k0+2000, 0)),
 	} {
@@ -107,10 +107,27 @@ func TestGEXPanel(t *testing.T) {
 	}
 	shot(t, tt, "gex-dark")
 
+	// Switching the expiry filter only changes the scenario view, with no new
+	// network request or change to the chart's original strike distribution.
+	click(t, tt, "Gamma 情景")
+	if !tt.HasText("净 Gamma（百万美元 / 1%）") || !tt.HasText("总绝对 Gamma（百万美元 / 1%）") || !tt.HasText("采样零 Gamma 交叉（±30%）") {
+		t.Fatalf("scenario missing diagnostics: %v", tt.Texts())
+	}
+	click(t, tt, "1DTE")
+	if !tt.HasText("此到期分组没有期权") || a.gex.scenarioGroup != gex1DTE+1 {
+		t.Fatalf("empty scenario bucket: %v", tt.Texts())
+	}
+	click(t, tt, "全部到期")
+	if a.gex.scenarioGroup != 0 || calls.Load() != 1 {
+		t.Fatalf("scenario filter fetched again or failed to reset: %d %d", a.gex.scenarioGroup, calls.Load())
+	}
+	shot(t, tt, "gex-scenario-dark")
+	click(t, tt, "行权价分布")
+
 	// A failed poll keeps the last report and says how old it is.
 	fail.Store(true)
 	click(t, tt, "刷新期权数据")
-	if !tt.HasText("刚刚更新 · deribit down") || !tt.HasText("正 Gamma · 波动被压制") {
+	if !tt.HasText("刚刚更新 · deribit down") || !tt.HasText("估算净 Gamma 为正") {
 		t.Errorf("failed refresh should keep the report with the error: %v", tt.Texts())
 	}
 	fail.Store(false)
@@ -146,11 +163,16 @@ func TestGEXPanel(t *testing.T) {
 	ttEn := newTester(en, false)
 	click(t, ttEn, "Tools")
 	click(t, ttEn, "Options gamma (GEX)")
-	for _, want := range []string{"Positive gamma · moves dampened", "Call resistance", "Put support", "Magnet", "Strike", "Total"} {
+	for _, want := range []string{"Estimated net gamma is positive", "Call resistance", "Put support", "Magnet", "Strike", "Total"} {
 		if !ttEn.HasText(want) {
 			t.Errorf("English GEX panel missing %q in %v", want, ttEn.Texts())
 		}
 	}
+	click(t, ttEn, "Gamma scenarios")
+	if !ttEn.HasText("Gross gamma ($M per 1%)") {
+		t.Fatal("missing English diagnostics")
+	}
+
 	for _, s := range ttEn.Texts() {
 		if han(s) {
 			t.Errorf("English GEX panel showed Chinese: %q", s)
@@ -251,5 +273,20 @@ func TestGEXProviderCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("GEX polling did not stop")
+	}
+}
+
+func TestGEXAllSettled(t *testing.T) {
+	a := gexMockApp(func(context.Context, string) ([]market.Option, error) {
+		row := sampleGEXOptions(80000)[0]
+		row.Expiry = time.Now().Add(-time.Hour)
+		return []market.Option{row}, nil
+	})
+	tt := newTester(a, true)
+	click(t, tt, "工具")
+	click(t, tt, "期权 Gamma（GEX）")
+	tt.Frame()
+	if a.gex.report.spot != 0 || a.gex.err == "" || !tt.HasText("期权数据加载失败") {
+		t.Fatalf("settled-only chain shown as valid: spot=%g, error=%q, labels=%v", a.gex.report.spot, a.gex.err, tt.Texts())
 	}
 }

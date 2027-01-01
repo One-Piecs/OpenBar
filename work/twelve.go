@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +50,9 @@ func (a *application) feedMeta(sym string) market.FeedMeta {
 	if a.twelveServes(sym) {
 		return market.TwelveMeta
 	}
+	if a.sinaServes(sym) {
+		return market.FeedMeta{Source: "新浪财经"}
+	}
 	if market.IsAShare(sym) {
 		if a.east.AShareSource == market.AShareAuto {
 			return market.FeedMeta{Source: "自动（东方财富 / 腾讯 / 通达信）"}
@@ -61,13 +63,22 @@ func (a *application) feedMeta(sym string) market.FeedMeta {
 }
 
 // feedGroups are names by the feed each comes from, as byFeed parts them,
-// those Twelve Data serves apart.
+// those Twelve Data or Sina serves apart.
 func (a *application) feedGroups(names []string) [][]string {
 	var out [][]string
 	for _, g := range byFeed(names) {
-		rest := slices.DeleteFunc(slices.Clone(g), a.twelveServes)
-		twelve := slices.DeleteFunc(slices.Clone(g), func(n string) bool { return !a.twelveServes(n) })
-		for _, part := range [][]string{rest, twelve} {
+		var rest, twelve, sina []string
+		for _, n := range g {
+			switch {
+			case a.twelveServes(n):
+				twelve = append(twelve, n)
+			case a.sinaServes(n):
+				sina = append(sina, n)
+			default:
+				rest = append(rest, n)
+			}
+		}
+		for _, part := range [][]string{rest, twelve, sina} {
 			if len(part) > 0 {
 				out = append(out, part)
 			}

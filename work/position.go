@@ -78,6 +78,31 @@ func qtyText(q float64) string {
 
 func isPosition(kind string) bool { return kind == "long" || kind == "short" }
 
+// Lot size changes the display unit only. Prices and risk are already
+// expressed per underlying unit in the quote currency.
+func positionQuantity(d *drawing, compact bool) string {
+	q, ok := positionSize(d)
+	if !ok || !(q > 0) || math.IsInf(q, 0) {
+		return "—"
+	}
+	units := lang.F("%s 单位", commas(strconv.FormatFloat(q, 'g', 9, 64)))
+	if d.UnitsPerLot > 0 && !math.IsInf(d.UnitsPerLot, 0) {
+		lots := q / d.UnitsPerLot
+		if lots > 0 && !math.IsInf(lots, 0) {
+			s := strconv.FormatFloat(lots, 'g', 9, 64)
+			if lots >= 0.01 && lots < 1e9 && math.Abs(lots*100-math.Round(lots*100)) < 1e-8 {
+				s = strconv.FormatFloat(lots, 'f', 2, 64)
+			}
+			label := lang.F("%s 手", s)
+			if compact {
+				return label
+			}
+			return label + "   ·   " + units
+		}
+	}
+	return units
+}
+
 // position places d, a new box, entered at pt: the stop-loss a twentieth
 // of the prices on screen away, the take-profit twice that on the other side.
 func position(d drawing, pt point, m mapper) drawing {
@@ -189,6 +214,9 @@ func (a *application) drawPosition(p *ui.Painter, plot ui.Rect, m mapper, k pale
 	tag(lang.F("止盈 %s", moveText(d, d.Pts[1].P, dec)), profit, yt, yt < ye)
 	tag(lang.F("止损 %s", moveText(d, d.Pts[2].P, dec)), loss, ys, ys < ye)
 	text := lang.F("入场 %s", formatPrice(entry, dec)) + "  " + ratioText(d)
+	if d.ShowQty {
+		text += "   ·   " + positionQuantity(d, true)
+	}
 	sp := span(text, positionLabelSize, k.onLabel, positionLabelWeight)
 	w, h := paintTextSize(p, 0, sp)
 	// The label sits just above the entry line, leaving the line's middle

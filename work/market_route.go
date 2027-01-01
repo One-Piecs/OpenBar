@@ -9,7 +9,7 @@ import (
 // preferredMarketFeed decorates the configured upstream feed, never replaces
 // its session or adjustment options. Both quote and chart routing use it.
 func (a *application) preferredMarketFeed(sym string, original market.Feed, chart bool) market.Feed {
-	if a.set.HubOff || !market.HubSupportsSymbol(sym) {
+	if a.set.HubOff || a.sinaServes(sym) || !market.HubSupportsSymbol(sym) {
 		return original
 	}
 	// The Hub does not support backward adjustment. Use the configured

@@ -61,6 +61,9 @@ func TestWatchSizes(t *testing.T) {
 		tt.Frame()
 	}
 	a.refreshQuoteContext()
+	if env, _ := a.indEnvFor("ETHBTC", "1h", true); env.MarketCap != 193e9 {
+		t.Fatalf("Pine market cap = %v, want 193e9 USD", env.MarketCap)
+	}
 	if want := []string{"/global/scan", "/global/scan", "/coin/scan"}; !slices.Equal(asked, want) {
 		t.Errorf("asked %v, want %v", asked, want)
 	}

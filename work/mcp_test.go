@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -204,6 +205,26 @@ func TestMCP(t *testing.T) {
 	g, bad, text := c.tool("gex_report", map[string]any{"coin": "BTC"})
 	if bad || g["coin"] != "BTC" || g["indexPrice"] == 0.0 || len(g["levels"].([]any)) == 0 {
 		t.Fatalf("gex_report: %s", text)
+	}
+
+	scenarios, ok := g["scenarios"].([]any)
+	if !ok || len(scenarios) < 2 || g["positionAssumption"] != "calls_positive_puts_negative" || g["timeFloorSeconds"] != 3600.0 {
+		t.Fatalf("gex diagnostics: %s", text)
+	}
+	base := scenarios[0].(map[string]any)
+	if base["netUsdPer1Pct"] != g["gexAtPriceUsdPer1Pct"] || base["grossUsdPer1Pct"].(float64) < math.Abs(base["netUsdPer1Pct"].(float64)) {
+		t.Fatalf("gex summary mismatch: %s", text)
+	}
+
+	onMain(func() {
+		a.gex.provider = optionsProviderFunc(func(context.Context, string) ([]market.Option, error) {
+			row := sampleGEXOptions(80_000)[0]
+			row.Expiry = time.Now().Add(-time.Hour)
+			return []market.Option{row}, nil
+		})
+	})
+	if _, bad, text := c.tool("gex_report", map[string]any{"coin": "BTC"}); !bad || !strings.Contains(text, "no live BTC options") {
+		t.Fatalf("settled-only gex_report: %s", text)
 	}
 
 	// What a client gets wrong.

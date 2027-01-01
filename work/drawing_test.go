@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -472,7 +473,7 @@ func TestTrashMenu(t *testing.T) {
 	}
 
 	draw()
-	choose("删除画线（2）")
+	choose("删除画线（2 可删除，1 已锁定）")
 	left("drawings", []int64{2}, 2)
 	a.undoDrawings()
 	left("undone", []int64{1, 2, 3}, 2)
@@ -481,7 +482,7 @@ func TestTrashMenu(t *testing.T) {
 
 	a.indicators = fixIndicators([]indicator{{ID: 1, Kind: "ema"}})
 	draw()
-	choose("删除画线（2）和指标（1）")
+	choose("删除画线（2 可删除，1 已锁定）和指标（1）")
 	left("both", []int64{2}, 0)
 	choose("总是删除锁定的画线")
 	left("the switch alone", []int64{2}, 0)
@@ -496,14 +497,32 @@ func TestDrawingMenuLocks(t *testing.T) {
 	clickPlot(tt, a, 300, 200)
 	clickPlot(tt, a, 500, 260)
 	id := drawings(a)[0].ID
-	for _, locked := range []bool{true, false} {
+	for _, step := range []struct {
+		label  string
+		icon   *ui.SVG
+		locked bool
+	}{
+		{"锁定画线", lockIcon, true},
+		{"解锁画线", unlockIcon, false},
+	} {
 		tt.RightClickAt(a.onLine(id))
-		label := map[bool]string{true: "锁定画线", false: "解锁画线"}[locked]
-		if err := tt.ChooseMenuItem(label); err != nil {
+		i := slices.Index(tt.Menu(), step.label)
+		if i < 0 {
+			t.Fatalf("%s missing from %v", step.label, tt.Menu())
+		}
+		want, err := mygo.NewMenuIconSVG(step.icon, true)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if drawings(a)[0].Locked != locked {
-			t.Fatalf("%s left it locked: %v", label, !locked)
+		icon := tt.SystemMenu().Items[i].Icon
+		if icon == nil || !icon.Template || !slices.Equal(icon.PNG, want.PlatformMenuIcon().PNG) {
+			t.Errorf("%s has a missing or incorrect icon", step.label)
+		}
+		if err := tt.ChooseMenuItem(step.label); err != nil {
+			t.Fatal(err)
+		}
+		if drawings(a)[0].Locked != step.locked {
+			t.Fatalf("%s left it locked: %v", step.label, !step.locked)
 		}
 	}
 }

@@ -653,7 +653,7 @@ func (e Eastmoney) Symbols(ctx context.Context, names ...string) ([]Symbol, erro
 		var s Symbol
 		switch provider.AShareSource.Normalized() {
 		case AShareTDX:
-			s = Symbol{Name: in.ID, Base: in.Code, Tick: in.Tick, Desc: cmp.Or(in.Name, in.Alias, in.Code)}
+			s, err = provider.tdxSymbol(ctx, in)
 		case AShareEastmoney:
 			s, err = provider.eastSymbol(ctx, in)
 		case AShareTencent:
@@ -690,4 +690,21 @@ func (e Eastmoney) eastSymbol(ctx context.Context, in Instrument) (Symbol, error
 		return Symbol{}, fmt.Errorf("eastmoney: no market %s (%s)", in.Code, in.Ticker)
 	}
 	return Symbol{Name: in.ID, Base: in.Code, Tick: math.Pow(10, -float64(r.Data.Decimals)), Desc: cmp.Or(in.Name, r.Data.Name)}, nil
+}
+
+// tdxSymbol is an A share's name while TDX is the price source. Indices keep
+// the Chinese name OpenBar already has; a stock or a fund asks Eastmoney,
+// then Tencent, and keeps the code only when neither gives a name.
+func (e Eastmoney) tdxSymbol(ctx context.Context, in Instrument) (Symbol, error) {
+	local := Symbol{Name: in.ID, Base: in.Code, Tick: in.Tick, Desc: cmp.Or(in.Name, in.Alias, in.Code)}
+	if in.Name != "" {
+		return local, nil
+	}
+	s, err := orTencent(e,
+		func() (Symbol, error) { return e.eastSymbol(ctx, in) },
+		func() (Symbol, error) { return e.tencentSymbol(ctx, in) })
+	if err != nil || s.Desc == "" || s.Desc == in.Code {
+		return local, nil
+	}
+	return s, nil
 }

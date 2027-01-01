@@ -35,6 +35,7 @@ const (
 	cmdScreener
 	cmdWatch
 	cmdResetChart
+	cmdLatest
 	cmdSaveLayout
 	cmdTrend
 	cmdHLine
@@ -69,6 +70,7 @@ func init() {
 		cmdScreener:   {"screener", "技术扫描器", ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyS}, (*application).openScreener},
 		cmdWatch:      {"watch", "加入或移出自选", ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyW}, (*application).toggleWatchCurrent},
 		cmdResetChart: {"reset-chart", "重置图表", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyR}, (*application).resetView},
+		cmdLatest:     {"latest", "回到最新", ui.KeyShortcut{Mods: ui.Alt | ui.Shift, Key: ui.KeyRight}, (*application).showLatest}, // TradingView's
 		cmdSaveLayout: {"save-layout", "保存当前布局", ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyS}, (*application).saveLayoutKey},
 		// The lines' keys are TradingView's.
 		cmdTrend: {"draw-trend", "趋势线", ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyT}, func(a *application) { a.takeTool("trend") }},

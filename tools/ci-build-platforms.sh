@@ -19,7 +19,7 @@ if [ ! -x "$mygo_bin" ]; then
   echo "MyGo is not executable: $mygo_bin" >&2
   exit 1
 fi
-targets=(darwin-arm64 windows-amd64)
+targets=(darwin-arm64 windows-amd64 windows-arm64)
 if [ "${3:-}" = "--intel" ]; then
   targets+=(darwin-amd64)
 fi

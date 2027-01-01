@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,12 +37,24 @@ func TestLiquidationPane(t *testing.T) {
 	a := perpApp()
 	a.open("BTCUSDT.P", "1m")
 	a.loading, a.bars, a.stream = false, fakeBars(600, 60_000), live
-	// Fix the exchange-event and receipt clock inside the newest chart bar
-	// and 15s bucket. UI work must not move the test across a bucket boundary.
-	now := a.bars[599].T + 10_000
-	a.liqNow = func() time.Time { return time.UnixMilli(now) }
+	// Start in the final minute of a 5m bucket, just before all three
+	// legend windows roll over. All events and the chart share this clock.
+	boundary := time.UnixMilli(a.bars[599].T).Truncate(5 * time.Minute).Add(5 * time.Minute).UnixMilli()
+	now := boundary - 500
+	shift := boundary - 60_000 - a.bars[599].T
+	for i := range a.bars {
+		a.bars[i].T += shift
+	}
+	var clock atomic.Int64
+	clock.Store(now)
+	a.liqNow = func() time.Time { return time.UnixMilli(clock.Load()) }
 	feed := fakeLiqs{make(chan market.ForceOrder)}
 	a.liqsOf = func(sym string) (liqSource, bool) { return feed, binancePerp(sym) }
+	t.Cleanup(func() {
+		for _, f := range a.liqs {
+			f.stop()
+		}
+	})
 	posts := make(chan func(), 64)
 	a.post = func(f func()) { posts <- f }
 	a.spawn = func(f func()) { go f() }
@@ -75,35 +88,37 @@ func TestLiquidationPane(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	// Within the newest bar and the same fixed 15s bucket.
-	recent := func(ago int64) int64 { return max(now-ago, a.bars[599].T) }
-	long := market.ForceOrder{Symbol: "BTCUSDT.P", T: recent(2000), Sell: true, Price: price, Qty: 300_000 / price}
+	// Both orders are in the newest bar and the current pace buckets.
+	long := market.ForceOrder{Symbol: "BTCUSDT.P", T: now - 2000, Sell: true, Price: price, Qty: 300_000 / price}
 	send(long)
-	send(long)                                                                                       // again: one
-	send(market.ForceOrder{Symbol: "BTCUSDT.P", T: now - 120_000, Price: price, Qty: 1})             // too late
-	send(market.ForceOrder{Symbol: "BTCUSDT.P", T: recent(1000), Price: price, Qty: 20_000 / price}) // a short's
+	send(long)                                                                                     // again: one
+	send(market.ForceOrder{Symbol: "BTCUSDT.P", T: now - 120_000, Price: price, Qty: 1})           // too late
+	send(market.ForceOrder{Symbol: "BTCUSDT.P", T: now - 1000, Price: price, Qty: 20_000 / price}) // a short's
 	if len(f.list) != 2 || f.rev != 2 {
 		t.Fatalf("kept %d: %+v", len(f.list), f.list)
 	}
 	ind := &a.indicators[len(a.indicators)-1]
 	s := a.seriesFor(ind)
-	if math.Abs(s.at(0, 599)-20_000) > 1e-6 || math.Abs(s.at(1, 599)+300_000) > 1e-6 {
-		t.Fatalf("the newest bar: shorts %v, longs %v", s.at(0, 599), s.at(1, 599))
+	shorts, longs := s.at(0, 599), s.at(1, 599)
+	if math.IsNaN(shorts) || math.IsNaN(longs) || math.Abs(shorts-20_000) > 1e-6 || math.Abs(longs+300_000) > 1e-6 {
+		t.Fatalf("the newest bar: shorts %v, longs %v", shorts, longs)
 	}
 	if !math.IsNaN(s.at(0, 590)) {
 		t.Fatalf("a bar before the stream began: %v", s.at(0, 590))
 	}
-	if !tt.HasText("活跃") || !tt.HasText("15s ") {
-		t.Fatal("no pace in the legend")
+	for _, w := range liqWindows {
+		if !tt.HasText(w.name+" ") || liqPace(f, w.ms, clock.Load()) != deriv.Active {
+			t.Fatalf("no active %s pace in the legend: %v", w.name, tt.Texts())
+		}
 	}
-	// A cascade: the newest 15 seconds five times the median of those before,
-	// counted from the clock the legend reads as it draws, not from when the
-	// test began: those seconds may have passed into the bucket before.
-	at := now
+	if !tt.HasText("活跃") {
+		t.Fatal("no active pace in the legend")
+	}
+	// A cascade: the newest 15 seconds five times the median of those before.
 	for i := int64(1); i <= 4; i++ {
-		f.list = append([]deriv.Liquidation{{ID: "x", T: at/15_000*15_000 - i*15_000, Long: true, Price: price, Qty: 1, Notional: 20_000}}, f.list...)
+		f.list = append([]deriv.Liquidation{{ID: "x", T: now/15_000*15_000 - i*15_000, Long: true, Price: price, Qty: 1, Notional: 20_000}}, f.list...)
 	}
-	f.list = append(f.list, deriv.Liquidation{ID: "y", T: at, Long: true, Price: price, Qty: 1, Notional: 300_000})
+	f.list = append(f.list, deriv.Liquidation{ID: "y", T: now, Long: true, Price: price, Qty: 1, Notional: 300_000})
 	f.rev++
 	if got := liqPace(f, 15_000, now); got != deriv.Cascade {
 		t.Fatalf("fixture must produce a 15s cascade: %v", got)
@@ -119,6 +134,20 @@ func TestLiquidationPane(t *testing.T) {
 		t.Fatal("no cascade")
 	}
 	shot(t, tt, "liq-pane")
+
+	// At the boundary all current buckets are empty. A quiet pace is not
+	// a missing legend, even though the very recent liquidations remain.
+	clock.Store(boundary)
+	a.cell.repaintData()
+	tt.Frame()
+	for _, w := range liqWindows {
+		if !tt.HasText(w.name+" ") || liqPace(f, w.ms, clock.Load()) != deriv.Quiet {
+			t.Fatalf("no quiet %s pace in the legend: %v", w.name, tt.Texts())
+		}
+	}
+	if !tt.HasText("安静") || tt.HasText("活跃") || tt.HasText("连环") {
+		t.Fatalf("the quiet legend: %v", tt.Texts())
+	}
 
 	// 大额爆仓, from the alerts dialog.
 	a.openAlerts(0)

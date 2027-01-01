@@ -23,6 +23,8 @@ import (
 // 取消, Escape or a click beside the dialog puts it back as it was.
 
 var (
+	sunIcon     = svg("<circle cx='8' cy='8' r='3'/><path d='M8 1v2m0 10v2M1 8h2m10 0h2M3.05 3.05l1.4 1.4m7.1 7.1 1.4 1.4M3.05 12.95l1.4-1.4m7.1-7.1 1.4-1.4'/>")
+	moonIcon    = svg("<path d='M13.7 9.9A6.1 6.1 0 0 1 6.1 2.3a6.2 6.2 0 1 0 7.6 7.6z'/>")
 	gearIcon    = svg("<path d='M4.5 1.938h7L15 8l-3.5 6.062h-7L1 8z'/><circle cx='8' cy='8' r='2.5'/>")
 	lookIcon    = svg("<circle cx='8' cy='8' r='5.5'/><path d='M8 2.5a5.5 5.5 0 0 1 0 11z' fill='currentColor'/>")
 	scaleIcon   = svg("<path d='M2.5 2v11.5H14'/><path d='m5 10 3-3 2 2 3.5-4.5'/>")
@@ -109,7 +111,7 @@ func (a *application) openSettings() {
 	a.hubAuthChanged = false
 	a.hubOAuthErr = ""
 	a.twelveBefore, a.twelveCheck = a.set.TwelveData, twelveCheck{}
-	a.ashareBefore = a.set.AShareSource
+	a.ashareBefore, a.usSourceBefore = a.set.AShareSource, a.set.USSource
 	a.beforeAPI, a.beforeAPIPort, a.aiScriptsBefore = a.set.LocalAPI, a.set.LocalAPIPort, a.set.AIScripts
 	a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 	a.klineCacheInput = strconv.Itoa(normalizedKlineCacheMB(a.set.KlineCacheMB))
@@ -169,6 +171,7 @@ func (a *application) closeSettings(keep bool) {
 			SkipClose: !a.confirmClose, SkipStop: !a.confirmStop, SkipCancel: !a.confirmCancel,
 		}
 		a.applyAShareSource(a.set.AShareSource)
+		a.applyUSSource(a.set.USSource)
 		if a.set.Proxy != a.proxyBefore {
 			if _, err := a.set.Proxy.url(); err != nil {
 				a.notify(lang.F("代理设置无效，已保留原设置：%s", err.Error()), "")
@@ -225,7 +228,7 @@ func (a *application) closeSettings(keep bool) {
 			a.watchQuotes()
 		}
 		a.set.TwelveData = a.twelveBefore
-		a.set.AShareSource = a.ashareBefore
+		a.set.AShareSource, a.set.USSource = a.ashareBefore, a.usSourceBefore
 		a.set.LocalAPI, a.set.LocalAPIPort, a.set.AIScripts = a.beforeAPI, a.beforeAPIPort, a.aiScriptsBefore
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage = a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore
@@ -490,6 +493,33 @@ func ownLanguage() language {
 // languages are those OpenBar speaks, each named in itself.
 var languages = []option{{"", "跟随系统"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}, {"en", "English"}, {"es", "Español (beta)"}, {"ar", "العربية (beta)"}}
 
+// chooseTheme is shared by the theme setting and the top-bar toggle.
+func (a *application) chooseTheme(key string) {
+	a.set.Chart.Theme = key
+	applyTheme(key)
+}
+
+// themeToggle switches the current appearance to the opposite explicit
+// theme. System and pure black remain available in Settings.
+func (a *application) themeToggle(t *ui.Theme) (string, *ui.SVG, func()) {
+	key, label, icon := "dark", "切换到深色主题", moonIcon
+	if t.Dark {
+		key, label, icon = "light", "切换到浅色主题", sunIcon
+	}
+	return label, icon, func() {
+		a.chooseTheme(key)
+		a.save()
+	}
+}
+
+func (a *application) themeButton(t *ui.Theme, k palette) {
+	label, icon, toggle := a.themeToggle(t)
+	b := ui.ButtonBase().Key("theme-toggle").Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Cursor(s.CursorPointer)).Label(lang.T(label)).Tooltip(lang.T(label))
+	b.Style(s.Hover(s.Background(k.hover))).Children(func() {
+		ui.Icon(icon).Style(s.Width(19), s.Height(19), s.TextColor(t.TextMuted))
+	}).OnClick(toggle)
+}
+
 // gearButton opens the settings.
 func (a *application) gearButton(t *ui.Theme, k palette) {
 	b := ui.ButtonBase().Key("gear").Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Cursor(s.CursorPointer)).Label(lang.T("图表设置")).Tooltip(lang.T("图表设置"))
@@ -686,7 +716,7 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 func (a *application) well(key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
 	theme := ui.Current().Theme()
 	current, _ := read()
-	return a.drawingColorControl(theme, a.pal, key, current, set, false, read)
+	return a.drawingColorControl(theme, a.pal, key, current, false, set, false, read)
 }
 
 // upDown is a pair of color wells, for rising and for falling bars.
@@ -701,10 +731,7 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "窗口")
 	row("主题", func() {
-		a.dropdown("主题", themes, st.Theme, func(v string) {
-			st.Theme = v
-			applyTheme(v)
-		})
+		a.dropdown("主题", themes, st.Theme, a.chooseTheme)
 	})
 	row("语言", func() { a.dropdown("语言", languages, a.lang.chosen(), a.lang.choose) })
 	row("界面缩放", func() {
@@ -815,6 +842,9 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 // margins.
 func (a *application) chartPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
+	section(t, "画线")
+	a.checkRow(&st.DrawOnlyCreationInterval, "新画线默认仅在创建周期显示", nil)
+
 	section(t, "背景和网格")
 	row("背景", func() {
 		a.well("背景", func() (s.Color, hexColor) { return st.Background.or(k.bg), st.Background }, func(h hexColor) { st.Background = h })
@@ -928,6 +958,7 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 	}
 	row("时间格式", func() { a.dropdown("时间格式", clocks, clock, func(v string) { st.Clock12 = v == "12" }) })
 	a.checkRow(&st.Weekday, "标签上的星期几", nil)
+	a.checkRow(&st.KeepLeftTime, "切换周期时保留图表左侧时间", nil)
 }
 
 // dayStarts are when a day may begin for the day lines. UTC's midnight
@@ -1011,6 +1042,11 @@ func (a *application) dataPage(t *ui.Theme, k palette) {
 		a.dropdown("A 股数据源", ashareSourceOptions, string(a.set.AShareSource), func(v string) {
 			a.set.AShareSource = market.AShareSource(v).Normalized()
 		}).Tooltip(lang.T(ashareSourcePriorityTip))
+	})
+	row("美股数据源", func() {
+		a.dropdown("美股数据源", usSourceOptions, string(a.set.USSource), func(v string) {
+			a.set.USSource = market.USSource(v)
+		}).Tooltip(lang.T("自动优先用 Yahoo，失败时临时换新浪；新浪财经始终直接用新浪，国内无需代理"))
 	})
 	section(t, "国内期货")
 	sectionNote(t, "上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")

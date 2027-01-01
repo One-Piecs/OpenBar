@@ -129,6 +129,8 @@ func (a *application) inputMapper(y float32) (mapper, bool) {
 		return a.mapperOf(a.creating)
 	case a.ruler.state == rulerFollows || a.drag == dragMeasure:
 		return a.mapperIn(0)
+	case a.drag == dragBox:
+		return a.mapperIn(a.dragPane)
 	case a.drag == dragDrawing:
 		if d := a.selected(); d != nil {
 			return a.mapperOf(d)

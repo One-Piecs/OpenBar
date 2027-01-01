@@ -28,17 +28,19 @@ var gexIcon = svg("<path d='M1.5 13.5h13'/><path d='M2 12.5C5 12.5 5.5 3 8 3s3 9
 // the last good one, kept through failures. All fields belong to the UI
 // thread; polls hand back through a.post, guarded by gen.
 type gexState struct {
-	coin       string
-	report     gexReport
-	volatility volReport
-	volTab     bool
-	volExpiry  time.Time
-	err        string
-	loading    bool
-	gen        int
-	stop       context.CancelFunc
-	provider   market.OptionsProvider
-	pollEvery  time.Duration // 0 uses gexPollInterval; <0 fetches once (for synchronous tests)
+	coin          string
+	report        gexReport
+	volatility    volReport
+	volTab        bool
+	scenarioTab   bool
+	scenarioGroup int
+	volExpiry     time.Time
+	err           string
+	loading       bool
+	gen           int
+	stop          context.CancelFunc
+	provider      market.OptionsProvider
+	pollEvery     time.Duration // 0 uses gexPollInterval; <0 fetches once (for synchronous tests)
 }
 
 // gexCoin is the coin of sym whose Deribit options the GEX shows: BTC or
@@ -96,6 +98,7 @@ func (a *application) syncGEX() {
 		a.gex.report = gexReport{}
 		a.gex.volatility = volReport{}
 		a.gex.volExpiry = time.Time{}
+		a.gex.scenarioGroup = 0
 	}
 	a.gex.loading = true
 	gen := a.gex.gen
@@ -126,7 +129,11 @@ func (a *application) pollGEX(ctx context.Context, gen int, coin string,
 		if err == nil {
 			now := time.Now()
 			rep = buildGEX(coin, opts, now)
-			vol = buildVolatility(opts, now)
+			if rep.spot <= 0 {
+				err = errors.New("Deribit: no live " + coin + " options")
+			} else {
+				vol = buildVolatility(opts, now)
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -170,11 +177,11 @@ func gexMoney(v float64) string {
 	case a < 0.005:
 		return "0"
 	case a >= 100:
-		return fmt.Sprintf("%.0f", m)
+		return lang.Signed(fmt.Sprintf("%.0f", m))
 	case a >= 1:
-		return fmt.Sprintf("%.1f", m)
+		return lang.Signed(fmt.Sprintf("%.1f", m))
 	}
-	return fmt.Sprintf("%.2f", m)
+	return lang.Signed(fmt.Sprintf("%.2f", m))
 }
 
 // gexAge says how old the data is.
@@ -213,14 +220,16 @@ func (a *application) gexPanel(t *ui.Theme, k palette) {
 		a.syncGEX()
 	}
 	type panelState struct {
-		sym, err  string
-		at        time.Time
-		loading   bool
-		volTab    bool
-		volExpiry time.Time
+		sym, err      string
+		at            time.Time
+		loading       bool
+		volTab        bool
+		scenarioTab   bool
+		scenarioGroup int
+		volExpiry     time.Time
 	}
 	state := modelValue(a, func() panelState {
-		return panelState{a.symbol, a.gex.err, a.gex.report.at, a.gex.loading, a.gex.volTab, a.gex.volExpiry}
+		return panelState{a.symbol, a.gex.err, a.gex.report.at, a.gex.loading, a.gex.volTab, a.gex.scenarioTab, a.gex.scenarioGroup, a.gex.volExpiry}
 	})
 	ui.DynamicOn(state.Get, func(panelState) {
 		coin := a.gexCoin(a.symbol)
@@ -254,8 +263,13 @@ func (a *application) gexPanel(t *ui.Theme, k palette) {
 			if a.gex.volTab {
 				a.volatilityPanel(t, k)
 			} else {
-				a.gexRegime(t, k, r)
-				a.gexTable(t, k, r)
+				a.gexScenarioTabs(t, k)
+				if a.gex.scenarioTab {
+					a.gexScenarioPanel(t, k, r)
+				} else {
+					a.gexRegime(t, k, r)
+					a.gexTable(t, k, r)
+				}
 			}
 			if a.gex.err != "" {
 				ui.Row().Key("gex-stale").Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(5, 10), s.Gap(6), s.Align(s.Center), s.Background(k.field), s.BorderColor(k.line), s.BorderWidth(1, 0, 0, 0)).Children(func() {
@@ -269,7 +283,7 @@ func (a *application) gexPanel(t *ui.Theme, k palette) {
 				return
 			}
 			ui.Column().Key("gex-footer").Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(6, 10), s.BorderColor(k.line), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-				ui.Text(lang.T("假设做市商买入看涨、卖出看跌：看涨记正，看跌记负。单位：百万美元 / 价格变动 1%。")).
+				ui.Text(lang.T("假设看涨为正、看跌为负，并非实际做市商仓位。单位：百万美元 / 价格变动 1%。")).
 					Style(s.FontSize(10), s.TextColor(t.TextMuted))
 			})
 		})
@@ -308,12 +322,13 @@ func (a *application) gexHeader(t *ui.Theme, k palette, coin string, r gexReport
 	})
 }
 
-// gexRegime is the dealers' gamma at the price, whether it damps or
-// amplifies moves, and where it flips.
+// gexRegime summarizes the signed exposure proxy and key levels.
 func (a *application) gexRegime(t *ui.Theme, k palette, r gexReport) {
-	state, ink := lang.T("正 Gamma · 波动被压制"), k.up
+	state, ink := lang.T("估算净 Gamma 为正"), k.up
 	if r.atPrice < 0 {
-		state, ink = lang.T("负 Gamma · 波动被放大"), k.down
+		state, ink = lang.T("估算净 Gamma 为负"), k.down
+	} else if r.atPrice == 0 {
+		state, ink = lang.T("估算净 Gamma 为零"), t.TextMuted
 	}
 	pct := func(p float64) string { return pctText((p/r.spot-1)*100, 1) }
 	flip := lang.T("±30% 内没有")
@@ -331,8 +346,8 @@ func (a *application) gexRegime(t *ui.Theme, k palette, r gexReport) {
 			})
 		}
 		line("gex-spot", lang.T("指数价"), a.commaPrice(a.symbol, r.spot), t.Text)
-		line("gex-at-price", lang.T("现价处 Gamma（百万美元 / 1%）"), gexMoney(r.atPrice), ink)
-		line("gex-flip", lang.T("零 Gamma 价"), flip, t.Text)
+		line("gex-at-price", lang.T("现价处 Gamma（百万美元 / 1%）"), gexAmount(r.atPrice), ink)
+		line("gex-flip", lang.T("最近负转正 Gamma 价"), flip, t.Text)
 		for _, l := range r.levels {
 			line(fmt.Sprintf("gex-level-%d-%d", l.kind, l.rank), gexLevelName(l),
 				fmt.Sprintf("%s  %s", a.commaPrice(a.symbol, l.price), pct(l.price)), gexInk(l.gex, k))

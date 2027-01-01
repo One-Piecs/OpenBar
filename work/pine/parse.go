@@ -512,13 +512,7 @@ func (p *parser) blockExpr(level int) (expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			if p.atEnd() {
-				body, err := p.indented(level+1, arrow)
-				if err != nil {
-					return nil, err
-				}
-				c.body = body
-			} else if p.atReassign() {
+			if p.atReassign() {
 				// "a" => x := 1, as TradingView takes it: the arm's one line
 				// a reassignment.
 				name, op := p.next(), p.next()
@@ -528,11 +522,10 @@ func (p *parser) blockExpr(level int) (expr, error) {
 				}
 				c.body = []stmt{&assignS{t: name, name: name.text, op: op.text, x: x}}
 			} else {
-				x, err := p.valueExpr(level + 1)
+				c.body, err = p.arrowBody(level+1, arrow)
 				if err != nil {
 					return nil, err
 				}
-				c.body = []stmt{&exprS{x}}
 			}
 			sw.cases = append(sw.cases, c)
 		}
@@ -791,23 +784,24 @@ func (p *parser) funcDef(level int, method bool) (stmt, error) {
 	if method && (len(f.params) == 0 || f.params[0].typ == "") {
 		return nil, errAt(name, "method 的第一个参数要写明类型，如 method %s(pivot this)", name.text)
 	}
-	arrow := p.next()
+	var err error
+	f.body, err = p.arrowBody(level, p.next())
+	return f, err
+}
+
+func (p *parser) arrowBody(level int, arrow token) ([]stmt, error) {
 	if p.atEnd() {
-		body, err := p.indented(level, arrow)
-		if err != nil {
-			return nil, err
-		}
-		f.body = body
-		return f, nil
+		return p.indented(level, arrow)
 	}
+	var body []stmt
 	for {
 		s, err := p.stmt(level)
 		if err != nil {
 			return nil, err
 		}
-		f.body = append(f.body, s)
+		body = append(body, s)
 		if !p.more {
-			return f, nil
+			return body, nil
 		}
 		p.more = false
 	}

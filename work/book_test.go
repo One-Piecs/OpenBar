@@ -206,3 +206,91 @@ func TestOBIClockGapsAndRollover(t *testing.T) {
 		t.Fatalf("expired, repeated, missing, resumed readings: %v", values)
 	}
 }
+
+// The underlying exchange book is mutated in place before each callback.
+// A second's column must describe its last observed state, not the first
+// update received in the following second. Missing seconds stay missing.
+type scriptedBookStream func(func(*market.Book))
+
+func (s scriptedBookStream) StreamBook(ctx context.Context, _ string, fn func(*market.Book)) error {
+	s(fn)
+	return ctx.Err()
+}
+
+func TestHeatmapUsesPreviousSecondBook(t *testing.T) {
+	a := testApp()
+	f := new(bookFeed)
+	a.books[a.symbol] = f
+	f.wantDepth.Store(true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var now time.Time
+	book := &market.Book{Bids: map[float64]float64{79990: 1}, Asks: map[float64]float64{80010: 2}}
+	base := time.UnixMilli(100000)
+	stream := scriptedBookStream(func(fn func(*market.Book)) {
+		for _, u := range []struct {
+			ms  int
+			qty float64
+		}{{0, 1}, {900, 4}, {1000, 90}, {1100, 7}, {5000, 30}, {6000, 40}} {
+			now = base.Add(time.Duration(u.ms) * time.Millisecond)
+			book.Bids[79990] = u.qty
+			fn(book)
+		}
+		cancel()
+	})
+	a.streamBook(ctx, stream, a.symbol, f, 0.01, func() time.Time { return now })
+	want := []struct {
+		t   int64
+		qty float32
+	}{{100000, 6}, {101000, 9}, {105000, 32}}
+	if len(f.depth) != len(want) {
+		t.Fatalf("columns %v, want %v", f.depth, want)
+	}
+	for i, c := range f.depth {
+		var total float32
+		for _, q := range c.q {
+			total += q
+		}
+		if c.t != want[i].t || total != want[i].qty {
+			t.Errorf("column %d: time=%d total=%g; want time=%d total=%g", i, c.t, total, want[i].t, want[i].qty)
+		}
+	}
+}
+
+func TestHeatmapDoesNotBackfillWhenEnabled(t *testing.T) {
+	a := testApp()
+	f := new(bookFeed)
+	a.books[a.symbol] = f
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var now time.Time
+	book := &market.Book{Bids: map[float64]float64{79990: 1}, Asks: map[float64]float64{80010: 2}}
+	base := time.UnixMilli(100000)
+	stream := scriptedBookStream(func(fn func(*market.Book)) {
+		for _, u := range []struct {
+			ms      int
+			enabled bool
+		}{{0, false}, {1000, true}, {1500, false}, {2000, true}, {3000, true}} {
+			f.wantDepth.Store(u.enabled)
+			now = base.Add(time.Duration(u.ms) * time.Millisecond)
+			fn(book)
+		}
+		cancel()
+	})
+	a.streamBook(ctx, stream, a.symbol, f, 0.01, func() time.Time { return now })
+	if len(f.depth) != 1 || f.depth[0].t != 102000 {
+		t.Fatalf("disabled periods or unobserved book backfilled: %+v", f.depth)
+	}
+}
+
+func BenchmarkHeatmapSnapshot(b *testing.B) {
+	book := &market.Book{Bids: map[float64]float64{}, Asks: map[float64]float64{}}
+	for i := range 1000 {
+		book.Bids[79999-float64(i)] = float64(i%10 + 1)
+		book.Asks[80001+float64(i)] = float64(i%10 + 1)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		depthColumn(book, 80000, 10, 100000)
+	}
+}

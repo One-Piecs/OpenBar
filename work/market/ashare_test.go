@@ -181,10 +181,50 @@ func TestTDXSymbolsUseLocalMetadata(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); http.Error(w, "no network metadata", 503) }))
 	defer srv.Close()
+	defer eastGates.Delete(srv.URL)
 	e := Eastmoney{AShareSource: AShareTDX, His: srv.URL, Push: srv.URL, Tencent: srv.URL, TDX: "127.0.0.1:1"}
 	got, err := e.Symbols(context.Background(), "SSE:000001", "SZSE:000001")
-	if err != nil || len(got) != 2 || got[0].Desc != "上证指数" || got[1].Base != "000001" || got[1].Tick != 0.01 || calls.Load() != 0 {
+	if err != nil || len(got) != 2 || got[0].Desc != "上证指数" || got[1].Desc != "000001" || got[1].Base != "000001" || got[1].Tick != 0.01 {
 		t.Fatalf("local metadata: %+v, %v, %d HTTP requests", got, err, calls.Load())
+	}
+	if calls.Load() == 0 {
+		t.Fatal("a stock with no local name asked neither Eastmoney nor Tencent")
+	}
+}
+
+// TDX quotes have no names: a stock or a fund takes Eastmoney's or Tencent's,
+// as 600690 海尔智家, and keeps the code only when that name is missing.
+func TestTDXSymbolsFetchAShareNames(t *testing.T) {
+	east := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "eastmoney down", 503)
+	}))
+	defer east.Close()
+	defer eastGates.Delete(east.URL)
+	tc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		code := strings.Split(r.URL.Query().Get("param"), ",")[0]
+		names := map[string]string{
+			"sh588170": "科创半导体ETF华夏", "sh562500": "机器人ETF华夏", "sh600690": "海尔智家",
+			"sz000568": "泸州老窖", "sz159852": "软件ETF嘉实",
+		}
+		name, ok := names[code]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"data":{%q:{"qt":{%q:["1",%q,%q,"1.000","1.000"]}}}}`, code, code, name, code[2:])
+	}))
+	defer tc.Close()
+	e := Eastmoney{AShareSource: AShareTDX, His: east.URL, Push: east.URL, Tencent: tc.URL, TDX: "127.0.0.1:1"}
+	ids := []string{"SSE:588170", "SSE:562500", "SSE:600690", "SZSE:000568", "SZSE:159852"}
+	want := []string{"科创半导体ETF华夏", "机器人ETF华夏", "海尔智家", "泸州老窖", "软件ETF嘉实"}
+	got, err := e.Symbols(context.Background(), ids...)
+	if err != nil || len(got) != len(ids) {
+		t.Fatalf("symbols %+v %v", got, err)
+	}
+	for i, s := range got {
+		if s.Name != ids[i] || s.Desc != want[i] {
+			t.Errorf("%s reads %q, want %q", ids[i], s.Desc, want[i])
+		}
 	}
 }
 

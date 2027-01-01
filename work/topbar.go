@@ -174,7 +174,12 @@ func (a *application) toolsButton(t *ui.Theme, k palette) {
 			{key: "tool-paper", label: "模拟交易", icon: paperIcon, active: a.set.Paper.On, do: a.togglePaper},
 			{key: "tool-exchange-trading", label: "交易所 API", icon: exchangeAPIcon, active: a.trading.Open, do: a.openTrading},
 			{key: "tool-csv", label: "导出 CSV 数据…", icon: csvIcon, sepBefore: true, do: func() { a.post(a.exportCSV) }},
+			{key: "tool-history", label: "下载历史 K 线…", icon: downloadIcon, active: a.histDown.Open, do: a.openHistoryDownload},
 			{key: "tool-api", label: "本地 AI / API", icon: apiIcon, dot: a.api != nil, do: func() { a.openSettingsPage("本地接口") }},
+		}
+		if a.bar.fold >= foldTheme {
+			label, icon, toggle := a.themeToggle(t)
+			items = append([]toolItem{{key: "tool-theme", label: label, icon: icon, do: toggle}}, items...)
 		}
 		ui.Column().Style(s.Width(244), s.Padding(4), s.Gap(2)).Children(func() {
 			for _, it := range items {

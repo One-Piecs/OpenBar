@@ -277,6 +277,7 @@ type Env struct {
 	ChartBG        float64 // chart.bg_color, packed RGBA
 	ChartFG        float64 // chart.fg_color, packed RGBA
 	Tick           float64 // syminfo.mintick
+	MarketCap      float64 // latest watchlist market cap in USD, zero if unavailable
 	Ticker         string
 	IntervalMs     int64
 	Period         string              // timeframe.period: "1", "60", "240", "D", "W"
@@ -491,7 +492,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		env.ChartBG, env.ChartFG = 0x131722ff, 0xffffffff
 	}
 	sameInputs := m.setInputs(s, inputs)
-	if m.env.ChartBG != env.ChartBG || m.env.ChartFG != env.ChartFG {
+	if m.env.ChartBG != env.ChartBG || m.env.ChartFG != env.ChartFG || m.env.MarketCap != env.MarketCap {
 		from = 0
 	} else if from == 0 && sameInputs && m.samePrefix(bars, env) {
 		from = m.n - 1

@@ -30,9 +30,9 @@ import (
 // an account. They are free, unofficial endpoints and can change or throttle
 // without notice, exactly as Yahoo's do.
 //
-// A Backup never replaces Yahoo in the app's feed list: Yahoo asks it only
-// when one of its own requests fails, so the prices keep the same OpenBar
-// symbols, ticks and chart conventions either way.
+// Yahoo asks a Backup when one of its own requests fails, and the app asks it
+// directly for US stocks when the user picks Sina (USSource). The prices keep
+// the same OpenBar symbols, ticks and chart conventions either way.
 type Backup struct {
 	HTTP  *http.Client
 	Every time.Duration // how often Stream and Watch ask again, 5 and 10s by default
@@ -122,7 +122,8 @@ var sinaFutures = map[string]string{
 // mapping simply has no backup; Yahoo stays its only source.
 func backupMarketOf(id string) (backupMarket, bool) {
 	if code, ok := strings.CutPrefix(id, "US:"); ok && code != "" && !strings.ContainsAny(code, ".=^") {
-		return backupMarket{id: id, code: code, quote: "gb_" + strings.ToLower(code), kind: backupUS, loc: newYork, tick: 0.01}, true
+		// Yahoo's BRK-B is BRK.B among Sina's bars and brk$b among its quotes.
+		return backupMarket{id: id, code: strings.ReplaceAll(code, "-", "."), quote: "gb_" + strings.ToLower(strings.ReplaceAll(code, "-", "$")), kind: backupUS, loc: newYork, tick: 0.01}, true
 	}
 	if code, ok := sinaFutures[id]; ok {
 		in, _ := InstrumentOf(id)
@@ -552,9 +553,9 @@ func (b Backup) Symbols(ctx context.Context, names ...string) ([]Symbol, error) 
 		in, _ := InstrumentOf(n)
 		desc := in.Name
 		if desc == "" {
-			desc = m.code
+			desc = in.Code
 		}
-		out = append(out, Symbol{Name: n, Base: m.code, Tick: m.tick, Desc: desc})
+		out = append(out, Symbol{Name: n, Base: in.Code, Tick: m.tick, Desc: desc})
 	}
 	return out, nil
 }
@@ -785,9 +786,39 @@ func (b Backup) sinaUSDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 		return nil, err
 	}
 	bars := sinaDaily(rows, newYork)
+	// The daily lines end at the last session closed: the one trading now is
+	// in the quote alone. Without the quote they still stand.
+	if today, ok := b.sinaUSToday(ctx, m); ok && (len(bars) == 0 || today.T > bars[len(bars)-1].T) {
+		bars = append(bars, today)
+	}
 	factors, _ := b.qfqCache().get(ctx, b, m.code) // 前复权, as Eastmoney's fqt=1 and Yahoo's adjclose
 	applySinaQfq(bars, factors)
 	return bars, nil
+}
+
+// sinaUSToday is the day bar of m's newest regular session, from its quote:
+// the last price at 1, open, high and low at 5 to 7, volume at 10, and when it
+// last traded at 25 ("Dec 31 09:58AM EST") in the year at 29. Before the open
+// that is still the session before, or a time before 9:30 with no bar yet.
+func (b Backup) sinaUSToday(ctx context.Context, m backupMarket) (Bar, bool) {
+	body, err := b.get(ctx, "https://hq.sinajs.cn/list="+m.quote, sinaRef)
+	if err != nil {
+		return Bar{}, false
+	}
+	line := sinaLine.FindStringSubmatch(strings.TrimSpace(gbkText(body)))
+	if line == nil {
+		return Bar{}, false
+	}
+	f := strings.Split(line[2], ",")
+	if len(f) < 30 {
+		return Bar{}, false
+	}
+	t, err := time.ParseInLocation("Jan 2 03:04PM MST 2006", f[25]+" "+f[29], newYork)
+	if err != nil || sinceMidnight(t.UnixMilli()) < rthOpen {
+		return Bar{}, false
+	}
+	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, newYork)
+	return sinaRow{O: f[5], H: f[6], L: f[7], C: f[1], V: f[10]}.bar(day.UnixMilli())
 }
 
 func (b Backup) sinaFutureMinutes(ctx context.Context, m backupMarket, size int64) (int64, []Bar, error) {

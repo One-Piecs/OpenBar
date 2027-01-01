@@ -13,6 +13,7 @@ import (
 	"time"
 
 	mygostyle "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"candle/market"
 )
@@ -625,6 +626,44 @@ func TestMaximizedChanControlsLeaveRoomForRestore(t *testing.T) {
 		t.Fatal("short button did not receive the click")
 	}
 	click(t, tt, "还原布局")
+}
+
+// A double click on a chart's candles maximizes it and another brings the
+// layout back (#319); one with panes under its candles gives them its own
+// height first, and maximized by its button still goes back.
+func TestMaximizeByDoubleClick(t *testing.T) {
+	a := layoutApp("3v", [2]string{"ETHUSDT", "1h"}, [2]string{"SOLUSDT", "1h"})
+	tt := newTester(a, true)
+	c := a.cells[1]
+	r := c.bounds
+	doubleClickPane(tt, c, 150, 100)
+	shot(t, tt, "maximized")
+	corner := ui.Rect{X: c.bounds.X + 2, Y: c.bounds.Y + c.boxH - timeH + 2, W: 20, H: 20}
+	if inkIn(tt, corner, paletteFor(true).bg) < 400 {
+		t.Error("a crosshair's time in the corner before the pointer moves over the chart made anew")
+	}
+	if a.maxed != 1 || a.active != 1 || c.bounds.H < 2*r.H || a.drag != dragNone {
+		t.Fatalf("maximized %d, active %d, %+v from %+v", a.maxed, a.active, c.bounds, r)
+	}
+	doubleClickPane(tt, c, 150, 100)
+	if a.maxed != -1 || c.bounds != r {
+		t.Fatalf("restored %d: %+v, was %+v", a.maxed, c.bounds, r)
+	}
+
+	k, _ := kindOf("macd")
+	a.addIndicator(k)
+	tt.Frame()
+	doubleClickPane(tt, c, 150, 100)
+	if a.maxed != -1 || c.plotH != c.boxH-timeH {
+		t.Fatalf("with a pane: maximized %d, candles %v high of %v", a.maxed, c.plotH, c.boxH)
+	}
+	doubleClickPane(tt, c, 150, 100)
+	a.maximize(1)
+	tt.Frame()
+	doubleClickPane(tt, c, 150, 100)
+	if a.maxed != -1 || c.plotH == c.boxH-timeH {
+		t.Fatalf("maximized %d after a double click on the one maximized", a.maxed)
+	}
 }
 
 // Each chart has indicators of its own: added on the active one.

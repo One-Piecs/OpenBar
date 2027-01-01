@@ -50,7 +50,7 @@ type toolGroup struct {
 
 func (a *application) toolGroups() []toolGroup {
 	return []toolGroup{
-		{"line", "更多线条工具", "趋势线、射线、水平线、垂直线和十字线", []string{"trend", "ray", "hline", "hray", "vline", "cross"}, &a.set.LineTool, &a.lineMenu},
+		{"line", "更多线条工具", "趋势线、射线、水平线、垂直线、十字线和分叉线", []string{"trend", "ray", "hline", "hray", "vline", "cross", "pitchfork"}, &a.set.LineTool, &a.lineMenu},
 		{"proj", "更多预测和测量工具", "盈亏比、价格和日期区间、锚定 VWAP 和固定范围成交量分布", []string{"long", "short", "range", "date_range", "date_price_range", "avwap", "vprange"}, &a.set.ProjTool, &a.projMenu},
 		{"brush", "更多画笔工具", "画笔和路径", []string{"brush", "path"}, &a.set.BrushTool, &a.brushMenu},
 		{"shape", "更多形状工具", "矩形、旋转矩形、圆形、椭圆、三角形、曲线和双曲线", []string{"rect", "rotrect", "circle", "ellipse", "triangle", "curve", "double_curve"}, &a.set.ShapeTool, &a.shapeMenu},
@@ -215,7 +215,7 @@ func (a *application) step(from, to *[][]drawing) {
 func (a *application) add(d drawing) {
 	a.remember("")
 	a.setDrawings(append(a.set.Drawings[a.symbol], d))
-	a.sel = d.ID
+	a.selectDrawings(d.ID)
 	a.save()
 }
 
@@ -240,12 +240,25 @@ func (a *application) toggleLock(id int64) {
 	}
 }
 
+// deleteSelected deletes the drawing selected, or those of the group that are
+// not locked.
 func (a *application) deleteSelected() {
-	if a.selected() == nil {
+	ids := []int64{a.sel}
+	if ds := a.grouped(); ds != nil {
+		ids = nil
+		for _, d := range ds {
+			if !d.Locked {
+				ids = append(ids, d.ID)
+			}
+		}
+	} else if a.selected() == nil {
+		return
+	}
+	if len(ids) == 0 {
 		return
 	}
 	a.remember("")
-	a.setDrawings(slices.DeleteFunc(a.set.Drawings[a.symbol], func(d drawing) bool { return d.ID == a.sel }))
+	a.setDrawings(slices.DeleteFunc(a.set.Drawings[a.symbol], func(d drawing) bool { return slices.Contains(ids, d.ID) }))
 	a.sel = 0
 	a.save()
 }
@@ -281,20 +294,46 @@ func (a *application) clearIndicators() {
 	a.deleteIndicator(ids...)
 }
 
+type trashMenuState struct {
+	clearable, locked, indicators int
+	clearLocked                   bool
+}
+
+func (a *application) trashState() trashMenuState {
+	ds := a.clearable()
+	return trashMenuState{ds, len(a.set.Drawings[a.symbol]) - ds, len(a.indicators), a.set.ClearLocked}
+}
+
 // trashMenu is the bin's: what to remove from the chart.
-func (a *application) trashMenu(m *ui.Menu) {
-	ds, inds := a.clearable(), len(a.indicators)
-	m.Item(lang.F("删除画线（%d）", ds)).ID("drawings").Disabled(ds == 0).OnClick(a.clearDrawings)
-	m.Item(lang.F("删除指标（%d）", inds)).ID("indicators").Disabled(inds == 0).OnClick(a.clearIndicators)
-	m.Item(lang.F("删除画线（%d）和指标（%d）", ds, inds)).ID("both").Disabled(ds == 0 || inds == 0).OnClick(func() {
-		a.clearDrawings()
-		a.clearIndicators()
-	})
-	m.Separator()
-	m.Item(lang.T("总是删除锁定的画线")).ID("locked").Checked(a.set.ClearLocked).OnClick(func() {
-		a.set.ClearLocked = !a.set.ClearLocked
-		a.save()
-	})
+func (a *application) trashMenu(read func() trashMenuState) func(m *ui.Menu) {
+	w := a.chartWindow
+	onClick := func(fn func()) func() {
+		return func() { a.in(w, func() { a.on(a.activeCell(), fn) }) }
+	}
+	return func(m *ui.Menu) {
+		state := read()
+		ds, inds := state.clearable, state.indicators
+		drawings := lang.F("删除画线（%d）", ds)
+		both := lang.F("删除画线（%d）和指标（%d）", ds, inds)
+		if state.locked > 0 {
+			drawings = lang.F("删除画线（%d 可删除，%d 已锁定）", ds, state.locked)
+			both = lang.F("删除画线（%d 可删除，%d 已锁定）和指标（%d）", ds, state.locked, inds)
+		}
+		m.Item(drawings).ID("drawings").Disabled(ds == 0).OnClick(onClick(a.clearDrawings))
+		m.Item(lang.F("删除指标（%d）", inds)).ID("indicators").Disabled(inds == 0).OnClick(onClick(a.clearIndicators))
+		m.Item(both).ID("both").Disabled(ds == 0 || inds == 0).OnClick(onClick(func() {
+			a.clearDrawings()
+			a.clearIndicators()
+		}))
+		m.Separator()
+		if state.locked > 0 {
+			m.Item(lang.T("勾选下方选项可删除锁定画线")).ID("locked-hint").Disabled(true)
+		}
+		m.Item(lang.T("总是删除锁定的画线")).ID("locked").Checked(state.clearLocked).OnClick(onClick(func() {
+			a.set.ClearLocked = !a.set.ClearLocked
+			a.save()
+		}))
+	}
 }
 
 // duplicate adds a copy of src, unlocked, three bars right of it and 16
@@ -307,6 +346,9 @@ func (a *application) duplicate(src drawing) (drawing, bool) {
 	d := cloneDrawing(src)
 	d.ID, d.Locked = a.newID(), false
 	d.Pts = m.move(src.Pts, 3, 16)
+	if d.OnlyOn != "" {
+		d.OnlyOn = a.currentInterval() // the copy shows where it is made
+	}
 	if d.Kind == "avwap" {
 		clampAVWAPAnchor(&d, m.bars)
 	}
@@ -340,6 +382,9 @@ func (a *application) pasteClip() {
 // zooms: with a tool in hand a press places the next point (a drag places
 // two), and with the cursor a press on a drawing selects it and drags it, or
 // one of its points; a locked one stays put and the press pans the chart.
+// With Alt or Cmd (Ctrl) held a click takes the drawing in or out of those
+// selected, and a drag from an empty place selects what its box holds; one
+// dragged of several takes the rest along.
 // A drawing goes in the pane its first press is in and stays there. inPlot
 // is whether the pointer is over the panes, off their axes. It reports
 // whether it took the event.
@@ -423,19 +468,35 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			}
 			return false
 		}
+		multi := ev.Mods&(ui.Alt|ui.Cmd) != 0
 		if d == nil {
 			a.sel = 0
-			return false
+			if multi {
+				a.indSel = 0
+				a.drag, a.dragPane, a.pressX, a.pressY, a.dragX, a.dragY = dragBox, m.pane, ev.X, ev.Y, ev.X, ev.Y
+			}
+			return multi
 		}
-		a.sel, a.indSel = d.ID, 0
+		a.indSel, a.onClick = 0, nil
+		if multi {
+			a.onClick = a.toggled(d.ID)
+			if a.drawingLocked(d) {
+				a.selectDrawings(a.onClick...)
+				return true
+			}
+		}
+		a.selectPressed(d.ID)
 		// Its settings, as TradingView opens them; not for the press that
 		// comes on the click that just drew it, to drag it.
-		if ev.Clicks >= 2 && !justDrawn {
+		if ev.Clicks >= 2 && !justDrawn && !multi {
 			a.openDrawing(d.ID)
 			return true
 		}
 		if a.drawingLocked(d) {
 			return false
+		}
+		if a.grouped() != nil { // they move whole
+			h = -1
 		}
 		a.drag, a.handle, a.pressX, a.pressY = dragDrawing, h, ev.X, ev.Y
 		a.orig, a.dragBefore = slices.Clone(d.Pts), cloneDrawings(a.set.Drawings[a.symbol])
@@ -459,12 +520,20 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			for i := a.stage; i < len(a.creating.Pts); i++ {
 				a.creating.Pts[i] = pt
 			}
+		case a.drag == dragBox:
+			if ev.Button != 0 { // let go somewhere we did not hear of
+				a.endBox(m)
+				return true
+			}
+			a.dragX, a.dragY = min(max(ev.X, 0), m.w), min(max(ev.Y, 0), m.h)
 		case a.drag == dragDrawing:
 			if ev.Button != 0 { // let go somewhere we did not hear of
 				a.endDrag()
 				return true
 			}
-			a.dragTo(m, ev.X, ev.Y, mg, shift)
+			if !a.clicking(ev.X, ev.Y) {
+				a.dragTo(m, ev.X, ev.Y, mg, shift)
+			}
 		default:
 			return false
 		}
@@ -480,8 +549,14 @@ func (a *application) drawInput(ev ui.PointerEvent, inPlot bool) bool {
 			if a.dragged { // drawn by dragging: letting go places the point
 				a.place(m, aim(), ev.X, ev.Y)
 			}
+		case a.drag == dragBox:
+			a.endBox(m)
 		case a.drag == dragDrawing:
 			a.endDrag()
+			if a.onClick != nil {
+				a.selectDrawings(a.onClick...)
+				a.onClick = nil
+			}
 		default:
 			return false
 		}
@@ -571,6 +646,10 @@ func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 		return
 	}
 	bars := int(math.Round(float64((x - a.pressX) / m.v.spacing)))
+	if ds := a.grouped(); ds != nil {
+		a.moveGroup(ds, bars, y-a.pressY)
+		return
+	}
 	copy(d.Pts, m.move(a.orig, bars, y-a.pressY))
 	if d.Kind == "hline" || d.Kind == "hray" || d.Kind == "cross" { // held anywhere along it, its price is what moves
 		d.Pts[0].P = m.snap(x, m.y(d.Pts[0].P), mg).P
@@ -583,7 +662,8 @@ func (a *application) dragTo(m mapper, x, y float32, mg magnet, shift bool) {
 // endDrag ends a drag of a drawing: one step to undo, when it moved.
 func (a *application) endDrag() {
 	a.drag = dragNone
-	if d := a.selected(); d != nil && !slices.Equal(d.Pts, a.orig) {
+	moved := func(d *drawing) bool { return !slices.Equal(d.Pts, a.dragStarted(d.ID).Pts) }
+	if d := a.selected(); d != nil && !slices.Equal(d.Pts, a.orig) || slices.ContainsFunc(a.grouped(), moved) {
 		a.pushUndo(a.dragBefore)
 		a.lastEdit = ""
 	}
@@ -730,7 +810,8 @@ func (a *application) toolControls(t *ui.Theme, k palette) {
 		toolButton(t, k, "tool-tree", "对象树", layersIcon, a.treeOpen).Tooltip(a.tip(lang.T("对象树：图上的指标、画线和警报"), cmdTree)).OnClick(func() {
 			a.openTree()
 		})
-		toolButton(t, k, "tool-trash", "删除画线或指标", trashIcon, false).PopoverMenuButton(a.menu(a.trashMenu), ui.PopoverMenuButtonOptions{
+		trash := modelValue(a, a.trashState)
+		toolButton(t, k, "tool-trash", "删除画线或指标", trashIcon, false).PopoverMenuButton(a.menu(a.trashMenu(trash.Get)), ui.PopoverMenuButtonOptions{
 			Placement: ui.Placement{Side: ui.SideRight, Align: s.End},
 		})
 	})
@@ -936,32 +1017,45 @@ func (a *application) drawingBar(t *ui.Theme, k palette) {
 		a.barFor, a.lastEdit = d.ID, ""
 	}
 	cl := a.cell
-	selection := modelValue(a, func() (current *drawing) {
-		a.on(cl, func() { current = a.selected() })
+	type shown struct {
+		d     *drawing
+		group string
+	}
+	selection := modelValue(a, func() (now shown) {
+		a.on(cl, func() { now = shown{a.selected(), a.groupKey()} })
 		return
 	})
 	// Undo and dialog cancellation can replace the drawing under the same ID.
 	// Bind controls to the drawing currently owned by this cell.
 	ui.Box().Key("drawing-bar-area").Style(s.Position(s.Absolute), s.Top(58), s.Left(0), s.Right(0), s.Bottom(0)).PassThrough(true).Children(func() {
 		a.floatingBar(t, k, "drawing", &a.set.DrawBarX, &a.set.DrawBarY, lang.T("按住拖动工具栏"), func(grip func()) {
-			ui.DynamicOn(selection.Get, func(current *drawing) {
-				if current != nil {
-					tool, _ := toolOf(current.Kind)
-					a.on(cl, func() { a.drawingBarItems(t, k, current, tool, grip) })
-				}
+			ui.DynamicOn(selection.Get, func(now shown) {
+				a.on(cl, func() {
+					if ds := a.grouped(); ds != nil {
+						a.groupBarItems(t, k, ds, grip)
+					} else if now.d != nil {
+						tool, _ := toolOf(now.d.Kind)
+						a.drawingBarItems(t, k, now.d, tool, grip)
+					}
+				})
 			})
 		})
 	})
 }
 
+// drawingBarRow is the bar itself, items in it.
+func (a *application) drawingBarRow(k palette, items func()) {
+	chart := a.cell.chartEl
+	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(items)
+}
+
 func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool drawTool, grip func()) {
 	id := strconv.FormatInt(d.ID, 10)
-	chart := a.cell.chartEl
-	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(func() {
+	a.drawingBarRow(k, func() {
 		grip()
 		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(s.Pad(0, 6, 0, 4).Logical()), s.SingleLine(true))
-		if price, _ := rangeAxes(d.Kind); !price && !isPosition(d.Kind) { // those take the up and down colors
-			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
+		if hasColor(d) {
+			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), false, func(h hexColor) {
 				a.remember("color:" + id)
 				d.Color = h
 				a.saveDrawingStyle(d)
@@ -1021,7 +1115,11 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 				}).Key("position-"+f.key).Style(s.Width(150), s.NoShrink(true)).ReadOnly(a.drawingLocked(d)).Label(lang.T(f.name)).Tooltip(lang.T(f.tip))
 			}
 		default:
-			a.drawingWidth(t, k, d)
+			a.drawingWidth(t, k, func() float64 { return float64(lineWidth(d)) }, func(w float64) {
+				a.remember("")
+				d.Width = w
+				a.saveDrawingStyle(d)
+			})
 			a.dropdown("画线线型", lineStyles, strconv.Itoa(d.Style), func(v string) {
 				a.remember("")
 				d.Style, _ = strconv.Atoi(v)
@@ -1092,20 +1190,24 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 	})
 }
 
-func (a *application) drawingWidth(t *ui.Theme, k palette, d *drawing) {
-	width := modelValue(a, func() float64 { return float64(lineWidth(d)) })
+// drawingWidth chooses a line's width, read 0 where several drawings differ.
+func (a *application) drawingWidth(t *ui.Theme, k palette, read func() float64, set func(float64)) {
+	width := modelValue(a, read)
 	choice := ui.SelectBase(width)
 	choice.Trigger.Key("drawing-width").Label(lang.T("线宽")).Tooltip(lang.T("线宽")).
 		Style(s.Width(72), s.Height(28), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
 		OnChange(func() {
-			if w := width.Peek(); w != d.Width {
-				a.remember("")
-				d.Width = w
-				a.saveDrawingStyle(d)
+			if w := width.Peek(); w != read() {
+				set(w)
 			}
 		}).Children(func() {
 		ui.Box().Style(s.Width(20), s.Height(func() float32 { return float32(width.Get()) }), s.Radius(2), s.Background(t.Text))
-		ui.Text(func() string { return strconv.FormatFloat(width.Get(), 'f', -1, 64) + "px" }).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.SingleLine(true))
+		ui.Text(func() string {
+			if width.Get() == 0 {
+				return "–"
+			}
+			return strconv.FormatFloat(width.Get(), 'f', -1, 64) + "px"
+		}).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text), s.SingleLine(true))
 	})
 	choice.Popup(func(panel ui.Element) {
 		panel.Style(s.Width(104), s.Padding(4, 0), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: s.RGBA(0, 0, 0, 0.25)}))
@@ -1128,13 +1230,13 @@ func (a *application) putDown() {
 		a.endPath()
 	}
 	a.creating, a.tool, a.sel, a.indSel = nil, "", 0, 0
-	if a.drag == dragCreate || a.drag == dragDrawing {
+	if a.drag == dragCreate || a.drag == dragDrawing || a.drag == dragBox {
 		a.drag = dragNone
 	}
 }
 
 // drawingShortcuts: Escape puts the tool down (putDown); Enter ends a path;
-// Delete and Backspace delete the selected drawing; Cmd+Z, Cmd+Y, Cmd+C
+// Delete and Backspace delete the selected drawings; Cmd+Z, Cmd+Y, Cmd+C
 // and Cmd+V (Ctrl on Windows) undo, redo, copy and paste drawings. A text
 // input with the focus takes all of those keys first, so typing edits text.
 func (a *application) drawingShortcuts() {

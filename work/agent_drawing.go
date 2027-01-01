@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -203,10 +204,12 @@ func drawingStyleFieldSchema(t reflect.Type, name string) map[string]any {
 		s["minimum"], s["maximum"] = 0.0, 4.0
 	case "Size":
 		s["minimum"], s["maximum"] = 0.0, 40.0
-	case "Account", "Risk":
+	case "Account", "Risk", "UnitsPerLot":
 		s["minimum"], s["maximum"] = 0.0, 1e12
 	case "BandMult":
 		s["minimum"], s["maximum"] = 0.0, 3.0
+	case "Source":
+		s["enum"] = []string{"", "close", "open", "high", "low", "hl2", "hlc3", "ohlc4"}
 	case "Opacity":
 		s["minimum"], s["maximum"] = 0.0, 1.0
 	case "V":
@@ -250,10 +253,13 @@ func validateDrawingStyle(raw json.RawMessage, schema map[string]any, path strin
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return fmt.Errorf("%s must be a string", path)
 		}
-		if path == "style.hideOn[]" {
+		if path == "style.hideOn[]" || path == "style.onlyOn" && s != "" {
 			if _, ok := intervalOf(s); !ok {
-				return fmt.Errorf("invalid hideOn interval: %s", s)
+				return fmt.Errorf("invalid %s interval: %s", strings.TrimSuffix(strings.TrimPrefix(path, "style."), "[]"), s)
 			}
+		}
+		if path == "style.source" && s != "" && !slices.ContainsFunc(avwapSources, func(o option) bool { return o.key == s }) {
+			return fmt.Errorf("invalid source: %s", s)
 		}
 	case "boolean":
 		var b bool
@@ -307,6 +313,28 @@ func drawingStyleValue(v reflect.Value) any {
 		return out
 	}
 	return v.Interface()
+}
+
+// patchDrawingStyle applies an explicit style over the drawing's defaults.
+// A visibility field supplied alone replaces the other visibility mode;
+// sending both allows the caller to combine them deliberately.
+func patchDrawingStyle(raw json.RawMessage, d *drawing) error {
+	if err := validateDrawingStyle(raw, drawingStyleSchema(), "style"); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	_, hide := fields["hideOn"]
+	_, only := fields["onlyOn"]
+	switch {
+	case hide && !only:
+		d.OnlyOn = ""
+	case only && !hide:
+		d.HideOn = nil
+	}
+	return json.Unmarshal(raw, d)
 }
 
 func canonicalDrawing(d drawing) apiDrawing {
@@ -425,10 +453,7 @@ func (a *application) apiCreateDrawing(ctx context.Context, req apiDrawingReques
 				}
 			}
 			if len(req.Style) > 0 {
-				if fail = validateDrawingStyle(req.Style, drawingStyleSchema(), "style"); fail != nil {
-					return
-				}
-				if fail = json.Unmarshal(req.Style, &d); fail != nil {
+				if fail = patchDrawingStyle(req.Style, &d); fail != nil {
 					return
 				}
 			}

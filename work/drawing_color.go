@@ -28,8 +28,9 @@ func drawingColorHex(c s.Color) string { return fmt.Sprintf("#%02X%02X%02X", c.R
 
 // drawingColorControl is a color well, or with pen the drawing bar's pen,
 // opening the swatches, the custom colors and the opacity. read, when given,
-// keeps it on the color as the settings change it.
-func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor), pen bool, read func() (s.Color, hexColor)) ui.Element {
+// keeps it on the color as the settings change it. With mixed, cur is only one
+// of several colors, and choosing it sets the rest.
+func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cur s.Color, mixed bool, set func(hexColor), pen bool, read func() (s.Color, hexColor)) ui.Element {
 	color := ui.NewSignal(cur)
 	if read != nil {
 		source := modelValue(a, func() s.Color { c, _ := read(); return c })
@@ -37,8 +38,8 @@ func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cu
 	}
 	open := ui.NewSignal(false)
 	choose := func(c s.Color) {
-		if c != cur {
-			cur = c
+		if c != cur || mixed {
+			cur, mixed = c, false
 			color.Set(c)
 			set(hexColor(c))
 			a.publishUI()

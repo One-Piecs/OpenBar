@@ -96,6 +96,9 @@ func (m *Machine) secExternal(call *secCall, r *secRun, rawTF, rawSym, sym, tf s
 			heikinAshi(long, got, from)
 		}
 		env := m.env
+		if sym != env.Ticker {
+			env.MarketCap = 0
+		}
 		env.Ticker, env.Period, env.IntervalMs, env.LastClosed = sym, tf, tfMillis(tf, m.env), false
 		sub := call.sub.Run(r.sub, long, nil, from, env)
 		if sub.Err != nil {

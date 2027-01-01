@@ -7,6 +7,29 @@ import (
 	"testing"
 )
 
+func TestLabelTextOutlineInput(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+s = input.string(label.style_text_outline, options=[label.style_none, label.style_text_outline])
+label.new(bar_index, high, s, style=s)`, closes(1))
+	if got := m.Labels(); len(got) != 1 || got[0].Text != "text_outline" {
+		t.Fatalf("labels: %+v", got)
+	}
+}
+
+func TestLabelStringNA(t *testing.T) {
+	_, m := run(t, `//@version=5
+indicator("x")
+string msg = na
+if close > 1
+    msg := msg + "x"
+if not na(msg)
+    label.new(bar_index, high, msg)`, closes(1, 2))
+	if got := m.Labels(); len(got) != 1 || got[0].X != 1 || got[0].Text != "x" {
+		t.Fatalf("labels: %+v", got)
+	}
+}
+
 const labelScript = `//@version=5
 indicator("x", overlay = true, max_labels_count = 3)
 var label last = na

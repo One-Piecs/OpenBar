@@ -7,7 +7,7 @@ import (
 	"candle/market"
 )
 
-// StrategyConfig holds the capital, sizing, fee, and execution parameters
+// StrategyConfig holds the capital, sizing, fee, risk-free rate and execution parameters
 // declared by strategy(...).
 type StrategyConfig struct {
 	InitialCapital  float64
@@ -18,6 +18,7 @@ type StrategyConfig struct {
 	Slippage        int // in minticks
 	Pyramiding      int
 	ProcessOnClose  bool
+	RiskFreeRate    float64 // annual percentage, default 0 for OpenBar compatibility
 }
 
 // StrategyTrade is one completed round-trip trade produced by a strategy run.
@@ -1004,7 +1005,7 @@ func (st *strategyState) finalize(bars []market.Bar, env Env, prev *StrategyResu
 	default:
 		pf = st.grossProfit / st.grossLoss
 	}
-	sharpe := computeSharpe(st.returnCount, st.returnSum, st.returnSquares, barsPerYear(bars, env.TradeFrom, env.IntervalMs))
+	sharpe := computeSharpe(st.returnCount, st.returnSum, st.returnSquares, barsPerYear(bars, env.TradeFrom, env.IntervalMs), st.cfg.RiskFreeRate)
 	// A retained result must keep its published equity history. Share the
 	// immutable prefix on append; fork it only if a published value changed.
 	var curve []float64
@@ -1047,8 +1048,9 @@ func (st *strategyState) finalize(bars []market.Bar, env Env, prev *StrategyResu
 	}
 }
 
-// computeSharpe calculates the annualized Sharpe ratio from per-bar equity returns.
-func computeSharpe(count int, sum, sumSq, perYear float64) float64 {
+// computeSharpe calculates annualized Sharpe from per-bar equity returns,
+// subtracting the nominal annual risk-free percentage divided by bars per year.
+func computeSharpe(count int, sum, sumSq, perYear, riskFreePct float64) float64 {
 	if count < 2 {
 		return 0
 	}
@@ -1058,7 +1060,7 @@ func computeSharpe(count int, sum, sumSq, perYear float64) float64 {
 		return 0
 	}
 	stdR := math.Sqrt(variance)
-	return (meanR / stdR) * math.Sqrt(perYear)
+	return ((meanR - riskFreePct/100/perYear) / stdR) * math.Sqrt(perYear)
 }
 
 // barsPerYear is how many bars a year of this market has, counted over the
@@ -1179,6 +1181,14 @@ func compileStrategy(c *compiler, a []cx, x *callX) (cx, error) {
 	}
 	if py, ok := konstNum(get("pyramiding"), 0); ok && py >= 0 {
 		cfg.Pyramiding = int(math.Round(py))
+	}
+	rf := get("risk_free_rate")
+	// Distinguish explicit bool/color constants where the compiler preserves
+	// that information. Folded expressions share its numeric representation.
+	if rate, ok := konstNum(rf, 0); ok && rf.lit == "" && !math.IsNaN(rate) && !math.IsInf(rate, 0) {
+		cfg.RiskFreeRate = rate
+	} else {
+		return cx{}, errAt(rf.tok, "%s 要是固定的数", "risk_free_rate")
 	}
 	if poc, ok := konstNum(get("process_orders_on_close"), 0); ok {
 		cfg.ProcessOnClose = truth(poc)
@@ -1596,6 +1606,29 @@ func initStrategyBuiltins() {
 			}
 			return m.strat.grossLoss
 		})
+	}
+	builtinVars["strategy.opentrades"] = func(*compiler) cx {
+		return numX(func(m *Machine) float64 {
+			if m.strat == nil {
+				return 0
+			}
+			return float64(len(m.strat.lots))
+		})
+	}
+	builtinFuncs["strategy.opentrades.entry_price"] = &bfn{
+		params: []string{"trade_num"},
+		compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, builtinFuncs[x.fn].params, "trade_num"); err != nil {
+				return cx{}, err
+			}
+			return numX(func(m *Machine) float64 {
+				i := a[0].f(m)
+				if m.strat != nil && i >= 0 && i < float64(len(m.strat.lots)) {
+					return m.strat.lots[int(i)].entryPrice
+				}
+				return nan
+			}), nil
+		},
 	}
 	builtinVars["strategy.closedtrades"] = func(*compiler) cx {
 		return numX(func(m *Machine) float64 {

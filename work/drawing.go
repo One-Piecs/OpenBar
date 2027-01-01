@@ -36,10 +36,12 @@ type drawing struct {
 
 	// A position's account and what the stop-loss loses of it: in percent,
 	// or with RiskAmt in money; 0 for the defaults.
-	Account float64 `json:",omitempty"`
-	Risk    float64 `json:",omitempty"`
-	RiskAmt bool    `json:",omitzero"`
-	Points  bool    `json:",omitzero"` // position labels end in points from the entry, not money gain
+	Account     float64 `json:",omitempty"`
+	Risk        float64 `json:",omitempty"`
+	RiskAmt     bool    `json:",omitzero"`
+	UnitsPerLot float64 `json:",omitempty"` // manual conversion for this drawing only
+	ShowQty     bool    `json:",omitzero"`
+	Points      bool    `json:",omitzero"` // position labels end in points from the entry, not money gain
 
 	// How it looks, as its settings dialog sets it (drawing_style.go); a
 	// zero is the kind's default.
@@ -79,8 +81,10 @@ type drawing struct {
 	Diagonals   tri     `json:",omitzero"`
 	Trend       tri     `json:",omitzero"`
 	BandMult    float64 `json:",omitzero"` // an anchored VWAP's ±Nσ band multiplier (0 for none)
+	Source      string  `json:",omitzero"` // an anchored VWAP's price source: "" or "hlc3", close, open, high, low, hl2, ohlc4
 
-	HideOn []string `json:",omitzero"` // the intervals it is hidden on
+	HideOn []string `json:",omitzero"`  // the intervals it is hidden on
+	OnlyOn string   `json:",omitempty"` // nonempty: show only on this interval
 }
 
 func textSize(d *drawing) float64 {
@@ -109,6 +113,7 @@ var drawTools = []drawTool{
 	{"vline", "垂直线", 1, svg("<path d='M8 1.5v4.6M8 9.9v4.6'/><circle cx='8' cy='8' r='1.6'/>")},
 	{"cross", "十字线|画线", 1, svg("<path d='M1.5 8h4.6M9.9 8h4.6M8 1.5v4.6M8 9.9v4.6'/><circle cx='8' cy='8' r='1.6'/>")},
 	{"channel", "平行通道", 3, svg("<path d='M2 9.5 9.5 2M6.5 14 14 6.5'/><path d='M4.5 11.5l7-7' stroke-dasharray='1.4 1.8'/>")},
+	{"pitchfork", "分叉线", 3, svg("<path d='M3.8 12.2 12.5 3.5M5 6.5 9.5 2M9.5 11 14 6.5M5 8.5 7.5 11'/><circle cx='2.8' cy='13.2' r='1.4'/><circle cx='4' cy='7.5' r='1.4'/><circle cx='8.5' cy='12' r='1.4'/>")},
 	{"rect", "矩形", 2, svg("<rect x='2.5' y='4' width='11' height='8' rx='1'/>")},
 	{"rotrect", "旋转矩形", 3, svg("<path d='M2.5 9.5 8.5 3.5l5 5-6 6z'/>")},
 	{"circle", "圆形", 2, svg("<circle cx='8' cy='8' r='5.5'/>")},
@@ -390,6 +395,28 @@ func channelOffset(m mapper, d *drawing) float32 {
 	return y2 - (y0 + (y1-y0)*(x2-x0)/(x1-x0))
 }
 
+// forkLines are a pitchfork's lines, its points placed by xy: the median from
+// its first point through the middle of the other two, and one alongside it
+// from each of those, all run on as far as any of them shows in plot.
+func forkLines(xy func(point) (float32, float32), plot ui.Rect, d *drawing) (lines [3][4]float32) {
+	var x, y [3]float32
+	for i := range x {
+		x[i], y[i] = xy(d.Pts[i])
+	}
+	dx, dy := (x[1]+x[2])/2-x[0], (y[1]+y[2])/2-y[0]
+	run := float32(1)
+	if dx != 0 || dy != 0 {
+		for i := range x {
+			_, t := clipLine(x[i], y[i], x[i]+dx, y[i]+dy, plot.X-4, plot.Y-4, plot.X+plot.W+4, plot.Y+plot.H+4, 0, float32(math.Inf(1)))
+			run = max(run, t)
+		}
+	}
+	for i := range lines {
+		lines[i] = [4]float32{x[i], y[i], x[i] + dx*run, y[i] + dy*run}
+	}
+	return lines
+}
+
 // hitTolerance is how near, in DIPs, the pointer must be to a line to take it.
 const hitTolerance = 6
 
@@ -445,6 +472,13 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		}
 		yl := ay0 + (ay1-ay0)*(x-ax0)/(ax1-ax0)
 		return y >= min(yl, yl+off) && y <= max(yl, yl+off)
+	case "pitchfork":
+		l := forkLines(m.xy, plot, d)
+		up, down := l[1], l[2]
+		if near(up[0], up[1], down[0], down[1]) || slices.ContainsFunc(l[:], func(s [4]float32) bool { return near(s[0], s[1], s[2], s[3]) }) {
+			return true
+		}
+		return backOn(d) && inPolygon(x, y, [][2]float32{{up[0], up[1]}, {up[2], up[3]}, {down[2], down[3]}, {down[0], down[1]}, {up[0], up[1]}})
 	case "rect":
 		// Inside it where its background shows, else on its edges and
 		// middle line: an empty one lets the chart pan inside it.
@@ -778,6 +812,13 @@ func (a *application) drawDrawingInteraction(p *ui.Painter, plot ui.Rect, m mapp
 		}
 		return false
 	}
+	if a.drag == dragBox {
+		if a.dragPane == m.pane {
+			a.drawBox(p, plot, k)
+		}
+		return false
+	}
+	a.drawGroup(p, plot, m, k)
 	var hov *drawing
 	lit := -1 // the grip under the pointer, or being dragged
 	switch {
@@ -958,6 +999,18 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 		strokeLine(p, ax0, ay0+off, ax1, ay1+off, w, col, style)
 		if midOn(d) {
 			strokeLine(p, ax0, ay0+off/2, ax1, ay1+off/2, 1, col.Alpha(0.5), lineDashed)
+		}
+	case "pitchfork":
+		l := forkLines(at, plot, d)
+		up, down := l[1], l[2]
+		if backOn(d) {
+			var band ui.Path
+			band.MoveTo(up[0], up[1]).LineTo(up[2], up[3]).LineTo(down[2], down[3]).LineTo(down[0], down[1]).Close()
+			p.FillPath(&band, backColor(d, col))
+		}
+		strokeLine(p, up[0], up[1], down[0], down[1], w, col, style)
+		for _, s := range l {
+			strokeLine(p, s[0], s[1], s[2], s[3], w, col, style)
 		}
 	case "rect":
 		l, r := spanX(d, left, right, x0, x1)

@@ -86,6 +86,33 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 	if ctx.Err() != nil {
 		return
 	}
+	if _, chartFeed := feed.(market.ChartFeed); !chartFeed {
+		for n := 1; !previewed && len(bars) == 0 && n <= throttleTries; n++ {
+			until, ok := throttledUntil(err)
+			if !ok {
+				break
+			}
+			refused, why := err, shorten(errText(err), 160)
+			a.postStream(sym, nil, func() {
+				if ctx.Err() != nil || a.feeds[f.key] != f {
+					return
+				}
+				a.each(f, func() {
+					a.loading, a.err = false, why
+					if n == 1 {
+						a.notifyReplayThrottled(refused, false)
+					}
+				})
+			})
+			if !awaitThrottle(ctx, until, n) {
+				return
+			}
+			bars, err = initialKlines(ctx, feed, sym, providerInterval, firstPageBars, nil)
+			if ctx.Err() != nil {
+				return
+			}
+		}
+	}
 	initialBars, initialErr := bars, err
 	a.postStream(sym, nil, func() {
 		bars, err := initialBars, initialErr
@@ -93,7 +120,10 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 			return
 		}
 		if previewed && err != nil && len(bars) == 0 {
-			a.each(f, func() { a.stream = reconnecting })
+			a.each(f, func() {
+				a.stream = reconnecting
+				a.notifyReplayThrottled(err, false)
+			})
 			return
 		}
 		if err != nil && len(bars) == 0 && a.feeds[f.key] == f {
@@ -108,10 +138,11 @@ func (a *application) runMarketFeed(ctx context.Context, f *sharedFeed, feed mar
 		}
 		page := &feedPage{bars: slices.Clone(bars)}
 		a.each(f, func() {
-			a.loading = false
+			a.loading, a.err = false, ""
 			if err != nil {
 				a.err = shorten(errText(err), 160)
 				if len(bars) == 0 {
+					a.notifyReplayThrottled(err, true)
 					return
 				}
 			}

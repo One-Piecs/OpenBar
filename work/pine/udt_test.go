@@ -102,11 +102,13 @@ plot(levels.total(), "total")
 plot(levels.size(), "size")
 plot(levels.first().price, "first")
 plot(levels.get(0).touch(close + 100).hits, "chained")
+plot(total(levels), "explicit receiver")
 `, closes(10, 10.5, 11, 30, 31))
 	checkPlot(t, m, 0, 1, 2, 4, 4, 2)
 	checkPlot(t, m, 1, 1, 1, 2, 2, 2)
 	checkPlot(t, m, 2, 10, 10, 11, 11, 31)
 	checkPlot(t, m, 3, 1, 2, 1, 1, 1)
+	checkPlot(t, m, 4, 1, 2, 4, 4, 2)
 	if n := len(m.Lines()); n != 2 {
 		t.Fatalf("%d lines: the popped level's should be deleted", n)
 	}

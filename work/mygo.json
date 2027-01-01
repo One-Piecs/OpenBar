@@ -9,6 +9,7 @@
     "../licenses"
   ],
   "android": {
+    "permissions": ["REQUEST_INSTALL_PACKAGES"],
     "adaptiveIcon": {
       "foreground": "assets/icon-android.png",
       "background": "#25b981"

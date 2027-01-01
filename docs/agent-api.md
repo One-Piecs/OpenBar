@@ -40,6 +40,28 @@ Authorization: Bearer YOUR_LOCAL_API_KEY
 
 Chart tools use the main window's current tab. `chart_list` identifies its open charts and indicator instances, including cells temporarily hidden by the layout. Chart IDs are indices in that window; query again after changing the layout or tab. Drawing requests can select a chart explicitly.
 
+## Gamma exposure
+
+`gex_report` reports a modeled BTC or ETH Deribit exposure, not actual dealer positions.
+Calls are counted positive and puts negative. OI is normalized in underlying units
+(including contract multipliers). The zero-rate gamma model excludes settled options,
+floors remaining live maturity at one hour, and reports USD exposure per hypothetical
+1% price move.
+
+The existing `gexAtPriceUsdPer1Pct`, `indexPrice`, `levels` and optional
+`zeroGammaPrice` fields are preserved. `zeroGammaPrice` is the nearest sampled
+negative-to-positive sign reversal. The reference is the provider's index proxy
+(or nearest expiry's underlying if unavailable); strike levels use each expiry's
+own underlying price.
+
+The new `scenarios` array includes the full chain and each nonempty maturity bucket.
+Each entry contains signed and gross exposure at the common reference price,
+relative ±10% IV sensitivity at that price, sample-bracketed crossings in both
+directions, and live/floored option counts. The range is ±30% of the reference
+price, sampled every 0.25%; finer crossings can be missed. OI and mark IV are
+held fixed across price scenarios. These are sensitivity estimates, not forecasts.
+`settledOptionsExcluded` counts rows excluded from the valuation.
+
 ## Selecting a chart and bar replay
 
 `chart_select` makes a chart the layout shows the active one, as a click on it does. `chart_goto` scrolls a chart and leaves the active one alone. A `time` is Unix milliseconds, RFC 3339, or a local date such as `2026-12-02 09:30`, read in `timezone` (an IANA name) or else the chart's.

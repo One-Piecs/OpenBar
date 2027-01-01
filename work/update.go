@@ -19,7 +19,8 @@ import (
 // public key. The app reads its platform's manifest in the latest release,
 // and downloads, checks and swaps in a newer version, then starts it. A build
 // of go build, or a copy where it cannot write (still in the disk image), can
-// only point to the releases page.
+// only point to the releases page. On Android it downloads the release's APK
+// and hands it to the system's installer (androidUpdater).
 
 const releasesPage = "https://github.com/One-Piecs/OpenBar/releases"
 
@@ -30,7 +31,7 @@ const (
 	updateChecking
 	updateAvailable
 	updateDownloading
-	updateReady // the new version is in place, to start
+	updateReady // the new version is in place, to start; on Android downloaded, to install
 )
 
 // release is a newer version, and how to install it.
@@ -45,6 +46,9 @@ type updates struct {
 	enabled  bool
 	check    func(context.Context) (*release, error) // nil when up to date
 	relaunch func()
+	// mobileInstall is whether install only opens the system's installer,
+	// which closes OpenBar itself and which the user can dismiss.
+	mobileInstall bool
 
 	stage    updateStage
 	found    *release
@@ -54,6 +58,11 @@ type updates struct {
 	checked  time.Time
 	latest   bool // the last check found nothing newer
 	autoPick choice[bool]
+}
+
+// waiting is whether there is a new version to tell of.
+func (u *updates) waiting() bool {
+	return u.found != nil && (u.stage == updateAvailable || u.stage == updateDownloading || u.stage == updateReady)
 }
 
 // myGoUpdates is the updater of a build of mygo build.
@@ -107,24 +116,28 @@ func (a *application) checkUpdate(manual bool) {
 // installUpdate downloads the update, checks its signature and puts it in
 // place of this copy on the disk, then starts it. The version shown may have
 // been found hours ago, and a release only installs the version it was found
-// with, so it asks again first and installs the newest.
+// with, so it asks again first and installs the newest. On Android it also
+// opens the installer again for an update already downloaded.
 func (a *application) installUpdate() {
 	u := &a.upd
 	found, check := u.found, u.check
-	if u.stage != updateAvailable || found == nil {
+	downloaded := u.mobileInstall && u.stage == updateReady
+	if u.stage != updateAvailable && !downloaded || found == nil {
 		return
 	}
 	u.stage, u.progress, u.err, u.detail = updateDownloading, 0, "", ""
 	a.spawn(func() {
-		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
-		if newest, err := check(cctx); err == nil && newest != nil {
-			found = newest
-			a.post(func() {
-				defer a.publishUI()
-				u.found = newest
-			})
+		if !downloaded {
+			cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if newest, err := check(cctx); err == nil && newest != nil {
+				found = newest
+				a.post(func() {
+					defer a.publishUI()
+					u.found = newest
+				})
+			}
+			ccancel()
 		}
-		ccancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		shown := -1
@@ -146,12 +159,18 @@ func (a *application) installUpdate() {
 		a.post(func() {
 			defer a.publishUI()
 
+			if errors.Is(err, errNeedInstallPermission) {
+				u.stage, u.err = updateReady, lang.T("请在系统设置里允许 OpenBar 安装未知应用，回来后点「安装更新」")
+				return
+			}
 			if err != nil {
 				u.stage, u.err, u.detail = updateAvailable, lang.F("更新没装上：%s", updateError(err)), err.Error()
 				return
 			}
 			u.stage = updateReady
-			a.restartForUpdate()
+			if !u.mobileInstall {
+				a.restartForUpdate()
+			}
 		})
 	})
 }
@@ -192,7 +211,9 @@ func updateError(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return lang.T("连接 GitHub 超时")
-	case strings.Contains(err.Error(), "404"):
+	case errors.Is(err, errOpenInstaller):
+		return lang.T("打不开系统的安装界面")
+	case errors.Is(err, errNoPackage), strings.Contains(err.Error(), "404"):
 		return lang.T("GitHub 上的最新版本还没有更新包")
 	}
 	return lang.T("连不上 GitHub，看看网络或系统代理")
@@ -248,14 +269,28 @@ func (a *application) aboutPage(t *ui.Theme, k palette) {
 				ui.Link(lang.T("打开下载页"), releasesPage)
 			})
 		case u.stage == updateAvailable:
-			infoRow(t, lang.F("有新版本 %s", u.found.Version), lang.F("当前 %s，更新时 OpenBar 会重新打开一下", appVersion()), func() {
-				ui.PrimaryButton(lang.T("更新并重启")).Key("install-update").Style(s.MinWidth(96)).OnClick(func() {
+			desc, label := lang.F("当前 %s，更新时 OpenBar 会重新打开一下", appVersion()), lang.T("更新并重启")
+			if u.mobileInstall {
+				desc, label = lang.F("当前 %s，下载好会打开系统的安装界面", appVersion()), lang.T("下载并更新")
+			}
+			infoRow(t, lang.F("有新版本 %s", u.found.Version), desc, func() {
+				ui.PrimaryButton(label).Key("install-update").Style(s.MinWidth(96)).OnClick(func() {
 					a.installUpdate()
 				})
 			})
 		case u.stage == updateDownloading:
-			infoRow(t, lang.F("正在下载 %s", u.found.Version), lang.F("%d%%，装好会自己重新打开", int(u.progress*100)), func() {
+			desc := lang.F("%d%%，装好会自己重新打开", int(u.progress*100))
+			if u.mobileInstall {
+				desc = lang.F("%d%%，下载好会打开系统的安装界面", int(u.progress*100))
+			}
+			infoRow(t, lang.F("正在下载 %s", u.found.Version), desc, func() {
 				ui.ProgressBar(u.progress).Style(s.Width(160))
+			})
+		case u.stage == updateReady && u.mobileInstall:
+			infoRow(t, lang.F("%s 已经下载好", u.found.Version), lang.T("在系统的安装界面里确认后生效"), func() {
+				ui.PrimaryButton(lang.T("安装更新")).Key("install-update").Style(s.MinWidth(96)).OnClick(func() {
+					a.installUpdate()
+				})
 			})
 		case u.stage == updateReady:
 			infoRow(t, lang.F("%s 已经装好", u.found.Version), lang.T("重新打开 OpenBar 后生效"), func() {
@@ -320,7 +355,7 @@ func infoRow(t *ui.Theme, title, desc string, controls func()) {
 // the 关于 page.
 func (a *application) updateBadge(t *ui.Theme, k palette) {
 	u := &a.upd
-	if u.found == nil || u.stage != updateAvailable && u.stage != updateDownloading && u.stage != updateReady {
+	if !u.waiting() {
 		return
 	}
 	text := lang.F("新版本 %s", u.found.Version)

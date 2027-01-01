@@ -68,6 +68,9 @@ func (a *application) askSizes() {
 				z.coins = gotCoins
 			}
 			a.refreshWatch()
+			for _, c := range a.windowCells() {
+				c.repaintData()
+			}
 		})
 	})
 }

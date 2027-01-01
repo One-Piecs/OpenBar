@@ -9,13 +9,15 @@
 
 | 项目 | 值 |
 | :--- | :--- |
-| 上游基线 | `margbug01/OpenBar` 的 `v0.20.17`（`fb95be9e`） |
+| 上游基线 | `margbug01/OpenBar` 的 `v0.20.18`（`fe716b5a`） |
 | 当前正式发布分支 | `release/fork` |
-| 上一版 Fork | [v0.20.16.202612310222](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.16.202612310222)（`3e1cad7f`） |
+| 上一版 Fork | [v0.20.17.202612311800](https://github.com/One-Piecs/OpenBar/releases/tag/v0.20.17.202612311800)（`273ac31d`） |
 | 内嵌 Longbridge Hub | `v2.3.7` |
-| 最后校准日期 | 2026-12-31 |
+| 最后校准日期 | 2027-01-01 |
 
 合并 v0.20.12 时，桌面外壳保留缠论和波浪停靠面板，配置导出继续隔离长桥凭据，长桥盘前盘后和夜盘报价与上游批量报价分别接入。关键接入见 `work/view.go`、`work/bundle.go` 和 `work/extended.go`。
+
+合并 v0.20.18 时，Android 更新使用 Fork 发布源，桌面发布纳入原生 Windows ARM64；显式新浪行情和 Exness 限速回放接入现有行情链路，保留 Hub 生命周期与分析独立窗口。
 
 合并 v0.20.17 时，自选详情的价格闪烁沿用 Fork 的行情源提示与延长时段报价，指标列表保留页签和增删时的滚动位置。主图 K 线显隐沿用 Fork 的高低点标记布局。
 

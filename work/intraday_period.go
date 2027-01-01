@@ -98,7 +98,7 @@ func intradayAvgs(bars []market.Bar, day func(int64) int64) []float64 {
 // lines may begin a day elsewhere, where the settings say; the minutes of a
 // day are the ones the day's candle holds, and the dialog reads them so.
 func (a *application) intradayDayOf() func(int64) int64 {
-	if in, ok := daySession(a.symbol); ok {
+	if in, ok := a.daySession(a.symbol); ok {
 		return in.SessionStart
 	}
 	return midnights(time.UTC)
@@ -175,7 +175,8 @@ func (a *application) intradayFit(w float32, bars []market.Bar) {
 		return // a session just begun: not yet a day to fit
 	}
 	a.ivFit = a.gen
-	slots := max(intradaySlots(a.symbol, bars[i0].T), traded)
+	in, ok := a.daySession(a.symbol)
+	slots := max(intradaySlotsFor(in, ok, bars[i0].T), traded)
 	a.view.spacing = min(max(w/float32(slots), minSpacing), a.widest())
 	a.view.offset = w/a.view.spacing - float32(traded) // the session's first bar at the left edge
 	a.scale = prices{}
@@ -187,7 +188,12 @@ func (a *application) intradayFit(w float32, bars []market.Bar) {
 // at trades, as the dialog counts them: the instrument's own, and a day's for
 // a market whose session is unknown — a pair trades round the clock.
 func intradaySlots(sym string, at int64) int {
-	if in, ok := daySession(sym); ok {
+	in, ok := daySession(sym)
+	return intradaySlotsFor(in, ok, at)
+}
+
+func intradaySlotsFor(in market.Instrument, ok bool, at int64) int {
+	if ok {
 		if m := dayMinutesOf(in, at); m > 0 {
 			return m
 		}

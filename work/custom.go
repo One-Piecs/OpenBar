@@ -134,6 +134,36 @@ func (a *application) history() market.History {
 	return market.History{Dir: filepath.Join(filepath.Dir(a.file), "history")}
 }
 
+// instrumentOf uses the same local-history metadata as the feed. Cache
+// metadata for this app session so rendering does not read disk each frame;
+// the history folder is an offline dataset, edited while OpenBar is closed.
+func (a *application) instrumentOf(sym string) (market.Instrument, bool) {
+	if !market.IsHistory(sym) {
+		return market.InstrumentOf(sym)
+	}
+	h := a.history()
+	key := h.Dir + "\x00" + sym
+	if in, ok := a.historyInstruments[key]; ok {
+		return in, true
+	}
+	in, err := h.Instrument(sym)
+	if err != nil {
+		return market.Instrument{}, false
+	}
+	if a.historyInstruments == nil {
+		a.historyInstruments = make(map[string]market.Instrument)
+	}
+	a.historyInstruments[key] = in
+	return in, true
+}
+
+func (a *application) daySession(sym string) (market.Instrument, bool) {
+	if market.IsHistory(sym) {
+		return a.instrumentOf(sym)
+	}
+	return daySession(sym)
+}
+
 func (a *application) indicatorsDir() string {
 	if a.indDir != "" || a.file == "" {
 		return a.indDir

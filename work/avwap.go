@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	s "github.com/egoist/mygo/style"
@@ -21,12 +22,28 @@ type avwapPoint struct {
 	Stdev float64
 }
 
-// computeAnchoredVWAP computes cumulative VWAP and weighted Welford standard
-// deviation from the first bar with T >= anchorT to the end of bars. When no
-// bar from anchorIdx onward has positive volume (e.g. Forex), each bar falls
-// back to equal weight 1 (anchored TWAP). When some bars have volume and a
-// bar has non-positive volume, the previous VWAP and Stdev carry forward.
+// avwapSourceKey is d's price source, hlc3 when unset or unknown.
+func avwapSourceKey(d *drawing) string {
+	for _, o := range avwapSources {
+		if o.key == d.Source {
+			return o.key
+		}
+	}
+	return "hlc3"
+}
+
+// computeAnchoredVWAP computes the anchored VWAP on the usual HLC3 source.
 func computeAnchoredVWAP(bars []market.Bar, anchorT int64) (anchorIdx int, pts []avwapPoint) {
+	return computeAnchoredVWAPSource(bars, anchorT, "hlc3")
+}
+
+// computeAnchoredVWAPSource computes cumulative VWAP and weighted Welford
+// standard deviation from the first bar with T >= anchorT to the end of bars,
+// each bar's price from source key. When no bar from anchorIdx onward has
+// positive volume (e.g. Forex), each bar falls back to equal weight 1
+// (anchored TWAP). When some bars have volume and a bar has non-positive
+// volume, the previous VWAP and Stdev carry forward.
+func computeAnchoredVWAPSource(bars []market.Bar, anchorT int64, src string) (anchorIdx int, pts []avwapPoint) {
 	if len(bars) == 0 {
 		return -1, nil
 	}
@@ -43,12 +60,13 @@ func computeAnchoredVWAP(bars []market.Bar, anchorT int64) (anchorIdx int, pts [
 		}
 	}
 
+	price := source(bars, src)
 	pts = make([]avwapPoint, 0, len(bars)-anchorIdx)
 	var sumV, mean, m2, stdev float64
 	have := false
 	for i := anchorIdx; i < len(bars); i++ {
 		b := bars[i]
-		tp := (b.H + b.L + b.C) / 3
+		tp := price(i)
 		w := 1.0
 		if hasVol {
 			if b.V > 0 && !math.IsNaN(b.V) && !math.IsInf(b.V, 0) {
@@ -83,37 +101,40 @@ func computeAnchoredVWAP(bars []market.Bar, anchorT int64) (anchorIdx int, pts [
 type avwapMemo struct {
 	bars       barStamp
 	anchor     int64
+	source     string
 	gen, index int
 	points     []avwapPoint
 }
 
 func (a *application) anchored(bars []market.Bar, d *drawing) (int, []avwapPoint) {
 	state := a.renderState()
-	stamp, anchor := a.barStamp(bars), d.Pts[0].T
-	if m, ok := state.anchors[d.ID]; ok && m.bars == stamp && m.anchor == anchor && m.gen == a.gen {
+	stamp, anchor, src := a.barStamp(bars), d.Pts[0].T, avwapSourceKey(d)
+	if m, ok := state.anchors[d.ID]; ok && m.bars == stamp && m.anchor == anchor && m.source == src && m.gen == a.gen {
 		return m.index, m.points
 	}
-	i, points := computeAnchoredVWAP(bars, anchor)
+	i, points := computeAnchoredVWAPSource(bars, anchor, src)
 	if state.anchors == nil || len(state.anchors) > len(a.set.Drawings[a.symbol])+1 {
 		state.anchors = make(map[int64]avwapMemo)
 	}
-	state.anchors[d.ID] = avwapMemo{stamp, anchor, a.gen, i, points}
+	state.anchors[d.ID] = avwapMemo{stamp, anchor, src, a.gen, i, points}
 	return i, points
 }
 
-// The first VWAP is always the anchor bar's typical price, including on
-// zero-volume bars. Placing its grip needs only the binary search.
-func avwapStart(bars []market.Bar, t int64) (int, float64) {
+// avwapStart is the anchor bar and its source price, HLC3 when src is unset
+// or unknown.
+func avwapStart(bars []market.Bar, t int64, src string) (int, float64) {
+	if !slices.ContainsFunc(avwapSources, func(o option) bool { return o.key == src }) {
+		src = "hlc3"
+	}
 	i := sort.Search(len(bars), func(i int) bool { return bars[i].T >= t })
 	if i == len(bars) {
 		return -1, 0
 	}
-	b := bars[i]
-	return i, (b.H + b.L + b.C) / 3
+	return i, source(bars, src)(i)
 }
 
 // clampAVWAPAnchor keeps an anchored VWAP's anchor within bars and aligns its
-// stored price to the anchor bar's VWAP.
+// stored price to the anchor bar's source value.
 func clampAVWAPAnchor(d *drawing, bars []market.Bar) {
 	if len(bars) == 0 || len(d.Pts) == 0 {
 		return
@@ -123,14 +144,14 @@ func clampAVWAPAnchor(d *drawing, bars []market.Bar) {
 	} else if d.Pts[0].T > bars[len(bars)-1].T {
 		d.Pts[0].T = bars[len(bars)-1].T
 	}
-	if i, price := avwapStart(bars, d.Pts[0].T); i >= 0 {
+	if i, price := avwapStart(bars, d.Pts[0].T, avwapSourceKey(d)); i >= 0 {
 		d.Pts[0] = point{T: bars[i].T, P: price}
 	}
 }
 
 // avwapAnchorXY is the plot-relative coordinate of d's anchor marker.
 func avwapAnchorXY(m mapper, d *drawing) (x, y float32, ok bool) {
-	i, price := avwapStart(m.bars, d.Pts[0].T)
+	i, price := avwapStart(m.bars, d.Pts[0].T, avwapSourceKey(d))
 	if i < 0 {
 		return 0, 0, false
 	}
@@ -229,56 +250,20 @@ func (a *application) hitAVWAP(m mapper, d *drawing, x, y float32) bool {
 	return false
 }
 
-// strokeCurve strokes a polyline across indices i0..i1 in style, carrying the
-// dash/dot phase seamlessly across vertices so curves look even.
+// strokeCurve strokes a polyline across indices i0..i1 in style. A dashed or
+// dotted curve goes through liner's own dash state, which carries the phase
+// across vertices and keeps drawing across segments shorter than a pixel.
 func strokeCurve(p *ui.Painter, x, y func(int) float32, i0, i1 int, w float32, c s.Color, style int) {
 	if i1 <= i0 {
 		return
 	}
 	l := liner{p: p, w: w, c: c}
-	if style == lineSolid {
-		l.moveTo(x(i0), y(i0))
-		for i := i0 + 1; i <= i1; i++ {
-			l.lineTo(x(i), y(i))
-		}
-		l.flush()
-		return
+	if style != lineSolid {
+		l.on, l.off = dashOf(style, w)
 	}
-	on, off := dashOf(style, w)
-	period := on + off
-	var phase float32
-	ax, ay := x(i0), y(i0)
+	l.moveTo(x(i0), y(i0))
 	for i := i0 + 1; i <= i1; i++ {
-		bx, by := x(i), y(i)
-		dx, dy := bx-ax, by-ay
-		seg := float32(math.Hypot(float64(dx), float64(dy)))
-		if seg > 0 && !math.IsInf(float64(seg), 0) {
-			var pos float32
-			for pos < seg {
-				if phase < on {
-					step := min(on-phase, seg-pos)
-					if step <= 0 {
-						break
-					}
-					t0, t1 := pos/seg, (pos+step)/seg
-					l.moveTo(ax+dx*t0, ay+dy*t0)
-					l.lineTo(ax+dx*t1, ay+dy*t1)
-					pos += step
-					phase += step
-				} else {
-					step := min(period-phase, seg-pos)
-					if step <= 0 {
-						break
-					}
-					pos += step
-					phase += step
-				}
-				if phase >= period-1e-4 {
-					phase = 0
-				}
-			}
-		}
-		ax, ay = bx, by
+		l.lineTo(x(i), y(i))
 	}
 	l.flush()
 }

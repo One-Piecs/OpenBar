@@ -812,9 +812,11 @@ func init() {
 	// bar_index and the times have their history of their own: bar_index[5]
 	// in an if is the bar's, though the if did not run on it.
 	for name, of := range map[string]func(m *Machine, i int) float64{
-		"bar_index":  func(_ *Machine, i int) float64 { return float64(i) },
-		"time":       func(m *Machine, i int) float64 { return float64(m.bars[i].T) },
-		"time_close": func(m *Machine, i int) float64 { return float64(m.bars[i].T + m.env.IntervalMs) },
+		"bar_index": func(_ *Machine, i int) float64 { return float64(i) },
+		"time":      func(m *Machine, i int) float64 { return float64(m.bars[i].T) },
+		"time_close": func(m *Machine, i int) float64 {
+			return float64(m.closeOf(m.bars[i].T, m.env.Period, m.env.IntervalMs))
+		},
 	} {
 		builtinVars[name] = func(*compiler) cx {
 			v := numX(func(m *Machine) float64 { return of(m, m.i) })
@@ -837,6 +839,12 @@ func init() {
 		"barstate.isfirst": func(m *Machine) float64 { return boolF(m.i == 0) },
 		"barstate.islast":  func(m *Machine) float64 { return boolF(m.i == m.n-1) },
 		"barstate.isnew":   func(m *Machine) float64 { return 1 },
+		"syminfo.market_cap_basic": func(m *Machine) float64 {
+			if m.env.MarketCap == 0 {
+				return nan
+			}
+			return m.env.MarketCap
+		},
 		"barstate.isconfirmed": func(m *Machine) float64 {
 			return boolF(m.i < m.n-1 || m.env.LastClosed)
 		},

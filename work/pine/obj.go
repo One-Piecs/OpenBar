@@ -1319,6 +1319,7 @@ var enums = map[string]enum{
 	"shape.square": {"shape_square", ShapeSquare}, "shape.diamond": {"shape_diamond", ShapeDiamond}, "shape.flag": {"shape_flag", ShapeFlag},
 	"location.abovebar": {"AboveBar", LocAboveBar}, "location.belowbar": {"BelowBar", LocBelowBar}, "location.top": {"Top", LocTop},
 	"location.bottom": {"Bottom", LocBottom}, "location.absolute": {"Absolute", LocAbsolute},
+	"label.style_text_outline": {"text_outline", LabelNone},
 	"label.style_none": {"none", LabelNone}, "label.style_label_center": {"label_center", LabelCenter},
 	"label.style_label_left": {"label_left", LabelLeft}, "label.style_label_right": {"label_right", LabelRight},
 	"label.style_label_up": {"label_up", ShapeLabelUp}, "label.style_label_down": {"label_down", ShapeLabelDown},

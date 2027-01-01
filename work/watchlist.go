@@ -1320,6 +1320,48 @@ func (a *application) listsMenu(m *ui.Menu, syms []string) {
 	}
 }
 
+func detailValue[T comparable](a *application, read func() T) *ui.Signal[T] {
+	data := modelValue(a, read)
+	cell := modelValue(a, a.activeCell)
+	ui.Watch(func() [2]uint64 {
+		var revision uint64
+		if rev := cell.Get().dataRevision; rev != nil {
+			revision = rev.Get()
+		}
+		return [2]uint64{uint64(a.watchRevision.Get()), revision}
+	}, func(_, _ [2]uint64) { data.Set(read()) })
+	return data
+}
+
+func (a *application) priceScreen(k palette) {
+	c := ui.Current()
+	type quote struct {
+		symbol, price, change string
+		ink                   mygostyle.Color
+	}
+	data := detailValue(a, func() quote {
+		last, from, _, ok, moved := a.lastPrice()
+		q := quote{symbol: a.symbol, price: "—", ink: k.text}
+		if ok {
+			q.price = a.commaPrice(a.symbol, last)
+		}
+		if moved && from > 0 {
+			change := last/from - 1
+			q.change, q.ink = lang.Signed(fmt.Sprintf("%+.2f%%", change*100)), k.move(change)
+		}
+		return q
+	})
+	size := func() float32 {
+		s := c.Size().Get()
+		return min(s.Height*0.32, s.Width*1.3/float32(max(6, len(data.Get().price))))
+	}
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+		ui.Text(func() string { return data.Get().symbol }).Style(mygostyle.FontSize(func() float32 { return size() * 0.24 }), mygostyle.TextColor(k.muted))
+		ui.Text(func() string { return data.Get().price }).Style(mygostyle.FontSize(size), mygostyle.FontWeight(700), mygostyle.FontFeatures("tnum"), mygostyle.SingleLine(true))
+		ui.Text(func() string { return data.Get().change }).Style(mygostyle.FontSize(func() float32 { return size() * 0.38 }), mygostyle.TextColor(func() mygostyle.Color { return data.Get().ink }))
+	})
+}
+
 // watchDetail, under the watchlist, is the chart's market, as TradingView's:
 // its name and where it trades, its last price and move, whether its prices
 // come live, and what else came in about it. Its top edge drags it higher or
@@ -1412,19 +1454,16 @@ func (a *application) watchDetail(t *ui.Theme, k palette) {
 					d.ext, d.extended = a.extQuote(a.symbol)
 					return d
 				}
-				data := modelValue(a, read)
-				cell := modelValue(a, a.activeCell)
-				ui.Watch(func() [2]uint64 {
-					var revision uint64
-					if rev := cell.Get().dataRevision; rev != nil {
-						revision = rev.Get()
-					}
-					return [2]uint64{uint64(a.watchRevision.Get()), revision}
-				}, func(_, _ [2]uint64) { data.Set(read()) })
+				data := detailValue(a, read)
 				tick := flashTicks(func() flashRun { return data.Get().flash.run() })
 				ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
 					ui.Text(func() string { return data.Get().desc }).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 14))
-					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 14, 0, 14), mygostyle.Gap(6), mygostyle.Align(mygostyle.End), mygostyle.Wrap(true)).Children(func() {
+					price := ui.Row().Key("detail-price").Label(lang.T("双击放大最新价")).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(6, 14, 0, 14), mygostyle.Gap(6), mygostyle.Align(mygostyle.End), mygostyle.Wrap(true))
+					price.OnPointer(func(ev ui.PointerEvent) {
+						if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+							a.post(func() { a.syncPanel("price", lang.T("最新价"), 960, 540, true, func() {}) })
+						}
+					}).Children(func() {
 						ui.Show(func() bool { return data.Get().ok }, func() {
 							ui.Spans(func() []ui.Span {
 								tick.Get()

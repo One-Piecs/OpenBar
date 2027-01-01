@@ -272,16 +272,17 @@ jobs:
           echo "$RUNNER_TEMP/rcodesign" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/rcodesign:$PATH"
           cleanup() {
-            rm -f work/resources/windows-amd64/Candle.exe
-            rmdir work/resources/windows-amd64 2>/dev/null || true
+            rm -f work/resources/windows-{amd64,arm64}/Candle.exe
+            rmdir work/resources/windows-{amd64,arm64} 2>/dev/null || true
             rmdir work/resources 2>/dev/null || true
           }
           trap cleanup EXIT
 
-          mkdir -p work/resources/windows-amd64
+          mkdir -p work/resources/windows-{amd64,arm64}
           (
             cd work
             GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-amd64/Candle.exe ./cmd/candleshim
+            GOOS=windows GOARCH=arm64 go build -ldflags "-s -w -H=windowsgui" -o resources/windows-arm64/Candle.exe ./cmd/candleshim
             GOBIN="$RUNNER_TEMP/mygo-bin" go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15
           )
           bash tools/ci-build-platforms.sh "$RUNNER_TEMP/mygo-bin/mygo" "$PWD/outputs" --intel
@@ -295,6 +296,7 @@ jobs:
           DARWIN_DIR="outputs/darwin-arm64"
           INTEL_DIR="outputs/darwin-amd64"
           WIN_DIR="outputs/windows-amd64"
+          WIN_ARM_DIR="outputs/windows-arm64"
           RELEASE_DIR="outputs/release"
           rm -rf "$RELEASE_DIR"
           mkdir -p "$RELEASE_DIR"
@@ -333,20 +335,35 @@ jobs:
           cp -R licenses "${ZIP_STAGE}/OpenBar/licenses"
           WIN_ZIP="${PWD}/${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
           (cd "$ZIP_STAGE" && zip -qr "$WIN_ZIP" OpenBar)
+          WIN_ARM_ZIP="${PWD}/${RELEASE_DIR}/OpenBar-v${VERSION}-windows-arm64.zip"
+          cp "$WIN_ARM_DIR/OpenBar.exe" "${ZIP_STAGE}/OpenBar/OpenBar.exe"
+          tar -xOf "$WIN_ARM_DIR/openbar-${VERSION}-windows-arm64.tar.gz" Candle.exe > "${ZIP_STAGE}/OpenBar/Candle.exe"
+          (cd "$ZIP_STAGE" && zip -qr "$WIN_ARM_ZIP" OpenBar)
+          python3 - "$WIN_ARM_DIR/OpenBar.exe" "${ZIP_STAGE}/OpenBar/Candle.exe" <<'PY'
+          import struct, sys
+          for path in sys.argv[1:]:
+              with open(path, "rb") as exe:
+                  exe.seek(0x3c)
+                  pe = struct.unpack("<I", exe.read(4))[0]
+                  exe.seek(pe)
+                  assert exe.read(6) == b"PE\x00\x00\x64\xaa", f"Incorrect Windows ARM64 executable: {path}"
+          PY
 
           DARWIN_TAR="${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
           WIN_TAR="${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
+          WIN_ARM_TAR="${WIN_ARM_DIR}/openbar-${VERSION}-windows-arm64.tar.gz"
           DARWIN_MANIFEST="${DARWIN_DIR}/update-darwin-arm64.json"
           WIN_MANIFEST="${WIN_DIR}/update-windows-amd64.json"
+          WIN_ARM_MANIFEST="${WIN_ARM_DIR}/update-windows-arm64.json"
 
-          for req in "$DARWIN_TAR" "$INTEL_TAR" "$WIN_TAR" "$DARWIN_MANIFEST" "$INTEL_MANIFEST" "$WIN_MANIFEST"; do
+          for req in "$DARWIN_TAR" "$INTEL_TAR" "$WIN_TAR" "$WIN_ARM_TAR" "$DARWIN_MANIFEST" "$INTEL_MANIFEST" "$WIN_MANIFEST" "$WIN_ARM_MANIFEST"; do
             if [ ! -f "$req" ]; then
               echo "::error::Expected build artifact not found: ${req}"
               exit 1
             fi
           done
 
-          python3 - "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$DARWIN_MANIFEST" "$INTEL_MANIFEST" "$WIN_MANIFEST" <<'PY'
+          python3 - "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$DARWIN_MANIFEST" "$INTEL_MANIFEST" "$WIN_MANIFEST" "$WIN_ARM_MANIFEST" <<'PY'
           import json, pathlib, sys
           version, repo, tag = sys.argv[1], sys.argv[2], sys.argv[3]
           expected_prefix = f"https://github.com/{repo}/releases/download/{tag}/"
@@ -372,11 +389,13 @@ jobs:
             "$WIN_ZIP"
             "$WIN_EXE"
             "$WIN_TAR"
+            "$WIN_ARM_TAR"
+            "$WIN_ARM_ZIP"
           )
           if [ -f "${DARWIN_DIR}/install.sh" ]; then
             ASSET_FILES+=("${DARWIN_DIR}/install.sh")
           fi
-          for d in "${DARWIN_DIR}"/*.delta "${INTEL_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+          for d in "${DARWIN_DIR}"/*.delta "${INTEL_DIR}"/*.delta "${WIN_DIR}"/*.delta "${WIN_ARM_DIR}"/*.delta; do
             if [ -f "$d" ]; then
               ASSET_FILES+=("$d")
             fi
@@ -420,6 +439,7 @@ jobs:
           DARWIN_DIR="outputs/darwin-arm64"
           INTEL_DIR="outputs/darwin-amd64"
           WIN_DIR="outputs/windows-amd64"
+          WIN_ARM_DIR="outputs/windows-arm64"
           RELEASE_DIR="outputs/release"
 
           MACOS_PKG=""
@@ -442,14 +462,16 @@ jobs:
             "${DARWIN_DIR}/openbar-${VERSION}-darwin-arm64.tar.gz"
             "${INTEL_DIR}/openbar-${VERSION}-darwin-amd64.tar.gz"
             "${RELEASE_DIR}/OpenBar-v${VERSION}-windows-x64.zip"
+            "${RELEASE_DIR}/OpenBar-v${VERSION}-windows-arm64.zip"
             "${WIN_DIR}/OpenBar.exe"
             "${WIN_DIR}/openbar-${VERSION}-windows-amd64.tar.gz"
+            "${WIN_ARM_DIR}/openbar-${VERSION}-windows-arm64.tar.gz"
             "${RELEASE_DIR}/SHA256SUMS"
           )
           if [ -f "${DARWIN_DIR}/install.sh" ]; then
             ASSET_FILES+=("${DARWIN_DIR}/install.sh")
           fi
-          for d in "${DARWIN_DIR}"/*.delta "${INTEL_DIR}"/*.delta "${WIN_DIR}"/*.delta; do
+          for d in "${DARWIN_DIR}"/*.delta "${INTEL_DIR}"/*.delta "${WIN_DIR}"/*.delta "${WIN_ARM_DIR}"/*.delta; do
             if [ -f "$d" ]; then
               ASSET_FILES+=("$d")
             fi
@@ -458,6 +480,7 @@ jobs:
             "${DARWIN_DIR}/update-darwin-arm64.json"
             "${INTEL_DIR}/update-darwin-amd64.json"
             "${WIN_DIR}/update-windows-amd64.json"
+            "${WIN_ARM_DIR}/update-windows-arm64.json"
           )
 
           if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then

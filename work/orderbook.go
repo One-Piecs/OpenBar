@@ -280,6 +280,9 @@ func (a *application) orderBookPanel(t *ui.Theme, k palette) {
 
 			// Bid/Ask Imbalance Meter.
 			a.orderBookImbalance(t, k, metrics)
+			ui.Button(lang.T("执行价格估算…")).Key("ob-execution").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(28), mygostyle.NoShrink(true)).
+				Disabled(func() bool { return a.ob.Err != "" || a.ob.Loading || book.UpdatedAt <= 0 }).
+				OnClick(a.openExecutionEstimate)
 			feed := a.books[a.ob.Symbol]
 			wall := 0.0
 			if feed != nil {

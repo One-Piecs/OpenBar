@@ -2,6 +2,7 @@ package market
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -24,7 +25,8 @@ import (
 // low, close, volume, with no header. A minute nothing traded in may be left
 // out. The file may be gzipped, 2026-11.csv.gz, and that of a month still
 // running be named 2026-12.part.csv. Every other bar is made of the minutes,
-// by the CME's day from 18:00 in New York. Nothing of it is live.
+// by the CME's day from 18:00 in New York unless instrument.json sets
+// a daytime session. Nothing of it is live.
 type History struct{ Dir string }
 
 const historyPrefix = "HIST:"
@@ -45,7 +47,7 @@ func (h History) Markets() []Instrument {
 	dirs, _ := os.ReadDir(h.Dir)
 	var out []Instrument
 	for _, d := range dirs {
-		if in, ok := historyOf(historyPrefix + d.Name()); ok && d.IsDir() && len(h.months(in.Code)) > 0 {
+		if in, err := h.Instrument(historyPrefix + d.Name()); err == nil && d.IsDir() && len(h.months(in.Code)) > 0 {
 			out = append(out, in)
 		}
 	}
@@ -88,10 +90,14 @@ func (h History) months(code string) []historyMonth {
 
 // historyBuckets tells when the bar of iv holding a minute opens, false for
 // bars that days are grouped into (calendarGrouping).
-func historyBuckets(iv Interval) (func(t int64) int64, bool) {
-	start := Instrument{Future: true}.SessionStart
+func historyBuckets(iv Interval, in Instrument) (func(t int64) int64, bool) {
+	start := in.SessionStart
+	loc := in.clock()
 	// opens is 18:00 the evening before the day y-m-d.
 	opens := func(y int, m time.Month, d int) int64 {
+		if in.Loc != nil {
+			return time.Date(y, m, d, int(in.Opens/time.Hour), int(in.Opens%time.Hour/time.Minute), 0, 0, loc).UnixMilli()
+		}
 		return time.Date(y, m, d-1, 18, 0, 0, 0, newYork).UnixMilli()
 	}
 	switch {
@@ -105,7 +111,10 @@ func historyBuckets(iv Interval) (func(t int64) int64, bool) {
 			if t < s || t >= next {
 				s = start(t)
 				next = s + 86_400_000
-				if e := start(next + 7_200_000); e > s { // 23 or 25 hours on the days the clocks change
+				if in.Loc != nil {
+					d := time.UnixMilli(s).In(loc).AddDate(0, 0, 1)
+					next = opens(d.Year(), d.Month(), d.Day())
+				} else if e := start(next + 7_200_000); e > s { // 23 or 25 hours on the days the clocks change
 					next = e
 				}
 			}
@@ -114,7 +123,13 @@ func historyBuckets(iv Interval) (func(t int64) int64, bool) {
 	case iv.N != 1:
 		return nil, false
 	}
-	day := func(t int64) time.Time { return time.UnixMilli(start(t)).In(newYork).Add(12 * time.Hour) }
+	day := func(t int64) time.Time {
+		d := time.UnixMilli(start(t)).In(loc)
+		if in.Loc == nil {
+			return d.Add(12 * time.Hour)
+		}
+		return d
+	}
 	switch iv.Unit {
 	case 'd':
 		return start, true
@@ -141,8 +156,8 @@ const historyKeep = 1_000_000 // bars, some 60 MB
 
 // bars is the month's bars of iv, those at its ends as far as its minutes
 // make them.
-func (m historyMonth) bars(iv Interval, open func(int64) int64) ([]Bar, error) {
-	key := fmt.Sprint(m.path, m.changed, iv.Key())
+func (m historyMonth) bars(iv Interval, open func(int64) int64, in Instrument) ([]Bar, error) {
+	key := fmt.Sprintf("%s|%d|%s|%s", m.path, m.changed, iv.Key(), historySessionKey(in))
 	k := &historyKept
 	k.Lock()
 	defer k.Unlock()
@@ -169,6 +184,9 @@ func (m historyMonth) bars(iv Interval, open func(int64) int64) ([]Bar, error) {
 			return nil, fmt.Errorf("%s: bad line %q", m.path, lines.Text())
 		}
 		last = b.T
+		if !historyMinuteInSession(in, b.T) {
+			return nil, fmt.Errorf("%s: minute %d is outside configured session", m.path, b.T)
+		}
 		b.T = open(b.T)
 		out = addMinutes(out, b)
 	}
@@ -182,6 +200,65 @@ func (m historyMonth) bars(iv Interval, open func(int64) int64) ([]Bar, error) {
 	k.bars[key] = out
 	return out, nil
 }
+
+// Save keeps bars, minutes of code oldest first, in Dir: a file a month (UTC),
+// joined with the minutes the month has already, bars' own taking their place.
+// The month's .csv is read before a .csv.gz or .part.csv, which stay as they
+// are.
+func (h History) Save(code string, bars []Bar) error {
+	in, err := h.Instrument(historyPrefix + code)
+	if err != nil {
+		return err
+	}
+	// Reject out-of-session minutes before modifying any monthly file.
+	for _, b := range bars {
+		if !historyMinuteInSession(in, b.T) {
+			return fmt.Errorf("history: minute %d is outside configured session", b.T)
+		}
+	}
+	dir := filepath.Join(h.Dir, in.Code)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	minute := Interval{N: 1, Unit: 'm'}
+	open, _ := historyBuckets(minute, in)
+	months := h.months(code)
+	for len(bars) > 0 {
+		t := time.UnixMilli(bars[0].T).UTC()
+		from := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+		n, _ := slices.BinarySearchFunc(bars, from.AddDate(0, 1, 0).UnixMilli(), barAt)
+		month := bars[:n]
+		bars = bars[n:]
+		if i := slices.IndexFunc(months, func(m historyMonth) bool { return m.from == from.UnixMilli() }); i >= 0 {
+			have, err := months[i].bars(minute, open, in)
+			if err != nil {
+				return err
+			}
+			// Stable, so that of two of a minute the new one comes first.
+			month = slices.Concat(month, have)
+			slices.SortStableFunc(month, func(a, b Bar) int { return cmp.Compare(a.T, b.T) })
+			month = slices.CompactFunc(month, func(a, b Bar) bool { return a.T == b.T })
+		}
+		var text []byte
+		for _, b := range month {
+			text = strconv.AppendInt(text, b.T, 10)
+			for _, v := range []float64{b.O, b.H, b.L, b.C, b.V} {
+				text = strconv.AppendFloat(append(text, ','), v, 'f', -1, 64)
+			}
+			text = append(text, '\n')
+		}
+		file := filepath.Join(dir, from.Format("2006-01")+".csv")
+		if err := os.WriteFile(file+".tmp", text, 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(file+".tmp", file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func barAt(b Bar, t int64) int { return cmp.Compare(b.T, t) }
 
 func historyLine(s string) (Bar, bool) {
 	var v [6]float64
@@ -209,18 +286,21 @@ func addMinutes(bars []Bar, b Bar) []Bar {
 // Klines returns up to limit bars opening at or before end (the newest when
 // end is 0), oldest first.
 func (h History) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
-	in, ok := historyOf(symbol)
-	if !ok {
-		return nil, fmt.Errorf("history: %q is not a market", symbol)
+	in, err := h.Instrument(symbol)
+	if err != nil {
+		return nil, err
 	}
 	iv, ok := ParseInterval(interval)
 	if !ok || iv.Unit == 's' {
 		return nil, fmt.Errorf("history: no bars of %q", interval)
 	}
-	if g, ok := calendarGrouping(interval, newYork); ok {
+	if g, ok := calendarGrouping(interval, in.clock()); ok {
+		if in.Loc != nil {
+			g.shift = 0
+		}
 		return g.klines(ctx, h, symbol, end, limit, 1000)
 	}
-	open, _ := historyBuckets(iv)
+	open, _ := historyBuckets(iv, in)
 	months := h.months(in.Code)
 	if len(months) == 0 {
 		return nil, fmt.Errorf("history: no files of %s in %s: %w", in.Code, h.Dir, fs.ErrNotExist)
@@ -240,7 +320,7 @@ func (h History) Klines(ctx context.Context, symbol, interval string, end int64,
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		got, err := m.bars(iv, open)
+		got, err := m.bars(iv, open, in)
 		if err != nil {
 			return nil, err
 		}
@@ -286,9 +366,9 @@ func (h History) Stream(ctx context.Context, symbol, interval string, fn func(ba
 func (h History) Symbols(ctx context.Context, names ...string) ([]Symbol, error) {
 	var out []Symbol
 	for _, n := range names {
-		in, ok := historyOf(n)
-		if !ok {
-			return nil, fmt.Errorf("history: %q is not a market", n)
+		in, err := h.Instrument(n)
+		if err != nil {
+			return nil, err
 		}
 		days, err := h.Klines(ctx, n, "1d", 0, 20)
 		if err != nil {
@@ -301,7 +381,11 @@ func (h History) Symbols(ctx context.Context, names ...string) ([]Symbol, error)
 				decimals = max(decimals, len(after))
 			}
 		}
-		out = append(out, Symbol{Name: n, Base: in.Code, Tick: math.Pow10(-decimals), Desc: in.Name})
+		tick := math.Pow10(-decimals)
+		if in.Loc != nil {
+			tick = in.Tick
+		}
+		out = append(out, Symbol{Name: n, Base: in.Code, Tick: tick, Desc: in.Name})
 	}
 	return out, nil
 }

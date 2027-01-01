@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"candle/market"
 	"candle/pine"
 )
 
@@ -125,10 +126,14 @@ func TestStrategyReportSheets(t *testing.T) {
 		TotalTrades: 1, WinningTrades: 1,
 		Trades:      []pine.StrategyTrade{{ID: 1, Side: 1, Qty: 0.1, EntryTime: 1700000000000, ExitTime: 1700003600000, Entry: 100, Exit: 120, PnL: 2}},
 		Signals:     []pine.StrategySignal{{Bar: 3, Time: 1700000000000, Kind: "entry", ID: "Long", Side: 1, Price: 100, Qty: 0.1, SL: 95, TP: 130}},
-		EquityCurve: []float64{1000, 1010, 1020},
+		EquityCurve: []float64{1000, 1010, 1020}, FirstBar: 1,
 	}
 	e := strategyEntry{kind: &indKind{name: "MA"}}
-	sheets := strategyReportSheets(e, res, 3, time.UTC)
+	bars := []market.Bar{{T: 1700000000000}, {T: 1700003600001}, {T: 1700007200002}, {T: 1700010800003}, {T: 1700014400000}}
+	sheets, err := strategyReportSheets(e, res, bars, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(sheets) != 4 {
 		t.Fatalf("sheets = %d, want 4", len(sheets))
 	}
@@ -159,6 +164,25 @@ func TestStrategyReportSheets(t *testing.T) {
 		if signals[ref] != want {
 			t.Errorf("signals %s = %v, want %v", ref, signals[ref], want)
 		}
+	}
+	summary, equity := readXLSXSheet(t, data, 1), readXLSXSheet(t, data, 4)
+	for ref, want := range map[string]xlsxTestCell{
+		"B20": {"3", true}, "B21": {"1", true}, "B22": {text: "2023-11-14T22:13:20Z"},
+	} {
+		if summary[ref] != want {
+			t.Errorf("summary %s = %v, want %v", ref, summary[ref], want)
+		}
+	}
+	for ref, want := range map[string]xlsxTestCell{
+		"A2": {"1", true}, "B2": {"1000", true}, "C2": {text: "2023-11-14T23:13:20.001Z"},
+		"A4": {"3", true}, "B4": {"1020", true}, "C4": {text: "2023-11-15T01:13:20.003Z"},
+	} {
+		if equity[ref] != want {
+			t.Errorf("equity %s = %v, want %v", ref, equity[ref], want)
+		}
+	}
+	if _, err := strategyReportSheets(e, res, bars[:3], time.UTC); err == nil {
+		t.Error("export should reject inconsistent bar indexes")
 	}
 }
 

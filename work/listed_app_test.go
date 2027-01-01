@@ -80,6 +80,42 @@ func TestListedMarkets(t *testing.T) {
 	}
 }
 
+// A-share watchlist rows read as the code, with the security name under it
+// when one is known, and the code again only when the name is missing.
+func TestAShareWatchlistSubtitles(t *testing.T) {
+	a := yahooApp("SSE:600690", "1d", 86_400_000)
+	a.set.Watch = []string{"SSE:588170", "SSE:562500", "SSE:600690", "SZSE:000568", "SZSE:159852"}
+	names := map[string]string{
+		"SSE:588170": "科创半导体ETF华夏", "SSE:562500": "机器人ETF华夏", "SSE:600690": "海尔智家",
+		"SZSE:000568": "泸州老窖", "SZSE:159852": "软件ETF嘉实",
+	}
+	for _, sym := range a.set.Watch {
+		in, _ := market.InstrumentOf(sym)
+		a.quotes[sym] = market.Ticker{Symbol: sym, Open: 1, Last: 1}
+		a.infos[sym] = market.Symbol{Name: sym, Base: in.Code, Tick: 0.01, Desc: in.Code}
+	}
+	if a.after("SSE:600690") != " 600690" || !a.needsSymbolInfo("SSE:600690") {
+		t.Fatalf("missing name reads %q, lookup %v", a.after("SSE:600690"), a.needsSymbolInfo("SSE:600690"))
+	}
+	for sym, name := range names {
+		in, _ := market.InstrumentOf(sym)
+		a.infos[sym] = market.Symbol{Name: sym, Base: in.Code, Tick: 0.01, Desc: name}
+		if got := strings.TrimSpace(a.after(sym)); got != name {
+			t.Errorf("%s after %q, want %q", sym, got, name)
+		}
+		if a.needsSymbolInfo(sym) {
+			t.Errorf("%s still needs a lookup after %q", sym, name)
+		}
+	}
+	tt := newTester(a, true)
+	defer tt.Close()
+	for _, want := range []string{"588170", "科创半导体ETF华夏", "562500", "机器人ETF华夏", "600690", "海尔智家", "000568", "泸州老窖", "159852", "软件ETF嘉实"} {
+		if !tt.HasText(want) {
+			t.Fatalf("watchlist missing %q", want)
+		}
+	}
+}
+
 // On the chart: an A share, live, its exchange in the legend, its day lines
 // at 9:30 in Shanghai; the watchlist's sections; the VIX, from Yahoo, said to
 // be 15 minutes late.

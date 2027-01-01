@@ -75,6 +75,10 @@ var (
 	levelTexts = []option{{"0", "数值"}, {"1", "百分比"}, {"2", "不显示"}}
 	labelSides = []option{{"0", "左边"}, {"1", "右边"}}
 	avwapBands = []option{{"0", "关闭|标准差"}, {"1", "1σ"}, {"1.5", "1.5σ"}, {"2", "2σ"}, {"2.5", "2.5σ"}, {"3", "3σ"}}
+	// avwapSources are the anchored VWAP's price sources: close named, the
+	// others by their short names.
+	avwapSources = []option{{"close", "收盘价"}, {"open", "开盘价"}, {"high", "最高价"}, {"low", "最低价"},
+		{"hl2", "HL2"}, {"hlc3", "HLC3"}, {"ohlc4", "OHLC4"}}
 )
 
 // fibLevel is a level of a Fibonacci retracement: how far back from the
@@ -245,7 +249,7 @@ func hasExtend(kind string) bool {
 	return kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_ext" || kind == "fib_channel"
 }
 func hasBack(kind string) bool {
-	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || isRange(kind) || kind == "callout" || kind == "price_label"
+	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || kind == "pitchfork" || hasLevels(kind) || kind == "avwap" || kind == "text" || isRange(kind) || kind == "callout" || kind == "price_label"
 }
 func hasMid(kind string) bool { return kind == "channel" || kind == "rect" }
 func hasLabels(kind string) bool {
@@ -262,10 +266,13 @@ func hasText(kind string) bool {
 func textFirst(kind string) bool { return kind == "text" || kind == "callout" }
 
 // hiddenOn reports whether d is hidden on bars of interval iv.
-func hiddenOn(d *drawing, iv string) bool { return slices.Contains(d.HideOn, iv) }
+func hiddenOn(d *drawing, iv string) bool {
+	return (d.OnlyOn != "" && d.OnlyOn != iv) || slices.Contains(d.HideOn, iv)
+}
 
 // The parts of a drawing that are its look, which a tool's default keeps.
 func styleOf(d drawing) drawing {
+	d.UnitsPerLot = 0
 	d.ID, d.Pts, d.Locked, d.Text = 0, nil, false, ""
 	d.Hidden, d.Behind, d.Pane = false, false, paneRef{}
 	d.Levels = slices.Clone(d.Levels)
@@ -277,7 +284,13 @@ func (a *application) rememberDrawingStyle(d *drawing) {
 	if a.set.DrawDefaults == nil {
 		a.set.DrawDefaults = map[string]drawing{}
 	}
-	a.set.DrawDefaults[d.Kind] = styleOf(*d)
+	style := styleOf(*d)
+	if style.OnlyOn != "" {
+		// A creation-specific restriction is not a fixed tool default.
+		style.OnlyOn = ""
+		style.HideOn = slices.Clone(a.set.DrawDefaults[d.Kind].HideOn)
+	}
+	a.set.DrawDefaults[d.Kind] = style
 }
 
 func (a *application) saveDrawingStyle(d *drawing) {
@@ -285,16 +298,25 @@ func (a *application) saveDrawingStyle(d *drawing) {
 	a.save()
 }
 
+// drawingDefault is the saved tool style, without a chart-specific default.
+func (a *application) drawingDefault(kind string) drawing {
+	d, ok := a.set.DrawDefaults[kind]
+	if !ok {
+		d = builtinDrawing(kind)
+	}
+	d = styleOf(d)
+	d.Kind = kind
+	return d
+}
+
 // newDrawing is a drawing of kind as its tool draws it: as the user kept
 // its default, else as it comes.
 func (a *application) newDrawing(kind string, id int64, n int) drawing {
-	d, ok := a.set.DrawDefaults[kind]
-	if ok {
-		d = styleOf(d)
-	} else {
-		d = builtinDrawing(kind)
+	d := a.drawingDefault(kind)
+	d.ID, d.Pts = id, make([]point, n)
+	if a.set.Chart.DrawOnlyCreationInterval {
+		d.OnlyOn, d.HideOn = a.currentInterval(), nil
 	}
-	d.ID, d.Kind, d.Pts = id, kind, make([]point, n)
 	if kind == "text" && d.Text == "" {
 		d.Text = lang.T("文字")
 	}
@@ -316,7 +338,7 @@ func builtinDrawing(kind string) drawing {
 	case "gann_box":
 		d.Width, d.Levels = 1, gannLevels()
 	case "avwap":
-		d.Color, d.BandMult, d.Back, d.Opacity = hx("#2962ff"), 1, triOn, 0.1
+		d.Color, d.BandMult, d.Back, d.Opacity, d.Source = hx("#2962ff"), 1, triOn, 0.1, "hlc3"
 	case "text":
 		d.Text = lang.T("文字")
 	case "long", "short":

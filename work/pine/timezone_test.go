@@ -41,3 +41,46 @@ func TestTimezoneArguments(t *testing.T) {
 		}
 	}
 }
+
+// A month closes when the next one opens on the exchange's clock, whatever its
+// days: time_close on a chart of months, and time_close("M") on any other.
+func TestMonthlyTimeClose(t *testing.T) {
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const day = 86_400_000
+	utc := time.UTC
+	for _, c := range []struct {
+		expr   string
+		at     time.Time
+		period string
+		ms     int64
+		want   time.Time
+	}{
+		{`time_close`, time.Date(2026, 1, 1, 0, 0, 0, 0, utc), "M", 30 * day, time.Date(2026, 2, 1, 0, 0, 0, 0, utc)},
+		{`time_close`, time.Date(2026, 2, 1, 0, 0, 0, 0, utc), "M", 30 * day, time.Date(2026, 3, 1, 0, 0, 0, 0, utc)},
+		{`time_close("")`, time.Date(2026, 2, 1, 0, 0, 0, 0, utc), "M", 30 * day, time.Date(2026, 3, 1, 0, 0, 0, 0, utc)},
+		{`time_close("M")`, time.Date(2026, 1, 31, 12, 0, 0, 0, utc), "60", 3_600_000, time.Date(2026, 2, 1, 0, 0, 0, 0, utc)},
+		{`time_close("M")`, time.Date(2028, 2, 10, 0, 0, 0, 0, utc), "D", day, time.Date(2028, 3, 1, 0, 0, 0, 0, utc)},
+		{`time_close("3M")`, time.Date(2026, 5, 10, 0, 0, 0, 0, utc), "D", day, time.Date(2026, 7, 1, 0, 0, 0, 0, utc)},
+		{`time_close("12M")`, time.Date(2026, 5, 10, 0, 0, 0, 0, utc), "D", day, time.Date(2027, 1, 1, 0, 0, 0, 0, utc)},
+		// The chart calls a bar of three months "M" too.
+		{`time_close`, time.Date(2026, 1, 1, 0, 0, 0, 0, utc), "M", 90 * day, time.Date(2026, 4, 1, 0, 0, 0, 0, utc)},
+		// And one of 45 days, which is no number of months.
+		{`time_close`, time.Date(2026, 1, 1, 0, 0, 0, 0, utc), "M", 45 * day, time.Date(2026, 2, 15, 0, 0, 0, 0, utc)},
+		// Over the change of clocks, and a future's month, open the evening before.
+		{`time_close("M")`, time.Date(2026, 3, 10, 0, 0, 0, 0, chicago), "D", day, time.Date(2026, 4, 1, 0, 0, 0, 0, chicago)},
+		{`time_close`, time.Date(2026, 1, 31, 17, 0, 0, 0, chicago), "M", 30 * day, time.Date(2026, 2, 28, 17, 0, 0, 0, chicago)},
+		{`time_close`, time.Date(2026, 3, 31, 17, 0, 0, 0, chicago), "M", 30 * day, time.Date(2026, 4, 30, 17, 0, 0, 0, chicago)},
+		// Every other bar is as long as its size.
+		{`time_close`, time.Date(2026, 1, 5, 0, 0, 0, 0, utc), "W", 7 * day, time.Date(2026, 1, 12, 0, 0, 0, 0, utc)},
+		{`time_close("D")`, time.Date(2026, 1, 5, 7, 0, 0, 0, utc), "60", 3_600_000, time.Date(2026, 1, 6, 0, 0, 0, 0, utc)},
+	} {
+		m := runEnv(t, "//@version=6\nindicator(\"x\")\nplot("+c.expr+")", []market.Bar{{T: c.at.UnixMilli(), O: 1, H: 1, L: 1, C: 1}},
+			Env{IntervalMs: c.ms, Period: c.period, Loc: c.at.Location()})
+		if got := time.UnixMilli(int64(m.Plots[0][0])).In(c.at.Location()); !got.Equal(c.want) {
+			t.Errorf("%s of %s at %v = %v, want %v", c.expr, c.period, c.at, got, c.want)
+		}
+	}
+}

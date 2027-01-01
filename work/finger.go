@@ -321,7 +321,7 @@ func (f *chartFingers) lift(ev ui.PointerEvent) {
 	case f.moved:
 		a.fling(f.speed(f.ms(ev)), f.c.Now())
 	case a.tool == "" && a.creating == nil:
-		a.sel = a.tapped
+		a.selectDrawings(a.tapped)
 	}
 }
 

@@ -153,6 +153,21 @@ var accessPoints sync.Map
 // charts and the account share the limits.
 var throttles sync.Map
 
+// candleGates are the accounts' candleGate by Access Point and account number.
+var candleGates sync.Map
+
+// candleGate sends an account's candle requests one at a time, spaced within
+// its rate limits: every chart, page and stream asks through the one.
+type candleGate struct {
+	slot chan struct{} // held by the request being sent; the fields below are its
+	gap  time.Duration // from one's start to the next's, 0 until the limits are asked for
+	next time.Time     // when the next may start
+}
+
+// defaultCandleGap is for an account whose limits do not tell: within the 2 a
+// second seen on one.
+const defaultCandleGap = 600 * time.Millisecond
+
 func (c *Client) endpoint(base, method, path string) string {
 	path, _, _ = strings.Cut(path, "?")
 	return c.Creds.APIKey + " " + method + " " + base + path
@@ -182,7 +197,7 @@ func (c *Client) refused(base, method, path string, res *http.Response, data []b
 	}
 	key, rest := base, time.Minute
 	if e.Name == "REQUEST_RATE_LIMIT" {
-		key, rest = c.endpoint(base, method, path), 10*time.Second
+		key, rest = c.endpoint(base, method, path), 2*time.Second
 	}
 	if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s > 0 {
 		rest = time.Duration(s) * time.Second
@@ -253,7 +268,94 @@ func (c *Client) Do(ctx context.Context, method, path string, body any, idem str
 			return nil, err
 		}
 	}
+	if resource, _, _ := strings.Cut(path, "?"); method == http.MethodGet && resource == c.Account("/v1/market-data", "/candles") {
+		return c.candles(ctx, ap, path)
+	}
 	return c.send(ctx, ap, method, path, raw, idem)
+}
+
+// candles sends a read of the account's candles in its turn. One a throttle
+// holds back, before its turn or by then, fails without being sent.
+func (c *Client) candles(ctx context.Context, ap, path string) ([]byte, error) {
+	if err := c.held(ap, http.MethodGet, path); err != nil {
+		return nil, err
+	}
+	v, _ := candleGates.LoadOrStore(ap+"|"+strings.TrimSpace(c.Creds.AccountID), &candleGate{slot: make(chan struct{}, 1)})
+	g := v.(*candleGate)
+	select {
+	case g.slot <- struct{}{}:
+		defer func() { <-g.slot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := c.held(ap, http.MethodGet, path); err != nil {
+		return nil, err
+	}
+	if g.gap == 0 {
+		gap := c.candleGap(ctx, ap)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		g.gap = gap
+	}
+	if d := time.Until(g.next); d > 0 {
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if err := c.held(ap, http.MethodGet, path); err != nil {
+			return nil, err
+		}
+	}
+	g.next = time.Now().Add(g.gap)
+	return c.send(ctx, ap, http.MethodGet, path, nil, "")
+}
+
+// rateLimit is so many requests in a window of time.
+type rateLimit struct {
+	Limit         float64 `json:"limit"`
+	WindowSeconds float64 `json:"window_seconds"`
+}
+
+// gap is the time between requests that keeps within r, a fifth to spare; 0
+// for none told.
+func (r rateLimit) gap() time.Duration {
+	if r.Limit <= 0 || r.WindowSeconds <= 0 {
+		return 0
+	}
+	seconds := min(max(1.2*r.WindowSeconds/r.Limit, 0.05), 10)
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// candleGap asks for the account's limits, and is the time between its candle
+// requests that keeps within them.
+func (c *Client) candleGap(ctx context.Context, ap string) time.Duration {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	body, err := c.send(ctx, ap, http.MethodGet, c.Account("/v1/configuration", "/limits"), nil, "")
+	if err != nil {
+		return defaultCandleGap
+	}
+	var got struct {
+		Limits struct {
+			Rest struct {
+				Global  rateLimit `json:"global_account_rate"`
+				Methods []struct {
+					ID   string    `json:"api_operation_id"`
+					Rate rateLimit `json:"rate_limit"`
+				} `json:"methods"`
+			} `json:"rest"`
+		} `json:"limits"`
+	}
+	json.Unmarshal(body, &got) // one not understood tells no limits
+	candles := defaultCandleGap
+	for _, m := range got.Limits.Rest.Methods {
+		if gap := m.Rate.gap(); m.ID == "getCandleHistory" && gap > 0 {
+			candles = gap
+		}
+	}
+	return max(candles, got.Limits.Rest.Global.gap())
 }
 
 // Account is the path of the account's own resource under prefix, as

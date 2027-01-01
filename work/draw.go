@@ -1261,6 +1261,7 @@ func (a *application) drawCrosshair(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		label(p, bx+8, bottom+timeH/2, ts, alignStart)
 	}
 
+	a.drawLoop(p, plot, bottom, v, k, size)
 	a.drawPicking(p, plot, bottom, v, k, size, hx, hy, over)
 
 	// The crosshair on another chart of the layout: down this one at its

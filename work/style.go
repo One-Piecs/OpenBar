@@ -32,7 +32,7 @@ type style struct {
 	Zone                                   string // IANA, "" this machine's
 	ClickIntraday                          bool   // a click on a day's candle opens its minutes, as the right-click menu does
 	// DoubleClick is what a double click on the chart does: "" maximizes its
-	// pane, or restores it; "reset" is what it did before 0.20.7, opening a
+	// pane, or the chart in a layout of several, or restores it; "reset" is what it did before 0.20.7, opening a
 	// day's minutes on a chart of days and resetting the view elsewhere.
 	DoubleClick string `json:",omitempty"`
 
@@ -81,7 +81,10 @@ type style struct {
 	RightBars               float64 // room right of the newest bar, in bars
 	// LockEdges keeps scrolling and zooming within the first and last bars:
 	// see view.lock.
-	LockEdges bool `json:",omitempty"`
+	LockEdges    bool `json:",omitempty"`
+	KeepLeftTime bool `json:",omitempty"`
+	// DrawOnlyCreationInterval restricts new drawings to the chart's bar size.
+	DrawOnlyCreationInterval bool `json:",omitempty"`
 	// Watchlist is where the search and the watchlist go: "" in a column
 	// right of the charts, "bottom" in a band under them WatchH high,
 	// "window" in one of its own, "hidden" nowhere.

@@ -66,7 +66,7 @@ func (a *application) replaySecurity(sym, tf string) ([]market.Bar, error) {
 		return nil, err
 	}
 	iv, _ := pine.IntervalKey(tf)
-	if bars = a.replayed(bars, iv); len(bars) == 0 {
+	if bars = a.replayedFor(sym, bars, iv); len(bars) == 0 {
 		return nil, errors.New(lang.T("回放到的时间之前没有这些 K 线"))
 	}
 	return bars, nil

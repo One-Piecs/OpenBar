@@ -145,13 +145,15 @@ jobs:
       - name: Market boundary benchmark tool tests
         run: python3 -m unittest discover -s tools -p test_market_boundary_benchmark.py
 
-      - name: Build darwin/arm64, darwin/amd64, windows/amd64, linux/amd64, candleshim, tools
+      - name: Build darwin/arm64, darwin/amd64, windows/amd64, windows/arm64, linux/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
           (cd work && GOOS=darwin GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=windows GOARCH=arm64 go build -o /dev/null .)
           (cd work && GOOS=linux GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
+          (cd work && GOOS=windows GOARCH=arm64 go build -o /dev/null ./cmd/candleshim)
           go build -o /dev/null tools/release.go
           go build -o /dev/null tools/licenses.go
           go build -o /dev/null tools/wave_golden_manifest.go

@@ -354,6 +354,7 @@ func TestPositionTailNumberOption(t *testing.T) {
 	a.openDrawing(d.ID)
 	tt.Frame()
 	tt.Frame()
+	click(t, tt, "样式")
 	click(t, tt, "盈亏金额")
 	click(t, tt, "点数")
 	if !drawings(a)[0].Points {

@@ -291,7 +291,7 @@ func invalidDrawingRequests() []string {
 		`{"width":null}`, `{"width":"2"}`, `{"width":-1}`, `{"width":5}`, `{"size":41}`,
 		`{"width":1e999}`, `{"bold":null}`, `{"bold":0}`, `{"color":123}`, `{"color":"bad"}`,
 		`{"style":3}`, `{"style":1.5}`, `{"back":3}`, `{"back":-1}`, `{"opacity":1.1}`,
-		`{"account":-1}`, `{"account":1e13}`, `{"risk":101}`, `{"bandMult":4}`,
+		`{"account":-1}`, `{"account":1e13}`, `{"risk":101}`, `{"bandMult":4}`, `{"source":"bad"}`,
 		`{"textH":4}`, `{"textV":-1}`, `{"levelText":3}`, `{"labelSide":2}`,
 		`{"levels":[null]}`, `{"levels":[{"v":101}]}`, `{"levels":[{"v":1,"c":null}]}`,
 		`{"levels":[{"v":1,"off":0}]}`, `{"levels":[{"v":1,"typo":0}]}`,

@@ -210,18 +210,20 @@ func (a *application) startBook(sym string) {
 	f := &bookFeed{stop: stop, since: time.Now().UnixMilli()}
 	a.books[sym] = f
 	tick := a.tick(sym)
-	a.spawn(func() { a.streamBook(ctx, bs, sym, f, tick) })
+	a.spawn(func() { a.streamBook(ctx, bs, sym, f, tick, time.Now) })
 }
 
 // streamBook follows a market's book, reconnecting with a growing pause,
 // and hands the feed what it needs every bookEvery: the imbalance's EMA a
 // second, the top of the book and its walls.
-func (a *application) streamBook(ctx context.Context, bs bookStreamer, sym string, f *bookFeed, tick float64) {
+func (a *application) streamBook(ctx context.Context, bs bookStreamer, sym string, f *bookFeed, tick float64, clock func() time.Time) {
 	var ema float64
 	var have bool
 	var cur obiPoint // the second being sampled
 	var points []obiPoint
 	var cols []depthCol
+	var lastDepth depthCol // immutable last observed book during cur.t
+	var haveDepth bool
 	var step float64
 	var sent time.Time
 	deliver := func(fn func()) {
@@ -249,21 +251,36 @@ func (a *application) streamBook(ctx context.Context, bs bookStreamer, sym strin
 			} else {
 				ema += obiAlpha * (v - ema)
 			}
-			now := time.Now().UnixMilli()
-			if sec := now - now%1000; sec != cur.t {
+			received := clock()
+			now := received.UnixMilli()
+			sec := now - now%1000
+			wantDepth := f.wantDepth.Load()
+			if !wantDepth {
+				// Do not retain samples across a disabled heatmap.
+				haveDepth, cols = false, nil
+				lastDepth = depthCol{}
+			}
+			if sec != cur.t {
 				if cur.t != 0 {
 					points = append(points, cur)
-					if f.wantDepth.Load() { // the book as the second ended
-						cols = append(cols, depthColumn(b, mid, step, cur.t))
+					if haveDepth && sec > cur.t {
+						cols = append(cols, lastDepth)
 					}
 				}
 				cur.t = sec
+				haveDepth = false
 			}
 			cur.v = ema
-			if time.Since(sent) < bookEvery {
+			if wantDepth {
+				// The stream mutates Book in place. Capture its aggregated
+				// depth before the next update, even when UI posts are throttled.
+				lastDepth = depthColumn(b, mid, step, sec)
+				haveDepth = true
+			}
+			if received.Sub(sent) < bookEvery {
 				return
 			}
-			sent = time.Now()
+			sent = received
 			bids, asks := b.Top(orderBookFetchLimit)
 			top := market.OrderBook{Symbol: sym, Bids: bids, Asks: asks, UpdatedAt: now}
 			wall, walls := findWalls(b, step)

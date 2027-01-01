@@ -152,3 +152,83 @@ func TestHistoryReplayKeepsInDays(t *testing.T) {
 		historySwitched(t, a, "HIST:NQ", iv, time.Date(2024, 10, 2, 11, 0, 0, 0, newYork))
 	}
 }
+
+func TestHistoryConfiguredSessionApp(t *testing.T) {
+	a := testApp()
+	dir := t.TempDir()
+	a.file = filepath.Join(dir, "settings.json")
+	path := filepath.Join(dir, "history", "NIFTY")
+	if err := os.MkdirAll(path, 0755); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"version":1,"timezone":"Asia/Kolkata","session_open":"09:15","session_close":"15:30","currency":"INR","tick":0.05}`
+	if err := os.WriteFile(filepath.Join(path, "instrument.json"), []byte(meta), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loc, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 12, 29, 9, 15, 0, 0, loc)
+	f, err := os.Create(filepath.Join(path, "2026-12.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 375 {
+		fmt.Fprintf(f, "%d,100,102,99,101,1\n", from.UnixMilli()+int64(i)*60_000)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	a.symbol, a.interval = "HIST:NIFTY", "1h"
+	a.bars, err = a.history().Klines(t.Context(), a.symbol, a.interval, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.dayOf()(from.Add(3 * time.Hour).UnixMilli()); got != from.UnixMilli() {
+		t.Fatalf("chart day %v", time.UnixMilli(got).In(loc))
+	}
+	env, _ := a.indEnvFor(a.symbol, "1h", true)
+	if env.Tick != .05 || env.Loc.String() != "Asia/Kolkata" || env.DayOf(from.Add(time.Hour).UnixMilli()) != from.UnixMilli() {
+		t.Fatalf("Pine metadata %+v", env)
+	}
+	in, ok := a.daySession(a.symbol)
+	first, open, end, mins := dayWindowFor(a.symbol, from.UnixMilli(), in, ok)
+	close := from.Add(375 * time.Minute).UnixMilli()
+	if first != from.UnixMilli() || open != first || end != close || mins != 375 {
+		t.Fatalf("intraday %d %d %d %d", first, open, end, mins)
+	}
+	last := a.bars[len(a.bars)-1]
+	if got := a.barEnd(last.T); got != close {
+		t.Fatalf("partial last hour end %v wanted %v", time.UnixMilli(got), time.UnixMilli(close))
+	}
+	if got := historyClosedAt(in, from.UnixMilli(), "1d", from.AddDate(0, 0, 1).UnixMilli()); got != close {
+		t.Fatalf("daily close %v", time.UnixMilli(got))
+	}
+	m := replayMoment{at: close - 1, step: "1d", open: from.UnixMilli()}
+	if m.closedFor(in, market.Bar{T: from.UnixMilli()}, from.AddDate(0, 0, 1).UnixMilli(), "1d") {
+		t.Fatal("daily candle visible before close")
+	}
+	m.at = close
+	if !m.closedFor(in, last, from.AddDate(0, 0, 1).UnixMilli(), "1h") {
+		t.Fatal("last partial hour not visible at close")
+	}
+	a.loading, a.atStart, a.stream = false, true, live
+	tt := newTester(a, true)
+	a.cutAt(5)
+	tt.Frame()
+	if at, ok := a.nextStep(); !ok || at != close {
+		t.Fatalf("last replay step ends at %v (%v)", time.UnixMilli(at), ok)
+	}
+	if !a.replayStep(1) {
+		t.Fatal("unable to step final session bar")
+	}
+	tt.Frame()
+	if at := a.replayMoment().at; at != close {
+		t.Fatalf("replay clock %v want %v", time.UnixMilli(at), time.UnixMilli(close))
+	}
+	if p := a.replayPoint(); p.at != close || p.moment().at != close {
+		t.Fatalf("carried replay loses session close: %+v", p.moment())
+	}
+
+}

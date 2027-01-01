@@ -272,7 +272,7 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 
 // outerName is name, read by request.security's expression from the script
 // around it: a constant, a simple input, an input.source evaluated on the
-// higher-timeframe bars, or an immutable top-level series recomputed on them.
+// higher-timeframe bars, or a top-level series recomputed on them.
 func (c *compiler) outerName(t token) (cx, bool, error) {
 	if c.outer == nil {
 		return cx{}, false, nil
@@ -309,15 +309,20 @@ func (c *compiler) outerName(t token) (cx, bool, error) {
 		}
 		return cx{k: kFloat, simple: true, tok: t, ref: v.ref, f: func(m *Machine) float64 { p := m.root(); return p.regs[slot] }}, true, nil
 	}
-	if v.init != nil && !c.inOuter[t.text] {
+	body := v.replay
+	if v.init != nil {
+		body = []stmt{&declS{t: v.tok, name: t.text, x: v.init}}
+	}
+	if len(body) > 0 && !c.inOuter[t.text] {
 		c.inOuter[t.text] = true
-		fn, err := c.decl(&declS{t: v.tok, name: t.text, x: v.init}, c.global)
+		run, err := c.block(body, c.global)
 		delete(c.inOuter, t.text)
-		if err == nil {
-			c.preRun = append(c.preRun, fn)
-			out, err := c.name(t, c.global)
-			return out, true, err
+		if err != nil {
+			return cx{}, true, err
 		}
+		c.preRun = append(c.preRun, run...)
+		out, err := c.name(t, c.global)
+		return out, true, err
 	}
 	return cx{}, true, errAt(t, "request.security 里的 %s 是按图表的 K 线算的，OpenBar 还不能把它搬到别的周期上算", t.text)
 }

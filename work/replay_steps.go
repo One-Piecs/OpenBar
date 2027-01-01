@@ -74,9 +74,9 @@ func (a *application) showSub() {
 }
 
 // firstSub is the furthest back the replay may step by sub-bars: to the one
-// the paper account last acted at.
+// the paper account last acted at, or a loop's start.
 func (r *replayState) firstSub() int {
-	lock := r.sim.lockedAt()
+	lock := max(r.sim.lockedAt(), r.loopFrom)
 	return max(sort.Search(len(r.sub), func(i int) bool { return r.sub[i].T > lock })-1, 0)
 }
 

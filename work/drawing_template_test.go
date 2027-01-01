@@ -62,6 +62,22 @@ func TestDrawingTemplateScope(t *testing.T) {
 	}
 }
 
+// A template saved from a drawing only on 1h leaves one on 5m in sight.
+func TestDrawingTemplateKeepsVisibility(t *testing.T) {
+	a, tt := drawingWidthApp(t, true, "en")
+	src := *a.selected()
+	src.OnlyOn = "1h"
+	a.saveDrawingTemplate("Hourly", src)
+	a.interval, a.selected().OnlyOn, a.selected().Width = "5m", "5m", src.Width+1
+	a.publishUI()
+	tt.Frame()
+	click(t, tt, lang.T("画线模板"))
+	click(t, tt, lang.F("套用模板 %s", "Hourly"))
+	if d := a.selected(); d == nil || d.Width != src.Width || !a.visible(d) {
+		t.Fatalf("applied template hid the drawing: %+v", d)
+	}
+}
+
 func TestDrawingTemplateFib(t *testing.T) {
 	previous := lang.Shown()
 	t.Cleanup(func() { lang.Set(previous) })

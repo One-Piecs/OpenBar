@@ -115,7 +115,7 @@ func (a *application) apiDrawingMetrics(d *drawing) *apiDrawingMetrics {
 		out.Position = p
 	case d.Kind == "avwap":
 		bars, _ := a.displayBars()
-		_, points := computeAnchoredVWAP(bars, d.Pts[0].T)
+		_, points := computeAnchoredVWAPSource(bars, d.Pts[0].T, avwapSourceKey(d))
 		if len(points) == 0 {
 			return nil
 		}
@@ -246,7 +246,7 @@ func drawingLineMetrics(m mapper, from, to point) *apiDrawingLineMetrics {
 func drawingStyleApplicable(kind, field string) bool {
 	_, arrow := arrowKind(kind)
 	switch field {
-	case "color", "locked", "hidden", "behind", "hideOn":
+	case "color", "locked", "hidden", "behind", "hideOn", "onlyOn":
 		return true
 	case "width":
 		return kind != "text" && kind != "callout" && kind != "price_label" && !arrow && !isPosition(kind)
@@ -262,7 +262,7 @@ func drawingStyleApplicable(kind, field string) bool {
 		return hasText(kind) && kind != "text" && kind != "callout" && !arrow
 	case "size":
 		return hasText(kind) || kind == "price_label" || hasLevels(kind) || isRange(kind)
-	case "account", "risk", "riskAmt", "points":
+	case "account", "risk", "riskAmt", "points", "unitsPerLot", "showQty":
 		return isPosition(kind)
 	case "extL", "extR":
 		return hasExtend(kind)
@@ -293,12 +293,14 @@ func drawingStyleApplicable(kind, field string) bool {
 		return kind == "fib" || kind == "fib_ext" || isFibTime(kind)
 	case "bandMult":
 		return kind == "avwap"
+	case "source":
+		return kind == "avwap"
 	}
 	return false
 }
 
 func drawingDefaultEligible(field string) bool {
-	return field != "text" && field != "locked" && field != "hidden" && field != "behind"
+	return field != "text" && field != "locked" && field != "hidden" && field != "behind" && field != "unitsPerLot" && field != "onlyOn"
 }
 
 // drawingToolStyleFields are the style's fields a tool uses.
@@ -324,7 +326,7 @@ func drawingDefaultsStyleSchema(kind string) map[string]any {
 }
 
 func (a *application) drawingDefaultStyle(kind string) map[string]any {
-	out := canonicalDrawing(styleOf(a.newDrawing(kind, 0, 0))).Style
+	out := canonicalDrawing(a.drawingDefault(kind)).Style
 	for key := range out {
 		if !drawingDefaultEligible(key) || !drawingStyleApplicable(kind, key) {
 			delete(out, key)
@@ -344,6 +346,8 @@ func describeDrawingStyleSchema(schema map[string]any) {
 		"hidden":      "Hides this drawing; interval visibility and global drawing visibility also apply. Not saved in tool defaults.",
 		"behind":      "Draws this object below the candles. Not saved in tool defaults.",
 		"account":     "Position account amount in the quote currency; 0 uses 1000.",
+		"unitsPerLot": "Underlying units in one lot for this position. Zero displays units only.",
+		"showQty":     "Include position size in the entry label when readouts are visible.",
 		"risk":        "Position risk as account percent, or quote-currency amount when riskAmt=true. 0 uses 1% of the account; percentage risk must not exceed 100.",
 		"riskAmt":     "false interprets risk as account percent; true interprets it as quote-currency money.",
 		"points":      "Position label tails show price points instead of money profit/loss.",
@@ -375,7 +379,9 @@ func describeDrawingStyleSchema(schema map[string]any) {
 		"diagonals":   "Gann diagonals: 0=default on, 1=on, 2=off.",
 		"trend":       "Fibonacci anchor trend line: 0=default on, 1=on, 2=off.",
 		"bandMult":    "Anchored VWAP standard-deviation multiplier: 0=disabled, otherwise bands are VWAP +/- bandMult*stdev.",
-		"hideOn":      "Exact chart interval keys on which the drawing is hidden, such as 1m, 1h, 1d, 1w, 1M; custom interval keys are supported. Empty shows on every interval unless otherwise hidden.",
+		"source":      "Anchored VWAP price source per bar: close, open, high, low, hl2, hlc3 (default), or ohlc4.",
+		"hideOn":      "Exact chart interval keys on which the drawing is hidden, such as 1m, 1h, 1d, 1w, 1M; custom interval keys are supported. Empty shows on every interval unless otherwise hidden. Supplying hideOn alone in create/update replaces onlyOn.",
+		"onlyOn":      "If nonempty, the drawing is only visible on this exact chart interval key (including custom intervals). For create/update, supplying onlyOn alone replaces hideOn. An empty string removes this restriction. Both fields may be supplied together.",
 	}
 	props, _ := schema["properties"].(map[string]any)
 	for key, value := range props {
@@ -454,7 +460,7 @@ func (a *application) apiDrawingDefaults(ctx context.Context, req apiDrawingDefa
 			if fail = validateDrawingStyle(req.Style, drawingDefaultsStyleSchema(req.Kind), "style"); fail != nil {
 				return
 			}
-			d := styleOf(a.newDrawing(req.Kind, 0, 0))
+			d := a.drawingDefault(req.Kind)
 			if fail = json.Unmarshal(req.Style, &d); fail != nil {
 				return
 			}

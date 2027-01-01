@@ -11,7 +11,7 @@
 //
 //	openbar-release changelog 0.12.14
 //	openbar-release bump 0.12.14
-//	openbar-release build -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64,android/arm64,ios/arm64
+//	openbar-release build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,android/arm64,ios/arm64
 //	openbar-release upload -publish
 //	openbar-release cut 0.12.14 -mode local   # build & publish locally (~25-35s)
 //	openbar-release cut 0.12.14 -mode tag     # push tag for GitHub Actions (~2s local)
@@ -23,6 +23,7 @@ import (
 	"cmp"
 	"compress/flate"
 	"context"
+	"crypto/sha256"
 	"debug/buildinfo"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,7 @@ const (
 	defaultKeyRel    = "Library/Application Support/mygo/update-keys/Candle/mygo-update.key"
 	defaultRepo      = "margbug01/OpenBar"
 	forkRepo         = "One-Piecs/OpenBar"
-	defaultPlatforms = "darwin/arm64,windows/amd64,linux/amd64"
+	defaultPlatforms = "darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,android/arm64,ios/arm64"
 	// androidKeyDir, in the home directory, has the key that signs OpenBar for
 	// Android, openbar-release.jks, and keystore.env: its password, and where
 	// this machine keeps the JDK, the SDK and the NDK, a KEY=value a line.
@@ -364,7 +365,7 @@ func regenWinRes(ver string) error {
 	go func() {
 		defer wg.Done()
 		errs[0] = runWinRes("work", []string{
-			"simply", "--arch", "amd64", "--icon", "assets/icon.png", "--manifest", "gui",
+			"simply", "--arch", "amd64,arm64", "--icon", "assets/icon.png", "--manifest", "gui",
 			"--product-name", "OpenBar", "--file-description", "OpenBar K 线图",
 			"--product-version", ver, "--file-version", ver, "--original-filename", "OpenBar.exe",
 		})
@@ -372,7 +373,7 @@ func regenWinRes(ver string) error {
 	go func() {
 		defer wg.Done()
 		errs[1] = runWinRes("work/cmd/candleshim", []string{
-			"simply", "--arch", "amd64", "--icon", "../../assets/icon.png", "--manifest", "gui",
+			"simply", "--arch", "amd64,arm64", "--icon", "../../assets/icon.png", "--manifest", "gui",
 			"--product-name", "OpenBar", "--file-description", "OpenBar（原 Candle）",
 			"--product-version", ver, "--file-version", ver, "--original-filename", "Candle.exe",
 		})
@@ -481,7 +482,7 @@ func signAndroid() (putBack func(), env []string, err error) {
 // Release assets into <out>/release/.
 func cmdBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
-	platformsFlag := fs.String("platform", defaultPlatforms, "comma-separated platforms (darwin/arm64,darwin/amd64,windows/amd64,linux/amd64,android/arm64,ios/arm64)")
+	platformsFlag := fs.String("platform", defaultPlatforms, "comma-separated platforms (darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,android/arm64,ios/arm64)")
 	outFlag := fs.String("out", "outputs", "output base directory")
 	keyFlag := fs.String("key", "", "path to mygo-update.key (falls back to MYGO_UPDATER_PRIVATE_KEY or default macOS key path)")
 	allowUnsigned := fs.Bool("allow-unsigned", false, "allow building without updater signing key (for PR previews)")
@@ -550,15 +551,18 @@ func cmdBuild(args []string) error {
 		}
 	}
 
-	// Build candleshim if windows/amd64 is requested.
-	if slices.Contains(targets, "windows/amd64") {
+	for _, arch := range []string{"amd64", "arm64"} {
+		if !slices.Contains(targets, "windows/"+arch) {
+			continue
+		}
+		dir := filepath.Join("resources", "windows-"+arch)
 		ts := time.Now()
-		if err := os.MkdirAll("work/resources/windows-amd64", 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join("work", dir), 0o755); err != nil {
 			return err
 		}
-		if err := runCmd("work", []string{"GOOS=windows", "GOARCH=amd64"},
+		if err := runCmd("work", []string{"GOOS=windows", "GOARCH=" + arch},
 			"go", "build", "-trimpath", "-ldflags", "-s -w -H=windowsgui",
-			"-o", "resources/windows-amd64/Candle.exe", "./cmd/candleshim"); err != nil {
+			"-o", filepath.Join(dir, "Candle.exe"), "./cmd/candleshim"); err != nil {
 			return fmt.Errorf("build candleshim: %w", err)
 		}
 		fmt.Printf("  built candleshim in %s\n", time.Since(ts).Round(time.Millisecond))
@@ -645,7 +649,9 @@ func cmdBuild(args []string) error {
 			case "darwin/amd64":
 				stageErrs[i] = stageDarwin(r.dir, stageDir, ver, "amd64")
 			case "windows/amd64":
-				stageErrs[i] = stageWindows(r.dir, stageDir, ver)
+				stageErrs[i] = stageWindows(r.dir, stageDir, ver, "x64")
+			case "windows/arm64":
+				stageErrs[i] = stageWindows(r.dir, stageDir, ver, "arm64")
 			case "linux/amd64":
 				stageErrs[i] = stageLinux(r.dir, stageDir, ver, cmp.Or(cfg.Updates.GitHub, defaultRepo))
 			case "android/arm64":
@@ -712,7 +718,7 @@ func stageDarwin(srcDir, stageDir, ver, arch string) error {
 	return nil
 }
 
-func stageWindows(srcDir, stageDir, ver string) error {
+func stageWindows(srcDir, stageDir, ver, arch string) error {
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
 		return err
@@ -724,7 +730,7 @@ func stageWindows(srcDir, stageDir, ver string) error {
 		name := e.Name()
 		src := filepath.Join(srcDir, name)
 		switch {
-		case name == "OpenBar.exe",
+		case arch == "x64" && name == "OpenBar.exe",
 			strings.HasSuffix(name, ".tar.gz"),
 			strings.HasSuffix(name, ".delta"),
 			strings.HasPrefix(name, "update-") && strings.HasSuffix(name, ".json"):
@@ -733,7 +739,7 @@ func stageWindows(srcDir, stageDir, ver string) error {
 			}
 		}
 	}
-	zipPath := filepath.Join(stageDir, fmt.Sprintf("OpenBar-v%s-windows-x64.zip", ver))
+	zipPath := filepath.Join(stageDir, fmt.Sprintf("OpenBar-v%s-windows-%s.zip", ver, arch))
 	return buildWindowsZip(srcDir, zipPath)
 }
 
@@ -879,6 +885,34 @@ func buildWindowsZip(srcDir, zipPath string) error {
 	return f.Close()
 }
 
+// writeChecksums writes dir's SHA256SUMS, as sha256sum prints it, which
+// OpenBar on Android checks its update against. It is written at upload, when
+// the platforms GitHub Actions builds apart are in one directory.
+func writeChecksums(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var sums strings.Builder
+	for _, e := range entries {
+		if e.IsDir() || e.Name() == "SHA256SUMS" {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&sums, "%x  %s\n", h.Sum(nil), e.Name())
+	}
+	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums.String()), 0o644)
+}
+
 // cmdUpload uploads all files in <out>/release/ concurrently to GitHub Releases
 // (binary/archive assets first, update-*.json manifests last) and optionally publishes.
 func cmdUpload(args []string) error {
@@ -916,6 +950,9 @@ func cmdUpload(args []string) error {
 	}
 
 	stageDir := filepath.Join(*outFlag, "release")
+	if err := writeChecksums(stageDir); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(stageDir)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", stageDir, err)
@@ -1062,7 +1099,9 @@ func cmdCut(args []string) error {
 		"docs/zh.html",
 		"docs/llms.txt",
 		"work/rsrc_windows_amd64.syso",
+		"work/rsrc_windows_arm64.syso",
 		"work/cmd/candleshim/rsrc_windows_amd64.syso",
+		"work/cmd/candleshim/rsrc_windows_arm64.syso",
 	}
 	if err := runCmd(".", nil, "git", append([]string{"add"}, commitFiles...)...); err != nil {
 		return err

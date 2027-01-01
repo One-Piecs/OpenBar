@@ -71,6 +71,13 @@ func showsNone(t *testing.T, tag string, of func(string) bool) {
 	tt.RightClickAt(testPoint(chartLeft(a)+300, 300))
 	chinese("chart menu", tt.Menu())
 	tt.CloseMenu()
+	ds[0].Locked = true
+	a.publishUI()
+	click(t, tt, lang.T("删除画线或指标"))
+	look("trash menu with locked drawing")
+	press(tt, 0, ui.KeyEscape)
+	ds[0].Locked = false
+	a.publishUI()
 
 	click(t, tt, lang.T("图表设置"))
 	for _, pg := range settingsPages { // every page, a new one too

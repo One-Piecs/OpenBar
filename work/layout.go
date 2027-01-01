@@ -576,6 +576,20 @@ func (a *application) maximize(i int) {
 	a.setActive(i)
 }
 
+// doubleClickMaximizes reports whether a double click on the candles
+// maximizes the chart, or restores the layout, and not their pane: with
+// several charts, where this one has no panes under its candles to make room
+// from, or is maximized already. A phone shows one chart always.
+func (a *application) doubleClickMaximizes() bool {
+	if a.shownCells() < 2 || a.phone {
+		return false
+	}
+	return a.maxed >= 0 && a.paneFocus == nil || !slices.ContainsFunc(a.indicators, func(ind indicator) bool {
+		k, ok := kindOf(ind.Kind)
+		return ok && k.pane && !ind.hiddenOnInterval(a.currentInterval())
+	})
+}
+
 // layoutButton, in the top bar, shows the layout and opens the menu of
 // them, with what the charts sync.
 func (a *application) layoutButton(t *ui.Theme, k palette) {

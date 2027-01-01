@@ -339,8 +339,10 @@ if bar_index == 4
     strategy.close("E2", comment = "CloseE2")
 plot(strategy.position_size)
 plot(strategy.position_avg_price)
+plot(strategy.opentrades.entry_price(strategy.opentrades - 1))
 `
 		_, m := run(t, src, bars)
+		checkPlot(t, m, 2, na, 100, 100, 110, 110, 100, 100)
 		res := m.Strategy
 		if len(res.Trades) != 1 {
 			t.Fatalf("trades = %d, want 1: %+v", len(res.Trades), res.Trades)

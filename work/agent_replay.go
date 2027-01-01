@@ -179,16 +179,16 @@ func (a *application) agentChart(id int) (*cell, error) {
 	return a.cells[id-1], nil
 }
 
-// replayFrom starts a replay on the chart with the bars closed by at, older
-// ones asked for as switching timeframes in a replay does.
-func (a *application) replayFrom(at int64) {
+// replayFrom starts a replay on the chart at p, or takes the one running
+// there, older bars asked for as switching timeframes in a replay does.
+func (a *application) replayFrom(p *replayPending) {
 	a.clearRuler()
 	a.creating = nil
-	a.replay = replayState{
-		active: true, full: a.bars,
-		sim:     newPaperAccount(a.set.Paper.Acct.Initial, a.set.Paper.Acct.Leverage),
-		pending: &replayPending{at: at, step: a.interval, other: true},
+	r := &a.replay
+	if !r.active {
+		*r = replayState{active: true, full: a.bars, sim: newPaperAccount(a.set.Paper.Acct.Initial, a.set.Paper.Acct.Leverage)}
 	}
+	r.picking, r.playing, r.pending = false, false, p
 	a.restoreReplay()
 	a.syncReplays()
 	a.cell.repaintData()
@@ -245,7 +245,7 @@ func (a *application) apiReplayStart(ctx context.Context, m apiMoment, chartID i
 				a.on(o, a.exitReplay)
 			}
 		}
-		a.on(c, func() { a.replayFrom(at) })
+		a.on(c, func() { a.replayFrom(&replayPending{at: at, step: a.interval, other: true}) })
 		return nil
 	})
 	if err != nil {

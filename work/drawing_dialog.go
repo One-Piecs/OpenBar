@@ -33,6 +33,9 @@ var (
 // drawTabs are the tabs of a drawing of kind's settings.
 func drawTabs(kind string) []string {
 	var tabs []string
+	if isPosition(kind) {
+		tabs = append(tabs, "输入")
+	}
 	if kind != "text" {
 		tabs = append(tabs, "样式")
 	}
@@ -78,7 +81,8 @@ func (a *application) openDrawing(id int64) {
 			d.Risk = riskPct(d)
 		}
 	}
-	a.sel, a.drawEdit, a.drawBefore, a.drawDialog, a.drawEditing, a.drawTab = id, id, before, true, true, 0
+	a.selectDrawings(id)
+	a.drawEdit, a.drawBefore, a.drawDialog, a.drawEditing, a.drawTab = id, before, true, true, 0
 	a.drawOpened = cloneDrawings(a.set.Drawings[a.symbol])
 	clear(a.ptTimes)
 }
@@ -164,6 +168,8 @@ func (a *application) drawingDialog(t *ui.Theme, k palette) {
 				ui.ScrollView().Key("drawing-tab-"+tab).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.MaxHeight(func() float32 { return max(0, height()-headerH-tabsH-footerH-2) })).Children(func() {
 					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(mygostyle.Pad(4, 28, 20, 24).Logical())).Children(func() {
 						switch tab {
+						case "输入":
+							a.positionInputs(t, k, d)
 						case "样式":
 							a.drawStylePage(t, k, d)
 						case "文字":
@@ -200,6 +206,7 @@ func (a *application) drawDialogButtons(t *ui.Theme, k palette, d *drawing, rese
 		ui.Button(resetLabel).Key("drawing-reset").Tooltip(lang.T("换回默认的样式，位置不变")).OnClick(func() {
 			fresh := builtinDrawing(d.Kind) // the style kept is this one's, as last confirmed
 			fresh.ID, fresh.Pts, fresh.Locked, fresh.Text = d.ID, d.Pts, d.Locked, d.Text
+			fresh.UnitsPerLot = d.UnitsPerLot
 			*d = fresh
 			reset()
 			a.previewDrawing()
@@ -208,7 +215,12 @@ func (a *application) drawDialogButtons(t *ui.Theme, k palette, d *drawing, rese
 		ui.Button(lang.T("取消")).OnClick(func() {
 			a.closeDrawing(false)
 		})
-		ui.PrimaryButton(lang.T("确认")).OnClick(func() {
+		confirm := ui.PrimaryButton(lang.T("确认"))
+		if isPosition(d.Kind) {
+			bad := modelValue(a, func() bool { return a.positionInputError(d) != "" })
+			confirm.Disabled(bad.Get)
+		}
+		confirm.OnClick(func() {
 			a.closeDrawing(true)
 		})
 	})
@@ -242,6 +254,146 @@ func (a *application) intChoice(key string, opts []option, v *int, def int) ui.E
 		cur = def
 	}
 	return a.dropdown(key, opts, strconv.Itoa(cur), func(s string) { *v, _ = strconv.Atoi(s) }).Style(mygostyle.Width(120), mygostyle.MinWidth(120))
+}
+
+// Keep incomplete edits separate from the last valid preview. In particular,
+// typing the first digit of a new entry must not move either exit.
+func (a *application) positionDraft(d *drawing) (prices [3]float64, lot float64, issue string) {
+	lot = d.UnitsPerLot
+	if raw := a.ptTimes["position-lot"]; raw != nil {
+		lot = 0
+		if value := strings.TrimSpace(*raw); value != "" {
+			v, err := strconv.ParseFloat(value, 64)
+			if err != nil || !(v > 0) || math.IsInf(v, 0) {
+				return prices, 0, "每手单位数须大于零"
+			}
+			lot = v
+		}
+	}
+	for i := range prices {
+		prices[i] = d.Pts[i].P
+		raw := a.ptTimes[pointPriceKey(d, i)]
+		if raw == nil || d.Locked || *raw == formatPrice(prices[i], a.drawingDecimals(d, prices[i])) {
+			continue
+		}
+		v, err := strconv.ParseFloat(strings.TrimSpace(*raw), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return prices, lot, "请检查入场、止盈和止损价格"
+		}
+		prices[i] = v
+	}
+	e, tp, sl := prices[0], prices[1], prices[2]
+	if d.Kind == "long" && (tp < e || sl > e) || d.Kind == "short" && (tp > e || sl < e) {
+		issue = "请检查入场、止盈和止损价格"
+	}
+	return
+}
+
+func (a *application) positionInputError(d *drawing) string {
+	_, _, issue := a.positionDraft(d)
+	return issue
+}
+
+func (a *application) previewPosition(d *drawing) {
+	if prices, lot, issue := a.positionDraft(d); issue == "" {
+		d.UnitsPerLot = lot
+		for i, p := range prices {
+			d.Pts[i].P = p
+		}
+		fixPosition(d)
+	}
+	a.previewDrawing()
+}
+
+func (a *application) positionWarning(d *drawing) {
+	msg := modelValue(a, func() string { return a.positionInputError(d) })
+	ui.Show(func() bool { return msg.Get() != "" }, func() {
+		ui.Text(func() string { return lang.T(msg.Get()) }).Style(mygostyle.FontSize(12), mygostyle.TextColor(mygostyle.Hex(barDown)))
+	})
+}
+
+func (a *application) positionInputs(t *ui.Theme, k palette, d *drawing) {
+	key := func(s string) string { return "画线设置 " + s + " " + strconv.FormatInt(d.ID, 10) }
+	row("账户金额", func() {
+		accountValue := ui.NewSignal(account(d))
+		ui.NumberInput(accountValue, 1, 1e12, 100, preciseInput).OnChange(func() { d.Account = accountValue.Peek() }).OnChange(a.previewDrawing).Key(key("账户")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("账户金额"))
+		quote := a.infos[a.symbol].Quote
+		if quote == "" {
+			quote = lang.T("报价币")
+		}
+		ui.Text(quote).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
+	})
+	row("风险", func() {
+		step, hi := 0.5, 100.0
+		if d.RiskAmt {
+			step, hi = 10, 1e12
+		}
+
+		riskValue := ui.NewSignal(riskField(d, nil).cur)
+		ui.NumberInput(riskValue, 0.01, hi, step, preciseInput).OnChange(func() { d.Risk = riskValue.Peek() }).OnChange(a.previewDrawing).Key(key("风险")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("风险"))
+		mode := map[bool]string{false: "pct", true: "amt"}[d.RiskAmt]
+		a.dropdown("风险单位", riskModes, mode, func(v string) {
+			if amt := v == "amt"; amt != d.RiskAmt {
+				money := riskMoney(d)
+				d.RiskAmt = amt
+				if amt {
+					d.Risk = money
+				} else {
+					d.Risk = money / account(d) * 100
+				}
+			}
+		}).Style(mygostyle.Width(134), mygostyle.MinWidth(134))
+	})
+	lot := ""
+	if d.UnitsPerLot > 0 {
+		lot = strconv.FormatFloat(d.UnitsPerLot, 'f', -1, 64)
+	}
+	draft := a.pointText("position-lot", lot)
+	input := ui.NewSignal(*draft)
+	row("每手单位数", func() {
+		ui.TextInput(input).OnChange(func() {
+			*draft = input.Peek()
+			a.previewPosition(d)
+		}).Placeholder(lang.T("只显示单位")).Label(lang.T("每手单位数")).Key(key("每手单位数")).Style(mygostyle.Width(170))
+	})
+	a.positionWarning(d)
+	divider := func() {
+		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Margin(8, 0), mygostyle.Background(k.line))
+	}
+	divider()
+	for i, name := range []string{"入场", "止盈", "止损"} {
+		row(name, func() {
+			a.priceInput(d, i, lang.T(name))
+			if i == 0 {
+				r := modelValue(a, func() string { return ratioText(d) })
+				ui.Text(r.Get).Style(mygostyle.FontSize(13), mygostyle.TextColor(t.TextMuted))
+			} else {
+				pnl := modelValue(a, func() string {
+					q, ok := positionSize(d)
+					if !ok {
+						return "—"
+					}
+					p := (d.Pts[i].P - d.Pts[0].P) * q
+					if d.Kind == "short" {
+						p = -p
+					}
+					return formatSigned(p, 2)
+				})
+				color := mygostyle.Hex(barUp)
+				if i == 2 {
+					color = mygostyle.Hex(barDown)
+				}
+				ui.Text(pnl.Get).Style(mygostyle.FontSize(13), mygostyle.TextColor(color))
+			}
+		})
+	}
+	divider()
+	quantity := modelValue(a, func() string { return positionQuantity(d, false) })
+	row("仓位数量", func() {
+		ui.Text(quantity.Get).Style(mygostyle.FontSize(15), mygostyle.FontWeight(600))
+	})
+	a.boolCheck(key("显示仓位数量"), "显示仓位数量", &d.ShowQty)
+	ui.Text(lang.T("按报价币计算，每单位价格变动按一单位计。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(4, 0))
 }
 
 func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
@@ -309,40 +461,6 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 			a.well(key("止盈"), func() (mygostyle.Color, hexColor) { return d.Color.or(mygostyle.Hex(barUp)), d.Color }, func(h hexColor) { d.Color = h }).Label(lang.T("止盈颜色")).Tooltip(lang.T("止盈"))
 			a.well(key("止损"), func() (mygostyle.Color, hexColor) { return d.Color2.or(mygostyle.Hex(barDown)), d.Color2 }, func(h hexColor) { d.Color2 = h }).Label(lang.T("止损颜色")).Tooltip(lang.T("止损"))
 		})
-		row("账户金额", func() {
-			accountValue := ui.NewSignal(d.Account)
-			ui.NumberInput(accountValue, 1, 1e12, 100, preciseInput).OnChange(func() { d.Account = accountValue.Peek() }).OnChange(a.previewDrawing).Key(key("账户")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("账户金额"))
-		})
-		row("风险", func() {
-			step, hi := 0.5, 100.0
-			if d.RiskAmt {
-				step, hi = 10, 1e12
-			}
-
-			riskValue := ui.NewSignal(d.Risk)
-			ui.NumberInput(riskValue, 0.01, hi, step, preciseInput).OnChange(func() { d.Risk = riskValue.Peek() }).OnChange(a.previewDrawing).Key(key("风险")).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).Label(lang.T("风险"))
-			mode := map[bool]string{false: "pct", true: "amt"}[d.RiskAmt]
-			a.dropdown("风险单位", riskModes, mode, func(v string) {
-				if amt := v == "amt"; amt != d.RiskAmt {
-					money := riskMoney(d)
-					d.RiskAmt = amt
-					if amt {
-						d.Risk = money
-					} else {
-						d.Risk = money / account(d) * 100
-					}
-				}
-			}).Style(mygostyle.Width(110), mygostyle.MinWidth(110))
-		})
-		quantity := modelValue(a, func() string {
-			if q, ok := positionSize(d); ok {
-				return qtyText(q)
-			}
-			return ""
-		})
-		ui.Show(func() bool { return quantity.Get() != "" }, func() {
-			row("数量", func() { ui.Text(quantity.Get).Style(mygostyle.FontSize(13)) })
-		})
 		row("末尾数字", func() {
 			mode := map[bool]string{false: "", true: "points"}[d.Points]
 			a.dropdown("末尾数字格式", positionTailModes, mode, func(v string) {
@@ -369,6 +487,14 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		})
 	}
 	if d.Kind == "avwap" {
+		row("价格源", func() {
+			a.dropdown("价格源", avwapSources, avwapSourceKey(d), func(v string) {
+				d.Source = v
+				if a.mapReady() {
+					clampAVWAPAnchor(d, a.mapper().bars)
+				}
+			}).Style(mygostyle.Width(150), mygostyle.MinWidth(150))
+		})
 		row("标准差带", func() {
 			cur := strconv.FormatFloat(d.BandMult, 'f', -1, 64)
 			a.dropdown("标准差倍数", avwapBands, cur, func(v string) {
@@ -615,6 +741,7 @@ func (a *application) drawPointsPage(t *ui.Theme, d *drawing) {
 	}
 	if isPosition(d.Kind) {
 		fixPosition(d)
+		a.positionWarning(d)
 	}
 	ui.Text(lang.T("时间按图表的时区，写法如 2026-11-15 09:30，落在最近的一根K线上。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(10, 0, 0, 0))
 }
@@ -630,24 +757,29 @@ func (a *application) pointText(key, now string) *string {
 	return text
 }
 
+func pointPriceKey(d *drawing, i int) string {
+	return "画线坐标 价格 " + strconv.FormatInt(d.ID, 10) + " " + strconv.Itoa(i)
+}
+
 // priceInput sets the price of d's point i, as typed. A text input, not a
 // NumberInput, whose field is too narrow for prices of eight digits.
 func (a *application) priceInput(d *drawing, i int, name string) {
-	key := "画线坐标 价格 " + strconv.FormatInt(d.ID, 10) + " " + strconv.Itoa(i)
+	key := pointPriceKey(d, i)
 	now := formatPrice(d.Pts[i].P, a.drawingDecimals(d, d.Pts[i].P))
 	text := a.pointText(key, now)
 	textValue := ui.NewSignal(*text)
 	ui.TextInput(textValue).OnChange(func() {
 		*text = textValue.Peek()
 
+		if isPosition(d.Kind) {
+			a.previewPosition(d)
+			return
+		}
 		if *text == now { // as it is: not rounded to what shows
 			return
 		}
 		if v, err := strconv.ParseFloat(strings.TrimSpace(*text), 64); err == nil && !d.Locked && !math.IsInf(v, 0) {
 			d.Pts[i].P = v
-		}
-		if isPosition(d.Kind) {
-			fixPosition(d)
 		}
 		a.previewDrawing()
 	}).Key(key).Style(mygostyle.Width(170), mygostyle.NoShrink(true)).ReadOnly(d.Locked).Label(lang.F("%s 价格", name)).Tooltip(lang.T("价格"))
@@ -700,6 +832,16 @@ func (a *application) drawVisibilityPage(t *ui.Theme, d *drawing) {
 					onValue := ui.NewSignal(on)
 					ui.Checkbox(onValue, iv.name()).OnChange(func() {
 						on = onValue.Peek()
+						if d.OnlyOn != "" {
+							// An explicit edit changes that drawing to the existing
+							// custom-visibility mechanism.
+							for _, other := range ivs {
+								if hiddenOn(d, other.key) && !slices.Contains(d.HideOn, other.key) {
+									d.HideOn = append(d.HideOn, other.key)
+								}
+							}
+							d.OnlyOn = ""
+						}
 						switch {
 						case on && hiddenOn(d, iv.key):
 							d.HideOn = slices.DeleteFunc(d.HideOn, func(s string) bool { return s == iv.key })

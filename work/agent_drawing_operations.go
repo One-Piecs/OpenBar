@@ -329,10 +329,7 @@ func (a *application) updatedAPIDrawing(src drawing, req apiDrawingOperation) (d
 		d.Pts = updated
 	}
 	if len(req.Style) > 0 {
-		if err := validateDrawingStyle(req.Style, drawingStyleSchema(), "style"); err != nil {
-			return drawing{}, err
-		}
-		if err := json.Unmarshal(req.Style, &d); err != nil {
+		if err := patchDrawingStyle(req.Style, &d); err != nil {
 			return drawing{}, err
 		}
 	}
@@ -463,7 +460,7 @@ func (a *application) performDrawingOperation(operation string, req apiDrawingOp
 			a.setActive(settingsChart)
 			a.openDrawing(req.ID)
 		} else {
-			a.sel = req.ID
+			a.selectDrawings(req.ID)
 		}
 	case "reorder":
 		a.restack(req.ID, move)

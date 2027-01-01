@@ -39,7 +39,7 @@ var pineReference = []struct{ ns, names string }{
 	{"input", "bool( color( enum( float( int( price( session( source( string( symbol( text_area( time( timeframe("},
 	{"timeframe", "change( from_seconds( in_seconds( isdaily isintraday isminutes ismonthly isseconds isticks isweekly main_period multiplier period"},
 	{"ticker", "heikinashi( inherit( kagi( linebreak( modify( new( pointfigure( renko( standard("},
-	{"syminfo", "basecurrency currency description mintick pointvalue prefix root session ticker tickerid timezone type"},
+	{"syminfo", "basecurrency currency description market_cap_basic mintick pointvalue prefix root session ticker tickerid timezone type"},
 	{"barstate", "isconfirmed isfirst ishistory islast islastconfirmedhistory isnew isrealtime"},
 	{"color", "b( from_gradient( g( new( r( rgb( t("},
 }
@@ -140,6 +140,10 @@ records what it says. ` + "`go test ./pine`" + ` fails while this file and the c
 	b.WriteString(`
 ## Known differences from TradingView
 
+- ` + "`syminfo.market_cap_basic`" + ` is an OpenBar extension. It returns the chart
+  symbol’s latest watchlist market cap in USD on every bar. Enable the Market cap
+  column for watched symbols. Missing data and other symbols in ` + "`request.security`" + `
+  return ` + "`na`" + `. The snapshot includes no historical valuations.
 - ` + "`request.security`" + ` on another market or a shorter interval loads those bars in
   the app and aligns them by close time: with ` + "`barmerge.lookahead_off`" + ` a chart bar
   sees only the bars closed by its own close, never a forming one; with

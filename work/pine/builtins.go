@@ -409,9 +409,15 @@ var v4Inputs = map[string]string{"study": "indicator", "iff": "iff", "security":
 
 func init() {
 	builtinFuncs = map[string]*bfn{
-		"na": pure([]string{"x"}, 1, func(a []cx) func(m *Machine) float64 {
-			return func(m *Machine) float64 { return boolF(math.IsNaN(a[0].f(m))) }
-		}),
+		"na": {params: []string{"x"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if a[0].k == kStr {
+				return numX(func(m *Machine) float64 { return boolF(a[0].s(m) == "") }), nil
+			}
+			if err := need(x, a, []string{"x"}, "x"); err != nil {
+				return cx{}, err
+			}
+			return numX(func(m *Machine) float64 { return boolF(math.IsNaN(a[0].f(m))) }), nil
+		}},
 		"nz": pure([]string{"source", "replacement"}, 1, func(a []cx) func(m *Machine) float64 {
 			r := or(a[1], 0)
 			return func(m *Machine) float64 {
@@ -1507,16 +1513,32 @@ func compileTimeFn(closeTime bool) func(c *compiler, a []cx, x *callX) (cx, erro
 			if tfFn != nil {
 				tf = tfFn(m)
 			}
+			if tf == "" {
+				tf = m.env.Period
+			}
 			start, span := bt, m.env.IntervalMs
 			if tf != "" && tf != m.env.Period {
 				start, span = m.periodOfIn(tf, bt, loc, given(a[2]) && a[2].k == kStr && strings.TrimSpace(a[2].s(m)) != ""), tfMillis(tf, m.env)
 			}
 			if closeTime {
-				return float64(start + span)
+				return float64(m.closeOf(start, tf, span))
 			}
 			return float64(start)
 		}), nil
 	}
+}
+
+// closeOf is when the bar of tf, span long, opening at t closes: a month's when
+// the next opens on the exchange's clock, a month being 30 days in span.
+func (m *Machine) closeOf(t int64, tf string, span int64) int64 {
+	month := tfMillis("M", m.env)
+	// The chart calls every bar of 30 days or more "M", as 45d and 5w.
+	if _, unit, ok := parseTF(tf); !ok || unit != 'M' || span%month != 0 {
+		return t + span
+	}
+	months := int(span / month)
+	// Counted from the day after: a future's month opens on the evening before the 1st.
+	return time.UnixMilli(t).In(m.env.Loc).AddDate(0, 0, 1).AddDate(0, months, 0).AddDate(0, 0, -1).UnixMilli()
 }
 
 // zoneArg is the zone a function's timezone argument names, the exchange's

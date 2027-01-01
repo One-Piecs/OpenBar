@@ -129,6 +129,79 @@ func TestStrategyExcelDatesAreTheResults(t *testing.T) {
 	}
 }
 
+// The report must identify exactly the traded bars, not all the bars loaded
+// for charting/warm-up. In replay it must not export the hidden future bars.
+func TestStrategyExcelRangeIntegrity(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		custom, fallback, replay, renko bool
+	}{
+		{name: "whole chart"},
+		{name: "selected days", custom: true},
+		{name: "empty range fallback", custom: true, fallback: true},
+		{name: "replay", replay: true},
+		{name: "selected days in replay", custom: true, replay: true},
+		{name: "selected days on Renko", custom: true, renko: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := strategyApp(t, everyInput)
+			a.set.Chart.Zone = "Asia/Kolkata"
+			day := func(i int) string {
+				return time.UnixMilli(a.bars[i].T).In(a.set.Chart.loc()).Format(strategyDateLayout)
+			}
+			a.stratRange.Preset = strategyRangeAll
+			if tc.custom {
+				a.stratRange.Preset, a.stratRange.From, a.stratRange.To = "custom", day(200), day(400)
+			}
+			if tc.fallback {
+				a.stratRange.From, a.stratRange.To = "2001-01-01", "2001-02-01"
+			}
+			if tc.replay {
+				a.cutAt(300)
+			}
+			if tc.renko {
+				a.set.Chart.Type, a.set.Chart.RenkoBox = "renko", 120
+			}
+			bars, _ := a.displayBars()
+			first, end := 0, len(bars)
+			if tc.custom && !tc.fallback {
+				from, to, ok := a.strategyRangeBounds(bars)
+				if !ok {
+					t.Fatal("invalid test range")
+				}
+				first, end = firstBarAt(bars, from.UnixMilli()), firstBarAt(bars, to.UnixMilli()+1)
+			}
+			data := exportedWorkbook(t, a)
+			summary, equity := readXLSXSheet(t, data, 1), readXLSXSheet(t, data, 4)
+			count := end - first
+			if got, want := summary["B20"], (xlsxTestCell{fmt.Sprint(count), true}); got != want {
+				t.Errorf("summary bar count: %v, want %v", got, want)
+			}
+			if got, want := summary["B21"], (xlsxTestCell{fmt.Sprint(first), true}); got != want {
+				t.Errorf("summary warm-up count: %v, want %v", got, want)
+			}
+			if got, want := summary["B22"].text, time.UnixMilli(bars[0].T).UTC().Format(time.RFC3339Nano); got != want {
+				t.Errorf("summary data start: %q, want %q", got, want)
+			}
+			if got := equity["C1"].text; got != "K 线时间（UTC）" {
+				t.Errorf("timestamp header: %q", got)
+			}
+			for i := 0; i < count; i++ {
+				row := i + 2
+				if got, want := equity[fmt.Sprint("A", row)], (xlsxTestCell{fmt.Sprint(first + i), true}); got != want {
+					t.Fatalf("bar index at row %d: %v, want %v", row, got, want)
+				}
+				if got, want := equity[fmt.Sprint("C", row)].text, time.UnixMilli(bars[first+i].T).UTC().Format(time.RFC3339Nano); got != want {
+					t.Fatalf("bar timestamp at row %d: %q, want %q", row, got, want)
+				}
+			}
+			if _, ok := equity[fmt.Sprint("A", count+2)]; ok {
+				t.Error("equity sheet includes bars after the reported range")
+			}
+		})
+	}
+}
+
 // openInputs opens the settings of ind.
 func openInputs(a *application, ind *indicator) *ui.Tester {
 	tt := newTester(a, true)

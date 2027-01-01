@@ -211,7 +211,7 @@ func (a *application) drawingPlace(d *drawing, value string) string {
 		return value + " · " + a.set.Chart.crossTime(d.Pts[0].T, a.intervalMs())
 	case d.Kind == "avwap":
 		bars, _ := a.displayBars()
-		if _, pts := computeAnchoredVWAP(bars, d.Pts[0].T); len(pts) > 0 {
+		if _, pts := computeAnchoredVWAPSource(bars, d.Pts[0].T, avwapSourceKey(d)); len(pts) > 0 {
 			return "VWAP " + a.commaPrice(a.symbol, pts[len(pts)-1].VWAP)
 		}
 		return a.set.Chart.crossTime(d.Pts[0].T, a.intervalMs())
@@ -293,7 +293,8 @@ func (a *application) treeDrawings(t *ui.Theme, k palette, changed func()) {
 			})
 			if !hidden {
 				clicked.OnClick(func() {
-					a.treeOpen, a.sel, a.tool, a.creating = false, id, "", nil
+					a.selectDrawings(id)
+					a.treeOpen, a.tool, a.creating = false, "", nil
 					a.cell.repaintData()
 					a.publishUI()
 				})

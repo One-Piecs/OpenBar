@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -155,5 +158,95 @@ func TestThrottleScopes(t *testing.T) {
 	at = until
 	if n, _ := get("/account"); n != 1 {
 		t.Fatal("still held back after retry_after")
+	}
+}
+
+// Every client of an account asks for candles through one gate: one at a
+// time, spaced by the limits asked for once, or by 600ms where they are
+// refused. One queued behind a 429 fails unsent, and one given up in the
+// queue leaves it moving.
+func TestCandlesShareOneGate(t *testing.T) {
+	const candles, limits = "GET /v1/market-data/accounts/123456/candles", "GET /v1/configuration/accounts/123456/limits"
+	type rate = map[string]any
+	ask := func(srv *exnesstest.Server, ctx context.Context) error {
+		c := &exness.Client{HTTP: srv.Client(), Creds: srv.Creds()}
+		_, err := c.Do(ctx, "GET", c.Account("/v1/market-data", "/candles?count=-1"), nil, "")
+		return err
+	}
+	asked := func(srv *exnesstest.Server, route string) (n int) {
+		for _, r := range srv.Requests() {
+			if r.Method+" "+r.Path == route {
+				n++
+			}
+		}
+		return n
+	}
+
+	srv := exnesstest.New(t)
+	srv.Routes[limits] = exnesstest.JSON(200, rate{"limits": rate{"rest": rate{
+		"global_account_rate": rate{"limit": 12, "window_seconds": 1}, // 100ms, the stricter
+		"methods":             []any{rate{"api_operation_id": "getCandleHistory", "rate_limit": rate{"limit": 24, "window_seconds": 1}}}}}})
+	var running atomic.Int32
+	srv.Routes[candles] = func(w http.ResponseWriter, r *http.Request) {
+		if running.Add(1) > 1 {
+			t.Error("two candle requests at once")
+		}
+		time.Sleep(10 * time.Millisecond)
+		running.Add(-1)
+		exnesstest.JSON(200, rate{})(w, r)
+	}
+	start := time.Now()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if err := ask(srv, t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if took := time.Since(start); took < 300*time.Millisecond || took > 1500*time.Millisecond || asked(srv, limits) != 1 {
+		t.Fatalf("4 requests 100ms apart took %v, the limits asked for %d times", took, asked(srv, limits))
+	}
+
+	arrived, answer := make(chan bool), make(chan bool)
+	srv.Routes[candles] = func(w http.ResponseWriter, r *http.Request) {
+		arrived <- true
+		<-answer
+		exnesstest.JSON(429, rate{"code": 3015, "error_message": "REQUEST_RATE_LIMIT"})(w, r)
+	}
+	errs := make(chan error, 2)
+	go func() { errs <- ask(srv, t.Context()) }()
+	<-arrived
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := ask(srv, ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("given up in the queue: %v", err)
+	}
+	sent := asked(srv, candles)
+	go func() { errs <- ask(srv, t.Context()) }()
+	time.Sleep(20 * time.Millisecond) // it queues
+	answer <- true
+	for range 2 {
+		var e *exness.Error
+		if err := <-errs; !errors.As(err, &e) || e.Status != 429 || time.Until(e.RetryAt) > 2*time.Second {
+			t.Fatalf("throttled: %v", err)
+		}
+	}
+	if n := asked(srv, candles); n != sent {
+		t.Fatalf("%d requests sent into a throttle", n-sent)
+	}
+
+	refused := exnesstest.New(t)
+	refused.Routes[limits] = exnesstest.JSON(403, rate{"code": 1002, "error_message": "AUTH_PERMISSION_DENIED"})
+	refused.Routes[candles] = exnesstest.JSON(200, rate{})
+	start = time.Now()
+	for range 2 {
+		if err := ask(refused, t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took < 600*time.Millisecond || asked(refused, limits) != 1 {
+		t.Fatalf("limits refused: 2 requests took %v, the limits asked for %d times", took, asked(refused, limits))
 	}
 }

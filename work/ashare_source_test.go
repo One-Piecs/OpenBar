@@ -83,6 +83,8 @@ func selectComboOption(t *testing.T, tt *ui.Tester, key, value string) {
 	switch key {
 	case "A 股数据源":
 		want = []string{"自动", "东方财富", "腾讯行情", "通达信"}
+	case "美股数据源":
+		want = []string{"自动", "新浪财经"}
 	case "复权方式":
 		want = []string{"前复权", "后复权", "不复权"}
 	default:

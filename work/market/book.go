@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -122,11 +123,11 @@ func parseLevels(rows [][2]string) ([][2]float64, error) {
 	out := make([][2]float64, len(rows))
 	for i, r := range rows {
 		p, err := strconv.ParseFloat(r[0], 64)
-		if err != nil {
+		if err != nil || math.IsNaN(p) || math.IsInf(p, 0) || p <= 0 {
 			return nil, fmt.Errorf("depth price %q", r[0])
 		}
 		q, err := strconv.ParseFloat(r[1], 64)
-		if err != nil {
+		if err != nil || math.IsNaN(q) || math.IsInf(q, 0) || q < 0 {
 			return nil, fmt.Errorf("depth qty %q", r[1])
 		}
 		out[i] = [2]float64{p, q}

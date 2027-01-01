@@ -31,7 +31,7 @@ var says = map[string][]int{
 // Every Chinese text the code hands T, F or a helper saying it has its
 // English, taking the same arguments.
 func TestEnglishForEveryText(t *testing.T) {
-	verbs := regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
+	verbs := regexp.MustCompile(`%[-+#]*[0-9.*]*[a-zA-Z%]`)
 	seen := 0
 	filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -111,7 +111,7 @@ func TestArabic(t *testing.T) {
 }
 
 func testWords(t *testing.T, name string, words map[string]string) {
-	verbs := regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
+	verbs := regexp.MustCompile(`%[-+#]*[0-9.*]*[a-zA-Z%]`)
 	for s, w := range words {
 		if e, ok := en[s]; !ok || !slices.Equal(sortedVerbs(verbs, e), sortedVerbs(verbs, w)) {
 			t.Errorf("%q: %q in %s, %q in English", s, w, name, e)
@@ -185,7 +185,7 @@ func TestSet(t *testing.T) {
 func TestTraditional(t *testing.T) {
 	Set("zh-Hant")
 	defer Set("")
-	verbs := regexp.MustCompile(`%[-+# 0]*[0-9.*]*[a-zA-Z%]`)
+	verbs := regexp.MustCompile(`%[-+#]*[0-9.*]*[a-zA-Z%]`)
 	missing := 0
 	for s := range en {
 		if !hasHan(s) {

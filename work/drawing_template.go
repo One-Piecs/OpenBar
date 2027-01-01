@@ -20,6 +20,7 @@ var templateIcon = svg("<path d='M2.5 2.5h8l3 3v8h-11zM5 2.5v4h5v-4M5 13.5V10h6v
 func templateStyle(d drawing) drawing {
 	d = styleOf(d)
 	d.Account, d.Risk, d.RiskAmt = 0, 0, false
+	d.OnlyOn = ""
 	if hasLevels(d.Kind) && len(d.Levels) == 0 {
 		d.Levels, d.OneColor = slices.Clone(fibLevels(&d)), true
 	}
@@ -92,6 +93,10 @@ func (a *application) drawingTemplates(t *ui.Theme, k palette, b ui.Element, d *
 						next.ID, next.Pts, next.Locked, next.Text = d.ID, d.Pts, d.Locked, d.Text
 						next.Hidden, next.Behind, next.Pane = d.Hidden, d.Behind, d.Pane
 						next.Account, next.Risk, next.RiskAmt = d.Account, d.Risk, d.RiskAmt
+						next.UnitsPerLot = d.UnitsPerLot
+						if len(style.HideOn) == 0 {
+							next.OnlyOn, next.HideOn = d.OnlyOn, slices.Clone(d.HideOn)
+						}
 						apply(next)
 					})
 					r.Children(func() {

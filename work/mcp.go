@@ -91,7 +91,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "gex_report",
-		Description: "Dealers' gamma exposure (GEX) from Deribit's BTC or ETH options: the index price, the total GEX at it in dollars per 1% move, the zero-gamma price, and the key levels (call resistance, put support, magnet, the largest strikes).",
+		Description: "Estimated gamma exposure from Deribit BTC or ETH options (calls positive, puts negative by assumption, not observed dealer positioning): reference price, signed and gross GEX in USD per 1% move, sampled sign crossings, IV sensitivity and key strike levels.",
 		Schema:      mcpObject(map[string]any{"coin": map[string]any{"type": "string", "enum": []string{"BTC", "ETH"}, "description": "the active chart's coin, else BTC, when left out"}}),
 		Call:        mcpGEX,
 	},
@@ -405,20 +405,65 @@ func mcpGEX(ctx context.Context, a *application, raw json.RawMessage) (any, erro
 			return nil, err
 		}
 		r = buildGEX(coin, opts, time.Now())
+		if r.spot <= 0 {
+			return nil, fmt.Errorf("Deribit: no live %s options", coin)
+		}
 	}
 	type level struct {
 		Name  string  `json:"name"`
 		Price float64 `json:"price"`
 		GEX   float64 `json:"gexUsdPer1Pct"`
 	}
+	type crossing struct {
+		Price     float64 `json:"price"`
+		Direction string  `json:"direction"`
+	}
+	type scenario struct {
+		ExpiryBucket   string     `json:"expiryBucket"`
+		LiveOptions    int        `json:"liveOptions"`
+		FlooredOptions int        `json:"flooredOptions"`
+		Net            float64    `json:"netUsdPer1Pct"`
+		Gross          float64    `json:"grossUsdPer1Pct"`
+		IVDown         float64    `json:"netIvDown10PctUsdPer1Pct"`
+		IVUp           float64    `json:"netIvUp10PctUsdPer1Pct"`
+		Crossings      []crossing `json:"crossings"`
+	}
 	out := struct {
-		Coin      string  `json:"coin"`
-		Spot      float64 `json:"indexPrice"`
-		AtPrice   float64 `json:"gexAtPriceUsdPer1Pct"`
-		ZeroGamma float64 `json:"zeroGammaPrice,omitempty"`
-		Levels    []level `json:"levels"`
-		At        int64   `json:"at"`
-	}{Coin: coin, Spot: r.spot, AtPrice: r.atPrice, ZeroGamma: r.flip, At: r.at.UnixMilli()}
+		Coin             string     `json:"coin"`
+		Spot             float64    `json:"indexPrice"`
+		AtPrice          float64    `json:"gexAtPriceUsdPer1Pct"`
+		ZeroGamma        float64    `json:"zeroGammaPrice,omitempty"`
+		Levels           []level    `json:"levels"`
+		At               int64      `json:"at"`
+		Settled          int        `json:"settledOptionsExcluded"`
+		Assumption       string     `json:"positionAssumption"`
+		TimeFloorSeconds int        `json:"timeFloorSeconds"`
+		ReachPct         float64    `json:"scenarioReachPct"`
+		StepPct          float64    `json:"scenarioStepPct"`
+		Scenarios        []scenario `json:"scenarios"`
+	}{Coin: coin, Spot: r.spot, AtPrice: r.atPrice, ZeroGamma: r.flip, At: r.at.UnixMilli(),
+		Settled: r.settled, Assumption: "calls_positive_puts_negative", TimeFloorSeconds: 3600,
+		ReachPct: gexReach * 100, StepPct: 2 * gexReach * 100 / gexSteps}
+	for i, sc := range r.scenarios {
+		if sc.count == 0 {
+			continue
+		}
+		name := "all"
+		if i > 0 {
+			name = gexBucketNames[i-1]
+		}
+		base := sc.profile[gexSteps/2]
+		row := scenario{ExpiryBucket: name, LiveOptions: sc.count, FlooredOptions: sc.floored,
+			Net: base.net, Gross: base.gross, IVDown: sc.ivDown, IVUp: sc.ivUp, Crossings: []crossing{}}
+		for _, c := range sc.crossings {
+			dir := "positive_to_negative"
+			if c.rising {
+				dir = "negative_to_positive"
+			}
+			row.Crossings = append(row.Crossings, crossing{c.price, dir})
+		}
+		out.Scenarios = append(out.Scenarios, row)
+	}
 	for _, l := range r.levels {
 		out.Levels = append(out.Levels, level{Name: gexLevelName(l), Price: l.price, GEX: l.gex})
 	}

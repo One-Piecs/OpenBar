@@ -27,7 +27,8 @@ const (
 
 // cx is a compiled expression.
 type cx struct {
-	histSlot int // local register plus one, for compile-time lookback tracking
+	init     expr // immutable series passed to a function that calls request.security
+	histSlot int  // local register plus one, for compile-time lookback tracking
 	k        vkind
 	f        func(m *Machine) float64
 	s        func(m *Machine) string
@@ -111,7 +112,8 @@ type variable struct {
 	konst       *cx
 	hasInputSrc bool
 	inputSrc    int
-	init        expr // immutable top-level expression, for request.security
+	init        expr   // initializer to re-evaluate in request.security
+	replay      []stmt // persistent declaration and its top-level updates
 }
 
 type scope struct {
@@ -144,6 +146,7 @@ type compiler struct {
 	version int
 	// assigned are the names the script assigns with := and the like.
 	assigned map[string]bool
+	top      stmt // enclosing top-level statement
 	// outer is the scope around request.security, for its expression's
 	// compiler: see outerName.
 	outer   *scope
@@ -290,6 +293,9 @@ func (c *compiler) newStr() int {
 func (c *compiler) block(body []stmt, sc *scope) ([]func(*Machine), error) {
 	var out []func(*Machine)
 	for _, st := range body {
+		if sc == c.global {
+			c.top = st
+		}
 		f, err := c.stmt(st, sc)
 		if err != nil {
 			return nil, err
@@ -310,8 +316,7 @@ func runBlock(m *Machine, ss []func(*Machine)) {
 	}
 }
 
-// blockValue compiles a block whose last statement, an expression, is its
-// value; without one it is na.
+// blockValue returns the final expression or declared value of a block.
 func (c *compiler) blockValue(body []stmt, sc *scope) ([]func(*Machine), cx, error) {
 	if len(body) == 0 {
 		return nil, naX, nil
@@ -319,6 +324,10 @@ func (c *compiler) blockValue(body []stmt, sc *scope) ([]func(*Machine), cx, err
 	last, ok := body[len(body)-1].(*exprS)
 	if !ok {
 		ss, err := c.block(body, sc)
+		if d, ok := body[len(body)-1].(*declS); ok && err == nil {
+			v, err := c.name(d.t, sc)
+			return ss, v, err
+		}
 		return ss, naX, err
 	}
 	ss, err := c.block(body[:len(body)-1], sc)
@@ -578,6 +587,9 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 	slot := c.newLocal(st.mode != "")
 	vr := &variable{k: kFloat, slot: slot, simple: v.simple && st.mode == "", ref: v.ref, tok: st.t, konst: konst,
 		hasInputSrc: v.hasInputSrc && st.mode == "", inputSrc: v.inputSrc, init: initExpr}
+	if sc == c.global && st.mode != "" {
+		vr.replay = []stmt{st}
+	}
 	sc.vars[st.name] = vr
 	if st.mode != "" || vr.arr {
 		c.held = append(c.held, vr)
@@ -596,7 +608,7 @@ func (c *compiler) decl(st *declS, sc *scope) (func(*Machine), error) {
 
 func (c *compiler) assign(st *assignS, sc *scope) (func(*Machine), error) {
 	vr := sc.find(st.name)
-	if head, path, ok := strings.Cut(st.name, "."); ok && vr == nil && sc.find(head) != nil {
+	if head, path, ok := strings.Cut(st.name, "."); ok && vr == nil && (sc.find(head) != nil || c.outer.find(head) != nil) {
 		return c.assignField(st, head, path, sc)
 	}
 	if vr == nil {
@@ -611,6 +623,9 @@ func (c *compiler) assign(st *assignS, sc *scope) (func(*Machine), error) {
 	v, err := c.value(st.x, sc)
 	if err != nil {
 		return nil, err
+	}
+	if n := len(vr.replay); n > 0 && c.depth == 0 && vr.replay[n-1] != c.top {
+		vr.replay = append(vr.replay, c.top)
 	}
 	vr.simple = false
 	slot := vr.slot
@@ -1196,7 +1211,7 @@ func (c *compiler) name(t token, sc *scope) (cx, error) {
 			return cx{k: v.k, id: v.slot}, nil
 		}
 		slot := v.slot
-		return cx{k: kFloat, simple: v.simple, ref: v.ref, f: func(m *Machine) float64 { return m.regs[slot] }, histSlot: slot + 1, hist: bufHist(slot)}, nil
+		return cx{k: kFloat, init: v.init, simple: v.simple, ref: v.ref, f: func(m *Machine) float64 { return m.regs[slot] }, histSlot: slot + 1, hist: bufHist(slot)}, nil
 	}
 	if v, ok, err := c.outerName(t); ok {
 		return v, err
@@ -1217,7 +1232,7 @@ func (c *compiler) name(t token, sc *scope) (cx, error) {
 		return cx{}, errAt(t, "%s 是函数，要加括号调用", t.text)
 	}
 	if head, path, ok := strings.Cut(t.text, "."); ok {
-		if sc.find(head) != nil { // p.price
+		if sc.find(head) != nil || c.outer.find(head) != nil { // p.price
 			recv, err := c.name(token{kind: tkIdent, text: head, start: t.start, end: t.start + len(head)}, sc)
 			if err != nil {
 				return cx{}, err
@@ -1235,8 +1250,7 @@ func (c *compiler) name(t token, sc *scope) (cx, error) {
 }
 
 // reassigned is whether the script assigns name again anywhere, with :=
-// or += and the like: read off its text, a match in a comment or of a
-// field of the same name only keeping a global from being a constant.
+// or += and the like. Keep field paths distinct from global names.
 func (c *compiler) reassigned(name string) bool {
 	if c.assigned == nil {
 		c.assigned = map[string]bool{}
@@ -1247,7 +1261,7 @@ func (c *compiler) reassigned(name string) bool {
 	return c.assigned[name]
 }
 
-var assignRE = regexp.MustCompile(`([A-Za-z_][A-Za-z_0-9]*)\s*(?::=|\+=|-=|\*=|/=|%=)`)
+var assignRE = regexp.MustCompile(`([A-Za-z_][A-Za-z_0-9.]*)\s*(?::=|\+=|-=|\*=|/=|%=)`)
 
 // shadowedCall is whether ns.name(…), ns a variable of the script's named as
 // a kind of drawing (for line in line.all), is that kind's function: one
@@ -1334,18 +1348,29 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 	if f, ok := c.funcs[x.fn]; ok {
 		return c.inline(f, x, sc, nil)
 	}
+	if len(c.methods[x.fn]) > 0 && len(x.args) > 0 && x.args[0].name == "" {
+		recv, err := c.expr(x.args[0].x, sc)
+		if err != nil {
+			return cx{}, err
+		}
+		call := *x
+		call.args = x.args[1:]
+		if f := c.userMethod(x.fn, recv, &call); f != nil {
+			return c.inline(f, &call, sc, &recv)
+		}
+	}
 	if x.fn == "request.security" || x.fn == "request.security_lower_tf" || x.fn == "security" && c.version < 5 {
 		return c.security(x, sc)
 	}
 	ns, name, dotted := strings.Cut(x.fn, ".")
-	if dotted && (sc.find(ns) != nil || c.outer != nil && c.outer.find(ns) != nil) && !shadowedCall(ns, name, x) { // a.push(x), l.delete()
+	if dotted && (sc.find(ns) != nil || c.outer.find(ns) != nil) && !shadowedCall(ns, name, x) { // a.push(x), l.delete()
 		recv, err := c.name(token{kind: tkIdent, text: ns, start: x.t.start, end: x.t.start + len(ns)}, sc)
 		if err != nil {
 			return cx{}, err
 		}
 		return c.method(recv, name, x, sc)
 	}
-	if dotted {
+	if dotted && builtinFuncs[x.fn] == nil {
 		for i := strings.LastIndexByte(x.fn, '.'); i > len(ns); i = strings.LastIndexByte(x.fn[:i], '.') {
 			if b := builtinVars[x.fn[:i]]; b != nil {
 				return c.method(b(c), x.fn[i+1:], x, sc)
@@ -1581,7 +1606,9 @@ func (c *compiler) inline(f *funcS, x *callX, sc *scope, recv *cx) (cx, error) {
 		// A constant given, as tf in levels('D'), is that constant in the body
 		// but where the body assigns it again.
 		var konst *cx
-		if a.konst && !c.reassigned(params[i]) {
+		if c.reassigned(params[i]) {
+			a.init = nil
+		} else if a.konst {
 			k := a
 			konst = &k
 		}
@@ -1591,7 +1618,7 @@ func (c *compiler) inline(f *funcS, x *callX, sc *scope, recv *cx) (cx, error) {
 			inner.vars[params[i]] = &variable{k: kStr, slot: binds[i].slot, simple: a.simple, konst: konst}
 		case kFloat:
 			binds[i] = bind{a, c.newLocal(false)}
-			inner.vars[params[i]] = &variable{k: kFloat, slot: binds[i].slot, simple: a.simple, ref: a.ref, konst: konst}
+			inner.vars[params[i]] = &variable{k: kFloat, slot: binds[i].slot, simple: a.simple, ref: a.ref, konst: konst, init: a.init}
 		default:
 			return cx{}, errAt(a.tok, "这个参数要是数值或文字")
 		}

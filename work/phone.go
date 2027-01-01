@@ -172,7 +172,7 @@ func (a *application) phoneMoreMenu(m *ui.Menu) {
 		case r.active:
 			a.exitReplay()
 		default:
-			a.startPicking()
+			a.beginReplay(a.set.ReplayMode, false)
 		}
 	})
 	// One trade bar at a time: both lie along the chart's foot.
@@ -223,8 +223,8 @@ func (a *application) phoneWatchPage(t *ui.Theme, k palette) {
 }
 
 func (a *application) phoneTabs(t *ui.Theme, k palette) {
-	type look struct{ watch, wide bool }
-	now := modelValue(a, func() look { return look{a.phoneWatch, a.winW >= phoneSide} })
+	type look struct{ watch, wide, update bool }
+	now := modelValue(a, func() look { return look{a.phoneWatch, a.winW >= phoneSide, a.upd.waiting()} })
 	ui.DynamicOn(now.Get, func(l look) {
 		watch, high, line := l.watch, float32(phoneTabH), ui.Column
 		icon, size, gap := float32(22), float32(10), float32(3)
@@ -239,18 +239,22 @@ func (a *application) phoneTabs(t *ui.Theme, k palette) {
 					if chosen {
 						ink = k.accent
 					}
-					b := ui.ButtonBase().Key(key).Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).Label(lang.T(label)).AccessSelected(chosen)
+					b := ui.ButtonBase().Key(key).Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill)).Label(label).AccessSelected(chosen)
 					b.OnClick(click)
 					b.Children(func() {
 						line().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(gap), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
 							ui.Icon(svg).Style(mygostyle.Width(icon), mygostyle.Height(icon), mygostyle.TextColor(ink))
-							ui.Text(lang.T(label)).Style(mygostyle.FontSize(size), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
+							ui.Text(label).Style(mygostyle.FontSize(size), mygostyle.TextColor(ink), mygostyle.SingleLine(true))
 						})
 					})
 				}
-				tab("tab-watch", "自选", starIcon, watch, func() { a.showPhoneWatch(true) })
-				tab("tab-chart", "图表", candleIcon, !watch, func() { a.showPhoneWatch(false) })
-				tab("tab-settings", "设置", gearIcon, false, a.openSettings)
+				tab("tab-watch", lang.T("自选"), starIcon, watch, func() { a.showPhoneWatch(true) })
+				tab("tab-chart", lang.T("图表"), candleIcon, !watch, func() { a.showPhoneWatch(false) })
+				if l.update { // the top bar has no room for updateBadge
+					tab("tab-settings", lang.F("新版本 %s", a.upd.found.Version), gearIcon, true, a.openAbout)
+				} else {
+					tab("tab-settings", lang.T("设置"), gearIcon, false, a.openSettings)
+				}
 			})
 		})
 	})

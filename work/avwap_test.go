@@ -177,8 +177,8 @@ func TestAnchoredVWAPUI(t *testing.T) {
 	if a.sel != d.ID || a.tool != "" {
 		t.Fatalf("after placement: sel=%d id=%d tool=%q", a.sel, d.ID, a.tool)
 	}
-	if d.BandMult != 1 || !backOn(&d) || !labelsOn(&d) {
-		t.Fatalf("defaults: BandMult=%v back=%v labels=%v", d.BandMult, backOn(&d), labelsOn(&d))
+	if d.BandMult != 1 || d.Source != "hlc3" || !backOn(&d) || !labelsOn(&d) {
+		t.Fatalf("defaults: BandMult=%v Source=%q back=%v labels=%v", d.BandMult, d.Source, backOn(&d), labelsOn(&d))
 	}
 	if d.Pts[0].T != m.bars[anchorBar].T {
 		t.Fatalf("anchor T = %d, want %d", d.Pts[0].T, m.bars[anchorBar].T)
@@ -399,5 +399,80 @@ func TestAnchoredVWAPUI(t *testing.T) {
 		tt2.Frame()
 		tt2.Frame()
 		shot(t, tt2, "avwap-light-en")
+	}
+}
+
+// The ±σ bands are dashed: zoomed out to sub-pixel bar spacing their dashes
+// must still paint.
+func TestAnchoredVWAPBandsDrawnZoomedOut(t *testing.T) {
+	a := testApp()
+	a.set.Magnet = false
+	d := builtinDrawing("avwap")
+	d.ID = 1
+	b := a.bars
+	d.Pts = []point{{T: b[0].T, P: (b[0].H + b[0].L + b[0].C) / 3}}
+	d.BandMult = 2
+	d.Color = hexColor(mygostyle.Hex("#ff00ff"))
+	a.set.Drawings = map[string][]drawing{"BTCUSDT": {d}}
+	a.view.spacing = 0.2 // a bar is under half a pixel wide
+	tt := newTester(a, true)
+	defer tt.Close()
+	tt.Frame()
+	tt.Frame()
+	area := ui.Rect{X: chartLeft(a), Y: chartTop(a), W: a.plotW, H: a.plotH}
+	img := tt.Image()
+	curve := countPixels(img, area, func(c color.RGBA) bool { return near8(c, mygostyle.Hex("#ff00ff"), 30) })
+	if curve < 5 {
+		t.Errorf("zoomed out: %d pixels of the solid VWAP curve", curve)
+	}
+	// The dashed bands take the line color at alpha 0.75 over the dark background.
+	band := countPixels(img, area, func(c color.RGBA) bool { return near8(c, mygostyle.RGBA(196, 6, 200, 1), 35) })
+	if band < 5 {
+		t.Errorf("zoomed out: %d pixels of the dashed ±2σ bands", band)
+	}
+}
+
+// The anchored VWAP works each bar's price from the source chosen: HLC3
+// unless set, and each source gives its own VWAP here.
+func TestAnchoredVWAPSource(t *testing.T) {
+	bars := []market.Bar{
+		{T: 1000, O: 10, H: 20, L: 4, C: 8, V: 1},
+		{T: 2000, O: 12, H: 24, L: 6, C: 18, V: 1},
+	}
+	for _, c := range []struct {
+		key    string
+		vwap   float64
+		anchor float64
+	}{
+		{"close", 13, 18},
+		{"open", 11, 12},
+		{"high", 22, 24},
+		{"low", 5, 6},
+		{"hl2", 13.5, 15},
+		{"hlc3", 40.0 / 3, 16},
+		{"ohlc4", 12.75, 15},
+	} {
+		_, pts := computeAnchoredVWAPSource(bars, 1000, c.key)
+		if len(pts) != 2 || !almostEqual(pts[1].VWAP, c.vwap, 1e-12) {
+			t.Errorf("source %s: %+v, want VWAP %v", c.key, pts, c.vwap)
+		}
+		i, price := avwapStart(bars, 2000, c.key)
+		if i != 1 || !almostEqual(price, c.anchor, 1e-12) {
+			t.Errorf("source %s: anchor %d at %v, want %v", c.key, i, price, c.anchor)
+		}
+	}
+	for _, src := range []string{"", "hlc3", "bogus"} {
+		if got := avwapSourceKey(&drawing{Source: src}); got != "hlc3" {
+			t.Errorf("avwapSourceKey(%q) = %q, want hlc3", src, got)
+		}
+	}
+	if got := avwapSourceKey(&drawing{Source: "close"}); got != "close" {
+		t.Errorf("avwapSourceKey(close) = %q", got)
+	}
+	a := testApp()
+	d := drawing{Kind: "avwap", Source: "high", Pts: []point{{T: a.bars[0].T}}}
+	_, pts := computeAnchoredVWAPSource(a.bars, a.bars[0].T, "high")
+	if got, want := a.drawingSummary(&d), "VWAP "+a.commaPrice(a.symbol, pts[len(pts)-1].VWAP); got != want {
+		t.Errorf("object tree says %q, want %q", got, want)
 	}
 }

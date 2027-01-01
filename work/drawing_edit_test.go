@@ -966,3 +966,73 @@ func TestFibTimeKeepsToTradingHours(t *testing.T) {
 	tt.Frame()
 	check("the next day")
 }
+
+// The pitchfork, under the lines (#326): three clicks for its handle and its
+// two tines, a median through the middle of those and a line alongside it from
+// each; it takes the pointer far along them, drags whole and by a point, and
+// is kept as it is.
+func TestPitchfork(t *testing.T) {
+	a := savedApp(t)
+	a.set.Magnet = false
+	tt := newTester(a, false)
+	clickTool(t, tt, "分叉线")
+	clickPlot(tt, a, 150, 300)
+	clickPlot(tt, a, 250, 200)
+	if a.creating == nil {
+		t.Fatal("two clicks finished a pitchfork")
+	}
+	clickPlot(tt, a, 350, 340)
+	ds := drawings(a)
+	if len(ds) != 1 || ds[0].Kind != "pitchfork" || len(ds[0].Pts) != 3 || a.tool != "" || a.set.LineTool != "pitchfork" {
+		t.Fatalf("drew %+v, tool %q", ds, a.tool)
+	}
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	shot(t, tt, "pitchfork")
+	m, d := a.mapper(), &ds[0]
+	x0, y0 := m.xy(d.Pts[0])
+	x1, y1 := m.xy(d.Pts[1])
+	x2, y2 := m.xy(d.Pts[2])
+	slope := ((y1+y2)/2 - y0) / ((x1+x2)/2 - x0)
+	const far = 600
+	between := y0 + slope*(far-x0) + 35 // the median and the line below it are farther apart
+	if hit, _ := a.hitDrawing(m, far, between); hit == nil {
+		t.Error("no hit on its background")
+	}
+	d.Back = triOff // so that only its lines take the pointer
+	if hit, _ := a.hitDrawing(m, far, between); hit != nil {
+		t.Error("a hit between its lines with no background")
+	}
+	for name, from := range map[string][2]float32{"median": {x0, y0}, "first": {x1, y1}, "second": {x2, y2}} {
+		y := from[1] + slope*(far-from[0])
+		if hit, _ := a.hitDrawing(m, far, y+3); hit == nil {
+			t.Errorf("no hit on the %s line at %v, %v", name, far, y)
+		}
+		wx, wy := win(a, far, y)
+		if n := inkIn(tt, ui.Rect{X: wx - 10, Y: wy - 10, W: 20, H: 20}, drawColor(d, paletteFor(false))); n < 20 {
+			t.Errorf("the %s line is not drawn at %v, %v: %d pixels", name, far, y, n)
+		}
+	}
+
+	tt.Advance(time.Second)
+	before := slices.Clone(d.Pts)
+	dragPlot(tt, a, far, y0+slope*(far-x0), 0, 40)
+	whole := slices.Clone(drawings(a)[0].Pts)
+	for i, pt := range whole {
+		if pt.T != before[i].T || pt.P >= before[i].P {
+			t.Fatalf("dragged down whole from %+v to %+v", before, whole)
+		}
+	}
+	tt.Advance(time.Second)
+	x, y := a.mapper().xy(whole[1])
+	dragPlot(tt, a, x, y, 40, -30)
+	got := drawings(a)[0].Pts
+	if got[0] != whole[0] || got[1] == whole[1] || got[2] != whole[2] {
+		t.Fatalf("dragged the second point from %+v to %+v", whole, got)
+	}
+	if kept := loadSettings(a.file).Drawings["BTCUSDT"]; len(kept) != 1 || kept[0].Kind != "pitchfork" || !equalPts(kept[0].Pts, got) {
+		t.Fatalf("kept %+v", kept)
+	}
+	click(t, tt, "更多线条工具")
+	shot(t, tt, "pitchfork-menu")
+}

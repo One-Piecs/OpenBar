@@ -120,3 +120,146 @@ func TestGEXFlip(t *testing.T) {
 		t.Errorf("puts only: flip %v atPrice %v, want 0 and negative", r.flip, r.atPrice)
 	}
 }
+
+// Settled options may still be present in a provider response. They must
+// affect neither the chosen reference price nor any of the exposures.
+func TestGEXIgnoresSettledOptions(t *testing.T) {
+	settled := gexOpt(100, true, 1000, 0)
+	old := gexOpt(95, false, 2000, -time.Minute)
+	live := gexOpt(110, true, 30, 24*time.Hour)
+	live.Index, live.Underlying = 110, 110
+	opts := []market.Option{settled, old, live}
+	copyOfOpts := slices.Clone(opts)
+	got, want := buildGEX("BTC", opts, gexNow), buildGEX("BTC", opts[2:], gexNow)
+	if got.spot != want.spot || got.atPrice != want.atPrice || got.flip != want.flip ||
+		!slices.Equal(got.strikes, want.strikes) || !slices.Equal(got.levels, want.levels) {
+		t.Fatalf("settled rows changed the report: got %+v, want %+v", got, want)
+	}
+	if !slices.Equal(opts, copyOfOpts) {
+		t.Fatal("buildGEX mutated snapshot used by other consumers")
+	}
+	if g := totalGEXAt(opts[:2], 100, gexNow); g != 0 {
+		t.Errorf("settled rows contribute %g GEX", g)
+	}
+	if empty := buildGEX("BTC", opts[:2], gexNow); empty.spot != 0 || len(empty.strikes) != 0 || empty.atPrice != 0 || empty.flip != 0 {
+		t.Errorf("empty live chain: %+v", empty)
+	}
+}
+
+func TestGEXScenarioDiagnostics(t *testing.T) {
+	opts := []market.Option{
+		gexOpt(85, false, 1000, 4*time.Hour),
+		gexOpt(100, true, 1000, 30*time.Minute),
+		gexOpt(115, false, 1000, 4*time.Hour),
+		gexOpt(125, true, 50, 30*24*time.Hour),
+		gexOpt(100, true, 1000, 0),
+	}
+	r := buildGEX("BTC", opts, gexNow)
+	sc := r.scenarios[0]
+	if sc.count != 4 || sc.floored != 1 || r.settled != 1 {
+		t.Fatalf("coverage count=%d floored=%d settled=%d", sc.count, sc.floored, r.settled)
+	}
+	if sc.profile[0].price != 70 || sc.profile[gexSteps/2].price != 100 || sc.profile[gexSteps].price != 130 {
+		t.Fatal("scenario grid must cover exactly ±30% including reference")
+	}
+	closeTo := func(got, want float64) {
+		t.Helper()
+		if math.Abs(got-want) > 1e-9*max(1, math.Abs(want)) {
+			t.Fatalf("got %g want %g", got, want)
+		}
+	}
+	for i, pt := range sc.profile {
+		var net, gross float64
+		for _, group := range r.scenarios[1:] {
+			if group.count == 0 {
+				if len(group.profile) != 0 {
+					t.Fatal("empty group has a profile")
+				}
+				continue
+			}
+			net += group.profile[i].net
+			gross += group.profile[i].gross
+		}
+		closeTo(pt.net, net)
+		closeTo(pt.gross, gross)
+		if pt.gross < math.Abs(pt.net)-1e-9 {
+			t.Fatal("gross below abs(net)")
+		}
+	}
+	// Independent formula, using normalized underlying OI (no extra multiplier).
+	for _, factor := range []float64{.9, 1, 1.1} {
+		var net, gross float64
+		for _, o := range opts[:4] {
+			v := o.IV * factor * math.Sqrt(max(o.Expiry.Sub(gexNow).Seconds(), 3600)/(365*86400))
+			d := math.Log(100/o.Strike)/v + v/2
+			value := o.OI * math.Exp(-d*d/2) / math.Sqrt(2*math.Pi) / v
+			gross += value
+			if !o.Call {
+				value = -value
+			}
+			net += value
+		}
+		switch factor {
+		case .9:
+			closeTo(sc.ivDown, net)
+		case 1:
+			closeTo(r.atPrice, net)
+			closeTo(sc.profile[gexSteps/2].gross, gross)
+		case 1.1:
+			closeTo(sc.ivUp, net)
+		}
+	}
+}
+
+func TestGEXMultipleCrossings(t *testing.T) {
+	opts := []market.Option{
+		gexOpt(85, false, 1000, 3*24*time.Hour),
+		gexOpt(100, true, 1000, 3*24*time.Hour),
+		gexOpt(115, false, 1000, 3*24*time.Hour),
+	}
+	r := buildGEX("BTC", opts, gexNow)
+	c := r.scenarios[0].crossings
+	if len(c) != 2 || !c[0].rising || c[1].rising || r.flip != c[0].price {
+		t.Fatalf("expected both crossing directions: %+v, legacy flip %g", c, r.flip)
+	}
+	for _, root := range c {
+		lo, hi := totalGEXAt(opts, root.price-.001, gexNow), totalGEXAt(opts, root.price+.001, gexNow)
+		if lo*hi >= 0 || (lo < 0) != root.rising {
+			t.Fatalf("not a sign reversal at %+v: %g → %g", root, lo, hi)
+		}
+	}
+}
+
+func TestGEXZeroSamples(t *testing.T) {
+	profile := func(values ...float64) []gexPoint {
+		pts := make([]gexPoint, len(values))
+		for i, v := range values {
+			pts[i] = gexPoint{float64(i), gexExposure{net: v}}
+		}
+		return pts
+	}
+	for _, pts := range [][]gexPoint{profile(0, 0, 0), profile(1, 0, 1), profile(-1, 0, 0), profile(0, 0, 1)} {
+		if n := len(gexCrossings(pts, func(float64) float64 { t.Fatal("no bracket"); return 0 })); n != 0 {
+			t.Fatalf("false crossing: %v", pts)
+		}
+	}
+	c := gexCrossings(profile(-1, 0, 1), func(p float64) float64 { return p - 1 })
+	if len(c) != 1 || c[0].price != 1 || !c[0].rising {
+		t.Fatalf("exact zero crossing: %+v", c)
+	}
+}
+
+func BenchmarkGEXScenario(b *testing.B) {
+	opts := make([]market.Option, 0, 960)
+	for i := 1; i <= 12; i++ {
+		for j := 0; j < 40; j++ {
+			for _, call := range []bool{true, false} {
+				opts = append(opts, gexOpt(60+float64(j)*2, call, 50+float64(j), time.Duration(i)*7*24*time.Hour))
+			}
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		buildGEX("BTC", opts, gexNow)
+	}
+}

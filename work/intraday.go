@@ -116,7 +116,8 @@ func (a *application) loadIntraday() {
 		}
 		m := &dayMinutes{}
 		d.got[t] = m
-		from, open, to, minutes := dayWindow(d.sym, t)
+		in, ok := a.daySession(d.sym)
+		from, open, to, minutes := dayWindowFor(d.sym, t, in, ok)
 		if d.until > 0 {
 			to = min(to, d.until)
 		}
@@ -130,7 +131,7 @@ func (a *application) loadIntraday() {
 				// How many minutes the day trades, as its first bar says: a day
 				// the evening before left no night has its day sessions alone,
 				// and no calendar is needed to know it.
-				if in, ok := daySession(sym); ok && len(bars) > 0 {
+				if in, ok := a.daySession(sym); ok && len(bars) > 0 {
 					m.minutes = dayMinutesOf(in, bars[0].T)
 				}
 				if err != nil {
@@ -208,10 +209,17 @@ func (a *application) intradayWheel(ev ui.ScrollEvent) bool {
 // clock.
 func dayWindow(sym string, t int64) (from, open, to int64, minutes int) {
 	in, ok := daySession(sym)
+	return dayWindowFor(sym, t, in, ok)
+}
+
+func dayWindowFor(sym string, t int64, in market.Instrument, ok bool) (from, open, to int64, minutes int) {
 	if !ok {
 		return t, t, t + 86_400_000, 1440
 	}
 	open = in.SessionStart(t)
+	if close, ok := in.HistorySessionClose(open); ok {
+		return open, open, close, in.Minutes()
+	}
 	from = open - 10*60_000
 	if in.FX || in.Spot > 0 {
 		from = open
